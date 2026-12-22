@@ -174,10 +174,10 @@ fn a_comment_moves_from_a_range_to_a_range() {
 fn each_move_is_told_by_the_first_pass_after_it() {
     let mut review = sent();
     review.move_comment(1, on("3"), jane(), at(3)).unwrap();
-    review.comment_mut(1).unwrap().tell_moves(2);
+    review.comment_mut(1).unwrap().mark_moves_told(2);
     review.move_comment(1, on("4"), jane(), at(4)).unwrap();
     review.comment_mut(1).unwrap().replies = vec![reply(Role::Assistant)];
-    review.comment_mut(1).unwrap().tell_moves(3);
+    review.comment_mut(1).unwrap().mark_moves_told(3);
 
     let comment = review.comment(1).unwrap();
     let told = |pass| {
@@ -277,6 +277,6 @@ fn the_assistant_moves_a_sent_comment_on_the_record() {
         told: None,
     }]);
     let mut told = comment.clone();
-    told.tell_moves(2);
+    told.mark_moves_told(2);
     assert_eq!(told.moves_told_in(2).count(), 0);
 }

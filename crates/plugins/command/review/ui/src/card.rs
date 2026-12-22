@@ -41,14 +41,14 @@ const OPENING_CHARS: usize = 200;
 /// top of the comments.
 const CARD: &str = "scroll-mt-14 rounded-lg border border-l-4 border-line p-3 text-sm";
 
-/// What a card does with its comment, while the review takes changes.
+/// Action dispatcher and move state passed to comment cards while the review is
+/// writable.
 #[derive(Clone)]
 pub(crate) struct Actor<A> {
-    /// Does an action with a comment.
     pub act: A,
 
-    /// The number of the comment whose move is under way: the next selection in
-    /// the file is offered as where it goes.
+    /// Comment number currently being moved; the next text selection offers to
+    /// move this comment there.
     pub moving: RwSignal<Option<u32>>,
 }
 
@@ -60,8 +60,7 @@ pub(crate) fn id(number: u32) -> String {
     format!("comment:{number}")
 }
 
-/// The number of the comment whose card has the id `id`; `None` for an id that
-/// is no card's.
+/// Parse the comment number from a card element ID (`comment:{n}`).
 #[must_use]
 pub(crate) fn number_of(id: &str) -> Option<u32> {
     id.strip_prefix("comment:")?.parse().ok()
@@ -81,9 +80,8 @@ fn edge(status: Status) -> &'static str {
 /// The classes of the listed card of a comment that stands at `status`, brought
 /// out when `picked`.
 ///
-/// Only a card folded to its opening shows the pointer: a click opens it.
-/// The card picked holds the whole thread, whose text is there to read and
-/// select.
+/// Only collapsed cards use a pointer cursor, since clicking opens them.
+/// Selected cards expand the full thread so the reader can select text.
 fn frame(status: Status, picked: bool) -> String {
     let edge = edge(status);
     if picked {
@@ -124,11 +122,10 @@ fn verdict_mark(verdict: Verdict) -> &'static str {
 /// The card of `comment` among the comments listed beside the file, shown on
 /// the page `here`.
 ///
-/// The card is brought out while `picked` holds its comment's number.
-/// A click on it picks the comment: the page reads which card was clicked from
-/// its id ([`number_of`]).
-/// It offers what can be done with the comment to `act`, when the review takes
-/// changes.
+/// Highlighted while `picked` matches this comment's number.
+/// Clicks are handled at the page level using the card's element ID
+/// ([`number_of`]).
+/// When `act` is `Some`, renders action buttons for writable reviews.
 pub(crate) fn card<A>(
     nav: Nav,
     comment: Comment,
@@ -268,11 +265,12 @@ where
     (head, proposed, shown, buttons)
 }
 
-/// All of `comment`: whether its text changed, what it is on, its body, its
-/// replies and moves, and when it was resolved; `listed` when it is a card
-/// beside the file rather than a thread under its passage.
+/// Render the full body of `comment`, including outdated status, excerpt,
+/// replies, recorded moves, and resolution timestamp.
 ///
-/// `act`, while the review takes changes, does what the card offers.
+/// `listed` is `true` for cards in the comments panel and `false` for inline
+/// threads beneath a passage.
+/// `act` dispatches card actions on writable reviews.
 fn whole<A>(
     nav: Nav,
     comment: &Comment,
@@ -292,15 +290,15 @@ where
         p().class("mt-2 text-xs text-muted")
             .child(format!("Resolved {}.", text::time(at)))
     });
-    // Each move sits among the replies where the thread was when it moved.
+    // Interleave recorded moves at the reply count where each move occurred.
     let moved_after = |after: usize| {
         comment
             .moves
             .iter()
-            .filter(move |found| found.after == after)
-            .map(|found| {
+            .filter(move |entry| entry.after == after)
+            .map(|entry| {
                 p().class("mt-2 text-xs text-muted")
-                    .child(text::moved(found))
+                    .child(text::moved(entry))
                     .into_any()
             })
     };
@@ -346,10 +344,10 @@ fn folded(comment: &Comment) -> impl RenderHtml + use<> {
     )
 }
 
-/// A button for each thing that can be done with `comment`, which `actor` does.
+/// Render action buttons for `comment`, dispatched through `actor`.
 ///
-/// While the comment's move is under way, its Move button is pressed, and says
-/// that pressing it again cancels the move.
+/// While this comment is being moved, its Move button stays pressed and
+/// relabels to "Cancel move".
 fn buttons<A>(comment: &Comment, actor: Actor<A>) -> impl RenderHtml + use<A>
 where
     A: Fn(Action, &Comment) + Clone + Send + Sync + 'static,
@@ -397,8 +395,8 @@ where
 /// which its text resolved cleanly and showing the diff to the replacement text
 /// when available; returns `None` when the anchor is not outdated.
 ///
-/// A comment that moves, with lines in its text's place, is offered moving onto
-/// those lines, which `act` does.
+/// Movable comments with replacement lines also include a button to move the
+/// comment directly onto those lines via `act`.
 fn outdated<A>(nav: Nav, comment: &Comment, here: &ReviewView, act: Option<A>) -> Option<AnyView>
 where
     A: Fn(Action, &Comment) + Clone + Send + Sync + 'static,
@@ -457,9 +455,8 @@ where
     )
 }
 
-/// The button moving `comment` onto the lines that replaced its text, which
-/// `act` does; `None` when the comment doesn't move, or nothing replaced its
-/// text.
+/// Render the "Move onto the new text" button for an outdated movable comment
+/// that has replacement lines.
 fn onto_change<A>(comment: &Comment, act: A) -> Option<impl RenderHtml + use<A>>
 where
     A: Fn(Action, &Comment) + Clone + Send + Sync + 'static,

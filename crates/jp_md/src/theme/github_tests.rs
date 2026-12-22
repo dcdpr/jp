@@ -2,7 +2,6 @@ use syntect::{highlighting::Highlighter, parsing::Scope};
 
 use super::*;
 
-/// The color `theme` gives text in the scope `scope`, as `#rrggbb`.
 fn color_of(theme: &Theme, scope: &str) -> String {
     let style = Highlighter::new(theme).style_for_stack(&[Scope::from_str(scope).unwrap()]);
     let Color { r, g, b, .. } = style.foreground;
@@ -12,11 +11,11 @@ fn color_of(theme: &Theme, scope: &str) -> String {
 
 #[test]
 fn each_rule_parses() {
-    for found in RULES {
+    for rule in RULES {
         assert!(
-            ScopeSelectors::from_str(found.scopes).is_ok(),
+            ScopeSelectors::from_str(rule.scopes).is_ok(),
             "{}",
-            found.scopes
+            rule.scopes
         );
     }
 }

@@ -1,18 +1,16 @@
-//! Moving a comment to other text of the review's files.
+//! Re-anchoring comments to a different range in the review's tracked files.
 //!
-//! A draft of the reviewer's own moves without a trace: its anchor is
-//! rewritten, as an edit would.
-//! A sent comment, and a delegated review's proposal the reviewer endorsed,
-//! keep the record of each move in their thread ([`Move`]), where it sits among
-//! the replies, so the reviewer and the assistant both see that the comment is
-//! about other text than the one its author wrote it on.
-//! A move on its own sends nothing: the next pass that sends the comment for
-//! another reason says where the reviewer moved it.
-//! The assistant moves a sent comment too, when its edits carried the text
-//! elsewhere, and the thread records that as well.
+//! Moving a reviewer's draft updates its anchor in place with no history.
+//! Moving a sent comment or an endorsed proposal records a [`Move`] entry in
+//! the thread so both the reviewer and the assistant see the previous anchor.
 //!
-//! A suggestion doesn't move: its replacement text is for the text it was
-//! written on, and applying it elsewhere would replace other text with it.
+//! A move does not trigger a pass on its own; the next pass that includes the
+//! comment reports any unnotified reviewer moves to the assistant.
+//! The assistant can also move sent comments when its edits relocate the
+//! passage.
+//!
+//! Suggestions cannot be moved because their replacement text targets the
+//! original range.
 
 use std::mem;
 
@@ -24,48 +22,47 @@ use crate::{
     model::{Comment, Refusal, Review, Role, Status, Why},
 };
 
-/// A sent comment moved from one range to another.
+/// A recorded move of a sent comment from one range to another.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Move {
-    /// What the comment was on before the move.
+    /// Anchor before the move.
     pub from: Anchor,
 
-    /// Who moved it.
     pub role: Role,
     pub author: String,
     pub created_at: DateTime<Utc>,
 
-    /// How many replies the thread held when the comment moved, which places
-    /// the move among them.
+    /// Number of replies in the thread when the move occurred, used to
+    /// interleave moves chronologically among replies.
     pub after: usize,
 
-    /// The pass whose message first said where the reviewer moved the comment;
-    /// `None` until a pass sends the comment after the move, and for the
-    /// assistant's own moves.
+    /// Pass number that first reported this reviewer move to the assistant.
+    /// `None` until a pass includes the comment, and always `None` for
+    /// assistant-initiated moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub told: Option<u32>,
 }
 
-/// What a move did with the comment.
+/// Outcome of moving a comment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Moved {
-    /// A draft's anchor was rewritten.
+    /// Draft anchor updated in place.
     Draft,
 
-    /// A sent comment moved, and its thread records it.
+    /// Sent comment moved and recorded in its thread.
     Sent,
 
-    /// The comment is on that text already.
+    /// Comment is already anchored to the target range.
     Unchanged,
 }
 
 impl Review {
-    /// Move comment `number`, on a range of a file, to the range `to`, as
-    /// `author` in `role` does.
+    /// Move range-anchored comment `number` to `to` on behalf of `(role,
+    /// author)`.
     ///
-    /// A resolved comment has to be reopened first, and a proposal endorsed
-    /// first.
-    /// Only the reviewer moves a draft, which the assistant hasn't seen.
+    /// Resolved comments must be reopened first, and pending proposals must be
+    /// endorsed first.
+    /// Only the reviewer can move a draft.
     pub fn move_comment(
         &mut self,
         number: u32,
@@ -79,7 +76,7 @@ impl Review {
         }
 
         let comment = self.comment_mut(number)?;
-        comment.movable()?;
+        comment.check_movable()?;
         if role == Role::Assistant && comment.status() == Status::Draft {
             return Err(Refusal::Comment(number, Why::Draft));
         }
@@ -105,9 +102,9 @@ impl Review {
 }
 
 impl Comment {
-    /// Refuse to move a comment that isn't open or a draft, that suggests
-    /// replacement text, or that is on no range.
-    fn movable(&self) -> Result<(), Refusal> {
+    /// Validate that the comment is a draft or open, is not a suggestion, and
+    /// is anchored to a range.
+    fn check_movable(&self) -> Result<(), Refusal> {
         let why = match self.status() {
             Status::Proposed => Some(Why::Proposed),
             Status::Resolved | Status::Dismissed => Some(Why::Resolved),
@@ -126,24 +123,24 @@ impl Comment {
         Ok(())
     }
 
-    /// Record that pass `number` sends the comment, and so tells the assistant
-    /// of each move the reviewer made that no earlier pass told it of.
+    /// Mark all unnotified reviewer moves on this comment as reported in pass
+    /// `number`.
     ///
-    /// A move made while an earlier pass ran was in none of their messages,
-    /// whatever the assistant replied since.
-    pub(crate) fn tell_moves(&mut self, number: u32) {
-        for found in &mut self.moves {
-            if found.role == Role::Reviewer && found.told.is_none() {
-                found.told = Some(number);
+    /// Moves made while an earlier pass was running were not in that pass's
+    /// prompt, regardless of subsequent assistant replies.
+    pub(crate) fn mark_moves_told(&mut self, number: u32) {
+        for entry in &mut self.moves {
+            if entry.role == Role::Reviewer && entry.told.is_none() {
+                entry.told = Some(number);
             }
         }
     }
 
-    /// The moves pass `number` tells the assistant of.
+    /// Return the moves reported to the assistant in pass `number`.
     pub fn moves_told_in(&self, number: u32) -> impl Iterator<Item = &Move> {
         self.moves
             .iter()
-            .filter(move |found| found.told == Some(number))
+            .filter(move |entry| entry.told == Some(number))
     }
 }
 

@@ -25,14 +25,14 @@ pub(crate) fn mapped(out: &mut dyn Write, text: &str, range: Range<usize>) -> fm
     out.write_str("</span>")
 }
 
-/// Write `text[range]`, a line of code, as a mapped span per token of `tokens`,
-/// inside a span per scope the token is in, carrying the scope's classes.
+/// Write a syntax-highlighted code line `text[range]` as mapped token spans
+/// nested inside `TextMate` scope spans.
 ///
-/// Tokens that share their outer scopes share the spans of those scopes, and
-/// every span the line opens closes at its end, so each line of a block is
-/// whole on its own.
-/// `tokens` cover the line in order, by their bytes within it.
-pub(crate) fn colored(
+/// Adjacent tokens share outer scope spans.
+/// All scope spans opened on the line close at the end of the line so each line
+/// is self-contained.
+/// `tokens` must cover the line in order by byte offset within the line.
+pub(crate) fn highlighted(
     out: &mut dyn Write,
     text: &str,
     range: Range<usize>,

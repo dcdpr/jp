@@ -58,9 +58,9 @@ pub const MARGIN: f64 = 8.0;
 /// The room kept between the actions and the lines a mouse selected.
 pub const POINTER_GAP: f64 = 6.0;
 
-/// How far under the actions their shadow falls (`shadow-md`: `0 4px 6px
-/// -1px`), which the room kept over a selection clears as well: actions over a
-/// selection would otherwise look as if they sat on its first line.
+/// Vertical reach of the toolbar drop shadow (`shadow-md`: `0 4px 6px -1px`),
+/// added to the clearance above a selection so the shadow does not overlap the
+/// first selected line.
 pub const SHADOW: f64 = 9.0;
 
 /// The room kept under a selection, which clears the handle at its end and the

@@ -32,10 +32,10 @@ both as added.
 
 Compare matching ranges: diff the full lines from the original version against
 the lines that replaced them.
-`LineMap::predecessor` widens the comment's lines to each block of lines the
-diff rewrote or removed, the old side of what `LineMap::successor` names, and
-`wire::Replaced::was` carries their text.
-The card diffs `was` against `text`, whatever the reply points at.
+`LineMap::predecessor` widens the comment's lines to each modified or deleted
+hunk overlapping the anchor (the old-version counterpart of
+`LineMap::successor`), and `wire::Replaced::was` carries that text.
+The card diffs `was` against `text`, regardless of the reply's change range.
 
 - [x] Failing test with a comment on part of a hunk that also changed
       neighboring lines

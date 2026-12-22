@@ -187,7 +187,7 @@ pub(crate) fn edit(
     .into())
 }
 
-/// Move `comment` to the range `at` names.
+/// Move `comment` to the range specified by `at`.
 pub(crate) fn move_comment(
     ctx: &Context<'_>,
     comment: CommentRef,
@@ -210,7 +210,7 @@ pub(crate) fn move_comment(
     }
 
     Ok(match moved {
-        Moved::Unchanged => format!("{comment} is on {at} already.\n"),
+        Moved::Unchanged => format!("{comment} is already on {at}.\n"),
         Moved::Draft | Moved::Sent => format!("Moved {comment} to {at}.\n"),
     }
     .into())

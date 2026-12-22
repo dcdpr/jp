@@ -57,15 +57,13 @@ pub const REPAINT: &str = "jp-repaint";
 /// The selector of a block of the file.
 pub(crate) const BLOCK: &str = ".jp-text";
 
-/// What [`paint`] last drew: over the file text in a container, the highlights
-/// wanted, each a name and source byte range of the source.
+/// Cached arguments from the last [`paint`] call, used by [`repaint`].
 type Drawn = (Element, String, Vec<(&'static str, [usize; 2])>);
 
 thread_local! {
-    /// The blocks of the file the highlights last drawn cover.
+    /// File blocks covered by the last painted highlights.
     static PAINTED: RefCell<Vec<Element>> = const { RefCell::new(Vec::new()) };
 
-    /// What [`paint`] last drew, for [`repaint`].
     static LAST: RefCell<Option<Drawn>> = const { RefCell::new(None) };
 }
 
@@ -232,10 +230,10 @@ pub fn paint(container: &Element, source: &str, wanted: &[(&'static str, [usize;
     redraw(changed);
 }
 
-/// Draw again what [`paint`] last drew, over the text as the page holds it now.
+/// Re-apply the most recent [`paint`] call against the current DOM.
 ///
-/// A highlight's ranges follow no text that moved to another element: moving a
-/// node collapses the ranges in it.
+/// Moving DOM nodes (such as splitting or rejoining a code block) collapses any
+/// `Range` inside them, so highlights must be rebuilt after such mutations.
 pub fn repaint() {
     let Some((container, source, wanted)) = LAST.with(|last| last.borrow().clone()) else {
         return;

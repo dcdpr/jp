@@ -271,7 +271,7 @@ fn comments_shown(container: &Element) -> bool {
 /// The text of the sheet holding the comment picked; `None` while it doesn't
 /// show.
 fn picked_sheet(container: &Element) -> Option<String> {
-    let sheet = find(container, r#"[aria-label="Comment picked"]"#)?;
+    let sheet = find(container, r#"[aria-label="Selected comment"]"#)?;
 
     Some(sheet.unchecked_into::<HtmlElement>().inner_text())
 }

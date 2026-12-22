@@ -16,8 +16,8 @@
 //! `jp-workspace` meta tag, which the UI compares with the name each API answer
 //! carries.
 //!
-//! `/ui/theme.css` colors highlighted code as the configuration's
-//! `style.markdown` themes do ([`theme_css`]).
+//! `/ui/theme.css` serves syntax highlighting rules generated from the
+//! `style.markdown` theme configuration ([`theme_css`]).
 
 use jp_md::theme;
 use serde_json::Value;
@@ -83,26 +83,28 @@ fn shell(workspace: &str, head: &str) -> String {
         .replace("{workspace}", &escape(workspace))
 }
 
-/// The stylesheet `/ui/theme.css` answers with: highlighted code colored as the
-/// themes `config`, a whole configuration, names ([`theme_names`]).
+/// Generate the `/ui/theme.css` stylesheet from the workspace `config`
+/// ([`theme_names`]).
 ///
-/// When one theme colors both pages, code sits on that theme's background,
-/// which its colors are made for: a dark theme's text is unreadable on the
-/// light page's.
+/// When a single theme is configured for both light and dark modes, code blocks
+/// also use that theme's background color so its foreground remains legible.
 pub(crate) fn theme_css(config: &Value) -> String {
     let [light, dark] = theme_names(config);
-    let backed = light == dark;
+    let use_theme_background = light == dark;
 
     md_html::highlight_css(
         &theme::resolve(Some(&light)),
         &theme::resolve(Some(&dark)),
-        backed,
+        use_theme_background,
     )
 }
 
-/// The themes that color code on a light page and on a dark one, as
-/// `style.markdown` in `config` names them: `theme` for both when it names one,
-/// and otherwise `theme_light` and `theme_dark`, or JP's defaults for them.
+/// Resolve the `[light, dark]` syntax theme names from `style.markdown` in
+/// `config`.
+///
+/// Returns `[theme, theme]` when `style.markdown.theme` names an explicit theme
+/// (anything other than `"auto"`); otherwise returns `theme_light` and
+/// `theme_dark`, falling back to JP's defaults.
 pub(crate) fn theme_names(config: &Value) -> [String; 2] {
     let setting = |key: &str| {
         config

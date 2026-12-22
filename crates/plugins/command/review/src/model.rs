@@ -107,7 +107,8 @@ pub struct Comment {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replies: Vec<Reply>,
 
-    /// Each time the reviewer moved the sent comment to other text, in order.
+    /// Moves recorded for this comment after it was sent, in chronological
+    /// order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moves: Vec<Move>,
 
@@ -277,7 +278,7 @@ pub enum Refusal {
     /// No approval carries this number.
     Approval(u32),
 
-    /// A comment moves from a range of a file to a range of a file.
+    /// Only range-anchored comments can be moved, and only to another range.
     MoveWithoutRange,
 }
 
@@ -330,8 +331,8 @@ pub enum Why {
     /// thread of the comment with this number.
     SentInto(u32),
 
-    /// The comment suggests replacement text for the text it was written on, so
-    /// it stays on that text.
+    /// Suggestions cannot be moved because their replacement text applies to
+    /// the original range.
     Suggestion,
 }
 
@@ -383,9 +384,9 @@ impl Refusal {
                 "An approval is of a range of a file: lines, or a span within them.".to_owned()
             }
             Self::Approval(number) => format!("{id} has no approval {number}."),
-            Self::MoveWithoutRange => "Only a comment on a range of a file moves, and only to a \
-                                       range of a file."
-                .to_owned(),
+            Self::MoveWithoutRange => {
+                "Only range-anchored comments can be moved, and only to another range.".to_owned()
+            }
         }
     }
 }
@@ -451,8 +452,8 @@ impl Why {
                 number: thread,
             }),
             Self::Suggestion => format!(
-                "{comment} suggests replacing the text it was written on, so it stays there; \
-                 reply with a new suggestion, or resolve it and comment again."
+                "{comment} is a suggestion and cannot be moved; reply with a new suggestion, or \
+                 resolve it and open a new comment."
             ),
         }
     }

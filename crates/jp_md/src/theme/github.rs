@@ -23,13 +23,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-//! GitHub's light and dark themes, as VS Code and the documentation site
-//! (through Shiki) color code with them.
+//! Bundled `github-light` and `github-dark` syntax highlighting themes.
 //!
-//! The rules are those of `github-light` and `github-dark` in the `tm-themes`
-//! package, from `primer/github-vscode-theme`, under the MIT license at the top
-//! of this file.
-//! The two themes color the same scopes, so each rule holds both colors.
+//! Rules are taken from `tm-themes` (`primer/github-vscode-theme`) under the
+//! MIT license above.
+//! Both themes target the same `TextMate` scopes, so each rule stores the light
+//! and dark colors together.
 
 use std::str::FromStr as _;
 
@@ -37,25 +36,25 @@ use syntect::highlighting::{
     Color, FontStyle, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
 };
 
-/// The name of the light theme.
+/// Light GitHub theme name.
 pub const LIGHT: &str = "github-light";
 
-/// The name of the dark theme.
+/// Dark GitHub theme name.
 pub const DARK: &str = "github-dark";
 
-/// The light theme's text.
+/// Default foreground color for `github-light`.
 const LIGHT_TEXT: Color = color(0x0024_292e);
 
-/// The light theme's page.
+/// Default background color for `github-light`.
 const LIGHT_PAGE: Color = color(0x00ff_ffff);
 
-/// The dark theme's text.
+/// Default foreground color for `github-dark`.
 const DARK_TEXT: Color = color(0x00e1_e4e8);
 
-/// The dark theme's page.
+/// Default background color for `github-dark`.
 const DARK_PAGE: Color = color(0x0024_292e);
 
-/// The light theme's selection: `#0366d6` at 15% opacity.
+/// Light theme selection color (`#0366d6` at 15% opacity).
 const LIGHT_SELECTION: Color = Color {
     r: 0x03,
     g: 0x66,
@@ -63,7 +62,7 @@ const LIGHT_SELECTION: Color = Color {
     a: 0x25,
 };
 
-/// The dark theme's selection: `#3392ff` at 27% opacity.
+/// Dark theme selection color (`#3392ff` at 27% opacity).
 const DARK_SELECTION: Color = Color {
     r: 0x33,
     g: 0x92,
@@ -71,25 +70,25 @@ const DARK_SELECTION: Color = Color {
     a: 0x44,
 };
 
-/// One rule of both themes.
+/// Shared scope rule for both GitHub themes.
 struct Rule {
-    /// The scopes it colors, as a theme's scope selectors.
+    /// Comma-separated `TextMate` scope selectors.
     scopes: &'static str,
 
-    /// Their color in the light theme, as `0xrrggbb`.
+    /// Light theme foreground (`0x00rrggbb`).
     light: Option<u32>,
 
-    /// Their color in the dark theme.
+    /// Dark theme foreground (`0x00rrggbb`).
     dark: Option<u32>,
 
-    /// Their background in the light theme and in the dark one.
+    /// Optional `(light, dark)` background colors (`0x00rrggbb`).
     background: Option<(u32, u32)>,
 
-    /// Their font style, such as `bold` or `italic underline`.
+    /// Space-separated font styles (`bold`, `italic`, `underline`).
     style: &'static str,
 }
 
-/// A rule coloring `scopes` in each theme.
+/// Construct a foreground-only scope rule.
 const fn rule(scopes: &'static str, light: u32, dark: u32) -> Rule {
     Rule {
         scopes,
@@ -100,7 +99,7 @@ const fn rule(scopes: &'static str, light: u32, dark: u32) -> Rule {
     }
 }
 
-/// A rule coloring `scopes` in each theme, and setting them in `style`.
+/// Construct a scope rule with foreground colors and a font style.
 const fn styled(scopes: &'static str, light: u32, dark: u32, style: &'static str) -> Rule {
     Rule {
         style,
@@ -108,8 +107,7 @@ const fn styled(scopes: &'static str, light: u32, dark: u32, style: &'static str
     }
 }
 
-/// The rules, in the themes' order: a later rule wins over an earlier one of
-/// the same specificity.
+/// Theme rules in precedence order (later rules win on equal specificity).
 const RULES: &[Rule] = &[
     rule(
         "comment, punctuation.definition.comment, string.comment",
@@ -234,8 +232,8 @@ const RULES: &[Rule] = &[
     ),
 ];
 
-/// The theme `name` names, when it is one of these: `github-light` or
-/// `github-dark`, in any case.
+/// Return the `github-light` or `github-dark` theme if `name` matches
+/// (case-insensitively).
 pub fn theme(name: &str) -> Option<Theme> {
     if name.eq_ignore_ascii_case(LIGHT) {
         return Some(build(LIGHT, true));
@@ -247,7 +245,7 @@ pub fn theme(name: &str) -> Option<Theme> {
     None
 }
 
-/// The light theme, or the dark one.
+/// Build the light or dark GitHub [`Theme`] from [`RULES`].
 fn build(name: &str, light: bool) -> Theme {
     let (foreground, background, selection) = if light {
         (LIGHT_TEXT, LIGHT_PAGE, LIGHT_SELECTION)
@@ -282,7 +280,7 @@ fn build(name: &str, light: bool) -> Theme {
     }
 }
 
-/// `value`, `0xrrggbb`, as an opaque color.
+/// Convert a `0x00rrggbb` RGB value into an opaque [`Color`].
 const fn color(value: u32) -> Color {
     let [_, r, g, b] = value.to_be_bytes();
 
@@ -294,7 +292,7 @@ const fn color(value: u32) -> Color {
     }
 }
 
-/// The font style `words` names, such as `italic` or `bold`; `None` for none.
+/// Parse space-separated font style names (`bold`, `italic`, `underline`).
 fn font_style(words: &str) -> Option<FontStyle> {
     if words.is_empty() {
         return None;

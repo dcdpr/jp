@@ -26,11 +26,11 @@ pub struct NewReview {
 /// A range is given as `range` or as `bytes`, never both, and needs `path` and
 /// `version`: the file it is in, and the version the caller read it in.
 ///
-/// It is also the body of `POST /api/reviews/{id}/approvals`, which approves
-/// the range, of `PUT /api/reviews/{id}/read`, which says the file was read
-/// through the last line of the range, and of `POST
-/// /api/reviews/{id}/comments/{n}/move`, which moves the comment to the range;
-/// all three need a range.
+/// Also used as the request body for `POST /api/reviews/{id}/approvals`
+/// (approve a range), `PUT /api/reviews/{id}/read` (record read progress
+/// through the last line of the range), and `POST
+/// /api/reviews/{id}/comments/{n}/move` (move a comment to the range).
+/// All three endpoints require a range.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnchorRequest {

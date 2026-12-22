@@ -341,12 +341,13 @@ struct DiffArguments {
     path: Option<String>,
 }
 
-/// What `review_move` takes.
+/// Arguments for the `review_move` tool.
 #[derive(Debug, Deserialize)]
 struct MoveArguments {
     comment: String,
 
-    /// Tracked file the comment moves to; defaults to the comment's file.
+    /// Tracked file to move the comment to; defaults to the comment's current
+    /// file.
     #[serde(default)]
     path: Option<String>,
 
@@ -482,11 +483,11 @@ impl Writer<'_> {
         })
     }
 
-    /// Move a sent comment to the text its passage became, as the assistant;
-    /// its thread records where it was.
+    /// Move a sent comment to updated text on behalf of the assistant,
+    /// recording the previous anchor in its thread.
     ///
-    /// The lines count in the working tree, which is recorded as a new version
-    /// first when it changed since the latest.
+    /// Line numbers refer to the current working tree, which is snapshotted as
+    /// a new version first if it differs from the latest version.
     fn move_comment(&self, args: MoveArguments) -> Result<String, String> {
         let comment: CommentRef = args.comment.parse()?;
         let place = Place {
@@ -514,7 +515,7 @@ impl Writer<'_> {
 
         let on = render::written(&anchor);
         Ok(match moved {
-            Moved::Unchanged => format!("{comment} is on {on} already."),
+            Moved::Unchanged => format!("{comment} is already on {on}."),
             Moved::Draft | Moved::Sent => format!("Moved {comment} to {on}."),
         })
     }

@@ -554,12 +554,12 @@ impl<'a> LineMap<'a> {
         }
     }
 
-    /// The lines of the old version that the lines [`successor`] names
-    /// replaced: the lines `range` covers, widened to the whole of each block
-    /// of changed or removed lines it overlaps.
+    /// Return the lines in the old version corresponding to [`successor`]: the
+    /// lines covered by `range`, widened to include every overlapping modified
+    /// or deleted hunk.
     ///
-    /// The two are the two sides of one change, which a diff compares line for
-    /// line.
+    /// Together, `predecessor` and `successor` represent matching old/new sides
+    /// of the same change for line-by-line diffing.
     ///
     /// [`successor`]: Self::successor
     pub fn predecessor(&self, range: Range) -> Range {

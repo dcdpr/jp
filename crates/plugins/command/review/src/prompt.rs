@@ -23,9 +23,9 @@
 //! comment body or replies added by the reviewer since the assistant last
 //! replied.
 //!
-//! A comment the reviewer moved to other text since a pass last sent it says
-//! where it was (`Moved here from docs/a.md:12 in version 4 by …`), a move
-//! made while a pass ran included.
+//! Comments moved by the reviewer since the previous pass include a move note
+//! (`Moved here from docs/a.md:12 in version 4 by ...`), including moves made
+//! while an earlier pass was running.
 //!
 //! A comment a delegated review proposed says so in its heading, in a pass's
 //! message and a delegated review's alike, with the reviewer's answer: `, by

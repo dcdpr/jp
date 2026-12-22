@@ -12,11 +12,10 @@ pub enum Action {
     /// Delete a draft comment.
     Withdraw,
 
-    /// Put a comment on a range of a file on other text, chosen next.
+    /// Move a range-anchored comment to a newly selected range.
     Move,
 
-    /// Put a comment whose text changed on the lines that replaced it, which
-    /// its card shows the diff to.
+    /// Move an outdated comment onto the replacement lines shown in its diff.
     MoveOntoChange,
 
     /// Write a reply to a sent comment, which the next pass sends.
@@ -66,12 +65,11 @@ impl Action {
 /// or withdraw a draft of the reviewer's own; reply, or edit or withdraw the
 /// draft reply, on a sent one, and resolve it; and open a resolved or dismissed
 /// one again.
-/// A draft or a sent comment on a range of a file can also move to other text,
-/// a delegated review's included once the reviewer endorsed it, unless it
-/// suggests replacement text, which is for the text it was written on.
+/// Draft and open range-anchored comments can also be moved (including endorsed
+/// proposals), unless they are suggestions.
 ///
-/// A delegated review's comment the reviewer answered waits for the next pass
-/// as written: its text isn't the reviewer's to change, though its place is.
+/// An answered proposal from a delegated review waits for the next pass as
+/// written: its body cannot be edited, though its anchor can still be moved.
 #[must_use]
 pub fn actions(comment: &Comment) -> Vec<Action> {
     let mut actions = match (comment.status, comment.draft_reply.is_some()) {

@@ -77,11 +77,10 @@ pub(super) fn panel(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
         ))
 }
 
-/// Shut the comments' sheet.
+/// Close the comments sheet.
 ///
-/// On a narrow screen that ends looking through the comments, and puts away the
-/// comment picked among them too, whose thread would otherwise take the sheet's
-/// place.
+/// On narrow screens this also clears the selected comment so its thread sheet
+/// does not immediately replace the comments sheet.
 pub(super) fn shut(page: Page) {
     page.panel.set(false);
     if !dom::wide() {

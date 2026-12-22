@@ -1,5 +1,5 @@
-//! The endpoints that record how far the reviewer got: approving a passage, and
-//! how far a file was read.
+//! Endpoints for recording review progress: passage approvals and read
+//! positions.
 
 use axum::http::StatusCode;
 use doc::author;
@@ -15,7 +15,7 @@ use crate::{
     store::{Store, now},
 };
 
-/// `POST /api/reviews/{id}/approvals`: approve the range `request` names.
+/// `POST /api/reviews/{id}/approvals`: approve the range in `request`.
 pub(crate) fn approve(
     ctx: &Context<'_>,
     id: ReviewId,
@@ -40,7 +40,7 @@ pub(crate) fn approve(
     Reply::new(StatusCode::CREATED, &approval)
 }
 
-/// `DELETE /api/reviews/{id}/approvals/{n}`: take back an approval.
+/// `DELETE /api/reviews/{id}/approvals/{n}`: remove an approval.
 pub(crate) fn unapprove(store: &Store, id: ReviewId, number: u32) -> Result<Reply, ApiError> {
     exists(store, id)?;
     store.update(id, |review, _| {
@@ -56,7 +56,7 @@ pub(crate) fn unapprove(store: &Store, id: ReviewId, number: u32) -> Result<Repl
     })
 }
 
-/// `PUT /api/reviews/{id}/read`: record that the file `request` names was read
+/// `PUT /api/reviews/{id}/read`: record that the file in `request` was read
 /// through the last line of its range.
 pub(crate) fn read_until(
     ctx: &Context<'_>,
@@ -91,8 +91,7 @@ pub(crate) fn read_until(
     Reply::new(StatusCode::OK, &read)
 }
 
-/// `DELETE /api/reviews/{id}/read`: forget how far the file `query.path` was
-/// read.
+/// `DELETE /api/reviews/{id}/read`: clear the read position for `query.path`.
 pub(crate) fn unread(store: &Store, id: ReviewId, query: &ReadQuery) -> Result<Reply, ApiError> {
     exists(store, id)?;
     let (path, cleared) = store.update(id, |review, _| {

@@ -58,11 +58,11 @@ The primary target is Safari on iOS.
 Desktop browsers run the same application in a wider layout.
 
 - **Layout.** The base layout is a single column containing the rendered file.
-  Comments live in a bottom sheet opened from the header's button, where tapping
-  a card picks it and expands its thread in place; shutting the sheet puts the
-  comment picked away.
-  Tapping a comment's highlighted passage in the file shows that comment's
-  thread in a bottom sheet of its own.
+  Comments live in a bottom sheet opened from the header button, where tapping a
+  card selects it and expands its thread in place; closing the sheet deselects
+  the comment.
+  Tapping a highlighted passage in the file opens that comment's thread in its
+  own bottom sheet.
   At `>= 1024px`, the comments panel docks as a sticky column beside the file;
   at `>= 1152px`, a section outline column appears before the file.
   The file column matches the documentation site's width, typography, spacing,
@@ -211,14 +211,14 @@ On a wide screen, the comments sit beside the file:
   in the file focuses its card and scrolls the comments panel to it.
   On wide screens, selecting a range-anchored comment also expands its thread
   inline in the document directly beneath the passage.
-  On narrow screens a tapped passage's thread opens in a bottom sheet instead,
-  and the file scrolls the passage clear of it; while the comments sheet is
-  open, the comment is picked among the cards there.
+  On narrow screens, tapping a passage opens its thread in a bottom sheet and
+  scrolls the passage clear of the sheet.
+  While the comments sheet is open, tapping a card selects the comment in place.
   Because CSS Custom Highlights are not DOM elements, clicks on the document are
   hit-tested against the client rectangles of highlighted text ranges: the
-  shortest matching range is selected first, subsequent clicks at the same
-  point step through overlapping comments, and the click after the last one
-  deselects it, closing its thread.
+  shortest matching range is selected first, subsequent clicks at the same point
+  step through overlapping comments, and a click after the last comment
+  deselects it and closes its thread.
 - **Links.** Links inside a rendered file are intercepted rather than resolved
   by the browser against the `/reviews/{id}` URL:
   - A `#fragment` link scrolls to the matching heading anchor.
@@ -235,16 +235,17 @@ On a wide screen, the comments sit beside the file:
   `resolved` anchor projection from the API) with the original range
   highlighted.
   In the displayed version, the comment is anchored to the change range from the
-  latest reply (`change`) when the page draws text of it, or else to the
-  replacement lines from the diff (`replaced`): that range is highlighted with a
-  distinct style, the card is ordered and scrolled to at that position, and
-  clicking either highlights the other, just like an active comment.
+  latest reply (`change`) if it overlaps rendered text, or else to the
+  replacement lines from the diff (`replaced`).
+  That range is highlighted with a distinct style, the card is ordered and
+  scrolled to at that position, and clicking either highlights the other, just
+  like an active comment.
   The card states when the text changed (`Changed in pass 2` or `Removed in pass
-  2`) and renders a diff from the lines the change replaced (`was`) to the
+  2`) and renders a diff from the replaced original lines (`was`) to the
   replacement lines.
   A comment whose text was deleted with no replacement, or whose range covers
-  only source that renders no text, such as a fence line, is listed alongside
-  review-level and file-level comments, and its thread opens in its card.
+  only non-rendering syntax (such as a fence line), is listed alongside
+  review-level and file-level comments, and its thread opens inside its card.
   When a reply's change targets a different file than the comment, the reply
   renders a link below its body (`Changed in docs/b.md, line 3`) pointing to
   that file in the version where the change resolves.
@@ -269,9 +270,9 @@ selection with **Comment** and **Suggest**:
 - While the popover is visible, the browser's native selection marks the range.
   Once the composer opens, the native selection is cleared and replaced with a
   custom highlight so the range is not marked twice.
-- On narrow screens the actions are docked at the bottom of the screen, above
-  the on-screen keyboard and the home indicator, where the iOS callout over or
-  under the selection doesn't reach them.
+- On narrow screens, the selection toolbar docks at the bottom of the viewport,
+  above the on-screen keyboard and home indicator, clear of the iOS selection
+  callout.
 - On wider screens, for touch-handle or keyboard selections, the popover is
   placed 30 CSS pixels below the selection to clear the end selection handle.
   It also leaves room for the iOS callout when the callout appears below the
@@ -447,9 +448,9 @@ Static UI routes served alongside `/api/...`:
   client-side routing switches between the review list and review detail views.
 - `/ui/...` serves the embedded WebAssembly binary, the `wasm-bindgen` JS loader
   module, the stylesheet, and the web app manifest with its icon.
-- `/ui/theme.css` colors highlighted code with the themes
-  `style.markdown.theme_light` and `theme_dark` name, or `theme` when it names
-  one, read from the configuration as the server last loaded it.
+- `/ui/theme.css` serves syntax highlighting rules generated from the
+  `style.markdown` configuration (`theme_light` and `theme_dark`, or `theme`
+  when set to an explicit theme name).
 - When `jp-review` is compiled without `JP_REVIEW_UI`, `/` and `/reviews/{id}`
   serve the placeholder page described in [RFD 139].
 

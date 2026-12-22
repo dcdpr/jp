@@ -509,8 +509,8 @@ async fn with_comment(
     server.respond(answer.await)
 }
 
-/// Answer a request on the comment `id` and `number` name that carries `body`,
-/// with what `operation` makes of the two.
+/// Parse a comment reference and JSON request body, run `operation`, and format
+/// the response.
 async fn with_comment_body<T: DeserializeOwned + Send + 'static>(
     server: &Server,
     id: &str,
@@ -666,8 +666,8 @@ async fn asset(State(server): State<Arc<Server>>, Path(name): Path<String>) -> R
     fresh(asset.content_type, asset.body)
 }
 
-/// The stylesheet that colors highlighted code as the configuration's themes
-/// do.
+/// Serve `/ui/theme.css` generated from the workspace's markdown syntax theme
+/// settings.
 async fn theme(State(server): State<Arc<Server>>) -> Response {
     fresh(
         "text/css; charset=utf-8",

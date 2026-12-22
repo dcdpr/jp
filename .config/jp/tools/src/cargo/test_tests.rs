@@ -9,7 +9,8 @@ use super::*;
 const BROWSER_METADATA: &str =
     r#"{ "packages": [{ "name": "a-ui", "metadata": { "jp": { "wasm": true } } }] }"#;
 
-/// The `--config` naming the browser tests' runner, in a workspace at `/work`.
+/// Cargo `--config` override for the browser test runner in a `/work`
+/// workspace.
 const RUNNER: &str = r#"target.wasm32-unknown-unknown.runner=["sh","/work/.config/webdriver/run"]"#;
 
 const BROWSER_TEST: &[&str] = &[
@@ -59,8 +60,8 @@ fn passing_browser_tests_are_counted() {
     );
 }
 
-/// Cargo splits a runner given as one string on its spaces: given as an array,
-/// a checkout path with spaces stays one argument.
+/// Cargo splits string runners on whitespace; passing an array keeps spaces in
+/// the checkout path intact.
 #[test]
 fn the_runner_keeps_a_path_with_spaces_whole() {
     assert_eq!(

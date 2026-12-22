@@ -157,9 +157,9 @@ const LAYOUT: &str = "lg:grid lg:grid-cols-[minmax(0,43rem)_20rem] lg:justify-ce
 const STAGE: &str =
     "relative min-w-0 px-4 py-6 lg:col-start-1 lg:row-start-1 lg:px-0 toc:col-start-2";
 
-/// The classes of the file's column while the comments, or the thread of the
-/// comment picked, are a sheet over the bottom of a narrow screen: room under
-/// the file to scroll its end out from under the sheet.
+/// File column classes when a bottom sheet (comments panel or selected thread)
+/// is open on a narrow screen, adding bottom padding so the end of the file can
+/// scroll clear of the sheet.
 const STAGE_UNDER_SHEET: &str = "relative min-w-0 px-4 py-6 max-lg:pb-[60dvh] lg:col-start-1 \
                                  lg:row-start-1 lg:px-0 toc:col-start-2";
 
@@ -215,7 +215,8 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
         .child((header::top(page, site), columns(page, inline, site)))
 }
 
-/// Call `with` on the file `path` as the page draws it, tracking the file read.
+/// Invoke `with` with the rendered [`Shown`] state for `path`, tracking reads
+/// of `page.file`.
 fn with_shown<T>(page: Page, path: &str, with: impl FnOnce(Shown<'_>) -> T) -> T {
     let drawn = page.file.with(|file| drawn(file.as_ref()));
     with(Shown {
@@ -224,7 +225,7 @@ fn with_shown<T>(page: Page, path: &str, with: impl FnOnce(Shown<'_>) -> T) -> T
     })
 }
 
-/// [`with_shown`], without tracking the file read.
+/// Untracked variant of [`with_shown`].
 fn with_shown_untracked<T>(page: Page, path: &str, with: impl FnOnce(Shown<'_>) -> T) -> T {
     let drawn = page.file.with_untracked(|file| drawn(file.as_ref()));
     with(Shown {
@@ -233,8 +234,8 @@ fn with_shown_untracked<T>(page: Page, path: &str, with: impl FnOnce(Shown<'_>) 
     })
 }
 
-/// The ranges of the source of `file` its rendering draws text for; `None`
-/// until the file is read.
+/// Extract rendered source byte ranges from a loaded file reply, or `None` if
+/// not yet loaded.
 fn drawn(file: Option<&Result<FileReply, String>>) -> Option<Vec<[usize; 2]>> {
     let reply = file?.as_ref().ok()?;
 
@@ -312,9 +313,9 @@ fn seat_under(
         seat::park(host, stage);
         (None, false)
     };
-    // A code block `host` split before is whole again once it left.
+    // Rejoin any code block previously split by `host` now that it moved.
     let mended = pane.is_some_and(|pane| seat::mend(pane));
-    // Lines a split or a join moved lost the highlights drawn over them.
+    // Splitting or rejoining moves DOM nodes, collapsing highlight ranges.
     if split || mended {
         highlight::repaint();
     }

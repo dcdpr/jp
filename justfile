@@ -2928,8 +2928,8 @@ lint-web-ci: (_rustup_target "wasm32-unknown-unknown") _install_ci_matchers
 # (or its `_REMOTE` form). Without one, this uses Chrome, which CI runs, when
 # `chromedriver` is on the `PATH`; otherwise the runner takes the first of
 # `geckodriver`, `safaridriver`, and `chromedriver` it finds on the `PATH`.
-# `.config/webdriver/run` runs a test file named `phone*.rs` in Chrome
-# emulating a phone, and skips it, saying so, without Chrome.
+# `.config/webdriver/run` runs `phone*.rs` tests in Chrome mobile emulation
+# and skips them when Chrome is unavailable.
 [group('ci')]
 test-web-ci: (_rustup_target "wasm32-unknown-unknown") _install-wasm-bindgen
     #!/usr/bin/env sh
@@ -2944,8 +2944,8 @@ test-web-ci: (_rustup_target "wasm32-unknown-unknown") _install-wasm-bindgen
         CHROMEDRIVER=$(command -v chromedriver)
         export CHROMEDRIVER
     fi
-    # The runner is an array, which keeps a checkout path with spaces one
-    # argument: cargo splits a runner given as a string on whitespace.
+    # Pass the runner as an array so spaces in the checkout path are preserved;
+    # Cargo splits string runners on whitespace.
     cargo --config "target.wasm32-unknown-unknown.runner=['sh', '{{justfile_directory()}}/.config/webdriver/run']" \
         test --locked --target wasm32-unknown-unknown --test '*' $packages
 

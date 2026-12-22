@@ -27,18 +27,16 @@ The comment is outdated, so its passage is the reply's change anchor
 
 ## Fix
 
-A passage is text the page draws.
-The UI reads the source ranges the rendered file draws text for from its
-`data-s`/`data-e` spans (`mapping::drawn`), and `layout::passage` takes them
-(`layout::Shown`):
+A passage must overlap rendered text.
+The UI extracts rendered source ranges from the HTML `data-s`/`data-e` spans
+(`mapping::drawn`) and passes them to `layout::passage` via `layout::Shown`:
 
-- An outdated comment whose reply points at text that draws nothing falls back
-  to the diff's successor lines, here the whole code block.
+- An outdated comment whose reply points at non-rendering syntax falls back to
+  the diff successor lines (here, the whole code block).
 
-- A comment whose range still draws nothing has no passage: it is listed with
-  the comments on the whole file, no inline thread opens for it, and a reply to
-  it is written in the comments panel, where its picked card shows the whole
-  thread.
+- A comment whose range still overlaps no rendered text has no passage: it is
+  listed with file-level comments, opens no inline thread, and opens its reply
+  composer in the comments panel where the selected card shows the full thread.
 
 - [x] Failing test: a passage over a fence line only (host tests in
       `layout_tests.rs`, over the drawn ranges of a code block)

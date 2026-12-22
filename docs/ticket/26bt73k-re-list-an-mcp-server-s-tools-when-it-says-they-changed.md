@@ -26,8 +26,8 @@ What is open:
 - Whether a re-listed tool reaches a turn already in progress, or only the next
   one: the tool definitions sent to the model are fixed per request.
 
-- How a tool the configuration enables but the server doesn't list yet is
-  treated: today it is a tool the server never offered.
+- How a tool enabled in configuration but not yet listed by the server should be
+  handled, since previously unlisted tools are treated as unknown.
 
 - [ ] A client handler that receives `notifications/tools/list_changed` and
       re-lists the server's tools

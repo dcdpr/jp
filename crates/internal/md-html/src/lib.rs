@@ -14,11 +14,13 @@
 //! - `<span class="unmapped">`: the source range reported by comrak does not
 //!   match the rendered text, so no byte range is attached.
 //!
-//! A code block whose fence names a language with a grammar carries the class
-//! `hl` beside `language-…`, and each line of it is split into a mapped span
-//! per token, inside a span per scope of the grammar the token is in, whose
-//! classes name the scope's atoms (`hl-keyword hl-control hl-rust`).
-//! [`highlight_css`] colors them as a pair of themes does.
+//! A fenced code block with a recognized language carries the `hl` class
+//! alongside `language-...`.
+//! Each line is split into mapped spans per token, nested in spans whose
+//! classes name the `TextMate` scope atoms (for example, `hl-keyword hl-control
+//! hl-rust`).
+//! [`highlight_css`] generates the stylesheet that styles these classes for a
+//! light/dark theme pair.
 //!
 //! `S` and `E` are UTF-8 byte offsets into the string passed to [`render`], and
 //! `E` is exclusive.

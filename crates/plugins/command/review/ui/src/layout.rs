@@ -9,12 +9,13 @@
 //! When the range's text changed since, its passage is where the assistant's
 //! latest reply says it made the change, or else the lines the diff puts in the
 //! text's place, highlighted apart ([`REPLACED`]).
-//! A passage is text the page draws ([`Shown`]): a comment whose range covers
-//! only source that renders to nothing, such as a code block's fence line, has
-//! none, and is listed with the comments on the whole file.
-//! Picking a card brings out its passage, and picking a passage its card; where
-//! several comments are on the same text, picking it again brings out the next,
-//! and picking it after the last puts the comment away ([`next`]).
+//! A passage must overlap rendered text ([`Shown`]): a comment whose range
+//! covers only non-rendering syntax (such as a code block's fence line) has no
+//! passage and is listed with file-level comments.
+//! Selecting a card highlights its passage, and clicking a passage selects its
+//! card.
+//! When multiple comments overlap the same text, repeated clicks step through
+//! them and deselect after the last one ([`next`]).
 //! Resolved comments are listed and highlighted only when asked for, and
 //! comments on the review's other files show on their own pages.
 //!
@@ -43,9 +44,8 @@ use crate::{
 /// Highlight drawn over the text of pending proposals.
 pub const PROPOSED: &str = "jp-proposed";
 
-/// The underline drawn under the text of a proposal waiting for the reviewer's
-/// answer, over whichever tint its text has: [`PROPOSED`]'s, or [`REPLACED`]'s
-/// when the text changed since.
+/// Dashed underline drawn beneath pending proposals regardless of background
+/// tint ([`PROPOSED`] or [`REPLACED`]).
 pub const UNANSWERED: &str = "jp-unanswered";
 
 /// The highlight drawn over the text of draft comments.
@@ -80,19 +80,20 @@ pub const HIGHLIGHTS: [&str; 10] = [
     RESOLVED, APPROVED, REPLACED, OPEN, PROPOSED, DRAFT, UNANSWERED, CHANGED, PENDING, FOCUS,
 ];
 
-/// The file a page shows: its path, and the ranges of its source the page draws
-/// text for, once the file is drawn.
+/// Currently displayed file path and the source byte ranges that rendered text
+/// in the DOM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shown<'a> {
     pub path: &'a str,
 
-    /// The source ranges with text drawn ([`crate::mapping::drawn`]); `None`
-    /// while the file isn't drawn, when any range counts as drawn.
+    /// Source byte ranges that produced rendered text
+    /// ([`crate::mapping::drawn`]).
+    /// `None` before the file renders, treating all ranges as rendered.
     pub drawn: Option<&'a [[usize; 2]]>,
 }
 
 impl Shown<'_> {
-    /// Whether the page draws any text of the source `bytes`.
+    /// Return whether the rendered file contains any text overlapping `bytes`.
     #[must_use]
     pub fn draws(self, [start, end]: [usize; 2]) -> bool {
         self.drawn.is_none_or(|drawn| {
@@ -103,7 +104,6 @@ impl Shown<'_> {
     }
 }
 
-/// A file whose text drawn isn't known.
 impl<'a> From<&'a str> for Shown<'a> {
     fn from(path: &'a str) -> Self {
         Self { path, drawn: None }
@@ -162,13 +162,12 @@ pub fn replacement<'a>(comment: &Comment, file: impl Into<Shown<'a>>) -> Option<
         })
 }
 
-/// The two sides of the change to an outdated `comment`'s text, for a diff: the
-/// whole lines its version held, and the lines that replaced them in the
-/// version shown, nothing for text removed; `None` when the comment isn't
-/// outdated, or the server named no lines.
+/// Return `(old_lines, new_lines)` for diffing an outdated `comment`.
 ///
-/// Both sides cover the same change, so lines the change rewrote next to the
-/// comment's text show on both.
+/// Both sides cover the same diff hunk, with an empty `new_lines` string when
+/// the text was deleted.
+/// Returns `None` if the comment is not outdated or has no replacement
+/// metadata.
 #[must_use]
 pub fn change(comment: &Comment) -> Option<(&str, &str)> {
     let replaced = comment.anchor.replaced.as_ref()?;
@@ -179,12 +178,11 @@ pub fn change(comment: &Comment) -> Option<(&str, &str)> {
     ))
 }
 
-/// Where moving an outdated `comment` onto the lines that replaced its text
-/// puts it: those lines, in `version`, the version the comment is placed in;
-/// `None` when the comment isn't outdated, or its text was removed with nothing
-/// in its place.
+/// Build an [`AnchorRequest`] that moves an outdated `comment` onto its
+/// replacement lines in `version`.
 ///
-/// The lines are the new side of the diff the comment's card shows.
+/// Returns `None` if the comment is not outdated or its text was deleted with
+/// no replacement lines.
 #[must_use]
 pub fn onto_change(comment: &Comment, version: u32) -> Option<AnchorRequest> {
     let anchor = &comment.anchor;
@@ -202,11 +200,11 @@ pub fn onto_change(comment: &Comment, version: u32) -> Option<AnchorRequest> {
 /// to `comment` that specifies a change anchor; returns `None` if no reply
 /// specifies a change in `file` or that change anchor is itself outdated.
 ///
-/// Only replies after the comment last moved count: a move puts the comment on
-/// other text, and a change made before it is about text the comment has left.
+/// Only replies after the comment's most recent move are considered, since
+/// earlier changes apply to the previous anchor.
 #[must_use]
 pub fn reply_change<'a>(comment: &'a Comment, file: &str) -> Option<([usize; 2], &'a str)> {
-    let since = comment.moves.last().map_or(0, |found| found.after);
+    let since = comment.moves.last().map_or(0, |entry| entry.after);
 
     comment
         .replies
@@ -323,26 +321,25 @@ pub fn approved(approvals: &[Approval], file: &str) -> Vec<(u32, [usize; 2])> {
         .collect()
 }
 
-/// What a click outside the file's text does with the comment picked.
+/// How a click outside the file pane affects the selected comment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outside {
-    /// Pick the comment with this number: the click was on its card.
+    /// Select this comment because the click landed inside its card.
     Pick(u32),
 
-    /// Leave the comment picked: the click was on something that does what it
-    /// does with a click, such as a field or a link.
+    /// Preserve the current selection because the click hit an interactive
+    /// control (such as an input or link).
     Keep,
 
-    /// Put the comment picked away: the click was on nothing of the sort, such
-    /// as the margin beside the file.
+    /// Deselect the current comment because the click landed on neutral space.
     Drop,
 }
 
-/// What a click outside the file's text does, `path` naming each element it
-/// went through, from the one clicked out to the page: the number of the
-/// comment whose card it is, and whether it does something with a click itself.
+/// Classify a click outside the file pane from its DOM event path (target to
+/// root), where each entry is `(card_comment_number, is_interactive_control)`.
 ///
-/// A click anywhere in a card picks its comment, the card's links included.
+/// Any click inside a comment card selects that comment, including clicks on
+/// links inside the card.
 #[must_use]
 pub fn outside(path: impl IntoIterator<Item = (Option<u32>, bool)>) -> Outside {
     let mut kept = false;

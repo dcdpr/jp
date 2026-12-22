@@ -45,9 +45,8 @@ pub(super) fn top(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
         move || showing(page),
         move || running(page),
         move || comments(page),
-        // What the composer under the buttons is placed in. It gives way last,
-        // when nothing else in the bar can: the send button's label truncates
-        // rather than push the bar past the screen.
+        // Container for the send controls and popover composer. Allows the send
+        // button label to truncate rather than overflow narrow viewports.
         div()
             .class("relative flex min-w-0 items-center gap-2 max-sm:gap-1")
             .child((

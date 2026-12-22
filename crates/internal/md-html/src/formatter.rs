@@ -2,8 +2,8 @@
 //!
 //! Delegates structural elements to comrak and overrides text nodes, code
 //! spans, code blocks, raw HTML, and alerts so that every rendered text run is
-//! wrapped in a [`span`], code blocks so that their tokens are colored
-//! (`syntax`), and headings so that they carry their anchors.
+//! wrapped in a [`span`], fenced code blocks are syntax-highlighted (`syntax`),
+//! and headings carry anchor IDs.
 
 use std::{
     collections::BTreeMap,
@@ -18,7 +18,7 @@ use comrak::{
 use crate::{
     position::{Lines, split_lines},
     range, span,
-    syntax::{Code, Token},
+    syntax::{Highlighter, Token},
 };
 
 /// What the formatter reads of the document it renders.
@@ -123,8 +123,8 @@ fn code_span(
     context.write_str("</code>")
 }
 
-/// Write a code block, its tokens colored when the fence names a language there
-/// is a grammar for.
+/// Write a code block, syntax-highlighting tokens when the fence specifies a
+/// known language.
 fn code_block(
     context: &mut Context<'_, '_, &Document<'_>>,
     node: Node<'_>,
@@ -139,7 +139,7 @@ fn code_block(
     context.cr()?;
     context.write_str("<pre><code")?;
     let language = block.info.split_ascii_whitespace().next();
-    let mut code = language.and_then(Code::new);
+    let mut code = language.and_then(Highlighter::new);
     if let Some(language) = language {
         context.write_str(" class=\"language-")?;
         context.escape(language)?;
@@ -182,22 +182,25 @@ fn html_block(
     context.lf()
 }
 
-/// Write each line of `literal` as a span, starting at 1-based source line
-/// `first`, or as a span per token when `code` highlights the block.
+/// Write each line of `literal` starting at 1-based source line `first`,
+/// emitting syntax-highlighted token spans when `highlighter` is provided.
 fn block_lines(
     out: &mut dyn fmt::Write,
     lines: &Lines<'_>,
     first: usize,
     literal: &str,
-    mut code: Option<&mut Code>,
+    mut highlighter: Option<&mut Highlighter>,
 ) -> fmt::Result {
     for (index, (content, ending)) in split_lines(literal).into_iter().enumerate() {
-        // Every line is highlighted, mapped or not, for what it leaves open.
-        let tokens: Vec<Token> = code
+        // Advance the highlighter even for unmapped lines so multi-line state
+        // (such as block comments or strings) stays synchronized.
+        let tokens: Vec<Token> = highlighter
             .as_deref_mut()
-            .map_or_default(|code| code.line(content));
+            .map_or_default(|highlighter| highlighter.highlight_line(content));
         match range::block_line(lines, first + index, content) {
-            Some(range) if !tokens.is_empty() => span::colored(out, lines.text(), range, &tokens)?,
+            Some(range) if !tokens.is_empty() => {
+                span::highlighted(out, lines.text(), range, &tokens)?;
+            }
             Some(range) => span::mapped(out, lines.text(), range)?,
             None => span::unmapped(out, content)?,
         }

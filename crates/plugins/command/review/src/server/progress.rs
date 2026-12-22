@@ -1,4 +1,4 @@
-//! The routes that record how far the reviewer got, answered by
+//! HTTP routes for recording review progress, handled by
 //! [`crate::api::progress`].
 
 use std::sync::Arc;

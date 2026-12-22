@@ -69,15 +69,16 @@ pub fn start() {
     mem::forget(mount(&body()));
 }
 
-/// The UI, mounted in an element of the page, for the page the location names.
+/// Mounted UI instance bound to a parent DOM element.
 ///
-/// Dropping it removes the UI and disposes of every signal and effect it made.
+/// Dropping this handle unmounts the view and disposes all reactive signals and
+/// effects.
 pub struct Mounted {
     owner: Owner,
     view: Box<dyn Mountable>,
 }
 
-/// Mount the UI in `parent`, after what it holds.
+/// Mount the UI into `parent`.
 ///
 /// Effects and spawned tasks run on the browser's event loop.
 #[must_use]

@@ -79,8 +79,8 @@
   --jp-mark-pending: rgba(175, 82, 222, 0.16);
   --jp-mark-focus: rgba(100, 108, 255, 0.22);
 
-  /* An alert's tint, and the color of code in it, by its kind, as the
-     documentation site colors them. */
+  /* Alert tint and inline-code ink colors per alert kind, matching the
+     documentation site. */
   --jp-alert-note: rgba(142, 150, 170, 0.14);
   --jp-alert-note-ink: #3451b2;
   --jp-alert-tip: rgba(100, 108, 255, 0.14);
@@ -302,8 +302,8 @@
       font-weight: 600;
     }
 
-    /* The default title, `Tip` of `[!TIP]`, in capitals as the site sets
-       it; a title the file writes keeps its own case. */
+    /* Uppercase default alert titles (such as `Tip` for `[!TIP]`) to match the
+       documentation site; custom titles keep their written case. */
     &:where(.markdown-alert-title > [data-atom]) {
       text-transform: uppercase;
     }
@@ -422,7 +422,7 @@
     margin: 0;
   }
 
-  /* A code block a comment sits inside, in two parts around it. */
+  /* Code block split around an inline comment thread. */
   pre.jp-split-top {
     margin-bottom: 0;
     border-bottom-left-radius: 0;

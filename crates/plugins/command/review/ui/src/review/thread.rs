@@ -116,20 +116,18 @@ pub(super) fn host(
     ))
 }
 
-/// The classes of the sheet holding the thread of the comment picked on a
-/// narrow screen: over the bottom of the screen, as tall as the comments'
-/// sheet, which the file scrolls a passage clear of.
+/// Bottom sheet container for the selected comment's thread on narrow screens,
+/// matching the comments sheet height so the file scrolls passages clear of it.
 const SHEET: &str = "fixed inset-x-0 bottom-0 z-30 max-h-[55dvh] overflow-y-auto rounded-t-xl \
                      border-t border-line bg-canvas px-3 pt-3 \
                      pb-[calc(0.75rem+env(safe-area-inset-bottom))] \
                      shadow-[0_-8px_24px_rgb(0_0_0/0.18)] lg:hidden";
 
-/// The thread of the comment picked, in a sheet over the bottom of a narrow
-/// screen, where the comments' sheet is not open.
+/// Render the selected comment's thread in a bottom sheet on narrow screens
+/// when the comments sheet is closed.
 ///
-/// The sheet steps aside for what takes the bottom of the screen in its place:
-/// the composer's sheet, which `site` says, and the actions docked there for a
-/// selection or while a comment is moved.
+/// Defers to other bottom-anchored UI (the composer sheet, selection toolbar,
+/// or move-mode toolbar).
 pub(super) fn sheet(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
     let compose = page.compose();
     let shown = Memo::new(move |_| {
@@ -149,7 +147,7 @@ pub(super) fn sheet(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
             div()
                 .class(SHEET)
                 .attr("role", "region")
-                .attr("aria-label", "Comment picked")
+                .attr("aria-label", "Selected comment")
                 .child(card(page, number))
         })
     }

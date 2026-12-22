@@ -91,12 +91,12 @@ pub struct MarkdownConfig {
     ///
     /// Set to any `bat` / `syntect` theme name (such as `"Monokai Extended"`,
     /// `"OneHalfDark"`, or `"base16"`), or to `"github-light"` or
-    /// `"github-dark"`, the documentation site's themes, to use that theme
-    /// regardless of the terminal's color scheme.
+    /// `"github-dark"`, to use that theme regardless of the terminal's color
+    /// scheme.
     ///
-    /// The review page (`jp review serve`) colors code with these settings too:
-    /// `theme_light` on a light page and `theme_dark` on a dark one, or `theme`
-    /// on both when it names one.
+    /// The review UI (`jp review serve`) also uses these settings:
+    /// `theme_light` in light mode, `theme_dark` in dark mode, or `theme` in
+    /// both when set to an explicit theme name.
     ///
     /// Run `jp config show --themes` to list available themes.
     #[setting(default = "auto")]

@@ -7,10 +7,11 @@
 //! In a list it is inside the list item the range ends in, under the item's own
 //! text and over the lists nested in it: a list is one block however many items
 //! it holds, and the end of a long one is far from most of its items.
-//! [`under_line`] seats it in a code block itself, wherever the code block is,
-//! under the line the range ends on, by splitting the code block in two there
-//! ([`Seat::Line`]); [`mend`] joins the two parts again once nothing that split
-//! them sits between them.
+//! [`under_line`] seats an element inside a code block directly beneath the
+//! line where the range ends by splitting the `<pre>` into two elements
+//! ([`Seat::Line`]).
+//! [`mend`] rejoins the split parts once no seated element remains between
+//! them.
 //!
 //! The element is moved to its seat rather than drawn there, since the file's
 //! text is HTML the server rendered, which each block holds as it came.
@@ -22,14 +23,14 @@ use web_sys::{Element, Node};
 
 use crate::highlight::{self, BLOCK, PLAIN};
 
-/// The class of the second part of a split code block, under what sits in it.
+/// Class applied to the lower half of a split code block.
 pub const SPLIT: &str = "jp-split";
 
-/// The class of the first part of a split code block, over what sits in it.
+/// Class applied to the upper half of a split code block.
 pub const SPLIT_TOP: &str = "jp-split-top";
 
-/// The class of an element seated inside a code block, which keeps the block
-/// split while it sits there.
+/// Marker class on a seated element that keeps an enclosing split code block
+/// open.
 const SPLITS: &str = "jp-splits";
 
 /// The selector of a list item.
@@ -79,10 +80,9 @@ pub fn under(pane: &Element, source: &str, bytes: [usize; 2]) -> Option<Seat> {
     seat_of(pane, &last_element(pane, source, bytes)?)
 }
 
-/// The seat under the line of a code block the bytes `bytes` of `source` end
-/// on, in the file drawn in `pane`, when lines of the code block follow it, or
-/// when the code block is split right under it already; else the seat [`under`]
-/// names.
+/// Find the seat beneath the line of a code block where `bytes` ends in `pane`
+/// when more lines follow (or the block is already split there); otherwise fall
+/// back to [`under`].
 #[must_use]
 pub fn under_line(pane: &Element, source: &str, bytes: [usize; 2]) -> Option<Seat> {
     let element = last_element(pane, source, bytes)?;
@@ -244,11 +244,10 @@ fn plain(node: &Node) -> bool {
         .is_some_and(|element| element.class_list().contains(PLAIN))
 }
 
-/// Split the code block `pre` after the line ending `ending`: the lines after
-/// it move to a copy of `pre` and its code, with no more of either, right after
-/// `pre`.
+/// Split `pre` after `ending`, moving subsequent lines into a cloned `<pre>`
+/// element inserted immediately after `pre`.
 ///
-/// `None`, and nothing split, when no line follows `ending`.
+/// Returns `None` without mutating the DOM if no sibling follows `ending`.
 fn split(pre: &Element, ending: &Node) -> Option<()> {
     ending.next_sibling()?;
     let code = ending.parent_node()?;
@@ -272,11 +271,11 @@ fn split(pre: &Element, ending: &Node) -> Option<()> {
     Some(())
 }
 
-/// Join each split code block in `pane` whose two parts nothing that split it
-/// sits between any more, as once a comment's thread moved elsewhere.
+/// Rejoin every split code block in `pane` that no longer has a [`SPLITS`]
+/// element seated between its halves.
 ///
-/// Returns whether it joined any, which moves lines of a code block to another
-/// element.
+/// Returns `true` if any block was rejoined (which moves DOM nodes and requires
+/// repainting highlights).
 pub fn mend(pane: &Element) -> bool {
     let Ok(found) = pane.query_selector_all(&format!("pre.{SPLIT}")) else {
         return false;

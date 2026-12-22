@@ -1,9 +1,8 @@
 //! Theme resolution for syntax highlighting.
 //!
-//! Resolves a [`Theme`] from the user's configuration using [`two_face`]'s
-//! bundled theme assets (curated by the `bat` project), and GitHub's light and
-//! dark themes, which the documentation site uses (`github-light`,
-//! `github-dark`).
+//! Resolves a [`Theme`] from user configuration using [`two_face`]'s bundled
+//! theme assets (curated by the `bat` project) and the bundled `github-light`
+//! and `github-dark` themes.
 //!
 //! [`Theme`]: syntect::highlighting::Theme
 
@@ -95,8 +94,8 @@ pub fn exists(name: &str) -> bool {
     names().any(|known| known.eq_ignore_ascii_case(name))
 }
 
-/// The name of every theme [`resolve`] knows: GitHub's two, then the embedded
-/// ones.
+/// Return all theme names recognized by [`resolve`], with the GitHub themes
+/// first.
 pub fn names() -> impl Iterator<Item = &'static str> {
     [github::LIGHT, github::DARK]
         .into_iter()

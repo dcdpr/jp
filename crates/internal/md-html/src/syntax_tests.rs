@@ -6,9 +6,9 @@ use super::*;
 /// Each token of `line` in `language`, as its text and its innermost scope's
 /// classes.
 fn tokens(language: &str, line: &str) -> Vec<(String, String)> {
-    Code::new(language)
+    Highlighter::new(language)
         .unwrap()
-        .line(line)
+        .highlight_line(line)
         .into_iter()
         .map(|token| {
             let text = line[token.range].to_owned();
@@ -19,21 +19,21 @@ fn tokens(language: &str, line: &str) -> Vec<(String, String)> {
 
 #[test]
 fn a_language_without_a_grammar_has_no_highlighter() {
-    assert!(Code::new("no-such-language").is_none());
+    assert!(Highlighter::new("no-such-language").is_none());
 }
 
 #[test]
 fn a_fence_names_its_language_by_extension_or_name() {
-    assert!(Code::new("rs").is_some());
-    assert!(Code::new("rust").is_some());
-    assert!(Code::new("toml").is_some());
+    assert!(Highlighter::new("rs").is_some());
+    assert!(Highlighter::new("rust").is_some());
+    assert!(Highlighter::new("toml").is_some());
 }
 
 #[test]
 fn each_token_carries_the_scopes_it_is_in() {
-    let mut code = Code::new("rust").unwrap();
+    let mut code = Highlighter::new("rust").unwrap();
 
-    let tokens = code.line("let x;");
+    let tokens = code.highlight_line("let x;");
 
     assert_eq!(tokens[0].range, 0..3);
     assert_eq!(tokens[0].scopes.first().unwrap(), "hl-source hl-rust");
@@ -55,13 +55,12 @@ fn the_tokens_of_a_line_cover_it_in_order() {
     assert_eq!(text, line);
 }
 
-/// A block comment opened on one line puts the next line in the comment too.
 #[test]
-fn a_line_continues_what_the_line_before_left_open() {
-    let mut code = Code::new("rust").unwrap();
-    drop(code.line("/* first"));
+fn multiline_block_comment_carries_across_lines() {
+    let mut code = Highlighter::new("rust").unwrap();
+    drop(code.highlight_line("/* first"));
 
-    let continued = code.line("second */");
+    let continued = code.highlight_line("second */");
 
     assert!(
         continued[0]
@@ -72,9 +71,8 @@ fn a_line_continues_what_the_line_before_left_open() {
     );
 }
 
-/// Each theme's rules apply on its own page only, and say what the theme says.
 #[test]
-fn the_stylesheet_holds_each_themes_rules_on_its_page() {
+fn stylesheet_scopes_each_theme_to_its_color_scheme() {
     let themes = extra();
     let css = css(
         &themes[EmbeddedThemeName::InspiredGithub],
@@ -100,10 +98,8 @@ fn the_stylesheet_holds_each_themes_rules_on_its_page() {
     );
 }
 
-/// One dark theme on both pages: on the light page, its light text sits on its
-/// own dark background, not on the page's light one.
 #[test]
-fn a_backed_stylesheet_puts_code_on_the_themes_background() {
+fn use_theme_background_sets_pre_background_for_both_schemes() {
     let themes = extra();
     let dark = &themes[EmbeddedThemeName::Nord];
     let background = dark.settings.background.unwrap();

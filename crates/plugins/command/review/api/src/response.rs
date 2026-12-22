@@ -361,8 +361,8 @@ pub struct Comment {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replies: Vec<Reply>,
 
-    /// Each time the reviewer moved the comment to other text after it was
-    /// sent, in order.
+    /// Moves recorded for this comment after it was sent, in chronological
+    /// order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moves: Vec<Move>,
 
@@ -384,13 +384,13 @@ pub struct Comment {
     pub reply_to: Option<u32>,
 }
 
-/// A sent comment moved to other text, by the reviewer or by the assistant.
+/// A recorded move of a sent comment to a different range.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Move {
-    /// The file the comment was on.
+    /// File the comment was anchored to before the move.
     pub path: String,
 
-    /// The range it was on, as `version` holds the file.
+    /// Line/column range before the move, in `version`.
     pub range: String,
     pub version: u32,
 
@@ -398,7 +398,7 @@ pub struct Move {
     pub author: String,
     pub created_at: DateTime<Utc>,
 
-    /// How many of the comment's replies come before the move.
+    /// Number of replies in the thread when the move occurred.
     pub after: usize,
 }
 
@@ -514,9 +514,9 @@ pub struct Replaced {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
 
-    /// The whole lines of the anchor's version that `text` replaced: the lines
-    /// the anchor covers, widened to each block of lines the change rewrote or
-    /// removed, so the two compare line for line.
+    /// Whole lines from the anchor's version that `text` replaced, widened to
+    /// include each modified or deleted hunk overlapping the anchor so both
+    /// sides compare line for line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
 }

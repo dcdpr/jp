@@ -43,8 +43,8 @@ use crate::{
 /// The selector of a link in the file's text.
 pub(super) const LINK: &str = "a[href]";
 
-/// The selector of what outside the file's text does something of its own with
-/// a click, which leaves the comment picked as it is.
+/// CSS selector for interactive elements outside the file pane whose clicks do
+/// not deselect the active comment.
 const KEEPS_PICK: &str =
     "article, [role=dialog], [role=group], a, button, input, select, textarea, label, summary";
 
@@ -119,8 +119,8 @@ fn act(page: Page, action: Action, comment: &Comment) {
     }
 }
 
-/// Offer the next selection in the file as where comment `number` moves to, or
-/// stop offering it when its move is under way already.
+/// Toggle move mode for comment `number` so the next text selection offers to
+/// move it there.
 fn start_move(page: Page, number: u32) {
     let moving = page.compose().moving;
     if moving.get_untracked() == Some(number) {
@@ -129,15 +129,15 @@ fn start_move(page: Page, number: u32) {
 
     page.picked.set(Some(number));
     moving.set(Some(number));
-    // On a narrow screen the comments' sheet lies over the file the text is
-    // selected in.
+    // Close the comments sheet on narrow screens so the file is visible for
+    // text selection.
     if !dom::wide() {
         page.panel.set(false);
     }
 }
 
-/// Move `comment`, of review `id`, onto the lines that replaced its text in the
-/// version shown ([`layout::onto_change`]).
+/// Move outdated `comment` in review `id` onto its replacement lines in the
+/// displayed version ([`layout::onto_change`]).
 fn move_onto_change(page: Page, id: &str, comment: &Comment) {
     let version = page
         .review
@@ -833,17 +833,14 @@ pub(super) fn follow_keys(page: Page) {
     on_cleanup(move || listening.remove());
 }
 
-/// Take a click `event` on the page outside the file's text, which [`tap`]
-/// takes: pick the comment whose card was clicked, or put the comment picked
-/// away, as [`layout::outside`] decides.
+/// Handle a click outside the file pane (clicks inside the pane are handled by
+/// [`tap`]): select the clicked comment card or deselect the current comment
+/// according to [`layout::outside`].
 ///
-/// The page listens on the element holding it rather than on the window: iOS
-/// turns a tap into a click only on an element that listens for one, itself or
-/// an element around it, and a listener on the window doesn't count.
-///
-/// The elements the click went through are read from the path the browser
-/// dispatched it along, which picking a comment can't change: picking draws the
-/// card again, and takes the element clicked out of the page.
+/// Attached to the `<main>` container rather than `window` because iOS Safari
+/// only synthesizes click events on elements with an ancestor click listener.
+/// Reads `composed_path()` before selection changes re-render and detach the
+/// clicked card element.
 pub(super) fn click(page: Page, event: &MouseEvent) {
     if in_pane(page, event) {
         return;

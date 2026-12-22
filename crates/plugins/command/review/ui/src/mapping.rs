@@ -135,11 +135,11 @@ pub fn marks(spans: &[Span], removed: &[usize]) -> Vec<Mark> {
     marks
 }
 
-/// The byte range of the source each span of `html`, the output of `md-html`,
-/// draws text for, in document order; spans that draw nothing are left out.
+/// Extract the non-empty source byte ranges (`data-s` / `data-e`) rendered in
+/// `html` produced by `md-html`, in document order.
 ///
-/// Source that renders to nothing, such as the fence line of a code block or a
-/// link reference definition, is in none of them.
+/// Source syntax that produces no rendered text (such as code block fences or
+/// link reference definitions) is excluded.
 #[must_use]
 pub fn drawn(html: &str) -> Vec<[usize; 2]> {
     const START: &str = "data-s=\"";

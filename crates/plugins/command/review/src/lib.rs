@@ -293,18 +293,18 @@ enum Command {
         body: Option<String>,
     },
 
-    /// Move a comment on a range of a file to another range.
+    /// Move a range-anchored comment to another range.
     ///
-    /// A draft is changed in place; a sent comment keeps where it was in its
-    /// thread, and the next pass that sends it tells the assistant.
-    /// A resolved comment has to be reopened first, and a suggestion, or a
-    /// delegated review's proposal waiting for an answer, doesn't move.
+    /// Drafts are updated in place.
+    /// Sent comments record the previous anchor in their thread, and the next
+    /// pass that includes the comment informs the assistant.
+    /// Resolved comments must be reopened first; suggestions and pending
+    /// proposals cannot be moved.
     Move {
-        /// The comment: `R-1h4k2m9#2`.
+        /// Comment reference (e.g. `R-1h4k2m9#2`).
         comment: CommentRef,
 
-        /// Where the comment moves to, as `comment --at` takes it, with a
-        /// range.
+        /// Target file and range, in the same format as `comment --at`.
         #[arg(long, value_name = "PATH:RANGE")]
         at: String,
     },
@@ -722,7 +722,7 @@ impl Setup {
 
 #[derive(Debug, Subcommand)]
 enum ToolsCommand {
-    /// Write the definitions of the `review_*` tools, one file per tool.
+    /// Write the `review_*` tool definitions, one file per tool.
     ///
     /// Existing files that match the shipped definitions are left untouched.
     /// Files with different contents are overwritten if they are tracked by git

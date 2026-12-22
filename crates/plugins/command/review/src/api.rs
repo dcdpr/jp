@@ -13,8 +13,8 @@
 //! in addition to line/column ranges, and projected anchors include byte
 //! offsets alongside line/column ranges.
 //!
-//! [`progress`] holds the endpoints that record approvals and how far a file
-//! was read.
+//! [`progress`] implements the endpoints for recording approvals and read
+//! progress.
 
 pub(crate) mod progress;
 
@@ -580,8 +580,8 @@ pub(crate) fn edit(
     })
 }
 
-/// `POST /api/reviews/{id}/comments/{n}/move`: move a comment on a range of a
-/// file to the range `request` names.
+/// `POST /api/reviews/{id}/comments/{n}/move`: move a range-anchored comment to
+/// the range in `request`.
 pub(crate) fn move_comment(
     ctx: &Context<'_>,
     comment: CommentRef,

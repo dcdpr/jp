@@ -188,20 +188,20 @@ pub(crate) fn comment(
     }
 }
 
-/// `found`, a move of a comment between ranges of files, as the API shows it.
-pub(crate) fn move_view(found: &Move) -> Option<wire::Move> {
-    let Target::Range(path, range) = &found.from.target else {
+/// Project a stored [`Move`] into its API response type.
+pub(crate) fn move_view(entry: &Move) -> Option<wire::Move> {
+    let Target::Range(path, range) = &entry.from.target else {
         return None;
     };
 
     Some(wire::Move {
         path: path.clone(),
         range: range.to_string(),
-        version: found.from.version,
-        role: found.role,
-        author: found.author.clone(),
-        created_at: found.created_at,
-        after: found.after,
+        version: entry.from.version,
+        role: entry.role,
+        author: entry.author.clone(),
+        created_at: entry.created_at,
+        after: entry.after,
     })
 }
 

@@ -241,11 +241,11 @@ pub(crate) fn comment(view: &CommentView, shown: u32) -> String {
     if !view.body.is_empty() {
         out.push_str(&format!("\n{}\n", view.body));
     }
-    // Each move sits among the replies where the thread was when it moved.
+    // Interleave recorded moves at the reply count where each move occurred.
     let moved_after = |after: usize| {
         view.moves
             .iter()
-            .filter(move |found| found.after == after)
+            .filter(move |entry| entry.after == after)
             .map(moved)
     };
     for (index, sent) in view.replies.iter().enumerate() {
@@ -275,11 +275,11 @@ pub(crate) fn excerpt(view: &CommentView) -> String {
     }
 }
 
-/// What a comment is on, as it reads in version `shown`.
+/// Format where a comment is anchored in version `shown`.
 ///
-/// An outdated one names the version it was written in, the first since then
-/// that no longer holds its text, and the lines of version `shown` that took
-/// the text's place, or that the text was removed.
+/// Outdated anchors include the original version, the first version where the
+/// text changed, and either the replacement lines in `shown` or a note that the
+/// text was removed.
 pub(crate) fn place(view: &AnchorView, shown: u32) -> String {
     let written = view.version;
     let since = view.resolved.as_ref().map_or_else(
@@ -332,15 +332,15 @@ fn changed(excerpt: &str, replacement: &str) -> String {
     removed.chain(added).collect()
 }
 
-/// The line in a comment's thread saying who moved it, from where.
-pub(crate) fn moved(found: &MoveView) -> String {
+/// Format a recorded move entry for a comment thread.
+pub(crate) fn moved(entry: &MoveView) -> String {
     format!(
         "\nMoved here from {}:{} in version {} by {}, {}.\n",
-        found.path,
-        found.range,
-        found.version,
-        found.author,
-        time(found.created_at)
+        entry.path,
+        entry.range,
+        entry.version,
+        entry.author,
+        time(entry.created_at)
     )
 }
 

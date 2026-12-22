@@ -868,7 +868,7 @@ fn a_moved_comment_records_where_it_was_once_sent() {
             place(&json!({ "path": "docs/a.md" }))
         ),
         Err(ApiError::invalid(
-            "Only a comment on a range of a file moves, and only to a range of a file."
+            "Only range-anchored comments can be moved, and only to another range."
         ))
     );
 }

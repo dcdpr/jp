@@ -327,22 +327,21 @@ pub fn pass(pass: &Pass) -> String {
     }
 }
 
-/// The line in a comment's thread saying where it was moved from: `Moved here
-/// from a.md:2 in version 1, 2026-11-17 10:04 UTC.`, naming the assistant when
-/// it moved the comment.
+/// Format a move entry for a comment thread (for example, `Moved here from
+/// a.md:2 in version 1, 2026-11-17 10:04 UTC.`).
 #[must_use]
-pub fn moved(found: &Move) -> String {
-    let by = match found.role {
+pub fn moved(entry: &Move) -> String {
+    let by = match entry.role {
         Role::Reviewer => "",
         Role::Assistant => " by the assistant",
     };
 
     format!(
         "Moved here{by} from {}:{} in version {}, {}.",
-        found.path,
-        found.range,
-        found.version,
-        time(found.created_at)
+        entry.path,
+        entry.range,
+        entry.version,
+        time(entry.created_at)
     )
 }
 

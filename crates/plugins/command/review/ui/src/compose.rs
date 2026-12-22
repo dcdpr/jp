@@ -104,7 +104,7 @@ pub(crate) struct Compose {
     /// The selection the reader is offered to comment on.
     pub pending: RwSignal<Option<Pending>>,
 
-    /// The number of the comment the next selection is offered to move.
+    /// Comment number currently being moved; the next selection targets it.
     pub moving: RwSignal<Option<u32>>,
 
     /// What the actions for the pending selection are placed beside.
@@ -146,12 +146,12 @@ pub(crate) struct Compose {
 /// As wide as what it holds, wherever in the file's column it is placed.
 const OFFER: &str = "absolute z-30 w-max max-w-[calc(100vw-1rem)]";
 
-/// The classes of what holds the actions offered for a selection on a narrow
-/// screen: docked at the bottom of the screen, centered, above the on-screen
-/// keyboard, where the menu a phone draws over a selection doesn't reach.
-/// The row is as wide as the screen and takes touches only on what it holds.
-/// The actions wrap onto a second line rather than run past the screen's edges:
-/// five touch-sized buttons are wider than a 402px phone.
+/// Docked selection toolbar container for narrow screens.
+///
+/// Anchored above the on-screen keyboard and safe area so the mobile OS
+/// selection callout does not overlap it.
+/// Pointer events pass through the outer row and buttons wrap onto a second
+/// line on narrow viewports.
 const DOCKED: &str = "pointer-events-none fixed inset-x-0 z-30 flex justify-center px-2 \
                       bottom-[calc(var(--jp-keyboard,0px)+env(safe-area-inset-bottom)+0.75rem)] \
                       *:pointer-events-auto *:max-w-full *:flex-wrap *:justify-center";
@@ -375,9 +375,8 @@ fn save(compose: Compose) {
 /// question, suggest a change, approve, mark as read, or explain why the
 /// selection cannot be acted on.
 ///
-/// On a narrow screen the toolbar is docked at the bottom of the screen
-/// instead: a phone draws its own menu (Copy, Look Up) over or under a
-/// selection, wherever it has room, which a page can't turn off.
+/// On narrow screens the toolbar docks at the bottom of the viewport so mobile
+/// OS selection menus (Copy, Look Up) cannot cover it.
 ///
 /// Clicking an approved passage offers removing the approval.
 /// The toolbar is hidden while an inline composer is open in the file (`site`),
@@ -529,8 +528,8 @@ where
         .into_any()
 }
 
-/// The toolbar offering to move comment `number` to `target`, which `mark`
-/// does, or to stop moving it.
+/// Render toolbar buttons to move comment `number` to `target` via `mark`, or
+/// cancel the move.
 fn moving<M>(compose: Compose, number: u32, target: Target, mark: M) -> impl RenderHtml
 where
     M: Fn(Mark) + Copy + Send + Sync + 'static,

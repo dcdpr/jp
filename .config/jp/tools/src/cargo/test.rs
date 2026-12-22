@@ -13,13 +13,14 @@ use crate::{
     util::{ToolResult, truncate},
 };
 
-/// What runs a browser crate's tests in a headless browser, which the cargo
-/// runner of [`WASM_TARGET`] calls.
+/// Test runner invoked by [`RUNNER_SCRIPT`] to run browser tests in a headless
+/// browser.
 const WASM_RUNNER: &str = "wasm-bindgen-test-runner";
 
-/// The cargo runner of [`WASM_TARGET`], relative to the workspace root: a
-/// script that runs [`WASM_RUNNER`], in Chrome emulating a phone for a test
-/// file named `phone*.rs`.
+/// Cargo runner for [`WASM_TARGET`], relative to the workspace root.
+///
+/// Invokes [`WASM_RUNNER`], using Chrome mobile emulation for test binaries
+/// named `phone*.rs`.
 const RUNNER_SCRIPT: &str = ".config/webdriver/run";
 
 /// The variables through which [`WASM_RUNNER`] is told which browser to drive,
@@ -211,15 +212,13 @@ fn with_note(outcome: ToolResult, note: Option<String>) -> ToolResult {
     }
 }
 
-/// The `--config` value naming `script`, the absolute path of
-/// [`RUNNER_SCRIPT`], as the cargo runner of [`WASM_TARGET`].
+/// Build the Cargo `--config` override that sets `script` (the absolute path to
+/// [`RUNNER_SCRIPT`]) as the runner for [`WASM_TARGET`].
 ///
-/// The runner is an array, which keeps a path with spaces one argument: cargo
-/// splits a runner given as a string, as `CARGO_TARGET_<triple>_RUNNER` takes
-/// it, on whitespace.
+/// Passing the runner as an array preserves spaces in the path; Cargo splits
+/// string runners (such as `CARGO_TARGET_<triple>_RUNNER`) on whitespace.
 fn runner_config(script: &Utf8Path) -> String {
-    // A JSON array of strings is a TOML array too: JSON's string escapes are
-    // TOML's basic string escapes.
+    // A JSON string array is valid TOML; both formats share string escape syntax.
     let runner = serde_json::to_string(&["sh", script.as_str()]).unwrap_or_default();
 
     format!("target.{WASM_TARGET}.runner={runner}")
