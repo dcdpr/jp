@@ -138,4 +138,7 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - if: ${{ steps.task.outputs.run == 'true' }}
+        # For cargo-binstall's GitHub API lookups; see `rust.yml`.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: just ${{ matrix.task }}
