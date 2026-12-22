@@ -10,91 +10,81 @@ help you with this:
 checklist progress, and comment count. Defaults to board order (Todo first, \
 top of each column first), or sorts across all columns when `order` is set to \
 `filed` or a sortable label key such as `due`. Filter by status, label, text \
-the ticket mentions, or the parent it sits under; a long listing comes a page \
-at a time.
-- ticket_show: Read one ticket's metadata, its checklist progress, its parent, \
-and its children; ask for its description, its comments, numbered for \
-replies, or its parent's description when you need them.
-- ticket_create: File a new ticket, at status Todo, optionally under a parent.
-- ticket_comment: Append a comment to a ticket's discussion, optionally \
-replying to an earlier one.
-- ticket_edit: Change a ticket's title, description, status, labels, \
-checklist, or parent, any of them in one call. Status `done` closes it.
-- ticket_move: Move a ticket on the board: to another column, directly above \
-or below another ticket, or to the top or bottom of its column. Each column is \
-a queue worked from the top, so this is how work is prioritized.
+query, or parent ticket; long listings return one page at a time.
+- ticket_show: Read ticket metadata, checklist progress, parent, and children. \
+Pass `description`, `comments`, or `parent_description` when you need the full \
+text or numbered comments.
+- ticket_create: File a new ticket in Todo, optionally under a parent.
+- ticket_comment: Append a comment to a ticket discussion, optionally replying \
+to an earlier comment.
+- ticket_edit: Update title, description, status, labels, checklist, or parent \
+in one call. Status `done` closes the ticket.
+- ticket_move: Move a ticket on the board (to another column, above or below \
+another ticket, or to the top or bottom of its column). Each column is a queue \
+worked from the top, so moving tickets sets priority.
 
-Labels classify tickets: `type` says what kind of work a ticket is (`bug`, \
-`feature`, `task`, ...), and every ticket carries exactly one; the other keys \
-say which part of the system it lands in, or which RFD its work belongs to \
-(`tracking-rfd`, `relevant-rfd`). Each one is a `key=value` pair \
-(`client=cli`, `package=jp_config`), and a key may be named more than once, \
-which is how a ticket spanning two crates says so. The labels live in \
-`plugins.command.ticket.options.labels`; the tools describe them, and a \
-label outside them, or a ticket without its `type`, is refused. `ticket_edit` \
-adds and removes labels, leaving the rest: to change a key a ticket carries \
-one of, such as `type`, remove the bare key and add the new label in one call.
+Labels classify tickets. Every ticket carries exactly one `type` label (`bug`, \
+`feature`, `task`, ...); other keys identify the affected area (`client=cli`, \
+`package=jp_config`) or related RFD (`tracking-rfd`, `relevant-rfd`). A key \
+can repeat when a ticket spans multiple crates. Allowed labels are defined in \
+`plugins.command.ticket.options.labels` and enforced by the tools. \
+`ticket_edit` adds and removes labels without touching the rest; to replace a \
+single-value key such as `type`, remove the bare key and add the new label in \
+one call.
 
 Write a ticket when the work is clear enough to start, and an RFD when it needs \
-a design first. The signal is whether there is a decision to argue about, not \
-how hard the work is: a subtle rendering bug is a ticket, and a trivially \
-implemented policy question is an RFD. A ticket whose discussion turns into a \
-disagreement about approach should be promoted to an RFD draft rather than \
-settled in its comments.
+a design first. The deciding factor is whether there is an approach to debate, \
+not how hard the work is: a subtle rendering bug is a ticket, while a trivially \
+implemented policy question is an RFD. Promote a ticket to an RFD draft if its \
+discussion turns into a design debate.
 
-A ticket can sit under one other ticket, its parent. When work splits into \
-several items that share one goal, such as the proposals an investigation \
-produced:
+A ticket can have one parent ticket. When work splits into several related \
+items sharing one goal (such as findings from an investigation):
 
-1. Write the findings themselves, when they are long, as a wiki Snapshot page.
-2. File the parent, labelled `type=tracking`: a short brief of what the \
-children share, a link to the page, and what finishes the group.
-3. File every child with `parent` set, in one `ticket_create` call. Keep each \
-child's description to what is its own, and leave the shared context in the \
-parent rather than repeating it.
+1. Write long findings as a wiki Snapshot page.
+2. File the parent ticket with `type=tracking`: summarize the shared goal, \
+link the wiki page, and state what finishes the group.
+3. File each child with `parent` set in one `ticket_create` call. Keep shared \
+context in the parent and write only child-specific details in each child.
 
-Before starting on a child, read its parent's brief with `ticket_show`'s \
-`parent_description`. A parent can't sit under another, and it closes only \
-once its children are all `done`; nothing closes it on their behalf.
+Before starting a child ticket, read the parent brief with `ticket_show` \
+(`parent_description: true`). A parent ticket cannot sit under another parent, \
+and it closes only once all of its children are `done` (nothing closes it \
+automatically).
 
-A ticket's description can hold a checklist: its steps or acceptance \
-criteria as markdown task items, `- [ ] item`, one per line. An item is a step \
-inside the ticket's work, done in the same change and needing no discussion of \
-its own; work that could be picked up, merged, or argued about on its own is a \
-ticket of its own, filed under this one as its parent, and leaves the \
-checklist when it is filed. Only the \
-description holds the checklist, since the tools only ever append comments, so \
-move an item someone proposes in a comment into the description.
+A ticket description can hold a checklist of Markdown task items (`- [ ] item`, \
+one per line) for steps within the same change. Work that could be picked up, \
+merged, or debated independently belongs in its own child ticket rather than a \
+checklist item. Checklists live only in the description (comments are \
+append-only), so move checklist items proposed in comments into the \
+description.
 
-Check an item off with `ticket_edit`'s `check` as its work lands, naming it by \
-a few words of its text, rather than rewriting the description. Before closing \
-a ticket, check every item that is done and remove the rest with a comment \
-saying why; closing with items unchecked is allowed, and the result names them. \
-The `plan` tool tracks your own steps through this conversation and is gone \
-with it; a ticket's checklist records the work and outlasts it, so check an \
-item when its work lands, not when a step of your plan finishes.
+Check items off with `ticket_edit` (`check`) by matching a few words of the \
+item text rather than rewriting the whole description. Before closing a \
+ticket, check off completed items and remove the rest with a comment \
+explaining why. The `plan` tool tracks only your steps in this conversation, \
+whereas a ticket checklist persists across turns, so check an item off when \
+its work lands rather than when a plan step finishes.
 
-A ticket's status lives in its file, so it travels with the branch like the \
-code does. Close a ticket in the branch that finishes its work, as soon as the \
-work is done, rather than leaving it In Progress until the change is committed \
-or merged: the closure reaches `main` in the same commit as the fix.
+Ticket status lives in the ticket file and travels with the branch. Close a \
+ticket on the branch that finishes its work as soon as the work is done, so \
+the closure lands on `main` in the same commit as the fix.
 
 When a ticket was created on the current branch and has not merged to `main` \
 yet, edit its description (`ticket_edit` or `fs_modify_file`) to fix mistakes \
 or update findings instead of appending `ticket_comment` corrections. Comments \
-are append-only, so leaving wrong text in the description and correcting it in \
-a comment misleads future searches that match the original body. Reserve \
-`ticket_comment` for discussion and new findings on tickets that already exist \
-on `main`.
+are append-only, so leaving wrong text in the description misleads future \
+searches. Reserve `ticket_comment` for discussion and new findings on tickets \
+already on `main`.
 
-Find tickets mentioning something with `ticket_list`'s `query`, and use \
-`fs_grep_files` over `docs/ticket/` for a pattern; the id in a ticket's \
-filename is the one the tools accept.
+Search tickets by text with `ticket_list` (`query`) or regex with \
+`fs_grep_files` over `docs/ticket/`. Pass the ID from the ticket filename to \
+any ticket tool.
 
-These tools own the directory: `fs_create_file`, `fs_delete_file`, and \
-`fs_move_file` all refuse paths under `docs/ticket/`. `ticket_edit` replaces a \
-ticket's whole description; a small change in place is still `fs_modify_file`, \
-and checking an item off is `ticket_edit`'s `check`.
+The ticket tools own `docs/ticket/`: `fs_create_file`, `fs_delete_file`, and \
+`fs_move_file` refuse paths there. Use `ticket_edit` to replace a full \
+description, `ticket_edit` (`check`) to check off items, and `fs_modify_file` \
+for small in-place edits.
 """
 
 [conversation.tools]

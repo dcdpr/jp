@@ -16,6 +16,8 @@ env:
   # passed to `just`, because Xcode's own build phase runs `build-ffi` again and
   # inherits this where an argument would not reach it.
   JP_FFI_SLICES: host
+permissions:
+  contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -138,4 +140,7 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - if: ${{ steps.task.outputs.run == 'true' }}
+        # For cargo-binstall's GitHub API lookups; see `rust.yml`.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: just ${{ matrix.task }}

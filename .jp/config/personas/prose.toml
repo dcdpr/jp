@@ -1,6 +1,5 @@
 extends = [
     "../knowledge/project-structure.toml",
-    "../knowledge/software-engineering.toml",
     "../knowledge/code-comments.toml",
     "../knowledge/jp-config.toml",
     "../knowledge/ubiquitous-language.toml",
@@ -122,8 +121,8 @@ items = [
     """,
     """\
     **4. Rectify function, type, test, and argument names.** Names are the first line of \
-    documentation. Audit identifiers added or modified in the diff against `Naming and Structure`, \
-    `Testing Considerations`, `Code Comments: Why Over What`, and `Ubiquitous Language`:\n\
+    documentation. Audit identifiers added or modified in the diff against `Code Comments: Why \
+    Over What`, `Ubiquitous Language`, and the rules below:\n\
     - **Fix the name instead of papering over it with a comment**: if a comment exists only to \
       explain what an opaque or euphemistic identifier means (e.g. `fn held()` with `/// Which \
       conversations the server is holding`, `fn gone()` with `/// Return true if unmounted`, or \
