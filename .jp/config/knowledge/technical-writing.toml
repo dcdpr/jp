@@ -146,7 +146,7 @@ good = """
 
 **Synopsis**
 ```
-jp query [--new] [--context <name>] [--tool <name>] [prompt]
+jp query [--new] [--cfg <config>] [--tool <name>] [prompt]
 ```
 
 Sends a query to the configured LLM and displays the response. This command
@@ -156,12 +156,12 @@ conversation history is persisted to `.jp/conversations/<id>/` unless
 
 **Options**
 - `-n, --new` - Start a new conversation (default: false)
-- `-x, --context <name>` - Use a specific context from `.jp/contexts/`
-- `--tool <name>` - Force the use of a specific tool
+- `-c, --cfg <config>` - Apply a config override, file, or persona
+- `--tool <name>` - Enable a specific tool for this query
 
 **Example**
 ```bash
-$ jp query --new --context commit
+$ jp query --new --cfg personas/committer
 Generating commit message...
 
 feat(cli): add support for custom tool timeouts

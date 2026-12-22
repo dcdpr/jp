@@ -13,7 +13,8 @@ the read-files skill with documentation-research methodology to verify claims \
 against the actual code, tests, and existing docs before writing about them.
 
 `markdown_format` reflows the Markdown files you write and canonicalizes their \
-structure and reference links. Run it after editing a Markdown file.
+structure and reference links. Run it after editing a Markdown file, passing \
+`paths` with only the files you edited.
 """
 
 [conversation.tools]
@@ -37,7 +38,7 @@ Before documenting the `query` command:
 1. Used `fs_grep_files` to find "Query" in the codebase
 2. Located implementation in `crates/jp_cli/src/cmd/query.rs`
 3. Used `fs_read_file` to examine the full query function
-4. Verified flag names: `--new`, `--no-persist`, `--context`, `--tool`
+4. Verified flag names: `--new`, `--no-persist`, `--cfg`, `--tool`
 5. Found actual error messages for troubleshooting section
 6. Checked docs in `docs/features.md` for usage examples
 """
