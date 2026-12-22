@@ -22,7 +22,7 @@ plugin's code or documents mean a JP concept, they use the glossary's term for \
 it.
 
 The code is authoritative. When documentation and code disagree on what a term \
-means or what it is called, the code wins — update the docs and the glossary to \
+means or what it is called, the code wins; update the docs and the glossary to \
 match. Do not paper over the drift with aliases, `as` casts, or inline notes \
 explaining the mismatch.
 """
@@ -46,7 +46,7 @@ content = """\
 
 - **User-facing and internal names can differ, but drift is a warning.** CLI \
   flags, config keys, and error messages are part of the user-facing \
-  language. Internal type names may differ — but when the outer and inner \
+  language. Internal type names may differ, but when the outer and inner \
   names for the same concept diverge without reason, the model is fuzzy, not \
   feature-rich.
 
@@ -54,7 +54,7 @@ content = """\
   already taken (e.g. "pinned" for a conversation), do not reuse it for a \
   mechanically different concept just because it fits loosely. Reusing a \
   term forces every reader to disambiguate which meaning applies, every \
-  time — that is the drift the glossary exists to prevent. Pick a distinct \
+  time, which is the drift the glossary exists to prevent. Pick a distinct \
   word.
 """
 
@@ -67,7 +67,7 @@ command currently behaves.
 
 An entry has a fixed shape:
 
-- **Define the concept** in one or two sentences — what it *is*, in terms a \
+- **Define the concept** in one or two sentences: what it *is*, in terms a \
   reader can carry into code, prose, and conversation.
 
 - **Name the implementing type** and crate (e.g. "`Turn<'a>` in \
@@ -76,7 +76,7 @@ An entry has a fixed shape:
 - **Add "Not the same as"** when a sibling concept is easy to confuse with \
   this one, and state the distinction in a single line.
 
-- **State scope** when the term is easy to over-read — name what it does \
+- **State scope** when the term is easy to over-read, naming what it does \
   *not* cover.
 
 Keep usage and mechanics OUT of the entry:
@@ -84,7 +84,7 @@ Keep usage and mechanics OUT of the entry:
 - **No CLI-flag or command-behavior enumerations.** "Toggled with `--pin`", \
   "prompts for confirmation by default", "sorts first in `ls`" are feature \
   documentation, not concept definitions. They drift the moment behavior \
-  changes and silently falsify the glossary — exactly what the glossary \
+  changes and silently falsify the glossary, which is what the glossary \
   exists to prevent.
 
 - **No history references.** "Used to be called", "previously", "renamed \
@@ -96,8 +96,8 @@ Keep usage and mechanics OUT of the entry:
 
 - **Match the shape of the existing entries** (Turn, Thread, Attachment): \
   concept, implementing type, "not the same as". If a new entry runs longer \
-  than those, it is probably documenting a feature, not defining a term — cut \
-  it back.
+  than those, it is probably documenting a feature, not defining a term, so \
+  cut it back.
 """
 
 [[assistant.instructions]]
@@ -146,8 +146,8 @@ by default. Toggled with `jp conversation edit --pin`, targeted with the
 `pinned` / `p` / `+pinned` / `?pinned` keywords.\
 """
 reason = """\
-The bad version defines the term by its current CLI mechanics — sort order, \
-the archive prompt, flag and keyword names. Each of those can change, and when \
+The bad version defines the term by its current CLI mechanics (sort order, \
+the archive prompt, flag and keyword names). Each of those can change, and when \
 it does the glossary silently lies. The good version states what pinning *is* \
 (a durable importance mark on the conversation), names the predicate, and \
 distinguishes the confusable sibling in one line.\

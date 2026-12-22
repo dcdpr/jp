@@ -2,7 +2,7 @@
 tag = "JP Config: What This Crate Is"
 content = """\
 `jp_config` is the typed configuration tree for JP. It is the source \
-of truth for every option JP exposes — model providers, conversation \
+of truth for every option JP exposes: model providers, conversation \
 behavior, tool execution policy, rendering style, plugins, user identity, \
 and more.
 
@@ -16,8 +16,8 @@ The crate is built on the in-tree `schematic` framework \
 
 `AppConfig` is the root. Every nested section is its own \
 `#[derive(Config)]` struct in the same crate. The orchestration that \
-drives this crate — workspace discovery, CLI parsing, conversation \
-layering — lives in `jp_cli::config_pipeline` and `jp_workspace`. The \
+drives this crate (workspace discovery, CLI parsing, conversation \
+layering) lives in `jp_cli::config_pipeline` and `jp_workspace`. The \
 crate's own type tree is pure; file I/O and `extends`-graph traversal \
 are contained in the dedicated `jp_config::fs` and `jp_config::util` \
 submodules (see the Boundary Discipline section).
@@ -28,43 +28,43 @@ tag = "JP Config: Resolved vs Partial Types"
 content = """\
 Every config type has two forms:
 
-- `FooConfig` — **resolved**. Consumed by the rest of JP at runtime. \
+- `FooConfig` (**resolved**): consumed by the rest of JP at runtime. \
   Most fields are concrete values, but resolved configs can still \
   carry `Option<T>` where the absence of a value is itself meaningful \
   (e.g. `AssistantConfig::name`, `AssistantConfig::system_prompt`).
 
-- `PartialFooConfig` — **partial**. The merge form. Leaf scalars become \
+- `PartialFooConfig` (**partial**): the merge form. Leaf scalars become \
   `Option<T>`. Nested configs become their own partial type (e.g. \
   `model: PartialModelConfig`). Fields declared with \
   `#[setting(partial_via = ...)]` are wrapped in their merge wrapper \
   (`MergeableVec<T::Partial>` for vectors, `MergeableString` for \
-  strings) rather than `Option<T>` — so an "absent" mergeable vec is \
+  strings) rather than `Option<T>`, so an "absent" mergeable vec is \
   an empty `MergeableVec`, not `None`. Loading, layering, env-var \
   injection, CLI overrides, and conversation-stream deltas all \
   operate on partials.
 
-The flow is: load each layer as a partial → merge partials → finalize into \
-a resolved config → use.
+The flow is: load each layer as a partial -> merge partials -> finalize into \
+a resolved config -> use.
 
 **One footgun to remember.** `Config::from_partial` does **not** apply \
-`#[setting(default = ...)]` values — those are only injected by \
+`#[setting(default = ...)]` values; those are only injected by \
 `PartialConfig::finalize` (called via `default_values`). Calling \
 `from_partial` on an unfinalized partial silently falls back to Rust's \
-`Default` trait — `""` for `String`, `0` for `u16`, etc. Always go through \
+`Default` trait (`""` for `String`, `0` for `u16`, etc.). Always go through \
 `jp_config::util::build`, the only supported way to reach a resolved \
 `AppConfig`. It merges schematic defaults as a base layer, then resolves \
-model aliases and orders instructions and prompt sections — all three of \
+model aliases and orders instructions and prompt sections, all three of \
 which the rest of JP assumes have happened.
 
 Three traits make a new config type participate in the pipeline:
 
-- `PartialConfigDelta` — produce the diff between two partials. Used to \
+- `PartialConfigDelta`: produce the diff between two partials. Used to \
   record minimal deltas in the conversation stream.
-- `FillDefaults` — gap-fill `None` (or empty merge-wrapper) fields from \
+- `FillDefaults`: gap-fill `None` (or empty merge-wrapper) fields from \
   a defaults partial without applying merge strategies. Distinct from \
   `PartialConfig::merge`, which dispatches per-field strategies \
-  (`append_vec`, `preserve`, …).
-- `ToPartial` — re-derive a partial from a resolved value. Used when \
+  (`append_vec`, `preserve`, ...).
+- `ToPartial`: re-derive a partial from a resolved value. Used when \
   re-emitting deltas or constructing test fixtures.
 """
 
@@ -103,14 +103,14 @@ ones:
 
 `extends` is **not** a single global layer. Each loaded file may declare \
 `extends`; `jp_config::util::load_config_file_with_extends` loads its \
-`before`-extends, then the file itself, then its `after`-extends — per \
+`before`-extends, then the file itself, then its `after`-extends, per \
 file, with cycle and depth checks via `ExtendsStack`. Globs are allowed \
 and paths are resolved relative to the declaring file.
 
 Merging is per-field. The `#[setting(merge = ...)]` attribute on a field \
 controls the strategy: `replace` (default), `append_vec`, `preserve`, or a \
 custom merge function. When writing or reviewing code that touches a config \
-field, the merge strategy is part of the public contract — check the field \
+field, the merge strategy is part of the public contract, so check the field \
 declaration before assuming.
 """
 
@@ -178,18 +178,18 @@ glue.
 
 I/O lives in two dedicated submodules inside `jp_config`:
 
-- `jp_config::fs` — reads, creates, and edits config files \
+- `jp_config::fs`: reads, creates, and edits config files \
   (`ConfigLoader`, `ConfigFile`, `user_global_config_dir`, format \
   detection, format-preserving TOML merges).
-- `jp_config::util` — walks the `extends` graph, loads partials from a \
+- `jp_config::util`: walks the `extends` graph, loads partials from a \
   path, and recurses up parent directories.
 
-Higher-level orchestration — which files to load, plumbing `--cfg` flags, \
-picking the workspace root, rendering anything to the terminal — lives \
+Higher-level orchestration (which files to load, plumbing `--cfg` flags, \
+picking the workspace root, rendering anything to the terminal) lives \
 in `jp_cli::config_pipeline` and `jp_workspace`. New runtime concerns \
-belong there, not in `jp_config`. Conversely: do not reject valid \
+belong there, not in `jp_config`. Conversely, do not reject valid \
 changes to `jp_config::fs` or `jp_config::util` on the grounds that \
-"`jp_config` doesn't do I/O" — it does, by design, in those two \
+"`jp_config` doesn't do I/O"; it does, by design, in those two \
 modules. The line worth holding is that the type tree itself stays \
 pure.
 """
@@ -220,8 +220,8 @@ because it is.
   notes about the schematic macro.
 
 - **Lead with the user-visible behavior.** The first sentence has to land \
-  standalone — it's the line the user reads in their editor while deciding \
-  whether to uncomment the key.
+  standalone, because it is the line the user reads in their editor while \
+  deciding whether to uncomment the key.
 
 - **State the default and the effect of omitting the field.** \
   "Defaults to `5`. Set to `0` to disable." or "If unset, falls back to \
@@ -235,20 +235,20 @@ because it is.
 - **Use config keys, not Rust names.** Reference `style.parameters` (what \
   the user writes), not `CallStyleConfig::parameters` (what the contributor \
   sees). Cross-doc links like `[`Foo`](Self::foo)` make sense in API docs \
-  but render as noise in TOML comments — keep them out of `*Config` \
+  but render as noise in TOML comments, so keep them out of `*Config` \
   comments unless they actually help the user.
 
 - **Module-level `//!` is the section preamble.** It renders above the \
   `[section]` header in the generated TOML. Treat it as the opening of a \
-  configuration guide for that section — what the section is for, the \
-  canonical TOML example, the most useful one or two settings.
+  configuration guide for that section: what the section is for, the \
+  canonical TOML example, and the most useful one or two settings.
 
 - **No history references.** "Used to be on the inner config" belongs in a \
   commit message, not the user's `config.toml`.
 
 - **No implementation leak.** "Lives at `style.error.*` on the wire (not \
   flattened)" leaks the Rust mechanism. Just say "Lives at `style.error.*`" \
-  or — better — show the TOML directly.
+  or, better, show the TOML directly.
 """
 
 [[assistant.instructions]]
@@ -356,7 +356,7 @@ pub parameters: ParametersStyle,\
 """
 reason = """\
 The user reads this in their TOML file or editor. They cannot follow an \
-intra-doc link — there is nothing to click. List the values they can \
+intra-doc link because there is nothing to click. List the values they can \
 actually write.\
 """
 
@@ -384,7 +384,7 @@ pub max_retries: u32,\
 """
 reason = """\
 Both versions are accurate, but the good version puts the most useful fact \
-for the user — the default and how to disable — first. A reader scanning \
+for the user (the default and how to disable) first. A reader scanning \
 their generated `config.toml` needs that information up front.\
 """
 
@@ -392,7 +392,7 @@ their generated `config.toml` needs that information up front.\
 good = """\
 //! Style settings for tool call rendering.
 //!
-//! Controls how tool calls and their results appear in the terminal —
+//! Controls how tool calls and their results appear in the terminal:
 //! how arguments are formatted, whether results are inlined or truncated,
 //! and how the call header looks.
 //!
@@ -411,5 +411,5 @@ bad = """\
 reason = """\
 The bad version describes the file from the contributor's point of view. \
 The good version opens the section as the user reads it in their generated \
-TOML — names what the section is for and shows a canonical example.\
+TOML, naming what the section is for and showing a canonical example.\
 """

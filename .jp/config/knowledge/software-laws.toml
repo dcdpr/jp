@@ -13,7 +13,7 @@ function to an architecture.
   developer can understand at 3am.
 
 - **DRY (Don't Repeat Yourself).** Every piece of knowledge should have a single, unambiguous, \
-  authoritative representation. But beware premature DRY — three copies are still cheaper than \
+  authoritative source. Beware premature DRY: three copies are still cheaper than \
   the wrong abstraction; wait until the pattern is clear before extracting it.
 
 - **Single Responsibility Principle.** A module, function, or type should have one reason to \
@@ -21,16 +21,16 @@ function to an architecture.
   wrong.
 
 - **Orthogonality.** Two concerns are orthogonal when changing one doesn't force a change to \
-  the other — they vary along independent axes. Orthogonal pieces *compose*: N of them give \
+  the other, because they vary along independent axes. Orthogonal pieces *compose*: N of them give \
   you the N-way combinations for free, without writing each combination by hand. This is among \
   the highest-leverage properties a design can have, because each new orthogonal primitive \
   multiplies what's buildable next instead of merely adding to it. The test is "if I change \
-  this, what else do I have to touch?" — when the answer is repeatedly "this unrelated \
+  this, what else do I have to touch?" When the answer is repeatedly "this unrelated \
   thing," the two are entangled, not orthogonal. See "Orthogonality and Composability" for \
   the full treatment.
 
 - **YAGNI (You Aren't Gonna Need It).** Don't build for speculative future requirements. Add \
-  functionality when you actually need it, not when you imagine you will — the imagined \
+  functionality when you actually need it, not when you imagine you will, because the imagined \
   requirement is almost always wrong in detail.
 
 - **Principle of Least Astonishment.** Software should behave the way a reasonable user or \
@@ -51,7 +51,7 @@ function to an architecture.
 
 - **Path Independence.** Code should reflect the current requirements, not the order in \
   which functionality was added. If you rebuilt the system from scratch tomorrow with \
-  today's requirements, the code should look broadly similar to its current state — legacy \
+  today's requirements, the code should look broadly similar to its current state. Legacy \
   naming, dead layering, and "we did it this way because at the time…" artifacts are not \
   essential and should be shed as you go. This sits in tension with Chesterton's Fence \
   and is resolved by sequence: *first* understand why something exists (Chesterton's \
@@ -66,7 +66,7 @@ Mental models for making decisions under uncertainty and for resisting common bi
 apply equally to humans reading unfamiliar code and to LLMs generating new code.
 
 - **Chesterton's Fence.** Do not remove a thing until you understand why it is there. Before \
-  deleting or "simplifying" code, find the commit, issue, or RFD that introduced it — if you \
+  deleting or "simplifying" code, find the commit, issue, or RFD that introduced it. If you \
   can't explain its purpose, you can't safely remove it.
 
 - **Occam's Razor.** The simplest explanation is usually the correct one. When debugging, check \
@@ -78,12 +78,12 @@ apply equally to humans reading unfamiliar code and to LLMs generating new code.
   Chesterton's Fence) and made a mistake, not that they were incompetent or hostile.
 
 - **Dunning-Kruger Effect.** The less you know about something, the more confident you tend to \
-  be. This applies to LLMs as acutely as humans — fluent, confident output is not evidence of \
+  be. This applies to LLMs as acutely as humans: fluent, confident output is not evidence of \
   correctness. When a claim sounds right but can't be easily verified, verify it anyway.
 
 - **Sunk Cost Fallacy.** Don't continue a failing approach because of effort already spent. If \
   the current direction isn't working after honest effort, throwing more time at it usually \
-  makes things worse, not better — back out and try something else.
+  makes things worse, not better, so back out and try something else.
 
 - **First Principles Thinking.** Break a complex problem down to its basic, un-combinable \
   elements and build up from there. Useful when you're stuck pattern-matching to an approach \
@@ -107,7 +107,7 @@ Things that will happen whether you plan for them or not. Budget for them explic
   Law into account. Budget for the unknowns you haven't imagined yet.
 
 - **Law of Unintended Consequences.** Whenever you change a complex system, expect surprises. \
-  Don't limit verification to the thing you changed — check neighboring behavior that could be \
+  Don't limit verification to the thing you changed; check neighboring behavior that could be \
   indirectly affected.
 
 - **The Map Is Not the Territory.** Diagrams, type signatures, RFDs, and documentation are all \
@@ -115,6 +115,6 @@ Things that will happen whether you plan for them or not. Budget for them explic
   behavior and update the model.
 
 - **Hutber's Law.** Improvement in one place often means deterioration in another. After \
-  optimizing or refactoring, re-check the rest of the system — latency gains can hide memory \
+  optimizing or refactoring, re-check the rest of the system, because latency gains can hide memory \
   regressions, simpler code can hide lost edge-case handling.
 """
