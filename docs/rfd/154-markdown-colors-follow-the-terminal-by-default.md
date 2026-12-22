@@ -194,8 +194,8 @@ style.markdown.elements.code_block.theme=<name>`.
   This is a breaking change in the changelog.
 - **A mismatched theme is hard to read.** Theme-colored text sits on the
   terminal background.
-  Because the user chose the theme explicitly, setting `text.fg = "default"`
-  restores prose to the terminal foreground color.
+  Because a theme is opt-in, the user can pick a different theme or set `text.fg
+  = "default"` to restore prose to the terminal foreground color.
 - **Themes differ in coverage.** A theme that defines few markdown colors leaves
   most elements at their defaults.
 - **Headings share a color under a theme.**

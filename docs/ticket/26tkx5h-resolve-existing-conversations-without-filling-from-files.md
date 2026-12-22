@@ -10,7 +10,8 @@
 - **Label**: type=enhancement
 
 Phase 1 of [RFD 141]: an existing conversation resolves its config from its
-stored config, the invocation's `--cfg` directives, and its CLI flags.
+stored config, along with the `--cfg` directives and CLI flags of the
+invocation.
 Config files and environment variables no longer fill its gaps.
 
 - [ ] Remove the fill from config files and environment variables, and the

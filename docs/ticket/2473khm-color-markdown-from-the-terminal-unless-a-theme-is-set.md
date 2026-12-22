@@ -34,8 +34,8 @@ theme = { light = "gruvbox-light", dark = "gruvbox-dark" }
 - [ ] Add `style.markdown.elements.code_block.theme`, accepting either a theme
       name or a `{ light, dark }` table.
       When unset, it resolves to `ansi`.
-      A table selects using `TerminalPalette::is_light`, falling back to `ansi`
-      when the terminal reports no colors.
+      A table selects a theme using `TerminalPalette::is_light`, falling back to
+      `ansi` when the terminal reports no colors.
 - [ ] Remove `style.markdown.theme`, `theme_light`, and `theme_dark`.
       A stored conversation drops them when read, without migrating them to the
       new key, since nearly every stored value is a historical default.

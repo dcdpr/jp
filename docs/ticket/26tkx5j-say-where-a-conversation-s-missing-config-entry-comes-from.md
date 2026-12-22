@@ -17,8 +17,8 @@ Errors and documentation must explain this.
 
 - [ ] Update the errors for unknown `--tool` names, unknown model aliases, tool
       entries missing `source`, and plugin checksum mismatches to state whether
-      the entry is missing or pinned in the conversation's config, and to name
-      the `--cfg` directive that updates it.
+      the entry is missing or pinned in the conversation config, and to name the
+      `--cfg` directive that updates it.
 - [ ] Update `docs/configuration.md` (Conversation Configuration), step 12 of
       [RFD 079], and the "Conversations Pin Their Config" section of
       `.jp/config/knowledge/jp-config.toml` to reflect the new rule.

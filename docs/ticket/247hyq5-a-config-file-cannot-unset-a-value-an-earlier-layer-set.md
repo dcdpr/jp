@@ -30,12 +30,12 @@ type.
   So a `null` in a JSON or YAML config file is accepted and changes nothing.
   This was read from the merge code, not verified by running it.
 - **TOML has no `null`.**
-- **Some fields have a value that stands in for it**: `inherit` and `default`
-  for a color ([RFD 084]), `"none"` for `style.reasoning.background`, an empty
+- **Some fields have a per-field reset value:** `inherit` and `default` for a
+  color ([RFD 084]), `"none"` for `style.reasoning.background`, and an empty
   list with `strategy = "replace"`.
   Each is specific to that field, and none means "as if no layer had set this".
-- **`inherit = false`** cuts a file off from the layers before it as a whole,
-  not for one key.
+- **`inherit = false`** disables inheritance for the whole file, not a single
+  key.
 
 ## Directions raised
 

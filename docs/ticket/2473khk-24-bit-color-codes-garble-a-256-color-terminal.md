@@ -35,9 +35,9 @@ process.
 Decided in the discussion under T-1xfj8xb: one translation stage in the printer
 worker, wrapped around its three writers (`out`, `err`, and `tty` in `Worker`),
 installed only when the terminal lacks 24-bit color.
-Everything the printer writes ends at one of the three: ordinary output after
-the output floor, widget drawing, which skips the floor, and status-region
-frames, which are written straight to `err`.
+Everything the printer writes ends at one of those three writers: ordinary
+output (after the output floor), widget drawing (which skips the floor), and
+status-region frames (written straight to `err`).
 Translating at each source instead omits colors that JP did not produce itself.
 
 - **Separate from the output floor.** The floor does not parse under
