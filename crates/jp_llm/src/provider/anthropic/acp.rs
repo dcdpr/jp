@@ -495,14 +495,14 @@ fn classify_io_error(check: Check, source: io::Error) -> Error {
     Error::Io { check, source }
 }
 
-/// Compare the `--version` output of the adapter and of its bundled Claude Code
-/// with the releases JP is qualified against.
+/// Compare the `--version` output of `claude-agent-acp` and its bundled Claude
+/// Code against the qualified releases.
 ///
-/// Returns a notice for each that differs, such as `using unsupported
-/// claude-agent-acp version 0.110.0, see <SETUP_GUIDE_URL>`, and none when both
-/// match.
-/// Unqualified releases are allowed to run; the notice warns that JP has not
-/// been tested against them.
+/// Returns a notice for each mismatched version (for example, `using
+/// unsupported claude-agent-acp version 0.110.0, see <SETUP_GUIDE_URL>`), or an
+/// empty vector when both match.
+/// Unqualified releases still run; the notice warns that JP has not been tested
+/// against them.
 fn version_notices(adapter: &[u8], claude: &[u8]) -> Result<Vec<String>, Error> {
     let mut notices = vec![];
     for (check, name, output, expected) in [

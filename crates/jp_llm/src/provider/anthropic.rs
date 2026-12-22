@@ -386,8 +386,8 @@ impl Anthropic {
     ///
     /// Marks each skipped login for re-login so later requests skip it without
     /// re-checking.
-    /// The check's notices, such as an unqualified runtime version, become the
-    /// attempt's warnings.
+    /// Any notices returned by the login check, such as an unqualified runtime
+    /// version, are appended to `attempt.warnings`.
     /// HTTP attempts are returned unchanged.
     /// Returns the check error on adapter failures, rejections that re-login
     /// cannot fix, or an exhausted credential chain.

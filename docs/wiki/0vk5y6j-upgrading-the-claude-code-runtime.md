@@ -7,15 +7,15 @@
 - **Label**: domain=llm
 - **Label**: relevant-rfd=110
 - **Summary**: The commands for moving the Anthropic subscription route to a new
-  claude-agent-acp and Claude Code release: installing it, updating JP,
-  re-recording the fixtures, and the checks a recording cannot make.
+  `claude-agent-acp` and Claude Code release: installing it, updating JP,
+  re-recording the fixtures, and running the checks a recording cannot make.
 
-JP sends Anthropic subscription requests through Claude Code, by way of the
+JP sends Anthropic subscription requests through Claude Code using the
 `claude-agent-acp` adapter.
-The release pair JP is tested against is `ADAPTER_VERSION` and `CLAUDE_VERSION`
-in `crates/jp_llm/src/provider/anthropic/acp.rs`.
-Any other pair still runs, with a `WARN` at the start of each turn, but running
-tests with `RECORD=1` refuses it.
+The tested release pair is defined by `ADAPTER_VERSION` and `CLAUDE_VERSION` in
+`crates/jp_llm/src/provider/anthropic/acp.rs`.
+Other versions still run with a `WARN` notice at the start of each turn, but
+recording tests (`RECORD=1`) reject them.
 W-00dxybe explains what the recorded tests measure; this page is the procedure.
 
 The commands are for fish and run from the repository root.
@@ -37,8 +37,8 @@ npm view @anthropic-ai/claude-agent-sdk@$sdk claudeCodeVersion
 ```
 
 The last line is the Claude Code release that the adapter bundles.
-When no published adapter bundles the Claude Code version you need, build an
-unreleased one from source, as step 2 shows.
+If no published adapter bundles the Claude Code version you need, build one from
+source as shown in step 2.
 
 ## 2. Install
 
@@ -56,7 +56,7 @@ A published release:
 npm install --global --prefix $prefix @agentclientprotocol/claude-agent-acp@$acp
 ```
 
-An unreleased build, from a checkout of the revision to build:
+From a source checkout of an unreleased revision:
 
 ```fish
 npm ci && npm run build && npm pack
@@ -114,16 +114,16 @@ RECORD=1 just test -p jp_llm <test name>
 ## 5. Prompt cache across turns
 
 `a_follow_up_turn_reads_the_previous_turn_from_cache` fails when the second turn
-reads nothing from the cache that the first turn wrote.
-That means the second request differs from the first somewhere before the first
-request's cache breakpoint.
-If the test passes, the check is complete; use the commands below to diagnose a
+gets no cache hits from the first turn.
+That means the second request differs from the first before the initial cache
+breakpoint.
+If the test passes, this check is complete; use the commands below to diagnose a
 failure.
-In a passing run, the second turn's `cache_read_input_tokens` equals the first
-turn's `cache_creation_input_tokens` (or one less).
+In a passing run, `cache_read_input_tokens` on the second turn equals
+`cache_creation_input_tokens` on the first turn (or one less).
 
-Claude Code saves no session for a conversation's first turn, so only the second
-turn's session file exists.
+Claude Code does not save a session file for the first turn of a conversation,
+so only the session file for the second turn exists.
 It holds the context records JP wrote and the request Claude Code built from
 them.
 
@@ -153,7 +153,7 @@ and these two differences:
 
 - JP's `session_context` is empty, because JP turns Claude Code's git
   instructions off.
-- `hasNoTools` appears only in a session without tools, such as the test's.
+- `hasNoTools` appears only in a session without tools, such as this test.
 
 No record in JP's session may carry a `changes` field:
 

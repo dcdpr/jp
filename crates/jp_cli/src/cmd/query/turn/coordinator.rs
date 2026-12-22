@@ -211,12 +211,11 @@ pub struct TurnCoordinator {
     /// When set, emit each completed event as NDJSON.
     json_emitter: Option<JsonEmitter>,
 
-    /// Structured-output and tool-call events of the current response, emitted
-    /// as NDJSON once the response finishes so a provider-rejected response is
-    /// never emitted.
+    /// Structured-output and tool-call events for the current response,
+    /// buffered until the response finishes so a provider-rejected response is
+    /// never emitted as NDJSON.
     ///
     /// These records are emitted after the response's other NDJSON records.
-    /// A tool call cannot run before its response finishes either.
     buffered_json: Vec<ConversationEvent>,
 
     /// Display name to stamp onto interrupt-reply [`ChatRequest`]s for
@@ -519,10 +518,10 @@ impl TurnCoordinator {
                 self.event_builder.clear();
                 self.buffered_json.clear();
                 self.view.discard_response();
-                // A call's question is recorded while the response still
-                // streams, so it sits between the response's events.
-                // Questions from earlier rounds come before those rounds'
-                // results, where the discard stops.
+                // Tool inquiries are recorded while the response is still
+                // streaming, so they appear between response events. Inquiries
+                // from earlier rounds precede those tool results, where
+                // `pop_while` stops.
                 stream.pop_while(|event| {
                     event.is_chat_response()
                         || event.is_tool_call_request()
@@ -898,7 +897,8 @@ impl TurnCoordinator {
             .expect("Invalid ConversationStream state");
     }
 
-    /// Emit buffered structured responses for the current response.
+    /// Emit buffered structured-output and tool-call events for the current
+    /// response.
     fn flush_buffered_json(&mut self) {
         for event in std::mem::take(&mut self.buffered_json) {
             self.emit_json(&event);

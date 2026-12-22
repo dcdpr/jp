@@ -821,8 +821,8 @@ fn schema_mismatch_discards_a_question_asked_during_the_response() {
 }
 
 /// In JSON mode a tool call that finished before the response failed its schema
-/// is never emitted: a consumer pairing requests with results gets no request
-/// that nothing answers.
+/// is never emitted, so a consumer pairing requests with results receives no
+/// orphaned request.
 #[test]
 fn schema_mismatch_emits_no_discarded_tool_call() {
     let mut stream = ConversationStream::new_test();

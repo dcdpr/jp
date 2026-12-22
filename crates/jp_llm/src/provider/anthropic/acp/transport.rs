@@ -520,8 +520,8 @@ pub(super) async fn drive(
                     offered_models(&response.config_options),
                 )
             };
-            // A model this Claude Code does not offer fails the request rather
-            // than running on another model of its family.
+            // Fail the request when Claude Code does not offer the requested
+            // model rather than falling back to another model in its family.
             let model = subscription_model(&prepared.model, &offers).map_err(|error| {
                 record_failure(
                     &foreground_state,

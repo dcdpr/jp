@@ -919,8 +919,8 @@ impl ToolCoordinator {
     /// failed mid-stream is requested again.
     /// A question still open is recorded on `conv` as withdrawn: whatever would
     /// have answered it reports to a batch that no longer exists.
-    /// A question no longer in `conv` is not, as when a response that failed
-    /// its schema was discarded together with its questions.
+    /// A question already removed from `conv` is skipped, such as when a
+    /// response that failed its schema was discarded along with its inquiries.
     pub(crate) fn abandon(&mut self, conv: &ConversationMut) {
         // Clear rejected calls so IDs reused by the provider in the next
         // response are not treated as rejected.
@@ -2490,8 +2490,7 @@ impl ToolCoordinator {
         });
     }
 
-    /// Whether `conv` holds the request for `inquiry_id` and nothing has
-    /// answered it.
+    /// Whether `inquiry_id` is still an unanswered inquiry request in `conv`.
     fn is_pending(conv: &ConversationMut, inquiry_id: &InquiryId) -> bool {
         conv.events()
             .pending_inquiries()

@@ -60,7 +60,7 @@ pub(super) struct Environment {
     pub shell: String,
     /// The OS name and release, such as `Darwin 27.0.0`.
     pub os_version: String,
-    /// Whether the session offers the model no tools.
+    /// Whether the session has no tools configured.
     pub has_no_tools: bool,
 }
 

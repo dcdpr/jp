@@ -574,11 +574,11 @@ impl jp_llm::Provider for FailingWhileAskedProvider {
     }
 }
 
-/// A provider whose responses request `call` to `tool` and then fail their
-/// schema, once the call's question has reached the assistant.
+/// A provider whose responses request `call` to `tool` and then fail schema
+/// validation once the inquiry has reached the assistant.
 ///
-/// Requests alternate: a response (the first and the resend), then the question
-/// it raised, which tells `asked` and never answers.
+/// Requests alternate between the response (the initial attempt and the resend)
+/// and the inquiry it raised, which notifies `asked` and stays pending.
 struct SchemaFailingWhileAskedProvider {
     call: &'static str,
     asked: Arc<Notify>,
@@ -1476,9 +1476,9 @@ async fn a_call_from_a_response_that_failed_its_schema_never_runs() {
     .unwrap();
 }
 
-/// A call whose question is out when its response fails its schema is discarded
-/// with the question: the resend carries no trace of it, and after the last
-/// allowed attempt fails too, the turn ends without running it.
+/// A call with a pending inquiry when its response fails schema validation is
+/// discarded along with the inquiry: the resend carries no trace of it, and
+/// after the last allowed attempt fails too, the turn ends without running it.
 #[tokio::test]
 async fn a_call_asking_a_question_when_its_response_fails_its_schema_never_runs() {
     Box::pin(timeout(Duration::from_secs(10), async {

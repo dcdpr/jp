@@ -53,12 +53,11 @@ it, so it wants its own decision rather than riding along.
 
 ## Scope
 
-The exit status of `jp query` is in scope: this ticket decides it and changes
-it.
-That covers every turn that ends without a usable answer, not only a refusal:
-whatever is decided for `FinishReason::Refused` is decided for the other
-finishes that end the same way, and each one gets a test of the command's exit
-status, not only of the turn's phase.
+This ticket decides and updates the exit status of `jp query` for every turn
+that ends without a usable answer, including `FinishReason::Refused` and
+`FinishReason::SchemaMismatch`.
+Each case needs a test asserting the command's exit status, in addition to the
+turn phase.
 
 ## Severity
 

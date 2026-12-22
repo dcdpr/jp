@@ -918,7 +918,7 @@ async fn drive_turn(
 
                             // A refusal or a schema mismatch revokes assistant
                             // content the flush below already wrote: the turn
-                            // coordinator pops the trailing chat responses. Flushing
+                            // coordinator pops the discarded response events. Flushing
                             // on that event keeps the removal with the event that
                             // caused it, rather than leaving disk to a later flush
                             // on whichever path the loop takes out of here.
