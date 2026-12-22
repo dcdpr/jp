@@ -4,7 +4,7 @@
 use futures::StreamExt as _;
 use jp_config::{AppConfig, assistant::request::CachePolicy};
 use jp_conversation::{ConversationStream, thread::Thread};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::{io::AsyncWriteExt as _, net::TcpListener};
 
 use super::test_support::{catalog_model_details, read_request};
@@ -56,13 +56,13 @@ async fn subscription_body(model: &str, cache: CachePolicy) -> Value {
     serde_json::from_str(&host.await.unwrap()).unwrap()
 }
 
-/// The subscription host takes a cache lifetime the way Codex sends it: `ttl`
-/// alone, without a mode.
+/// The subscription host answers `prompt_cache_options` on GPT-6.3 Astra with
+/// `400 prompt_cache_options is not supported on this model`.
 #[tokio::test]
-async fn long_cache_sends_a_12_hour_ttl() {
-    let body = subscription_body("gpt-6.2-sol", CachePolicy::Long).await;
+async fn long_cache_sends_no_cache_options() {
+    let body = subscription_body("gpt-6.3-astra", CachePolicy::Long).await;
 
-    assert_eq!(body["prompt_cache_options"], json!({ "ttl": "12h" }));
+    assert_eq!(body.get("prompt_cache_options"), None);
 }
 
 #[tokio::test]
