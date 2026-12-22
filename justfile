@@ -2,7 +2,7 @@ set fallback
 
 # see: <https://github.com/cargo-bins/cargo-quickinstall/releases>
 bacon_version        := "3.25.0"
-binstall_version     := "1.22.0"
+binstall_version     := "1.31.0"
 cargo_watch_version  := "8.5.3"
 cbindgen_version     := "0.29.4"
 deny_version         := "0.20.2"
@@ -2402,7 +2402,7 @@ plugin-registry-fetch:
     #!/usr/bin/env sh
     set -eu
     mkdir -p docs/public
-    curl -fL https://raw.githubusercontent.com/dcdpr/jp/plugin-registry/plugins.json \
+    curl -fL --retry 10 --retry-all-errors --retry-max-time 60 https://raw.githubusercontent.com/dcdpr/jp/plugin-registry/plugins.json \
         -o docs/public/plugins.json
 
 # Build plugins for the host and install to the local plugin directory.
@@ -2616,7 +2616,7 @@ _install-tailwindcss:
     esac
 
     mkdir -p "${target}/tools"
-    curl --proto '=https' --tlsv1.2 -fsSL -o "${bin}.download" \
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 10 --retry-all-errors --retry-max-time 60 -o "${bin}.download" \
         "https://github.com/tailwindlabs/tailwindcss/releases/download/v{{tailwindcss_version}}/${asset}"
     if ! echo "${sum}  ${bin}.download" | shasum -a 256 --check --status -; then
         rm -f "${bin}.download"
@@ -2946,7 +2946,7 @@ _coverage-setup: (_rustup_component "llvm-tools") _install-llvm-cov (_install "c
 # cargo-llvm-cov disables the QuickInstall strategy in its binstall metadata,
 # so `--only-signed` can never be satisfied. Install separately without it.
 @_install-llvm-cov: _install-binstall
-    cargo binstall {{quiet_flag}} --locked --disable-telemetry --no-confirm cargo-llvm-cov@{{llvm_cov_version}}
+    just _retry cargo binstall {{quiet_flag}} --locked --disable-telemetry --no-confirm cargo-llvm-cov@{{llvm_cov_version}} >&2
 
 # Check for security vulnerabilities on CI.
 [group('ci')]
@@ -3044,8 +3044,35 @@ _browser-crates:
 @_docs CMD="dev --host --allowedHosts" *FLAGS: _docs-install
     yarn vitepress {{CMD}} {{FLAGS}}
 
+# cargo-binstall retries each request three times, 200ms apart, so a network
+# outage longer than a second fails the crates.io index lookup and aborts the
+# install.
+#
+# cargo-binstall logs to stdout, so redirect output to stderr to avoid polluting
+# recipes that capture stdout (such as `just build-changelog > change-log.md`).
+# `_install-binstall` redirects its output for the same reason.
 @_install +CRATES: _install-binstall
-    cargo binstall {{quiet_flag}} --locked --disable-telemetry --no-confirm --only-signed {{CRATES}}
+    just _retry cargo binstall {{quiet_flag}} --locked --disable-telemetry --no-confirm --only-signed {{CRATES}} >&2
+
+# Run COMMAND, retrying on failure up to 3 attempts with linear backoff.
+#
+# Uses positional arguments (`"$@"`) so arguments containing spaces or shell
+# metacharacters are passed unchanged.
+[positional-arguments]
+[script("bash")]
+_retry +COMMAND:
+    set -euo pipefail
+
+    attempt=1
+    until "$@"; do
+        if [ "$attempt" -ge 3 ]; then
+            echo "Giving up after $attempt attempts: $*" >&2
+            exit 1
+        fi
+        echo "Attempt $attempt failed; retrying in $((attempt * 2))s: $*" >&2
+        sleep $((attempt * 2))
+        attempt=$((attempt + 1))
+    done
 
 _install-jp *args:
     #!/usr/bin/env sh
@@ -3231,24 +3258,47 @@ _install-comfort *args:
     fi
     cargo install {{quiet_flag}} --locked --path crates/contrib/comfort {{args}}
 
+# The upstream installer downloads the release archive with `curl --retry`,
+# which only retries timeouts and transient HTTP errors, not refused
+# connections. Retry the whole installer so transient connection errors to
+# GitHub do not fail the job.
+#
+# Save the installer to a file before running it. Piping `curl` directly into
+# `sh` passes an empty script on download failure, causing `sh` to exit 0.
 [unix]
-@_install-binstall:
-    command -v cargo-binstall >/dev/null 2>&1 || { \
-        curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | BINSTALL_VERSION={{binstall_version}} sh; \
-    }
+_install-binstall:
+    #!/usr/bin/env sh
+    set -eu
 
-# Windows unpacks the release archive with Windows' own `tar.exe`, so neither
-# of cargo-binstall's installers runs. The shell installer needs `unzip`, which
-# Git for Windows 2.56.1(2) and later do not ship. The PowerShell installer
-# fails when `powershell.exe` is started from PowerShell 7 through another
-# process, as CI starts it: it inherits PowerShell 7's module path and cannot
-# find `New-TemporaryFile`.
+    # Any installed version is fine locally. CI restores `~/.cargo/bin` from
+    # cache, so require an exact match against `binstall_version` there.
+    if command -v cargo-binstall >/dev/null 2>&1 \
+        && { [ -z "${CI:-}" ] || [ "$(cargo-binstall -V)" = "{{binstall_version}}" ]; }; then
+        exit 0
+    fi
+
+    installer=$(mktemp)
+    trap 'rm -f "$installer"' EXIT
+
+    curl -L --proto '=https' --tlsv1.2 -sSf --retry 10 --retry-all-errors --retry-max-time 60 -o "$installer" \
+        https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh
+
+    just _retry env BINSTALL_VERSION={{binstall_version}} sh "$installer" >&2
+
+# Download the release archive for `binstall_version` and unpack it with
+# Windows' built-in `tar.exe` instead of running an installer script from
+# cargo-binstall's `main` branch. The PowerShell installer fails when
+# `powershell.exe` is launched from PowerShell 7 via another process (as in CI)
+# because it inherits PowerShell 7's module path and cannot find
+# `New-TemporaryFile`.
 [windows]
 [script("bash")]
 _install-binstall:
     set -euo pipefail
 
-    if command -v cargo-binstall >/dev/null 2>&1; then
+    # See the Unix recipe for why only CI requires `binstall_version`.
+    if command -v cargo-binstall >/dev/null 2>&1 \
+        && { [ -z "${CI:-}" ] || [ "$(cargo-binstall -V)" = "{{binstall_version}}" ]; }; then
         exit 0
     fi
 
@@ -3257,14 +3307,14 @@ _install-binstall:
     cd "$dir"
 
     asset="cargo-binstall-$(uname -m)-pc-windows-msvc.zip"
-    curl -L --proto '=https' --tlsv1.2 -sSf --retry 10 -o "$asset" \
+    curl -L --proto '=https' --tlsv1.2 -sSf --retry 10 --retry-all-errors --retry-max-time 60 -o "$asset" \
         "https://github.com/cargo-bins/cargo-binstall/releases/download/v{{binstall_version}}/$asset"
 
     # Git Bash's own `tar` is GNU tar, which cannot read a zip archive.
-    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$asset"
+    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$asset" >&2
 
-    ./cargo-binstall.exe --self-install \
-        || ./cargo-binstall.exe -y --force "cargo-binstall@{{binstall_version}}"
+    ./cargo-binstall.exe --self-install >&2 \
+        || ./cargo-binstall.exe -y --force "cargo-binstall@{{binstall_version}}" >&2
 
 [working-directory: 'docs']
 @_docs-install:
