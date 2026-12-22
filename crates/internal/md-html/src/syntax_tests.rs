@@ -79,6 +79,7 @@ fn the_stylesheet_holds_each_themes_rules_on_its_page() {
     let css = css(
         &themes[EmbeddedThemeName::InspiredGithub],
         &themes[EmbeddedThemeName::Nord],
+        false,
     );
 
     let (light, dark) = css
@@ -93,4 +94,25 @@ fn the_stylesheet_holds_each_themes_rules_on_its_page() {
     assert!(dark.contains(".hl-keyword"), "{dark}");
     // The theme's text and page colors are left to `code.hl` and the page.
     assert_eq!(css.matches(".hl-code {\n}").count(), 2, "{css}");
+    assert!(
+        !css.contains("pre:has("),
+        "the page keeps its background: {css}"
+    );
+}
+
+/// One dark theme on both pages: on the light page, its light text sits on its
+/// own dark background, not on the page's light one.
+#[test]
+fn a_backed_stylesheet_puts_code_on_the_themes_background() {
+    let themes = extra();
+    let dark = &themes[EmbeddedThemeName::Nord];
+    let background = dark.settings.background.unwrap();
+    let rule = format!(
+        "pre:has(> code.hl) {{ background: #{:02x}{:02x}{:02x}; }}\n",
+        background.r, background.g, background.b
+    );
+
+    let css = css(dark, dark, true);
+
+    assert_eq!(css.matches(&rule).count(), 2, "on both pages: {css}");
 }

@@ -16,8 +16,8 @@ pass `quote` to narrow the range to an exact substring within those lines, and
 A reply that changes a comment's passage already says where the change is,
 with its own `lines` and `quote`: move a comment only when it should stay
 open on the text it moved to, such as a comment you opened yourself, or one
-whose passage moved for another comment. Drafts, resolved comments, and
-proposals don't move.
+whose passage moved for another comment. Drafts, suggestions, resolved
+comments, and proposals don't move.
 """
 
 examples = """

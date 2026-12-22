@@ -8,10 +8,10 @@
 # emulation, so without it the phone tests are skipped, saying so, and CI,
 # which runs Chrome, runs them.
 #
-# Point cargo at it by absolute path, as `just test-web-ci` and the `cargo_test`
-# tool do:
+# Point cargo at it by absolute path, as an array so a path with spaces stays
+# one argument, as `just test-web-ci` and the `cargo_test` tool do:
 #
-#     CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="sh $PWD/.config/webdriver/run"
+#     cargo --config "target.wasm32-unknown-unknown.runner=['sh', '$PWD/.config/webdriver/run']" test ...
 set -eu
 
 case "$(basename "$1")" in

@@ -297,8 +297,8 @@ enum Command {
     ///
     /// A draft is changed in place; a sent comment keeps where it was in its
     /// thread, and the next pass that sends it tells the assistant.
-    /// A resolved comment has to be reopened first, and a delegated review's
-    /// comment doesn't move.
+    /// A resolved comment has to be reopened first, and a suggestion, or a
+    /// delegated review's proposal waiting for an answer, doesn't move.
     Move {
         /// The comment: `R-1h4k2m9#2`.
         comment: CommentRef,

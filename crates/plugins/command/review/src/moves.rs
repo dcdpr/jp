@@ -10,6 +10,9 @@
 //! another reason says where the reviewer moved it.
 //! The assistant moves a sent comment too, when its edits carried the text
 //! elsewhere, and the thread records that as well.
+//!
+//! A suggestion doesn't move: its replacement text is for the text it was
+//! written on, and applying it elsewhere would replace other text with it.
 
 use std::mem;
 
@@ -35,6 +38,12 @@ pub struct Move {
     /// How many replies the thread held when the comment moved, which places
     /// the move among them.
     pub after: usize,
+
+    /// The pass whose message first said where the reviewer moved the comment;
+    /// `None` until a pass sends the comment after the move, and for the
+    /// assistant's own moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told: Option<u32>,
 }
 
 /// What a move did with the comment.
@@ -88,6 +97,7 @@ impl Review {
             author,
             created_at: at,
             after: comment.replies.len(),
+            told: None,
         });
 
         Ok(Moved::Sent)
@@ -95,8 +105,8 @@ impl Review {
 }
 
 impl Comment {
-    /// Refuse to move a comment that isn't open or a draft, or that is on no
-    /// range.
+    /// Refuse to move a comment that isn't open or a draft, that suggests
+    /// replacement text, or that is on no range.
     fn movable(&self) -> Result<(), Refusal> {
         let why = match self.status() {
             Status::Proposed => Some(Why::Proposed),
@@ -106,6 +116,9 @@ impl Comment {
         if let Some(why) = why {
             return Err(Refusal::Comment(self.number, why));
         }
+        if self.content.suggestion.is_some() {
+            return Err(Refusal::Comment(self.number, Why::Suggestion));
+        }
         if !matches!(self.content.anchor.target, Target::Range(..)) {
             return Err(Refusal::MoveWithoutRange);
         }
@@ -113,18 +126,24 @@ impl Comment {
         Ok(())
     }
 
-    /// The moves the reviewer made since the assistant last wrote in the
-    /// comment, which the next pass that sends it tells the assistant of.
-    pub fn unanswered_moves(&self) -> impl Iterator<Item = &Move> {
-        let answered = self
-            .replies
-            .iter()
-            .rposition(|reply| reply.role == Role::Assistant)
-            .map_or(0, |index| index + 1);
+    /// Record that pass `number` sends the comment, and so tells the assistant
+    /// of each move the reviewer made that no earlier pass told it of.
+    ///
+    /// A move made while an earlier pass ran was in none of their messages,
+    /// whatever the assistant replied since.
+    pub(crate) fn tell_moves(&mut self, number: u32) {
+        for found in &mut self.moves {
+            if found.role == Role::Reviewer && found.told.is_none() {
+                found.told = Some(number);
+            }
+        }
+    }
 
+    /// The moves pass `number` tells the assistant of.
+    pub fn moves_told_in(&self, number: u32) -> impl Iterator<Item = &Move> {
         self.moves
             .iter()
-            .filter(move |found| found.after >= answered && found.role == Role::Reviewer)
+            .filter(move |found| found.told == Some(number))
     }
 }
 

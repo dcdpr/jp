@@ -201,17 +201,27 @@ pub fn onto_change(comment: &Comment, version: u32) -> Option<AnchorRequest> {
 /// Return the projected byte range and excerpt in `file` from the latest reply
 /// to `comment` that specifies a change anchor; returns `None` if no reply
 /// specifies a change in `file` or that change anchor is itself outdated.
+///
+/// Only replies after the comment last moved count: a move puts the comment on
+/// other text, and a change made before it is about text the comment has left.
 #[must_use]
 pub fn reply_change<'a>(comment: &'a Comment, file: &str) -> Option<([usize; 2], &'a str)> {
-    comment.replies.iter().rev().find_map(|reply| {
-        let change = reply.change.as_ref()?;
-        if change.anchor.path.as_deref() != Some(file) {
-            return None;
-        }
-        let bytes = change.anchor.projected.as_ref()?.bytes?;
+    let since = comment.moves.last().map_or(0, |found| found.after);
 
-        Some((bytes, change.excerpt.as_deref().unwrap_or_default()))
-    })
+    comment
+        .replies
+        .get(since..)?
+        .iter()
+        .rev()
+        .find_map(|reply| {
+            let change = reply.change.as_ref()?;
+            if change.anchor.path.as_deref() != Some(file) {
+                return None;
+            }
+            let bytes = change.anchor.projected.as_ref()?.bytes?;
+
+            Some((bytes, change.excerpt.as_deref().unwrap_or_default()))
+        })
 }
 
 /// Return the file path of `change` when it differs from `comment`'s file so

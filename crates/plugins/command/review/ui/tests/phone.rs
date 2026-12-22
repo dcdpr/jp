@@ -33,8 +33,9 @@ wasm_bindgen_test_configure!(run_in_browser);
 
 const ID: &str = "R-1h4k2m9";
 
-/// The file under review: a title, then a line for each comment.
-const SOURCE: &str = "# Title\n\nFirst line.\n\nSecond line.\n";
+/// The file under review: a title, then a line for each comment, the last a
+/// link to the title.
+const SOURCE: &str = "# Title\n\nFirst line.\n\nSecond line.\n\nSee [the title](#title).\n";
 
 /// [`SOURCE`], as `md-html` renders it.
 const HTML: &str = concat!(
@@ -43,6 +44,10 @@ const HTML: &str = concat!(
     r#"<p><span data-s="9" data-e="20">First line.</span></p>"#,
     "\n",
     r#"<p><span data-s="22" data-e="34">Second line.</span></p>"#,
+    "\n",
+    r##"<p><span data-s="36" data-e="40">See </span><a href="#title">"##,
+    r#"<span data-s="41" data-e="50">the title</span></a>"#,
+    r#"<span data-s="59" data-e="60">.</span></p>"#,
     "\n",
 );
 
@@ -75,8 +80,8 @@ fn comment(number: u32, line: u32, bytes: [usize; 2], body: &str) -> serde_json:
     })
 }
 
-/// What the server answers for the review: comment 1 on the first line, and
-/// comment 2 on the second.
+/// What the server answers for the review: comment 1 on the first line, comment
+/// 2 on the second, and comment 3 on the link's label.
 fn detail() -> String {
     json!({
         "workspace": "jp",
@@ -98,6 +103,7 @@ fn detail() -> String {
             "comments": [
                 comment(1, 3, [9, 20], "About the first."),
                 comment(2, 5, [22, 34], "About the second."),
+                comment(3, 7, [41, 50], "About the link."),
             ],
         },
     })
@@ -290,6 +296,32 @@ async fn a_tap_on_a_passage_opens_its_thread_at_the_bottom() {
         find(&container, ".jp-plain article"),
         None,
         "no thread opens in the file's text"
+    );
+
+    drop(mounted);
+    container.remove();
+}
+
+/// A tap on a link a comment is on opens the comment's thread, which offers to
+/// follow the link, rather than following it.
+#[wasm_bindgen_test]
+async fn a_tap_on_a_commented_link_opens_its_thread() {
+    let (mounted, container) = open().await;
+
+    tap(&find(&container, r#"[data-s="41"]"#).unwrap());
+    until("the thread of comment 3 shows", || {
+        picked_sheet(&container).is_some_and(|text| text.contains("About the link."))
+    })
+    .await;
+
+    assert!(
+        find(&container, r#"[aria-label="Follow link to #title"]"#).is_some(),
+        "the thread offers the link"
+    );
+    assert_eq!(
+        window().location().hash().unwrap(),
+        "",
+        "the link isn't followed"
     );
 
     drop(mounted);

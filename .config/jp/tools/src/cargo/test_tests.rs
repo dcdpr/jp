@@ -9,7 +9,12 @@ use super::*;
 const BROWSER_METADATA: &str =
     r#"{ "packages": [{ "name": "a-ui", "metadata": { "jp": { "wasm": true } } }] }"#;
 
+/// The `--config` naming the browser tests' runner, in a workspace at `/work`.
+const RUNNER: &str = r#"target.wasm32-unknown-unknown.runner=["sh","/work/.config/webdriver/run"]"#;
+
 const BROWSER_TEST: &[&str] = &[
+    "--config",
+    RUNNER,
     "test",
     "--target",
     "wasm32-unknown-unknown",
@@ -48,17 +53,40 @@ fn passing_browser_tests_are_counted() {
     );
     let call = &runner.calls()[1];
     assert!(
-        call.env.iter().any(
-            |(key, value)| key == "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER"
-                && value == "sh /work/.config/webdriver/run"
-        ),
-        "the browser runs them: {:?}",
-        call.env
-    );
-    assert!(
         !call.env.iter().any(|(key, _)| key == "CHROMEDRIVER"),
         "without a chromedriver, the runner picks the browser: {:?}",
         call.env
+    );
+}
+
+/// Cargo splits a runner given as one string on its spaces: given as an array,
+/// a checkout path with spaces stays one argument.
+#[test]
+fn the_runner_keeps_a_path_with_spaces_whole() {
+    assert_eq!(
+        runner_config(Utf8Path::new("/home/me/JP work/jp/.config/webdriver/run")),
+        r#"target.wasm32-unknown-unknown.runner=["sh","/home/me/JP work/jp/.config/webdriver/run"]"#
+    );
+    assert_eq!(
+        runner_config(Utf8Path::new(r#"C:\Users\Jane "J" Doe\run"#)),
+        concat!(
+            r#"target.wasm32-unknown-unknown.runner=["sh","#,
+            r#""C:\\Users\\Jane \"J\" Doe\\run"]"#
+        ),
+        "escaped as TOML escapes a basic string"
+    );
+
+    let parsed: toml::Table = toml::from_str(&runner_config(Utf8Path::new(
+        r#"C:\Users\Jane "J" Doe\run"#,
+    )))
+    .unwrap();
+    assert_eq!(
+        parsed["target"]["wasm32-unknown-unknown"]["runner"],
+        toml::Value::Array(vec![
+            toml::Value::String("sh".to_owned()),
+            toml::Value::String(r#"C:\Users\Jane "J" Doe\run"#.to_owned()),
+        ]),
+        "cargo reads it back as the path"
     );
 }
 
@@ -296,6 +324,8 @@ fn a_run_of_a_browser_test_alone_succeeds_through_both_halves() {
         .returns_success(BROWSER_METADATA)
         .expect("cargo")
         .args(&[
+            "--config",
+            RUNNER,
             "test",
             "--target",
             "wasm32-unknown-unknown",

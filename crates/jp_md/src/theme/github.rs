@@ -1,9 +1,34 @@
+// The theme rules in this file come from primer/github-vscode-theme
+// (https://github.com/primer/github-vscode-theme), under this license:
+//
+// MIT License
+//
+// Copyright (c) 2020 Primer
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
 //! GitHub's light and dark themes, as VS Code and the documentation site
 //! (through Shiki) color code with them.
 //!
 //! The rules are those of `github-light` and `github-dark` in the `tm-themes`
-//! package, from `primer/github-vscode-theme` (MIT licensed, copyright GitHub,
-//! Inc.).
+//! package, from `primer/github-vscode-theme`, under the MIT license at the top
+//! of this file.
 //! The two themes color the same scopes, so each rule holds both colors.
 
 use std::str::FromStr as _;

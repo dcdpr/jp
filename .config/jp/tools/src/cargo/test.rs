@@ -211,6 +211,20 @@ fn with_note(outcome: ToolResult, note: Option<String>) -> ToolResult {
     }
 }
 
+/// The `--config` value naming `script`, the absolute path of
+/// [`RUNNER_SCRIPT`], as the cargo runner of [`WASM_TARGET`].
+///
+/// The runner is an array, which keeps a path with spaces one argument: cargo
+/// splits a runner given as a string, as `CARGO_TARGET_<triple>_RUNNER` takes
+/// it, on whitespace.
+fn runner_config(script: &Utf8Path) -> String {
+    // A JSON array of strings is a TOML array too: JSON's string escapes are
+    // TOML's basic string escapes.
+    let runner = serde_json::to_string(&["sh", script.as_str()]).unwrap_or_default();
+
+    format!("target.{WASM_TARGET}.runner={runner}")
+}
+
 /// Run the browser tests for the browser crates in `packages` (or all browser
 /// crates when `packages` is empty) in a headless browser via [`WASM_RUNNER`].
 ///
@@ -237,22 +251,24 @@ fn wasm_test<R: ProcessRunner>(
 
     let scope = cargo_scope(&crates, "--workspace");
     let profile = profile.map(|name| format!("--profile={name}"));
+    let runner_config = runner_config(&root.join(RUNNER_SCRIPT));
     // No `--quiet`: cargo hands it on to the test runner, and
     // `wasm-bindgen-test-runner` takes no flags.
-    let mut args = vec!["test", "--target", WASM_TARGET, "--test", "*"];
+    let mut args = vec![
+        "--config",
+        runner_config.as_str(),
+        "test",
+        "--target",
+        WASM_TARGET,
+        "--test",
+        "*",
+    ];
     args.extend(scope.iter().map(String::as_str));
     args.extend(profile.as_deref());
     if let Some(name) = testname {
         args.extend(["--", name]);
     }
-    let script = format!("sh {}", root.join(RUNNER_SCRIPT));
-    let mut env = vec![
-        ("RUSTFLAGS", rustflags),
-        (
-            "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER",
-            script.as_str(),
-        ),
-    ];
+    let mut env = vec![("RUSTFLAGS", rustflags)];
     if let Some(path) = chromedriver {
         env.push(("CHROMEDRIVER", path));
     }

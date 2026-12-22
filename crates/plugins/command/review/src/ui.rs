@@ -85,10 +85,19 @@ fn shell(workspace: &str, head: &str) -> String {
 
 /// The stylesheet `/ui/theme.css` answers with: highlighted code colored as the
 /// themes `config`, a whole configuration, names ([`theme_names`]).
+///
+/// When one theme colors both pages, code sits on that theme's background,
+/// which its colors are made for: a dark theme's text is unreadable on the
+/// light page's.
 pub(crate) fn theme_css(config: &Value) -> String {
     let [light, dark] = theme_names(config);
+    let backed = light == dark;
 
-    md_html::highlight_css(&theme::resolve(Some(&light)), &theme::resolve(Some(&dark)))
+    md_html::highlight_css(
+        &theme::resolve(Some(&light)),
+        &theme::resolve(Some(&dark)),
+        backed,
+    )
 }
 
 /// The themes that color code on a light page and on a dark one, as

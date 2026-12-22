@@ -50,6 +50,28 @@ fn the_stylesheet_carries_each_rule_of_the_themes() {
     assert!(css.contains(".hl-string .hl-variable"), "{css}");
     assert!(css.contains("color: #d73a49"), "the light keyword: {css}");
     assert!(css.contains("color: #f97583"), "the dark keyword: {css}");
+    assert!(
+        !css.contains("pre:has(> code.hl)"),
+        "each page's own theme suits its background: {css}"
+    );
+}
+
+/// `github-dark` on both pages: on the light page, its light text sits on its
+/// own dark background.
+#[test]
+fn one_theme_for_both_pages_brings_its_background() {
+    let config = json!({ "style": { "markdown": { "theme": "github-dark" } } });
+
+    let css = theme_css(&config);
+
+    let (light, _dark) = css
+        .split_once("@media (prefers-color-scheme: dark)")
+        .unwrap();
+    assert!(
+        light.contains("pre:has(> code.hl) { background: #24292e; }"),
+        "{light}"
+    );
+    assert!(light.contains("code.hl { color: #e1e4e8; }"), "{light}");
 }
 
 #[test]

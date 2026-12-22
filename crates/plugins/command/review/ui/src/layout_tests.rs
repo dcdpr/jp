@@ -1,4 +1,4 @@
-use jp_review_api::{AnchorRequest, AnchorView, Placed, Replaced, Reply, ReplySite, Role};
+use jp_review_api::{AnchorRequest, AnchorView, Move, Placed, Replaced, Reply, ReplySite, Role};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -316,6 +316,34 @@ fn a_comment_on_changed_text_sits_where_its_reply_points() {
         22, 26
     ])]);
     assert_eq!(passage(&stale, "a.md"), Some([20, 80]));
+}
+
+/// The assistant answered with a change in one paragraph, the reviewer then
+/// moved the comment to another, which a later pass rewrote: the comment sits
+/// on what replaced the paragraph it is on now, not on the change made before
+/// the move.
+#[test]
+fn a_change_made_before_the_comment_moved_is_not_its_passage() {
+    let answered = pointing(replaced(Status::Open, Some([40, 60])), Some([22, 26]));
+    let moved = Comment {
+        moves: vec![Move {
+            path: "a.md".to_owned(),
+            range: "2".to_owned(),
+            version: 1,
+            role: Role::Reviewer,
+            author: "Jane".to_owned(),
+            created_at: "2026-11-17T10:05:00Z".parse().unwrap(),
+            after: 1,
+        }],
+        ..answered.clone()
+    };
+
+    assert_eq!(passage(&answered, "a.md"), Some([22, 26]));
+    assert_eq!(reply_change(&moved, "a.md"), None);
+    assert_eq!(passage(&moved, "a.md"), Some([40, 60]));
+    // A change the assistant made after the move counts again.
+    let changed_since = pointing(moved, Some([44, 48]));
+    assert_eq!(passage(&changed_since, "a.md"), Some([44, 48]));
 }
 
 /// A file drawing text for bytes 20 to 40 and 60 to 80: a code block whose

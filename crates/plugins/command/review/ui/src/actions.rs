@@ -67,7 +67,8 @@ impl Action {
 /// draft reply, on a sent one, and resolve it; and open a resolved or dismissed
 /// one again.
 /// A draft or a sent comment on a range of a file can also move to other text,
-/// a delegated review's included once the reviewer endorsed it.
+/// a delegated review's included once the reviewer endorsed it, unless it
+/// suggests replacement text, which is for the text it was written on.
 ///
 /// A delegated review's comment the reviewer answered waits for the next pass
 /// as written: its text isn't the reviewer's to change, though its place is.
@@ -81,8 +82,9 @@ pub fn actions(comment: &Comment) -> Vec<Action> {
         (Status::Open, true) => vec![Action::EditReply, Action::WithdrawReply, Action::Resolve],
         (Status::Resolved | Status::Dismissed, _) => vec![Action::Reopen],
     };
-    let movable =
-        comment.anchor.range.is_some() && matches!(comment.status, Status::Draft | Status::Open);
+    let movable = comment.anchor.range.is_some()
+        && comment.suggestion.is_none()
+        && matches!(comment.status, Status::Draft | Status::Open);
     if movable {
         actions.push(Action::Move);
     }

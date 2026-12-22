@@ -105,25 +105,40 @@ fn classes(scope: Scope) -> String {
 /// Each theme's rules apply only on its own page, so a rule of one theme more
 /// specific than any of the other's never colors the other's page.
 /// The code of a highlighted block (`code.hl`) that no rule colors is in the
-/// theme's text color; the page keeps its own background.
+/// theme's text color.
+/// A highlighted block keeps the page's own background, unless `backed`, when
+/// it takes the theme's: one theme colors both pages, and its text is made for
+/// its own background, not for the page's.
 #[must_use]
-pub fn css(light: &Theme, dark: &Theme) -> String {
+pub fn css(light: &Theme, dark: &Theme, backed: bool) -> String {
     format!(
         "@media not (prefers-color-scheme: dark) {{\n{}}}\n\n@media (prefers-color-scheme: dark) \
          {{\n{}}}\n",
-        rules(light),
-        rules(dark)
+        rules(light, backed),
+        rules(dark, backed)
     )
 }
 
-/// The rules that color highlighted code as `theme` does.
-fn rules(theme: &Theme) -> String {
+/// The rules that color highlighted code as `theme` does, on the theme's own
+/// background when `backed`.
+fn rules(theme: &Theme, backed: bool) -> String {
     let text = theme.settings.foreground.map_or_else(String::new, |color| {
         format!(
             "code.hl {{ color: #{:02x}{:02x}{:02x}; }}\n",
             color.r, color.g, color.b
         )
     });
+    let background =
+        theme
+            .settings
+            .background
+            .filter(|_| backed)
+            .map_or_else(String::new, |color| {
+                format!(
+                    "pre:has(> code.hl) {{ background: #{:02x}{:02x}{:02x}; }}\n",
+                    color.r, color.g, color.b
+                )
+            });
     // The theme's own text and page colors would land on a class no element
     // carries; the page sets them.
     let mut scoped = theme.clone();
@@ -133,7 +148,7 @@ fn rules(theme: &Theme) -> String {
         css_for_theme_with_class_style(&scoped, ClassStyle::SpacedPrefixed { prefix: PREFIX })
             .unwrap_or_default();
 
-    format!("{text}{scopes}")
+    format!("{text}{background}{scopes}")
 }
 
 #[cfg(test)]

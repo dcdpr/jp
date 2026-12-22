@@ -56,9 +56,19 @@ pub(super) fn inline(page: Page) -> Memo<Option<Inline>> {
     })
 }
 
-/// Return whether selecting comment `number` renders its inline thread in the
-/// file pane (rather than keeping an open composer in place).
+/// Return whether selecting comment `number` shows its thread: inline in the
+/// file pane on a wide screen, rather than keeping an open composer in place,
+/// and in its sheet ([`sheet`]) on a narrow one, which shows while nothing else
+/// holds the bottom of the screen.
 pub(super) fn would_show(page: Page, number: u32) -> bool {
+    let compose = page.compose();
+    let sheet_taken = page.panel.get_untracked()
+        || compose.draft.with_untracked(Option::is_some)
+        || compose.moving.with_untracked(Option::is_some)
+        || compose.pending.with_untracked(Option::is_some);
+    if !dom::wide() && sheet_taken {
+        return false;
+    }
     let Some(file) = page.shown.get_untracked() else {
         return false;
     };

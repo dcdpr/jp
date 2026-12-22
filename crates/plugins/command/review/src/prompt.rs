@@ -23,8 +23,9 @@
 //! comment body or replies added by the reviewer since the assistant last
 //! replied.
 //!
-//! A comment the reviewer moved to other text since the assistant last wrote in
-//! it says where it was (`Moved here from docs/a.md:12 in version 4 by …`).
+//! A comment the reviewer moved to other text since a pass last sent it says
+//! where it was (`Moved here from docs/a.md:12 in version 4 by …`), a move
+//! made while a pass ran included.
 //!
 //! A comment a delegated review proposed says so in its heading, in a pass's
 //! message and a delegated review's alike, with the reviewer's answer: `, by
@@ -278,7 +279,8 @@ fn comment(prompt: &Prompt<'_>, found: &Comment) -> String {
     if body && !view.body.is_empty() {
         out.push_str(&format!("\n{}\n", view.body));
     }
-    for moved in found.unanswered_moves().filter_map(view::move_view) {
+    let moved = found.moves_told_in(prompt.pass.number);
+    for moved in moved.filter_map(view::move_view) {
         out.push_str(&render::moved(&moved));
     }
     // The reviewer's reply after a delegate's comment or reply is their note on

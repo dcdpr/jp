@@ -543,9 +543,10 @@ fn pick(page: Page, number: u32) {
 /// Handle a click in the file pane: select the clicked comment passage, follow
 /// a clicked link, or clear the selection.
 ///
-/// On a wide viewport, a plain click on a link inside a comment's passage
-/// selects the comment so its inline thread can offer the link.
-/// A modified click or a click on a narrow viewport follows the link directly.
+/// A plain click on a link inside a comment's passage selects the comment, so
+/// its thread, inline on a wide screen and in a sheet on a narrow one, can
+/// offer the link; when the thread can't show, the click follows the link.
+/// A modified click follows the link directly.
 ///
 /// Clicking the already-selected passage cycles to the next overlapping
 /// comment, and after the last one closes it ([`layout::next`]).
@@ -563,9 +564,8 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
         return;
     }
     let link = within(LINK);
-    // Narrow viewports do not render inline threads, so follow the link directly.
     if let Some(link) = &link
-        && (!dom::wide() || !dom::plain(event) || capture::selecting())
+        && (!dom::plain(event) || capture::selecting())
     {
         return follow(page, event, link);
     }
@@ -600,8 +600,8 @@ fn tap_passages(page: Page, event: &MouseEvent, link: Option<&Element>) {
         }
         return page.picked.set(None);
     }
-    // Follow the link directly if selecting this comment would not open its
-    // inline thread (e.g. while replying to another comment).
+    // Follow the link directly if selecting this comment would not show its
+    // thread (e.g. while replying to another comment).
     let number = next.filter(|number| link.is_none() || thread::would_show(page, *number));
     let Some(number) = number else {
         if let Some(link) = link {

@@ -130,6 +130,15 @@ fn a_comment_on_a_range_moves_while_draft_or_open() {
         Action::Endorse,
         Action::Dismiss
     ]);
+    let suggestion = Comment {
+        suggestion: Some("Shorter.".to_owned()),
+        ..on_range(Status::Open)
+    };
+    assert_eq!(
+        actions(&suggestion),
+        [Action::Reply, Action::Resolve],
+        "a suggestion stays on its text"
+    );
 }
 
 #[test]

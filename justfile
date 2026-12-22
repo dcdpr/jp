@@ -2944,8 +2944,10 @@ test-web-ci: (_rustup_target "wasm32-unknown-unknown") _install-wasm-bindgen
         CHROMEDRIVER=$(command -v chromedriver)
         export CHROMEDRIVER
     fi
-    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="sh {{justfile_directory()}}/.config/webdriver/run" \
-        cargo test --locked --target wasm32-unknown-unknown --test '*' $packages
+    # The runner is an array, which keeps a checkout path with spaces one
+    # argument: cargo splits a runner given as a string on whitespace.
+    cargo --config "target.wasm32-unknown-unknown.runner=['sh', '{{justfile_directory()}}/.config/webdriver/run']" \
+        test --locked --target wasm32-unknown-unknown --test '*' $packages
 
 # Build every browser UI bundle on CI.
 [group('ci')]

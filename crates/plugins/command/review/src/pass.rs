@@ -411,6 +411,7 @@ impl Comment {
         if self.role == Role::Reviewer {
             self.pass.get_or_insert(number);
         }
+        self.tell_moves(number);
         let notes: Vec<usize> = self
             .replies
             .iter()

@@ -329,6 +329,10 @@ pub enum Why {
     /// The comment was a proposed reply, which a pass sent as a reply in the
     /// thread of the comment with this number.
     SentInto(u32),
+
+    /// The comment suggests replacement text for the text it was written on, so
+    /// it stays on that text.
+    Suggestion,
 }
 
 impl Refusal {
@@ -446,6 +450,10 @@ impl Why {
                 review: comment.review,
                 number: thread,
             }),
+            Self::Suggestion => format!(
+                "{comment} suggests replacing the text it was written on, so it stays there; \
+                 reply with a new suggestion, or resolve it and comment again."
+            ),
         }
     }
 }

@@ -557,10 +557,12 @@ the assistant's edits:
 It snapshots the working tree as `review_comment` does, and moves the comment
 as the reviewer's `move` does, from a range to a range, with the comment's
 thread recording where it was and that the assistant moved it.
-It refuses a draft, which the assistant hasn't been sent, as well as resolved
-comments and proposals.
-A pass tells the assistant of the reviewer's moves since it last wrote in the
-comment, and not of its own.
+It refuses a draft, which the assistant hasn't been sent, as well as
+suggestions, whose replacement text is for the text they were written on,
+resolved comments, and proposals; the reviewer's move refuses suggestions too.
+The first pass to send a comment after the reviewer moved it tells the
+assistant where it was, a move made while an earlier pass ran included; no
+pass tells the assistant of its own moves.
 
 **`review_start`** starts a review bound to the conversation the call comes
 from:

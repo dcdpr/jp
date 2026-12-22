@@ -110,6 +110,7 @@ fn a_sent_comment_records_where_it_was_among_its_replies() {
         author: JANE.to_owned(),
         created_at: at(3),
         after: 1,
+        told: None,
     }]);
 }
 
@@ -166,23 +167,41 @@ fn a_comment_moves_from_a_range_to_a_range() {
     );
 }
 
-/// The next pass tells the assistant of the moves it hasn't seen: those made
-/// since it last wrote in the comment.
+/// A pass tells the assistant of the moves no earlier pass told it of, and the
+/// assistant's replies don't count as being told: a reply during a pass answers
+/// the message the pass started with.
 #[test]
-fn the_moves_unanswered_are_those_since_the_assistant_last_wrote() {
+fn each_move_is_told_by_the_first_pass_after_it() {
     let mut review = sent();
     review.move_comment(1, on("3"), jane(), at(3)).unwrap();
-    review.comment_mut(1).unwrap().replies = vec![reply(Role::Assistant)];
+    review.comment_mut(1).unwrap().tell_moves(2);
     review.move_comment(1, on("4"), jane(), at(4)).unwrap();
+    review.comment_mut(1).unwrap().replies = vec![reply(Role::Assistant)];
+    review.comment_mut(1).unwrap().tell_moves(3);
 
-    let unanswered: Vec<_> = review
-        .comment(1)
-        .unwrap()
-        .unanswered_moves()
-        .map(|found| found.from.clone())
-        .collect();
+    let comment = review.comment(1).unwrap();
+    let told = |pass| {
+        comment
+            .moves_told_in(pass)
+            .map(|found| found.from.clone())
+            .collect::<Vec<_>>()
+    };
 
-    assert_eq!(unanswered, [on("3")]);
+    assert_eq!(told(2), [on("2")]);
+    assert_eq!(told(3), [on("3")], "made after the assistant's reply began");
+}
+
+/// A suggestion's replacement text is for the text it was written on.
+#[test]
+fn a_suggestion_stays_on_its_text() {
+    let mut review = sent();
+    review.comment_mut(1).unwrap().content.suggestion = Some("Shorter.".to_owned());
+
+    assert_eq!(
+        review.move_comment(1, on("5"), jane(), at(3)),
+        Err(Refusal::Comment(1, Why::Suggestion))
+    );
+    assert_eq!(review.comment(1).unwrap().content.anchor, on("2"));
 }
 
 /// A delegated review wrote its proposal on the text it was on: the reviewer
@@ -220,6 +239,7 @@ fn an_endorsed_proposal_moves_on_the_record() {
         author: JANE.to_owned(),
         created_at: at(3),
         after: 0,
+        told: None,
     }]);
 }
 
@@ -254,6 +274,9 @@ fn the_assistant_moves_a_sent_comment_on_the_record() {
         author: "jp".to_owned(),
         created_at: at(3),
         after: 0,
+        told: None,
     }]);
-    assert_eq!(comment.unanswered_moves().count(), 0);
+    let mut told = comment.clone();
+    told.tell_moves(2);
+    assert_eq!(told.moves_told_in(2).count(), 0);
 }
