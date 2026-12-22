@@ -7,9 +7,8 @@ use super::*;
 const PRO: &str = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro";
 const NEW: &str = "com.apple.CoreSimulator.SimRuntime.iOS-26-3";
 
-/// Two runtimes, the newer listed first by `simctl` only by chance: the order
-/// of a JSON object says nothing.
-/// One worktree's own simulator is among them, booted.
+// Includes two iOS runtimes (older listed first to verify sorting), a managed
+// simulator, and a watchOS runtime that should be ignored.
 const LISTING: &str = r#"{"devices": {
   "com.apple.CoreSimulator.SimRuntime.iOS-18-6": [
     {"udid": "OLD-PHONE", "name": "iPhone 16", "state": "Shutdown",
@@ -30,7 +29,7 @@ const LISTING: &str = r#"{"devices": {
 }}"#;
 
 fn listed() -> Vec<Device> {
-    devices(LISTING).unwrap()
+    parse_devices(LISTING).unwrap()
 }
 
 fn phone() -> Device {
@@ -55,8 +54,6 @@ fn the_listing_holds_ios_simulators_newest_runtime_first() {
     ]);
 }
 
-/// Without a name, the newest iPhone, though an older one is booted: a booted
-/// simulator may be another worktree's, or someone's own.
 #[test]
 fn without_a_name_the_newest_iphone_is_the_template_booted_or_not() {
     let listing = LISTING.replace(
@@ -64,30 +61,34 @@ fn without_a_name_the_newest_iphone_is_the_template_booted_or_not() {
         r#""OLD-PHONE", "name": "iPhone 16", "state": "Booted""#,
     );
 
-    assert_eq!(template(&devices(&listing).unwrap(), None), Ok(phone()));
+    assert_eq!(
+        select_template(&parse_devices(&listing).unwrap(), None),
+        Ok(phone())
+    );
 }
 
 #[test]
 fn a_named_template_is_picked_by_its_exact_name() {
-    assert_eq!(template(&listed(), Some("iPhone 17 Pro")), Ok(phone()));
     assert_eq!(
-        template(&listed(), Some("JP iPhone 17 Pro iOS 26.3 0badf00d")),
+        select_template(&listed(), Some("iPhone 17 Pro")),
+        Ok(phone())
+    );
+    assert_eq!(
+        select_template(&listed(), Some("JP iPhone 17 Pro iOS 26.3 0badf00d")),
         Err(
-            "No available simulator is named `JP iPhone 17 Pro iOS 26.3 0badf00d`. Available, \
-             newest runtime first: iPad Pro 13-inch, iPhone 17 Pro, iPhone 16."
+            "No available simulator is named `JP iPhone 17 Pro iOS 26.3 0badf00d`. Available \
+             (newest runtime first): iPad Pro 13-inch, iPhone 17 Pro, iPhone 16."
                 .to_owned()
         )
     );
 }
 
-/// Every worktree has a key of its own, the same each time, and ports past the
-/// defaults that follow from it.
 #[test]
 fn a_worktree_has_a_stable_key_and_ports_of_its_own() {
-    let one = Worktree::of(Utf8Path::new("/work/jp"));
-    let other = Worktree::of(Utf8Path::new("/work/jp-review"));
+    let one = Worktree::from_root(Utf8Path::new("/work/jp"));
+    let other = Worktree::from_root(Utf8Path::new("/work/jp-review"));
 
-    assert_eq!(one, Worktree::of(Utf8Path::new("/work/jp")));
+    assert_eq!(one, Worktree::from_root(Utf8Path::new("/work/jp")));
     assert_eq!(one.key.len(), 8);
     assert_ne!(one.key, other.key);
     assert_eq!(
@@ -118,7 +119,7 @@ fn a_worktree_without_a_simulator_gets_one_made_from_the_template() {
         .returns_success("MADE\n");
 
     assert_eq!(
-        own(&runner, &listed(), &phone(), &worktree),
+        ensure_device(&runner, &listed(), &phone(), &worktree),
         Ok(Device {
             udid: "MADE".to_owned(),
             name: "JP iPhone 17 Pro iOS 26.3 12345678".to_owned(),
@@ -135,7 +136,7 @@ fn a_worktree_with_a_simulator_keeps_it() {
         key: "0badf00d".to_owned(),
     };
 
-    let device = own(
+    let device = ensure_device(
         &MockProcessRunner::never_called(),
         &listed(),
         &phone(),
@@ -146,9 +147,6 @@ fn a_worktree_with_a_simulator_keeps_it() {
     assert_eq!((device.udid.as_str(), device.booted), ("OWN", true));
 }
 
-/// Installing a newer runtime of the same model gives the worktree a simulator
-/// on it, rather than leaving it on the older one, whose name it would
-/// otherwise share.
 #[test]
 fn a_newer_runtime_gets_a_simulator_of_its_own() {
     let worktree = Worktree {
@@ -169,30 +167,27 @@ fn a_newer_runtime_gets_a_simulator_of_its_own() {
         ])
         .returns_success("NEWER\n");
 
-    let device = own(&runner, &listed(), &newer, &worktree).unwrap();
+    let device = ensure_device(&runner, &listed(), &newer, &worktree).unwrap();
 
     assert_eq!(device.udid, "NEWER");
 }
 
-/// A device-specific runtime names its version first, then the devices it is
-/// for.
 #[test]
 fn a_runtime_reads_as_its_ios_version() {
-    assert_eq!(runtime_label(NEW), "iOS 26.3");
+    assert_eq!(format_runtime_version(NEW), "iOS 26.3");
     assert_eq!(
-        runtime_label("com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4"),
+        format_runtime_version("com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4"),
         "iOS 27.2"
     );
 }
 
-/// A simulator still booting is in use as much as a booted one.
 #[test]
 fn a_booting_simulator_counts_as_booted() {
     let listing = LISTING.replace(
         r#""NEW-PHONE", "name": "iPhone 17 Pro", "state": "Shutdown""#,
         r#""NEW-PHONE", "name": "iPhone 17 Pro", "state": "Booting""#,
     );
-    let phone = devices(&listing)
+    let phone = parse_devices(&listing)
         .unwrap()
         .into_iter()
         .find(|device| device.udid == "NEW-PHONE")
@@ -209,7 +204,7 @@ fn the_disabled_plist_lists_every_label_once_in_order() {
         .collect();
 
     assert_eq!(
-        disabled_plist(&labels),
+        render_disabled_plist(&labels),
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD \
          PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist \
          version=\"1.0\">\n<dict>\n\t<key>com.apple.a</key>\n\t<true/>\n\t<key>com.apple.b</key>\n\t<true/>\n</dict>\n</plist>\n"
@@ -227,7 +222,7 @@ fn slimming_adds_to_the_labels_already_disabled() {
         .expect("plutil")
         .returns_success(r#"{"com.example.kept": true, "com.example.enabled": false}"#);
 
-    slim(&runner, dir.path(), "PHONE").unwrap();
+    slim_device(&runner, dir.path(), "PHONE").unwrap();
 
     let written = fs::read_to_string(&plist).unwrap();
     assert!(written.contains("<key>com.example.kept</key>"), "{written}");

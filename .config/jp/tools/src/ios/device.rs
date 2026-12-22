@@ -1,11 +1,11 @@
-//! The simulator `ios_sim_start` boots: one of each worktree's own, made from
-//! the model and runtime of a simulator Xcode installed, so worktrees testing
-//! at once never share a simulator, its `WebDriverAgent` runner, or its ports.
+//! Per-worktree simulator management for `ios_sim_start`.
 //!
-//! A worktree's simulator is named `JP <model> iOS <version> <key>`, where the
-//! key is a hash of the worktree's path, and is slimmed before its first boot.
-//! A newer iOS runtime installed later gets a simulator of its own, rather than
-//! the worktree's older one.
+//! Each worktree gets its own simulator named `JP <model> iOS <version> <key>`,
+//! where `<key>` is a hash of the worktree root path.
+//! Isolating simulators and `WebDriverAgent` ports per worktree lets multiple
+//! worktrees test concurrently.
+//! Simulators are slimmed before their first boot, and upgrading to a newer iOS
+//! runtime creates a separate simulator.
 
 use std::{cmp::Reverse, collections::BTreeSet, fs};
 
@@ -14,26 +14,27 @@ use jp_process::ProcessRunner;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::checked;
+use super::run_checked;
 
-/// What the name of every simulator these tools made starts with.
-pub(crate) const OWN_PREFIX: &str = "JP ";
+/// Name prefix for simulators created and managed by these tools.
+pub(crate) const MANAGED_PREFIX: &str = "JP ";
 
-/// The first port of the ranges a worktree's runner ports are taken from:
-/// `WebDriverAgent`'s and the screen stream's, 8100 and 9100 by default.
-const WDA_PORTS: u16 = 8100;
-const MJPEG_PORTS: u16 = 9100;
+/// Base ports for `WebDriverAgent` (default 8100) and its MJPEG stream (default
+/// 9100).
+/// Per-worktree offsets are added to these bases.
+const WDA_PORT_BASE: u16 = 8100;
+const MJPEG_PORT_BASE: u16 = 9100;
 
-/// How many ports each range holds past its default.
+/// Number of ports available above each base port.
 const PORT_SPAN: u32 = 899;
 
-/// The launchd jobs a simulator never starts once slimmed: background work a
-/// first boot otherwise spends minutes of CPU on (photo and media analysis,
-/// Siri, Spotlight, health, maps), and none of which a page in Safari needs.
+/// Launchd services disabled on managed simulators before first boot.
 ///
-/// The list Appium's own CI disables, from `appium/appium-workflows`'s
-/// `slim-simulator` action.
-const SLIMMED: &[&str] = &[
+/// Skipping background indexing and Apple services (Photos, Siri, Spotlight,
+/// Health, Maps) avoids minutes of CPU contention on cold boot.
+/// Matches the list used by `appium/appium-workflows`'s `slim-simulator`
+/// action.
+const DISABLED_LAUNCHD_JOBS: &[&str] = &[
     "com.apple.apsd",
     "com.apple.cloudphotod",
     "com.apple.homed",
@@ -91,40 +92,39 @@ const SLIMMED: &[&str] = &[
     "com.apple.chronod",
 ];
 
-/// A simulator `xcrun simctl list` reports.
+/// An iOS simulator reported by `xcrun simctl list`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Device {
     pub udid: String,
     pub name: String,
 
-    /// Whether it is booted, or booting: not shut down.
+    /// `true` when the simulator state is `Booted` or `Booting`.
     pub booted: bool,
 
-    /// The model, as `simctl create` names it.
+    /// Device type identifier accepted by `simctl create`.
     pub type_id: String,
 
-    /// The runtime, as `simctl create` names it.
+    /// Runtime identifier accepted by `simctl create`.
     pub runtime: String,
 }
 
 impl Device {
-    /// Whether these tools made this simulator for a worktree.
-    pub(crate) fn is_own(&self) -> bool {
-        self.name.starts_with(OWN_PREFIX)
+    /// Returns `true` if this simulator was created by these tools.
+    pub(crate) fn is_managed(&self) -> bool {
+        self.name.starts_with(MANAGED_PREFIX)
     }
 }
 
-/// The iOS simulators `listing` names, newest runtime first.
-///
-/// `listing` is what `xcrun simctl list devices available -j` prints.
-pub(crate) fn devices(listing: &str) -> Result<Vec<Device>, String> {
+/// Parses `xcrun simctl list devices available -j` output into iOS simulators,
+/// ordered from newest runtime to oldest.
+pub(crate) fn parse_devices(listing: &str) -> Result<Vec<Device>, String> {
     let value: Value = serde_json::from_str(listing)
-        .map_err(|e| format!("`xcrun simctl list` printed something other than JSON: {e}"))?;
+        .map_err(|e| format!("`xcrun simctl list` returned non-JSON output: {e}"))?;
     let mut runtimes: Vec<(&String, &Value)> = value["devices"]
         .as_object()
         .map_or_default(|devices| devices.iter().collect());
     runtimes.retain(|(runtime, _)| runtime.contains("SimRuntime.iOS-"));
-    runtimes.sort_by_key(|(runtime, _)| Reverse(version(runtime)));
+    runtimes.sort_by_key(|(runtime, _)| Reverse(parse_runtime_version(runtime)));
 
     Ok(runtimes
         .iter()
@@ -142,9 +142,10 @@ pub(crate) fn devices(listing: &str) -> Result<Vec<Device>, String> {
         .collect())
 }
 
-/// The version a runtime id names: `iOS-26-3` is `[26, 3]`, and so is the
-/// device-specific `iOS-26-3-iPhone19-4`.
-fn version(runtime: &str) -> Vec<u32> {
+/// Extracts the numeric iOS version components from a runtime identifier.
+///
+/// For example, both `iOS-26-3` and `iOS-26-3-iPhone19-4` parse as `[26, 3]`.
+fn parse_runtime_version(runtime: &str) -> Vec<u32> {
     runtime
         .rsplit("iOS-")
         .next()
@@ -154,25 +155,34 @@ fn version(runtime: &str) -> Vec<u32> {
         .collect()
 }
 
-/// A runtime id as a person reads it: `iOS 26.3`.
-fn runtime_label(runtime: &str) -> String {
-    let version: Vec<String> = version(runtime).iter().map(ToString::to_string).collect();
+/// Formats a runtime identifier as a human-readable label such as `iOS 26.3`.
+fn format_runtime_version(runtime: &str) -> String {
+    let version: Vec<String> = parse_runtime_version(runtime)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
 
     format!("iOS {}", version.join("."))
 }
 
-/// The simulator a worktree's own is made from: the one named `wanted`, or else
-/// the first iPhone of the newest iOS runtime; never one of the worktrees' own.
-pub(crate) fn template(devices: &[Device], wanted: Option<&str>) -> Result<Device, String> {
-    let installed = || devices.iter().filter(|device| !device.is_own());
-    let found = match wanted {
+/// Selects the Xcode-installed simulator to use as a template.
+///
+/// Matches `requested` by exact name, or picks the first iPhone on the newest
+/// iOS runtime when `requested` is `None`.
+/// Managed simulators are excluded.
+pub(crate) fn select_template(
+    devices: &[Device],
+    requested: Option<&str>,
+) -> Result<Device, String> {
+    let installed = || devices.iter().filter(|device| !device.is_managed());
+    let found = match requested {
         Some(name) => installed().find(|device| device.name == name),
         None => installed().find(|device| device.name.starts_with("iPhone")),
     };
 
-    found.cloned().ok_or_else(|| match wanted {
+    found.cloned().ok_or_else(|| match requested {
         Some(name) => format!(
-            "No available simulator is named `{name}`. Available, newest runtime first: {}.",
+            "No available simulator is named `{name}`. Available (newest runtime first): {}.",
             installed()
                 .map(|device| device.name.as_str())
                 .collect::<Vec<_>>()
@@ -182,15 +192,15 @@ pub(crate) fn template(devices: &[Device], wanted: Option<&str>) -> Result<Devic
     })
 }
 
-/// A worktree, as the simulator tools tell one from another.
+/// Stable identifier derived from a worktree root path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Worktree {
-    /// The first eight hex digits of the SHA-256 of the worktree's path.
+    /// First 8 lowercase hex digits of the SHA-256 digest of the worktree path.
     pub key: String,
 }
 
 impl Worktree {
-    pub(crate) fn of(root: &Utf8Path) -> Self {
+    pub(crate) fn from_root(root: &Utf8Path) -> Self {
         let digest = Sha256::digest(root.as_str().as_bytes());
         let head = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]);
         let key = format!("{head:08x}");
@@ -198,34 +208,36 @@ impl Worktree {
         Self { key }
     }
 
-    /// The name of this worktree's simulator made from `template`, which names
-    /// its runtime: the same model on a newer runtime is another simulator.
+    /// Builds the managed simulator name for `template`.
+    ///
+    /// Includes the runtime version so the same model on a newer runtime gets a
+    /// distinct simulator.
     pub(crate) fn device_name(&self, template: &Device) -> String {
         format!(
-            "{OWN_PREFIX}{} {} {}",
+            "{MANAGED_PREFIX}{} {} {}",
             template.name,
-            runtime_label(&template.runtime),
+            format_runtime_version(&template.runtime),
             self.key
         )
     }
 
-    /// The host ports this worktree's `WebDriverAgent` runner and its screen
-    /// stream listen on, which a simulator shares with the Mac: past the
-    /// defaults, so a runner a worktree didn't start keeps its own, and the
-    /// same for a worktree every time, as Appium finds a runner by its port.
+    /// Computes deterministic `(wda_local_port, mjpeg_server_port)` host ports
+    /// for this worktree.
     ///
-    /// Two worktrees get the same ports one time in 899.
+    /// Offsets start at +1 above the defaults so default ports remain free for
+    /// unmanaged simulators.
+    /// Collisions between two worktrees occur with 1 in 899 probability.
     pub(crate) fn ports(&self) -> (u16, u16) {
         let hash = u32::from_str_radix(&self.key, 16).unwrap_or_default();
         let offset = u16::try_from(hash % PORT_SPAN + 1).unwrap_or(1);
 
-        (WDA_PORTS + offset, MJPEG_PORTS + offset)
+        (WDA_PORT_BASE + offset, MJPEG_PORT_BASE + offset)
     }
 }
 
-/// The simulator of `worktree` made from `template`, of its model and on its
-/// runtime, made when `devices` has none yet.
-pub(crate) fn own(
+/// Returns the existing managed simulator for `worktree` and `template`, or
+/// creates one.
+pub(crate) fn ensure_device(
     runner: &dyn ProcessRunner,
     devices: &[Device],
     template: &Device,
@@ -241,7 +253,7 @@ pub(crate) fn own(
         return Ok(device.clone());
     }
 
-    let made = checked(runner, "xcrun", &[
+    let made = run_checked(runner, "xcrun", &[
         "simctl",
         "create",
         &name,
@@ -258,8 +270,9 @@ pub(crate) fn own(
     })
 }
 
-/// The launchd `disabled.plist` that keeps `labels` from starting, as XML.
-pub(crate) fn disabled_plist(labels: &BTreeSet<String>) -> String {
+/// Renders a launchd `disabled.plist` XML document disabling every label in
+/// `labels`.
+pub(crate) fn render_disabled_plist(labels: &BTreeSet<String>) -> String {
     let mut entries = String::new();
     for label in labels {
         entries.push_str("\t<key>");
@@ -274,22 +287,24 @@ pub(crate) fn disabled_plist(labels: &BTreeSet<String>) -> String {
     )
 }
 
-/// Keep the background jobs of [`SLIMMED`] from starting on `udid`, whose data
-/// is under `devices`, adding them to the labels its `disabled.plist` already
-/// holds.
+/// Disables the background jobs in [`DISABLED_LAUNCHD_JOBS`] on simulator
+/// `udid`, preserving any labels already disabled in its `disabled.plist`.
 ///
-/// Takes effect at the simulator's next boot, and lasts until it is erased.
-pub(crate) fn slim(
+/// Takes effect on the next boot and persists until the simulator is erased.
+pub(crate) fn slim_device(
     runner: &dyn ProcessRunner,
-    devices: &Utf8Path,
+    devices_dir: &Utf8Path,
     udid: &str,
 ) -> Result<(), String> {
-    let dir = devices.join(format!("{udid}/data/var/db/com.apple.xpc.launchd"));
+    let dir = devices_dir.join(format!("{udid}/data/var/db/com.apple.xpc.launchd"));
     let path = dir.join("disabled.plist");
 
-    let mut labels: BTreeSet<String> = SLIMMED.iter().map(|label| (*label).to_owned()).collect();
+    let mut labels: BTreeSet<String> = DISABLED_LAUNCHD_JOBS
+        .iter()
+        .map(|label| (*label).to_owned())
+        .collect();
     if path.exists() {
-        let json = checked(runner, "plutil", &[
+        let json = run_checked(runner, "plutil", &[
             "-convert",
             "json",
             "-o",
@@ -297,7 +312,7 @@ pub(crate) fn slim(
             path.as_str(),
         ])?;
         let existing: Value = serde_json::from_str(&json)
-            .map_err(|e| format!("`plutil` printed something other than JSON for {path}: {e}"))?;
+            .map_err(|e| format!("`plutil` returned non-JSON output for {path}: {e}"))?;
         if let Some(existing) = existing.as_object() {
             labels.extend(
                 existing
@@ -309,7 +324,8 @@ pub(crate) fn slim(
     }
 
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create {dir}: {e}"))?;
-    fs::write(&path, disabled_plist(&labels)).map_err(|e| format!("Failed to write {path}: {e}"))
+    fs::write(&path, render_disabled_plist(&labels))
+        .map_err(|e| format!("Failed to write {path}: {e}"))
 }
 
 #[cfg(test)]

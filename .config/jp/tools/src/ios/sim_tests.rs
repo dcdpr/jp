@@ -9,11 +9,9 @@ use serde_json::json;
 use super::*;
 use crate::ios::{
     Calibration, Viewport,
-    tests::test_support::{Fake, reply},
+    tests::test_support::{MockAppium, reply},
 };
 
-/// The simulators installed: Xcode's iPhone 17 Pro, and nothing of this
-/// worktree's yet.
 const LISTING: &str = r#"{"devices": {
   "com.apple.CoreSimulator.SimRuntime.iOS-26-3": [
     {"udid": "PHONE", "name": "iPhone 17 Pro", "state": "Shutdown",
@@ -21,8 +19,6 @@ const LISTING: &str = r#"{"devices": {
   ]
 }}"#;
 
-/// What `simctl` lists once this worktree's simulator is shut down, with
-/// `other` booted beside it.
 fn after_shutdown(other: Option<&str>) -> String {
     let other = other.map_or_default(|name| {
         format!(
@@ -47,16 +43,16 @@ fn worktree() -> &'static Worktree {
     &WORKTREE
 }
 
-fn places(dir: &Utf8TempDir) -> Places {
-    Places {
+fn places(dir: &Utf8TempDir) -> SimPaths {
+    SimPaths {
         devices: dir.path().join("devices"),
         derived_data: dir.path().join("derived"),
         shared: dir.path().join("shared"),
     }
 }
 
-fn record(session: Option<&str>) -> Record {
-    Record {
+fn record(session: Option<&str>) -> SessionRecord {
+    SessionRecord {
         udid: "MINE".to_owned(),
         name: "JP iPhone 17 Pro iOS 26.3 12345678".to_owned(),
         template: "iPhone 17 Pro".to_owned(),
@@ -71,26 +67,23 @@ fn never_spawn(_: &Utf8Path) -> Result<u32, String> {
 
 fn machine<'a, A>(
     dir: &'a Utf8Path,
-    places: &'a Places,
+    places: &'a SimPaths,
     worktree: &'a Worktree,
     runner: &'a dyn ProcessRunner,
     appium: &'a A,
     spawn: &'a dyn Fn(&Utf8Path) -> Result<u32, String>,
 ) -> Sim<'a, A> {
     Sim {
-        dir,
-        places,
+        session_dir: dir,
+        paths: places,
         worktree,
         runner,
         appium,
-        spawn,
+        spawn_appium: spawn,
         headless: false,
     }
 }
 
-/// The processes a first start runs before any window, with nothing running:
-/// the worktree's simulator made from Xcode's iPhone 17 Pro and booted, then
-/// the Appium just spawned checked.
 fn booted_with_appium() -> MockProcessRunner {
     MockProcessRunner::builder()
         .expect("xcrun")
@@ -112,8 +105,6 @@ fn booted_with_appium() -> MockProcessRunner {
         .returns_success("node /opt/homebrew/bin/appium --port 4723\n")
 }
 
-/// `runner`, then the processes a start runs before the session: Safari pointed
-/// at the URL, and no runner installed yet.
 fn opening_safari(runner: MockProcessRunner) -> MockProcessRunner {
     runner
         .expect("xcrun")
@@ -129,8 +120,6 @@ fn opening_safari(runner: MockProcessRunner) -> MockProcessRunner {
         .returns_error("No such app")
 }
 
-/// The processes a first start runs with a window: the Simulator app, not
-/// running before, opened on the worktree's simulator.
 fn first_start() -> MockProcessRunner {
     opening_safari(
         booted_with_appium()
@@ -148,8 +137,7 @@ fn first_start() -> MockProcessRunner {
     )
 }
 
-/// The `isHeadless` capability the session `appium` was asked for sent.
-fn headless_asked(appium: &Fake) -> Value {
+fn headless_asked(appium: &MockAppium) -> Value {
     let calls = appium.calls.borrow();
     let (_, _, body) = calls
         .iter()
@@ -159,10 +147,8 @@ fn headless_asked(appium: &Fake) -> Value {
     body.as_ref().unwrap()["capabilities"]["alwaysMatch"]["appium:isHeadless"].clone()
 }
 
-/// An Appium not yet running, which answers once started, attaches a session,
-/// and finds Safari on its first launch showing a blank tab.
-fn fresh_appium() -> Fake {
-    Fake::new(vec![
+fn fresh_appium() -> MockAppium {
+    MockAppium::new(vec![
         reply(Method::Get, "/status", Err("refused".to_owned())),
         reply(Method::Get, "/status", Ok(json!({}))),
         reply(Method::Post, "/session", Ok(json!({ "sessionId": "S1" }))),
@@ -171,13 +157,8 @@ fn fresh_appium() -> Fake {
     ])
 }
 
-/// Starts an Appium, pid 4242.
 const SPAWNED: fn(&Utf8Path) -> Result<u32, String> = |_| Ok(4242);
 
-/// A start with nothing running: the worktree's simulator is made, Appium is
-/// started and recorded as the tools', the simulator slimmed and booted, the
-/// app opened and recorded as opened, Safari pointed at the URL, and a session
-/// attached on the worktree's own ports.
 #[tokio::test]
 async fn a_first_start_makes_the_worktrees_simulator_and_opens_everything() {
     let dir = tempdir().unwrap();
@@ -195,7 +176,7 @@ async fn a_first_start_makes_the_worktrees_simulator_and_opens_everything() {
     let outcome = start(&sim, "http://localhost:3001", None).await.unwrap();
 
     assert_eq!(spawned.get(), 1, "Appium is started once");
-    assert_eq!(load(dir.path()).unwrap(), Some(record(Some("S1"))));
+    assert_eq!(load_record(dir.path()).unwrap(), Some(record(Some("S1"))));
     assert_eq!(
         fs::read_to_string(places.shared.join("appium.pid")).unwrap(),
         "4242"
@@ -240,15 +221,13 @@ async fn a_first_start_makes_the_worktrees_simulator_and_opens_everything() {
     };
     assert!(
         content.starts_with(
-            "Safari on JP iPhone 17 Pro iOS 26.3 12345678, this worktree's iPhone 17 Pro, shows \
+            "Safari on JP iPhone 17 Pro iOS 26.3 12345678 (iPhone 17 Pro) opened \
              http://localhost:3001."
         ),
         "{content}"
     );
 }
 
-/// Headless, the simulator runs without a window: no app is opened or recorded
-/// as opened.
 #[tokio::test]
 async fn a_headless_start_opens_no_window() {
     let dir = tempdir().unwrap();
@@ -272,10 +251,6 @@ async fn a_headless_start_opens_no_window() {
     assert_eq!(headless_asked(&appium), true);
 }
 
-/// Where Xcode ships no Simulator app, Device Hub shows the simulator, is
-/// recorded as the app these tools opened, and the session asks for no headless
-/// simulator: a headless one would close Device Hub and boot the simulator
-/// again.
 #[tokio::test]
 async fn without_the_simulator_app_device_hub_shows_the_simulator() {
     let dir = tempdir().unwrap();
@@ -308,7 +283,6 @@ async fn without_the_simulator_app_device_hub_shows_the_simulator() {
     assert_eq!(headless_asked(&appium), false);
 }
 
-/// With neither app, the start goes on without a window, and says so.
 #[tokio::test]
 async fn with_no_app_to_show_it_the_simulator_runs_without_a_window() {
     let dir = tempdir().unwrap();
@@ -334,8 +308,7 @@ async fn with_no_app_to_show_it_the_simulator_runs_without_a_window() {
 
     assert!(
         content.ends_with(
-            "Neither the Simulator app nor Device Hub opened, so the simulator runs without a \
-             window.\n"
+            "Neither the Simulator app nor Device Hub could be opened; running headless.\n"
         ),
         "{content}"
     );
@@ -343,13 +316,11 @@ async fn with_no_app_to_show_it_the_simulator_runs_without_a_window() {
     assert_eq!(headless_asked(&appium), true);
 }
 
-/// Starting another simulator than the one the worktree ran ends that one's
-/// session and shuts it down, rather than leaving it booted unrecorded.
 #[tokio::test]
 async fn a_start_on_another_simulator_shuts_down_the_one_before() {
     let dir = tempdir().unwrap();
     let places = places(&dir);
-    save(dir.path(), &Record {
+    save_record(dir.path(), &SessionRecord {
         udid: "PAD".to_owned(),
         name: "JP iPad Pro iOS 26.3 12345678".to_owned(),
         template: "iPad Pro".to_owned(),
@@ -373,7 +344,7 @@ async fn a_start_on_another_simulator_shuts_down_the_one_before() {
             .expect("ps")
             .returns_success("node /opt/homebrew/bin/appium --port 4723\n"),
     );
-    let appium = Fake::new(vec![
+    let appium = MockAppium::new(vec![
         reply(Method::Delete, "/session/S0", Ok(json!(null))),
         reply(Method::Get, "/status", Err("refused".to_owned())),
         reply(Method::Get, "/status", Ok(json!({}))),
@@ -398,23 +369,21 @@ async fn a_start_on_another_simulator_shuts_down_the_one_before() {
 
     assert!(
         content.ends_with(
-            "Shut down JP iPad Pro iOS 26.3 12345678, which this worktree ran before, to start JP \
-             iPhone 17 Pro iOS 26.3 12345678 in its place.\n"
+            "Shut down previous simulator JP iPad Pro iOS 26.3 12345678 before starting JP iPhone \
+             17 Pro iOS 26.3 12345678.\n"
         ),
         "{content}"
     );
-    assert_eq!(load(dir.path()).unwrap(), Some(record(Some("S1"))));
+    assert_eq!(load_record(dir.path()).unwrap(), Some(record(Some("S1"))));
 }
 
-/// A session still attached is reused: the page is opened in it, and nothing is
-/// booted or started.
 #[tokio::test]
 async fn a_start_reuses_a_session_still_attached() {
     let dir = tempdir().unwrap();
     let places = places(&dir);
-    save(dir.path(), &record(Some("S1"))).unwrap();
+    save_record(dir.path(), &record(Some("S1"))).unwrap();
     let runner = MockProcessRunner::never_called();
-    let appium = Fake::new(vec![reply(
+    let appium = MockAppium::new(vec![reply(
         Method::Post,
         "/session/S1/url",
         Ok(json!(null)),
@@ -437,19 +406,17 @@ async fn a_start_reuses_a_session_still_attached() {
     .unwrap();
 
     assert_eq!(outcome, Outcome::Success {
-        content:
-            "Safari on JP iPhone 17 Pro iOS 26.3 12345678 opened \
-             http://localhost:3001/reviews/R-1, in the session already started.\n"
-                .to_owned()
+        content: "Opened http://localhost:3001/reviews/R-1 in Safari on JP iPhone 17 Pro iOS 26.3 \
+                  12345678 (reused existing session).\n"
+            .to_owned()
     });
 }
 
-/// A stop without `shutdown` ends the session and nothing else.
 #[tokio::test]
 async fn a_stop_ends_only_the_session_by_default() {
     let dir = tempdir().unwrap();
     let places = places(&dir);
-    save(dir.path(), &Record {
+    save_record(dir.path(), &SessionRecord {
         calibration: Some(Calibration {
             offset_x: 0.0,
             offset_y: 62.0,
@@ -461,7 +428,7 @@ async fn a_stop_ends_only_the_session_by_default() {
     })
     .unwrap();
     let runner = MockProcessRunner::never_called();
-    let appium = Fake::new(vec![reply(Method::Delete, "/session/S1", Ok(json!(null)))]);
+    let appium = MockAppium::new(vec![reply(Method::Delete, "/session/S1", Ok(json!(null)))]);
     let sim = machine(
         dir.path(),
         &places,
@@ -474,15 +441,14 @@ async fn a_stop_ends_only_the_session_by_default() {
     let outcome = stop(&sim, false).await.unwrap();
 
     assert_eq!(outcome, Outcome::Success {
-        content: "Ended the session. Appium and JP iPhone 17 Pro iOS 26.3 12345678 keep running \
-                  for the next `ios_sim_start`; `ios_sim_stop` with `shutdown` closes them.\n"
+        content: "Ended the Appium session. Appium and JP iPhone 17 Pro iOS 26.3 12345678 remain \
+                  running for the next `ios_sim_start`; call `ios_sim_stop` with `shutdown: true` \
+                  to close them.\n"
             .to_owned()
     });
-    assert_eq!(load(dir.path()).unwrap(), Some(record(None)));
+    assert_eq!(load_record(dir.path()).unwrap(), Some(record(None)));
 }
 
-/// The processes a shutdown runs first: the worktree's simulator is shut down,
-/// and the listing after it holds `other` booted.
 fn shutting_down(other: Option<&str>) -> MockProcessRunner {
     MockProcessRunner::builder()
         .expect("xcrun")
@@ -493,19 +459,16 @@ fn shutting_down(other: Option<&str>) -> MockProcessRunner {
         .returns_success(after_shutdown(other))
 }
 
-/// While another worktree's simulator is booted, a shutdown leaves Appium and
-/// the Simulator app running for it, and keeps the record that the tools
-/// started them.
 #[tokio::test]
 async fn a_shutdown_leaves_what_another_worktree_still_uses() {
     let dir = tempdir().unwrap();
     let places = places(&dir);
-    save(dir.path(), &record(Some("S1"))).unwrap();
+    save_record(dir.path(), &record(Some("S1"))).unwrap();
     fs::create_dir_all(&places.shared).unwrap();
     fs::write(places.shared.join("appium.pid"), "4242").unwrap();
     fs::write(places.shared.join("opened-app"), "").unwrap();
     let runner = shutting_down(Some("JP iPhone 17 Pro 9abcdef0"));
-    let appium = Fake::new(vec![reply(Method::Delete, "/session/S1", Ok(json!(null)))]);
+    let appium = MockAppium::new(vec![reply(Method::Delete, "/session/S1", Ok(json!(null)))]);
     let sim = machine(
         dir.path(),
         &places,
@@ -518,23 +481,21 @@ async fn a_shutdown_leaves_what_another_worktree_still_uses() {
     let outcome = stop(&sim, true).await.unwrap();
 
     assert_eq!(outcome, Outcome::Success {
-        content: "Shut down JP iPhone 17 Pro iOS 26.3 12345678 (MINE).\nLeft Appium running: JP \
-                  iPhone 17 Pro 9abcdef0 is still booted, for another worktree.\nLeft the \
-                  Simulator app open: JP iPhone 17 Pro 9abcdef0 is still booted.\n"
+        content: "Shut down JP iPhone 17 Pro iOS 26.3 12345678 (MINE).\nLeft Appium running \
+                  because JP iPhone 17 Pro 9abcdef0 is still booted for another worktree.\nLeft \
+                  the Simulator app open because JP iPhone 17 Pro 9abcdef0 is still booted.\n"
             .to_owned()
     });
     assert!(places.shared.join("appium.pid").exists());
     assert!(places.shared.join("opened-app").exists());
-    assert_eq!(load(dir.path()).unwrap(), None, "the record is gone");
+    assert_eq!(load_record(dir.path()).unwrap(), None, "the record is gone");
 }
 
-/// The last worktree to shut down stops the Appium the tools started and quits
-/// the app they opened.
 #[tokio::test]
 async fn the_last_shutdown_closes_what_the_tools_opened() {
     let dir = tempdir().unwrap();
     let places = places(&dir);
-    save(dir.path(), &record(None)).unwrap();
+    save_record(dir.path(), &record(None)).unwrap();
     fs::create_dir_all(&places.shared).unwrap();
     fs::write(places.shared.join("appium.pid"), "4242").unwrap();
     fs::write(places.shared.join("opened-app"), "").unwrap();
@@ -551,7 +512,7 @@ async fn the_last_shutdown_closes_what_the_tools_opened() {
             "tell application id \"com.apple.iphonesimulator\" to quit",
         ])
         .returns_success("");
-    let appium = Fake::new(vec![]);
+    let appium = MockAppium::new(vec![]);
     let sim = machine(
         dir.path(),
         &places,
@@ -572,20 +533,18 @@ async fn the_last_shutdown_closes_what_the_tools_opened() {
     assert!(!places.shared.join("opened-app").exists());
 }
 
-/// The last shutdown quits the app these tools opened, Device Hub where that is
-/// the one.
 #[tokio::test]
 async fn the_last_shutdown_quits_the_app_that_was_opened() {
     let dir = tempdir().unwrap();
     let places = places(&dir);
-    save(dir.path(), &record(None)).unwrap();
+    save_record(dir.path(), &record(None)).unwrap();
     fs::create_dir_all(&places.shared).unwrap();
     fs::write(places.shared.join("opened-app"), "com.apple.dt.Devices").unwrap();
     let runner = shutting_down(None)
         .expect("osascript")
         .args(&["-e", "tell application id \"com.apple.dt.Devices\" to quit"])
         .returns_success("");
-    let appium = Fake::new(vec![]);
+    let appium = MockAppium::new(vec![]);
     let sim = machine(
         dir.path(),
         &places,
@@ -603,14 +562,12 @@ async fn the_last_shutdown_quits_the_app_that_was_opened() {
     assert!(!places.shared.join("opened-app").exists());
 }
 
-/// What the tools didn't start is left as it is, and a pid handed to another
-/// process since is never signalled.
 #[tokio::test]
 async fn a_shutdown_leaves_what_the_tools_did_not_start() {
     let dir = tempdir().unwrap();
     let places = places(&dir);
-    save(dir.path(), &record(None)).unwrap();
-    let appium = Fake::new(vec![]);
+    save_record(dir.path(), &record(None)).unwrap();
+    let appium = MockAppium::new(vec![]);
 
     let runner = shutting_down(Some("iPhone 16"));
     let sim = machine(
@@ -622,13 +579,13 @@ async fn a_shutdown_leaves_what_the_tools_did_not_start() {
         &never_spawn,
     );
     assert_eq!(stop(&sim, true).await.unwrap(), Outcome::Success {
-        content: "Shut down JP iPhone 17 Pro iOS 26.3 12345678 (MINE).\nLeft Appium running: \
-                  these tools didn't start it.\nLeft the app showing simulators as it was: these \
-                  tools didn't open it.\n"
+        content: "Shut down JP iPhone 17 Pro iOS 26.3 12345678 (MINE).\nLeft Appium running (not \
+                  started by these tools).\nLeft the viewer app open (not opened by these \
+                  tools).\n"
             .to_owned()
     });
 
-    save(dir.path(), &record(None)).unwrap();
+    save_record(dir.path(), &record(None)).unwrap();
     fs::create_dir_all(&places.shared).unwrap();
     fs::write(places.shared.join("appium.pid"), "4242").unwrap();
     let runner = shutting_down(None)
@@ -646,14 +603,12 @@ async fn a_shutdown_leaves_what_the_tools_did_not_start() {
         panic!("the stop failed");
     };
     assert!(
-        content.contains("Appium (pid 4242) was already gone."),
+        content.contains("Appium (pid 4242) had already exited."),
         "{content}"
     );
     assert_eq!(runner.calls().len(), 3, "nothing is killed");
 }
 
-/// A runner already on the simulator is launched as it is, without installing
-/// one Xcode built.
 #[test]
 fn an_installed_runner_is_launched_without_installing_it_again() {
     let dir = tempdir().unwrap();
@@ -668,16 +623,21 @@ fn an_installed_runner_is_launched_without_installing_it_again() {
         .expect("xcrun")
         .returns_error("No such app");
 
-    assert_eq!(wda(&installed, "PHONE", dir.path()), Wda::Installed);
-    assert_eq!(wda(&missing, "PHONE", dir.path()), Wda::Install(built));
+    assert_eq!(
+        resolve_wda(&installed, "PHONE", dir.path()),
+        WdaSource::Installed
+    );
+    assert_eq!(
+        resolve_wda(&missing, "PHONE", dir.path()),
+        WdaSource::Install(built)
+    );
 
-    let device = device::devices(LISTING).unwrap().remove(0);
-    let caps = capabilities(&device, &Wda::Installed, (8200, 9200), true);
+    let device = device::parse_devices(LISTING).unwrap().remove(0);
+    let caps = build_capabilities(&device, &WdaSource::Installed, (8200, 9200), true);
     assert_eq!(caps["appium:usePreinstalledWDA"], true);
     assert_eq!(caps.get("appium:prebuiltWDAPath"), None);
 }
 
-/// The newest runner Xcode built for the simulator is the one used.
 #[test]
 fn the_newest_simulator_runner_is_picked() {
     let dir = tempdir().unwrap();
@@ -695,12 +655,12 @@ fn the_newest_simulator_runner_is_picked() {
         .set_modified(UNIX_EPOCH)
         .unwrap();
 
-    assert_eq!(prebuilt_wda(dir.path()), Some(new));
+    assert_eq!(find_prebuilt_wda(dir.path()), Some(new));
 }
 
 #[test]
 fn nothing_built_means_no_prebuilt_runner() {
     let dir = tempdir().unwrap();
 
-    assert_eq!(prebuilt_wda(dir.path()), None);
+    assert_eq!(find_prebuilt_wda(dir.path()), None);
 }

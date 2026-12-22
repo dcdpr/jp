@@ -5,14 +5,14 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::ios::{
-    Record, Viewport,
+    SessionRecord, Viewport,
     appium::Method,
-    load,
-    tests::test_support::{Fake, reply},
+    load_record,
+    tests::test_support::{MockAppium, reply},
 };
 
-fn state(shown: &[&str], focus: Option<&str>, selection: &str) -> State {
-    State {
+fn state(shown: &[&str], focus: Option<&str>, selection: &str) -> PageState {
+    PageState {
         url: "http://localhost:3001/reviews/R-1".to_owned(),
         focus: focus.map(str::to_owned),
         selection: selection.to_owned(),
@@ -23,24 +23,23 @@ fn state(shown: &[&str], focus: Option<&str>, selection: &str) -> State {
 fn tap(selector: &str) -> Touch {
     Touch {
         selector: selector.to_owned(),
-        long: false,
+        long_press: false,
         duration: 1.0,
         text: None,
     }
 }
 
 fn started_record(dir: &Utf8Path, calibration: Option<Calibration>) {
-    save(dir, &Record {
+    save_record(dir, &SessionRecord {
         udid: "PHONE".to_owned(),
         name: "iPhone 18 Pro Max".to_owned(),
         session: Some("S1".to_owned()),
         calibration,
-        ..Record::default()
+        ..SessionRecord::default()
     })
     .unwrap();
 }
 
-/// A 440 by 796 viewport, the visual viewport all of it: no keyboard is up.
 const VIEWPORT: Viewport = Viewport {
     inner_width: 440.0,
     inner_height: 796.0,
@@ -59,8 +58,6 @@ const CALIBRATED: Calibration = Calibration {
     viewport: VIEWPORT,
 };
 
-/// What the page answers for the element `element` at `(x, y)`, the first of
-/// `count`, in `viewport`.
 fn located(count: usize, x: f64, y: f64, viewport: Viewport, element: &str) -> Value {
     json!({
         "count": count, "x": x, "y": y,
@@ -75,7 +72,7 @@ fn what_opened_and_closed_is_named() {
     let before = state(&["button \"10 comments\""], None, "");
     let after = state(&["region \"Comment picked\""], Some("button \"Close\""), "");
 
-    assert_eq!(changes(&before, &after), [
+    assert_eq!(describe_changes(&before, &after), [
         "Opened region \"Comment picked\".",
         "Closed button \"10 comments\".",
         "Focus moved to button \"Close\".",
@@ -85,18 +82,18 @@ fn what_opened_and_closed_is_named() {
 #[test]
 fn a_selection_and_a_new_address_are_named() {
     let before = state(&[], None, "");
-    let after = State {
+    let after = PageState {
         url: "http://localhost:3001/".to_owned(),
         ..state(&[], None, "JP derives")
     };
 
-    assert_eq!(changes(&before, &after), [
-        "Went to http://localhost:3001/.",
+    assert_eq!(describe_changes(&before, &after), [
+        "Navigated to http://localhost:3001/.",
         "Selected \"JP derives\".",
     ]);
     assert_eq!(
-        changes(&after, &state(&[], None, ""))[1],
-        "The selection cleared."
+        describe_changes(&after, &state(&[], None, ""))[1],
+        "Selection cleared."
     );
 }
 
@@ -104,16 +101,16 @@ fn a_selection_and_a_new_address_are_named() {
 fn a_touch_that_changed_nothing_says_so() {
     let same = state(&["aside \"Comments\""], None, "");
 
-    assert_eq!(changes(&same, &same), ["Nothing that shows changed."]);
+    assert_eq!(describe_changes(&same, &same), [
+        "No visible page state changed."
+    ]);
 }
 
-/// The first touch measures the offset, taps the element's line box at that
-/// offset, and says what the tap opened.
 #[tokio::test]
 async fn a_first_tap_calibrates_then_taps_the_line_box() {
     let dir = tempdir().unwrap();
     started_record(dir.path(), None);
-    let appium = Fake::new(vec![
+    let appium = MockAppium::new(vec![
         reply(
             Method::Post,
             "/session/S1/execute/sync",
@@ -155,19 +152,17 @@ async fn a_first_tap_calibrates_then_taps_the_line_box() {
         json!([{ "x": 90.0, "y": 397.0 }])
     );
     assert_eq!(
-        load(dir.path()).unwrap().unwrap().calibration,
+        load_record(dir.path()).unwrap().unwrap().calibration,
         Some(CALIBRATED),
         "the offset is kept for the next touch"
     );
 }
 
-/// A viewport as tall as when the offset was measured taps without measuring
-/// again.
 #[tokio::test]
 async fn a_kept_offset_is_reused_while_the_viewport_keeps_its_height() {
     let dir = tempdir().unwrap();
     started_record(dir.path(), Some(CALIBRATED));
-    let appium = Fake::new(vec![
+    let appium = MockAppium::new(vec![
         reply(
             Method::Post,
             "/execute/sync",
@@ -184,19 +179,17 @@ async fn a_kept_offset_is_reused_while_the_viewport_keeps_its_height() {
     let outcome = touch(dir.path(), &appium, &tap("button")).await.unwrap();
 
     assert_eq!(outcome, Outcome::Success {
-        content: "Tapped button \"Close\" at (10, 82) on screen, the first of 2 matches.\nNothing \
-                  that shows changed.\n"
+        content: "Tapped button \"Close\" at (10, 82) on screen, the first of 2 matches.\nNo \
+                  visible page state changed.\n"
             .to_owned()
     });
 }
 
-/// Text for a touch that focused nothing is refused, rather than reported as
-/// entered.
 #[tokio::test]
 async fn text_after_a_touch_that_focused_nothing_is_refused() {
     let dir = tempdir().unwrap();
     started_record(dir.path(), Some(CALIBRATED));
-    let appium = Fake::new(vec![
+    let appium = MockAppium::new(vec![
         reply(
             Method::Post,
             "/execute/sync",
@@ -217,19 +210,17 @@ async fn text_after_a_touch_that_focused_nothing_is_refused() {
     };
     assert_eq!(
         message,
-        "Tapped p \"Some text\", but nothing that takes text had focus after it."
+        "Tapped p \"Some text\", but no editable element received focus, so text was not entered."
     );
     let calls = appium.calls.borrow();
     assert_eq!(calls[2].2.as_ref().unwrap()["args"], json!(["hello", "p"]));
 }
 
-/// The touch missed, and a field focused before it kept the focus: the text is
-/// refused, rather than typed into that field and reported as entered.
 #[tokio::test]
 async fn text_is_refused_when_another_field_kept_the_focus() {
     let dir = tempdir().unwrap();
     started_record(dir.path(), Some(CALIBRATED));
-    let appium = Fake::new(vec![
+    let appium = MockAppium::new(vec![
         reply(
             Method::Post,
             "/execute/sync",
@@ -254,13 +245,11 @@ async fn text_is_refused_when_another_field_kept_the_focus() {
     };
     assert_eq!(
         message,
-        "Tapped textarea \"Reply\", but focus is on textarea \"Comment\", not on it: the text \
-         wasn't entered."
+        "Tapped textarea \"Reply\", but focus is on textarea \"Comment\" instead of the target \
+         element, so text was not entered."
     );
 }
 
-/// The keyboard came up and panned the visual viewport, while the layout
-/// viewport kept its height: the offset is measured again.
 #[tokio::test]
 async fn a_panned_visual_viewport_is_calibrated_again() {
     let dir = tempdir().unwrap();
@@ -270,7 +259,7 @@ async fn a_panned_visual_viewport_is_calibrated_again() {
         top: 120.0,
         ..VIEWPORT
     };
-    let appium = Fake::new(vec![
+    let appium = MockAppium::new(vec![
         reply(
             Method::Post,
             "/execute/sync",
@@ -301,7 +290,7 @@ async fn a_panned_visual_viewport_is_calibrated_again() {
         json!([{ "x": 10.0, "y": 242.0 }])
     );
     assert_eq!(
-        load(dir.path())
+        load_record(dir.path())
             .unwrap()
             .unwrap()
             .calibration
@@ -311,15 +300,13 @@ async fn a_panned_visual_viewport_is_calibrated_again() {
     );
 }
 
-/// A point something else covers is not touched: the touch would reach what
-/// covers it.
 #[tokio::test]
 async fn a_covered_element_is_not_touched() {
     let dir = tempdir().unwrap();
     started_record(dir.path(), Some(CALIBRATED));
     let mut covered = located(1, 10.0, 20.0, VIEWPORT, "span \"Definition source\"");
     covered["cover"] = json!("region \"Comment picked\"");
-    let appium = Fake::new(vec![reply(Method::Post, "/execute/sync", Ok(covered))]);
+    let appium = MockAppium::new(vec![reply(Method::Post, "/execute/sync", Ok(covered))]);
 
     let outcome = touch(dir.path(), &appium, &tap("#passage")).await.unwrap();
 
@@ -328,8 +315,8 @@ async fn a_covered_element_is_not_touched() {
     };
     assert_eq!(
         message,
-        "span \"Definition source\" is covered by region \"Comment picked\", which a touch there \
-         would reach instead."
+        "span \"Definition source\" is covered by region \"Comment picked\", which would \
+         intercept the touch."
     );
     assert_eq!(appium.calls.borrow().len(), 1, "nothing is tapped");
 }

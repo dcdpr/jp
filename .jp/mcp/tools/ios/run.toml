@@ -4,15 +4,15 @@ format = "allow"
 run = "ask"
 source = "local"
 command = "just serve-tools {{context}} {{tool}}"
-summary = "Run JavaScript in the page Safari shows on the iOS simulator, and return what it returns. macOS only."
+summary = "Run JavaScript in the active Safari page on the iOS Simulator and return its result. macOS only."
 
 description = """
-The script is the body of an async function: it may `await`, and `return`s its \
-answer, which comes back as JSON unless it is a string. Read what you need in \
-one script: a call costs more than the reading.
+Runs the script as the body of an async function. You can use `await` and `return` \
+a value, which is serialized as JSON unless it is already a string. Batch related \
+reads into one script because each tool call has round-trip overhead.
 
-To touch the page, use `ios_touch`: a click a script dispatches skips the rules \
-iOS applies to a finger.
+Use `ios_touch` to interact with the page. Synthetic clicks dispatched from \
+JavaScript bypass iOS touch hit-testing.
 """
 
 examples = """
@@ -29,4 +29,4 @@ results_file_link = "off"
 [conversation.tools.ios_run.parameters.script]
 type = "string"
 required = true
-summary = "The body of an async function, run in the page."
+summary = "JavaScript async function body to execute in the active page."

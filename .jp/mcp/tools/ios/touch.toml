@@ -4,15 +4,15 @@ format = "allow"
 run = "ask"
 source = "local"
 command = "just serve-tools {{context}} {{tool}}"
-summary = "Tap or long-press an element in Safari on the iOS simulator as a finger would, optionally typing into it, and say what changed. macOS only."
+summary = "Tap or long-press an element in Safari on the iOS Simulator using native touch events, optionally entering text, and report page state changes. macOS only."
 
 description = """
-Scrolls the element to the middle of the screen and touches the middle of its \
-first line of text, so iOS hit-tests the touch and turns it into the events a \
-finger causes. Refuses when something else covers that point, naming what.
+Scrolls the element to the center of the viewport and dispatches a native touch \
+at the center of its first line box so iOS hit-tests it like finger input. Fails \
+if another element covers that point, naming the covering element.
 
-Returns what the touch opened or closed, where focus went, and what is \
-selected.
+Reports elements that opened or closed, focus changes, URL navigation, and text \
+selection.
 """
 
 examples = """
@@ -40,19 +40,19 @@ results_file_link = "off"
 [conversation.tools.ios_touch.parameters.selector]
 type = "string"
 required = true
-summary = "A CSS selector; the first element it matches is touched."
+summary = "CSS selector for the target element; the first matching element is touched."
 
 [conversation.tools.ios_touch.parameters.action]
 type = "string"
 enum = ["tap", "long_press"]
 default = "tap"
-summary = "`tap`, or `long_press` to select text or open a menu. Defaults to `tap`."
+summary = "Touch action: `tap` or `long_press` (to select text or open a context menu). Defaults to `tap`."
 
 [conversation.tools.ios_touch.parameters.duration]
 type = "number"
 default = 1.0
-summary = "How long a long press holds, in seconds. Defaults to 1."
+summary = "Hold duration for `long_press`, in seconds. Defaults to 1."
 
 [conversation.tools.ios_touch.parameters.text]
 type = "string"
-summary = "Text to type into the element once it is touched, as into a field the touch focused."
+summary = "Optional text to insert into the element after the touch focuses it."

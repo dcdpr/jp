@@ -1,15 +1,14 @@
-//! The `ios_*` tools: Safari in the iOS Simulator, driven through Appium with
-//! touches iOS hit-tests as it does a finger's.
+//! The `ios_*` tools for driving Safari in the iOS Simulator through Appium
+//! with real touch events.
 //!
-//! - `ios_sim_start` and `ios_sim_stop` (in [`sim`]) start and stop Appium, the
-//!   worktree's own simulator ([`device`]), Safari, and the Appium session the
-//!   other tools use.
-//! - `ios_run` and `ios_touch` (in [`page`]) run JavaScript in the page, and
-//!   tap, long-press, or type into an element.
-//! - [`appium`] is Appium's `WebDriver` API over HTTP.
+//! - `ios_sim_start` and `ios_sim_stop` (in [`sim`]) manage Appium, the
+//!   worktree's simulator ([`device`]), Safari, and the Appium session.
+//! - `ios_run` and `ios_touch` (in [`page`]) run JavaScript in the page and
+//!   tap, long-press, or type into elements.
+//! - [`appium`] implements Appium's `WebDriver` HTTP API.
 //!
-//! The worktree's simulator, the session, and the page-to-screen offset are
-//! kept in `tmp/ios-sim/session.json` between calls.
+//! The simulator metadata, active session ID, and viewport calibration are
+//! persisted in `tmp/ios-sim/session.json` between calls.
 
 mod appium;
 mod device;
@@ -28,30 +27,32 @@ use crate::{
     util::{ToolResult, error, unknown_tool},
 };
 
-/// The worktree's simulator, and the session on it the page tools use.
+/// Persisted simulator metadata, active Appium session, and calibration for a
+/// worktree.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Record {
+pub(crate) struct SessionRecord {
     pub udid: String,
     pub name: String,
 
-    /// The name of the simulator the worktree's was made from.
+    /// Name of the Xcode simulator this worktree's simulator was created from.
     #[serde(default)]
     pub template: String,
 
-    /// The Appium session attached to Safari.
+    /// Active Appium session ID attached to Safari.
     #[serde(default)]
     pub session: Option<String>,
 
-    /// How page coordinates map to screen points, for the viewport it was
-    /// measured in.
+    /// Cached viewport-to-screen coordinate transform for the last measured
+    /// viewport.
     #[serde(default)]
     pub calibration: Option<Calibration>,
 }
 
-/// The map from a point in Safari's viewport to a point on the screen, which
-/// moves when Safari's bars collapse, and when the on-screen keyboard shrinks
-/// or pans the visual viewport, and so is kept with the viewport it was
-/// measured in.
+/// Affine transform from Safari viewport coordinates to screen points.
+///
+/// The transform shifts when Safari's toolbars collapse or the on-screen
+/// keyboard resizes or pans the visual viewport, so it is stored alongside the
+/// [`Viewport`] it was measured in.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Calibration {
     pub offset_x: f64,
@@ -59,14 +60,14 @@ pub(crate) struct Calibration {
     pub ratio_x: f64,
     pub ratio_y: f64,
 
-    /// A record without it reads as an empty viewport, which no page has, so
-    /// the offset is measured again.
+    /// Viewport dimensions at calibration time.
+    /// Defaults to all zeros when missing from an older record, which forces
+    /// recalibration.
     #[serde(default)]
     pub viewport: Viewport,
 }
 
-/// Safari's viewports, as a page reads them: the layout viewport's size, and
-/// the visual viewport's size, offset, and zoom.
+/// Safari layout and visual viewport metrics read from the page.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Viewport {
     pub inner_width: f64,
@@ -79,9 +80,8 @@ pub(crate) struct Viewport {
 }
 
 impl Viewport {
-    /// Whether a calibration measured in `self` still maps points in `other`:
-    /// the same to the half pixel, and the same zoom.
-    pub(crate) fn same(&self, other: &Self) -> bool {
+    /// Returns `true` if `other` matches within 0.5px and 0.001 scale.
+    pub(crate) fn matches(&self, other: &Self) -> bool {
         let near = |a: f64, b: f64| (a - b).abs() < 0.5;
 
         near(self.inner_width, other.inner_width)
@@ -95,8 +95,8 @@ impl Viewport {
 }
 
 impl Calibration {
-    /// The screen point of the viewport point `(x, y)`.
-    pub(crate) fn screen(&self, x: f64, y: f64) -> (f64, f64) {
+    /// Maps a viewport point `(x, y)` to screen coordinates.
+    pub(crate) fn map_to_screen(&self, x: f64, y: f64) -> (f64, f64) {
         (
             x * self.ratio_x + self.offset_x,
             y * self.ratio_y + self.offset_y,
@@ -106,24 +106,24 @@ impl Calibration {
 
 pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     if !cfg!(target_os = "macos") {
-        return error("The iOS Simulator needs macOS.");
+        return error("The iOS Simulator requires macOS.");
     }
     let dir = ctx.root.join("tmp/ios-sim");
-    let appium = appium::Http::new();
-    let places = sim::Places::of_user()?;
-    let worktree = device::Worktree::of(&ctx.root);
+    let appium = appium::HttpClient::new();
+    let places = sim::SimPaths::for_user()?;
+    let worktree = device::Worktree::from_root(&ctx.root);
     let headless = t
         .options
         .get("headless")
         .and_then(Value::as_bool)
         .unwrap_or(true);
     let sim = sim::Sim {
-        dir: &dir,
-        places: &places,
+        session_dir: &dir,
+        paths: &places,
         worktree: &worktree,
         runner: &SystemProcessRunner,
         appium: &appium,
-        spawn: &sim::spawn_appium,
+        spawn_appium: &sim::spawn_appium,
         headless,
     };
 
@@ -144,7 +144,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         "touch" => {
             let touch = page::Touch {
                 selector: t.req("selector")?,
-                long: t.opt::<String>("action")?.as_deref() == Some("long_press"),
+                long_press: t.opt::<String>("action")?.as_deref() == Some("long_press"),
                 duration: t.opt("duration")?.unwrap_or(1.0),
                 text: t.opt("text")?,
             };
@@ -158,18 +158,18 @@ fn record_path(dir: &Utf8Path) -> Utf8PathBuf {
     dir.join("session.json")
 }
 
-fn load(dir: &Utf8Path) -> Result<Option<Record>, String> {
+fn load_record(dir: &Utf8Path) -> Result<Option<SessionRecord>, String> {
     let path = record_path(dir);
     match fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text)
             .map(Some)
-            .map_err(|e| format!("{path} doesn't hold a session record: {e}")),
+            .map_err(|e| format!("Failed to parse session record at {path}: {e}")),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("Failed to read {path}: {e}")),
     }
 }
 
-fn save(dir: &Utf8Path, record: &Record) -> Result<(), String> {
+fn save_record(dir: &Utf8Path, record: &SessionRecord) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("Failed to create {dir}: {e}"))?;
     let path = record_path(dir);
     let text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
@@ -177,8 +177,9 @@ fn save(dir: &Utf8Path, record: &Record) -> Result<(), String> {
     fs::write(&path, text).map_err(|e| format!("Failed to write {path}: {e}"))
 }
 
-/// Run `program`, returning what it printed, or an error saying how it failed.
-fn checked(runner: &dyn ProcessRunner, program: &str, args: &[&str]) -> Result<String, String> {
+/// Runs `program` with `args` and returns stdout, or an error with exit status
+/// and stderr.
+fn run_checked(runner: &dyn ProcessRunner, program: &str, args: &[&str]) -> Result<String, String> {
     let output = runner
         .run(program, args, Utf8Path::new("."))
         .map_err(|e| format!("Failed to run `{program}`: {e}"))?;
@@ -194,13 +195,13 @@ fn checked(runner: &dyn ProcessRunner, program: &str, args: &[&str]) -> Result<S
     Ok(output.stdout)
 }
 
-/// The record of a started session, and its id, or why there is none.
-fn started(dir: &Utf8Path) -> Result<(Record, String), String> {
-    let record = load(dir)?.ok_or("No simulator is running: call `ios_sim_start` first.")?;
+/// Loads the persisted session record and its active Appium session ID.
+fn load_active_session(dir: &Utf8Path) -> Result<(SessionRecord, String), String> {
+    let record = load_record(dir)?.ok_or("No simulator is running. Call `ios_sim_start` first.")?;
     let session = record
         .session
         .clone()
-        .ok_or("`ios_sim_start` started no Appium session: call it again.")?;
+        .ok_or("No active Appium session is recorded. Call `ios_sim_start` again.")?;
 
     Ok((record, session))
 }

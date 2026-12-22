@@ -4,23 +4,23 @@ format = "allow"
 run = "ask"
 source = "local"
 command = "just serve-tools {{context}} {{tool}}"
-summary = "Open a URL in Safari on an iOS simulator, ready for `ios_run` and `ios_touch`. macOS only."
+summary = "Open a URL in Safari on an iOS Simulator for use with `ios_run` and `ios_touch`. macOS only."
 
 description = """
-Each worktree has a simulator of its own, `JP <model> iOS <version> <key>`, \
-made from the configured model the first time, so worktrees testing at once never share \
-one. The first start in a worktree takes about a minute; later ones take \
-seconds while the simulator still runs, and under half a minute after a \
+Each worktree gets its own simulator (`JP <model> iOS <version> <key>`), created \
+from the configured template device on first run so concurrent worktrees stay \
+isolated. The first start in a worktree takes about a minute; subsequent starts \
+take a few seconds while the simulator is running, or under 30 seconds after a \
 shutdown.
 
-Boots the worktree's simulator, starts Appium when it isn't answering, opens \
-Safari on the URL, and attaches a session to it. A session already attached \
-opens the URL instead. Starting another simulator than the worktree ran last \
-shuts that one down first.
+Boots the worktree's simulator, starts Appium if it is not running, opens the URL \
+in Safari, and attaches an Appium session. If a session is already attached for \
+the same device, this navigates to the URL in that session. Requesting a different \
+device shuts down the previous simulator first.
 
-The simulator runs without a window unless the tool's `headless` option is \
-`false`, when it shows in the Simulator app, or in Device Hub where Xcode ships \
-no Simulator app.
+The simulator runs headless by default. Set the tool's `headless` option to \
+`false` to show it in the Simulator app (or Device Hub on Xcode versions without \
+the Simulator app).
 """
 
 examples = """
@@ -29,15 +29,14 @@ examples = """
 ```
 """
 
-# `device`: the simulator the worktree's own is made from, by its exact name,
-# such as "iPhone 18 Pro Max": its model and iOS runtime. The `device`
-# argument overrides it. When neither is set, the first iPhone of the newest
-# iOS runtime.
+# `device`: Exact name of the Xcode simulator to clone for this worktree (for
+# example, "iPhone 18 Pro Max"). Overridden by the `device` parameter. Defaults
+# to the first iPhone on the newest available iOS runtime.
 # options.device = "iPhone 18 Pro Max"
 #
-# `headless`: whether the simulator runs without a window. Defaults to `true`;
-# set it to `false` to watch it in the Simulator app, or in Device Hub where
-# Xcode ships no Simulator app.
+# `headless`: Run the simulator without a viewer window. Defaults to `true`;
+# set to `false` to show it in the Simulator app (or Device Hub on Xcode
+# versions without the Simulator app).
 # options.headless = false
 
 [conversation.tools.ios_sim_start.style]
@@ -48,8 +47,8 @@ results_file_link = "off"
 [conversation.tools.ios_sim_start.parameters.url]
 type = "string"
 required = true
-summary = "The page Safari opens. The simulator shares the Mac's network, so `localhost` reaches a server on the Mac."
+summary = "URL to open in Safari. The simulator shares the Mac's network, so `localhost` reaches local servers."
 
 [conversation.tools.ios_sim_start.parameters.device]
 type = "string"
-summary = "The exact name of the simulator whose model and runtime the worktree's own copies. Defaults to the tool's configured device, or else an iPhone on the newest runtime."
+summary = "Exact name of the Xcode simulator to clone for this worktree. Defaults to the configured `device` option, or the first iPhone on the newest iOS runtime."

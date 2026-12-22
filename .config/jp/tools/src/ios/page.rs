@@ -1,24 +1,21 @@
-//! `ios_run` and `ios_touch`: the page in Safari, read with JavaScript and
-//! touched through iOS.
+//! `ios_run` and `ios_touch` implementations for interacting with Safari pages.
 //!
-//! A touch is a tap or a long press at a screen point, which iOS hit-tests and
-//! turns into the events a finger would cause.
-//! The point is the middle of the first line box of the element, moved from the
-//! viewport to the screen by an offset Appium measures once and again whenever
-//! Safari's viewports change: its bars collapse, or the on-screen keyboard
-//! shrinks or pans the visual viewport.
+//! Each touch dispatches a native tap or long press at a screen coordinate,
+//! which iOS hit-tests like finger input.
+//! Coordinates target the center of the element's first line box, mapped from
+//! viewport to screen space using a calibration that Appium recalculates
+//! whenever Safari's viewport dimensions or visual viewport offset change.
 
 use camino::Utf8Path;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Calibration, Viewport, appium::Appium, save, started};
+use super::{Calibration, Viewport, appium::Appium, load_active_session, save_record};
 use crate::util::{ToolResult, error};
 
-/// What a page shows that a touch can change, as a script reads it.
-///
-/// Defined once and shared by the scripts that read the page before and after.
-const STATE: &str = r#"
+/// Shared JavaScript helper capturing visible landmarks, active focus,
+/// selection, and URL before and after a touch.
+const STATE_SCRIPT: &str = r#"
 const name = e => (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60);
 const visible = e => {
   const r = e.getBoundingClientRect();
@@ -40,10 +37,10 @@ const state = () => {
 };
 "#;
 
-/// Find the element `arguments[0]` selects, scroll it to the middle of the
-/// viewport, and answer the middle of its first line box, whether anything
-/// covers that point, and the page as it is before the touch.
-const LOCATE: &str = r"
+/// Locates the first element matching `arguments[0]`, scrolls it to the center
+/// of the viewport, and returns its first line-box center, any covering
+/// element, viewport metrics, and pre-touch page state.
+const LOCATE_SCRIPT: &str = r"
 const all = document.querySelectorAll(arguments[0]);
 const element = all[0];
 if (!element) return { count: 0 };
@@ -75,18 +72,14 @@ return {
 };
 ";
 
-/// Insert `arguments[0]` where the caret is in the field that has focus, as the
-/// keyboard's own insertion does, firing `beforeinput` and `input`, when that
-/// field is the element `arguments[1]` selects or is in it; answer `true`, or
-/// else what has focus instead, `null` for nothing.
+/// Inserts `arguments[0]` into the focused element using `execCommand`,
+/// verifying that focus belongs to `arguments[1]` or a descendant.
 ///
-/// The touch before it focused the field and raised the on-screen keyboard, as
-/// a finger does.
-/// A field focused earlier keeps the focus when the touch missed, and the text
-/// would go there.
-/// The text itself goes in at once, not a key at a time: `XCTest` presses each
-/// key for most of a second.
-const INSERT: &str = r"
+/// Returns `true` on success, a description of the unexpectedly focused element
+/// if focus landed elsewhere, or `null` if nothing is focused.
+/// Using `execCommand('insertText')` fires `beforeinput` and `input`
+/// immediately, avoiding `XCTest`'s slow per-keystroke typing.
+const INSERT_SCRIPT: &str = r"
 const field = document.activeElement;
 if (!field || field === document.body) return null;
 const target = document.querySelectorAll(arguments[1])[0];
@@ -94,36 +87,36 @@ if (!target || !(field === target || target.contains(field))) return describe(fi
 return document.execCommand('insertText', false, arguments[0]) || null;
 ";
 
-/// The page a moment after the touch, once what it caused has drawn.
-const AFTER: &str = r"
+/// Waits 300ms for post-touch rendering and returns the updated page state.
+const AFTER_SCRIPT: &str = r"
 await new Promise(done => setTimeout(done, 300));
 return state();
 ";
 
-/// What `ios_touch` was asked to do.
+/// Parameters for an `ios_touch` action.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Touch {
     pub selector: String,
-    /// A long press, to select text or open a menu, rather than a tap.
-    pub long: bool,
-    /// How long a long press holds, in seconds.
+    /// Perform a long press instead of a tap.
+    pub long_press: bool,
+    /// Hold duration for a long press, in seconds.
     pub duration: f64,
-    /// What to type into the element once it is touched.
+    /// Optional text to insert after the touch focuses the element.
     pub text: Option<String>,
 }
 
-/// What a page shows that a touch can change.
+/// Snapshot of page state used to report what a touch changed.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub(crate) struct State {
+pub(crate) struct PageState {
     pub url: String,
     pub focus: Option<String>,
     pub selection: String,
     pub shown: Vec<String>,
 }
 
-/// Where the element to touch is.
+/// Element geometry and pre-touch state returned by [`LOCATE_SCRIPT`].
 #[derive(Debug, Deserialize)]
-struct Located {
+struct LocatedElement {
     count: usize,
     #[serde(default)]
     x: f64,
@@ -135,19 +128,19 @@ struct Located {
     element: String,
     cover: Option<String>,
     #[serde(default)]
-    before: State,
+    before: PageState,
 }
 
-/// `script`, a function body that may `await` and `return`, as one Appium runs.
-pub(crate) fn wrap(script: &str) -> String {
+/// Wraps an async function body so Appium's `execute/sync` awaits its result.
+pub(crate) fn wrap_async_script(script: &str) -> String {
     format!("return (async () => {{\n{script}\n}})();")
 }
 
-/// What changed between `before` and `after`, one sentence each.
-pub(crate) fn changes(before: &State, after: &State) -> Vec<String> {
+/// Summarizes state differences between `before` and `after` as sentences.
+pub(crate) fn describe_changes(before: &PageState, after: &PageState) -> Vec<String> {
     let mut out = Vec::new();
     if before.url != after.url {
-        out.push(format!("Went to {}.", after.url));
+        out.push(format!("Navigated to {}.", after.url));
     }
     let opened: Vec<&str> = after
         .shown
@@ -170,62 +163,67 @@ pub(crate) fn changes(before: &State, after: &State) -> Vec<String> {
     if before.focus != after.focus {
         out.push(match &after.focus {
             Some(focus) => format!("Focus moved to {focus}."),
-            None => "Nothing has focus.".to_owned(),
+            None => "Focus cleared.".to_owned(),
         });
     }
     if before.selection != after.selection {
         out.push(if after.selection.is_empty() {
-            "The selection cleared.".to_owned()
+            "Selection cleared.".to_owned()
         } else {
             format!("Selected \"{}\".", after.selection)
         });
     }
     if out.is_empty() {
-        out.push("Nothing that shows changed.".to_owned());
+        out.push("No visible page state changed.".to_owned());
     }
 
     out
 }
 
 pub(crate) async fn run<A: Appium>(dir: &Utf8Path, appium: &A, script: &str) -> ToolResult {
-    let (_, session) = started(dir)?;
-    let value = appium.execute(&session, &wrap(script), json!([])).await?;
+    let (_, session) = load_active_session(dir)?;
+    let value = appium
+        .execute(&session, &wrap_async_script(script), json!([]))
+        .await?;
 
     Ok(match value {
         Value::String(text) => text,
-        Value::Null => "The script returned nothing.".to_owned(),
+        Value::Null => "The script returned no value.".to_owned(),
         other => serde_json::to_string_pretty(&other).unwrap_or_default(),
     }
     .into())
 }
 
 pub(crate) async fn touch<A: Appium>(dir: &Utf8Path, appium: &A, touch: &Touch) -> ToolResult {
-    let (mut record, session) = started(dir)?;
+    let (mut record, session) = load_active_session(dir)?;
 
     let located = appium
         .execute(
             &session,
-            &wrap(&format!("{STATE}{LOCATE}")),
+            &wrap_async_script(&format!("{STATE_SCRIPT}{LOCATE_SCRIPT}")),
             json!([touch.selector]),
         )
         .await?;
-    let located: Located = serde_json::from_value(located)
-        .map_err(|e| format!("The page answered something unexpected for the element: {e}"))?;
+    let located: LocatedElement = serde_json::from_value(located)
+        .map_err(|e| format!("Unexpected element payload from Safari: {e}"))?;
     if located.count == 0 {
-        return error(format!("Nothing on the page matches `{}`.", touch.selector));
+        return error(format!(
+            "No element on the page matches `{}`.",
+            touch.selector
+        ));
     }
     if let Some(cover) = &located.cover {
         return error(format!(
-            "{} is covered by {cover}, which a touch there would reach instead.",
+            "{} is covered by {cover}, which would intercept the touch.",
             located.element
         ));
     }
 
     let calibration = match record.calibration {
-        Some(calibration) if calibration.viewport.same(&located.viewport) => calibration,
+        Some(calibration) if calibration.viewport.matches(&located.viewport) => calibration,
         _ => {
             let measured = appium
-                .mobile(
+                .execute_mobile(
                     &session,
                     "calibrateWebToRealCoordinatesTranslation",
                     json!({}),
@@ -239,15 +237,15 @@ pub(crate) async fn touch<A: Appium>(dir: &Utf8Path, appium: &A, touch: &Touch) 
                 viewport: located.viewport,
             };
             record.calibration = Some(calibration);
-            save(dir, &record)?;
+            save_record(dir, &record)?;
             calibration
         }
     };
 
-    let (x, y) = calibration.screen(located.x, located.y);
-    let verb = if touch.long {
+    let (x, y) = calibration.map_to_screen(located.x, located.y);
+    let verb = if touch.long_press {
         appium
-            .mobile(
+            .execute_mobile(
                 &session,
                 "touchAndHold",
                 json!({ "x": x, "y": y, "duration": touch.duration }),
@@ -256,21 +254,25 @@ pub(crate) async fn touch<A: Appium>(dir: &Utf8Path, appium: &A, touch: &Touch) 
         "Long-pressed"
     } else {
         appium
-            .mobile(&session, "tap", json!({ "x": x, "y": y }))
+            .execute_mobile(&session, "tap", json!({ "x": x, "y": y }))
             .await?;
         "Tapped"
     };
     if let Some(text) = &touch.text
-        && let Err(why) = enter(appium, &session, &touch.selector, text).await?
+        && let Err(why) = insert_text(appium, &session, &touch.selector, text).await?
     {
         return error(format!("{verb} {}, but {why}", located.element));
     }
 
     let after = appium
-        .execute(&session, &wrap(&format!("{STATE}{AFTER}")), json!([]))
+        .execute(
+            &session,
+            &wrap_async_script(&format!("{STATE_SCRIPT}{AFTER_SCRIPT}")),
+            json!([]),
+        )
         .await?;
-    let after: State = serde_json::from_value(after)
-        .map_err(|e| format!("The page answered something unexpected after the touch: {e}"))?;
+    let after: PageState = serde_json::from_value(after)
+        .map_err(|e| format!("Unexpected page state payload from Safari after touch: {e}"))?;
 
     let mut out = format!("{verb} {} at ({x:.0}, {y:.0}) on screen", located.element);
     if let Some(text) = &touch.text {
@@ -283,7 +285,7 @@ pub(crate) async fn touch<A: Appium>(dir: &Utf8Path, appium: &A, touch: &Touch) 
         out.push_str(&format!(", the first of {} matches", located.count));
     }
     out.push_str(".\n");
-    for line in changes(&located.before, &after) {
+    for line in describe_changes(&located.before, &after) {
         out.push_str(&line);
         out.push('\n');
     }
@@ -291,9 +293,9 @@ pub(crate) async fn touch<A: Appium>(dir: &Utf8Path, appium: &A, touch: &Touch) 
     Ok(out.into())
 }
 
-/// Enter `text` into the field that has focus, when that is the element
-/// `selector` selects or is in it; else say why not, as the end of a sentence.
-async fn enter<A: Appium>(
+/// Inserts `text` into the focused element if it matches or lies inside
+/// `selector`.
+async fn insert_text<A: Appium>(
     appium: &A,
     session: &str,
     selector: &str,
@@ -302,7 +304,7 @@ async fn enter<A: Appium>(
     let inserted = appium
         .execute(
             session,
-            &wrap(&format!("{STATE}{INSERT}")),
+            &wrap_async_script(&format!("{STATE_SCRIPT}{INSERT_SCRIPT}")),
             json!([text, selector]),
         )
         .await?;
@@ -310,9 +312,9 @@ async fn enter<A: Appium>(
     Ok(match inserted {
         Value::Bool(true) => Ok(()),
         Value::String(focus) => Err(format!(
-            "focus is on {focus}, not on it: the text wasn't entered."
+            "focus is on {focus} instead of the target element, so text was not entered."
         )),
-        _ => Err("nothing that takes text had focus after it.".to_owned()),
+        _ => Err("no editable element received focus, so text was not entered.".to_owned()),
     })
 }
 

@@ -15,11 +15,9 @@ fn a_viewport_point_is_moved_and_scaled_to_the_screen() {
         viewport: Viewport::default(),
     };
 
-    assert_eq!(calibration.screen(90.0, 100.0), (90.0, 262.0));
+    assert_eq!(calibration.map_to_screen(90.0, 100.0), (90.0, 262.0));
 }
 
-/// A calibration holds in the viewport it was measured in, and not once the
-/// visual viewport panned, nor for a record kept without a viewport.
 #[test]
 fn a_calibration_holds_only_in_the_viewport_it_was_measured_in() {
     let page = Viewport {
@@ -32,7 +30,7 @@ fn a_calibration_holds_only_in_the_viewport_it_was_measured_in() {
         scale: 1.0,
     };
 
-    assert!(page.same(&page));
-    assert!(!Viewport::default().same(&page));
-    assert!(!page.same(&Viewport { top: 120.0, ..page }), "panned");
+    assert!(page.matches(&page));
+    assert!(!Viewport::default().matches(&page));
+    assert!(!page.matches(&Viewport { top: 120.0, ..page }), "panned");
 }

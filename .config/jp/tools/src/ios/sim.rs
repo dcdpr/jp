@@ -1,20 +1,17 @@
-//! `ios_sim_start` and `ios_sim_stop`.
+//! Lifecycle management for `ios_sim_start` and `ios_sim_stop`.
 //!
-//! `ios_sim_start` boots the worktree's own simulator ([`device`]), makes sure
-//! Appium answers, shows the simulator in a window unless it runs headless,
-//! opens Safari on a URL, and attaches an Appium session to that Safari.
-//! The simulator boots before Appium is relied on, so a worktree shutting down
-//! at the same time sees it booted and leaves Appium running for it.
-//! The session asks for a headless simulator unless Device Hub shows it
-//! ([`capabilities`]).
-//! `ios_sim_stop` ends the session, and with `shutdown` closes the simulator,
-//! and Appium and the Simulator app once no other worktree's simulator needs
-//! them.
+//! `ios_sim_start` boots the worktree's simulator ([`device`]), ensures Appium
+//! is running, opens the viewer app unless running headless, opens Safari at
+//! the requested URL, and attaches an Appium session.
+//! Booting the simulator before relying on Appium prevents a concurrent
+//! shutdown in another worktree from stopping Appium while this worktree needs
+//! it.
 //!
-//! Appium and the Simulator app are one each for the whole machine.
-//! Whether these tools started them is kept in a directory every worktree
-//! shares ([`Places::shared`]), so whichever worktree shuts down last closes
-//! them, and what was running before is left running.
+//! `ios_sim_stop` ends the Appium session.
+//! With `shutdown = true`, it shuts down the worktree's simulator and stops
+//! Appium and the viewer app if these tools started them and no other booted
+//! simulator needs them.
+//! Shared startup markers live in [`SimPaths::shared`].
 
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
@@ -29,51 +26,52 @@ use jp_process::ProcessRunner;
 use serde_json::{Value, json};
 
 use super::{
-    Record,
+    SessionRecord,
     appium::{Appium, Method},
-    checked,
     device::{self, Device, Worktree},
-    load, record_path, save,
+    load_record, record_path, run_checked, save_record,
 };
 use crate::util::{ToolResult, error};
 
-/// The Simulator app, by bundle id, which survives the app being renamed.
+/// Bundle ID of the Simulator app (stable across app renames).
 const SIMULATOR_APP: &str = "com.apple.iphonesimulator";
 
-/// Device Hub, which Xcode 27 ships in the Simulator app's place.
+/// Bundle ID of Device Hub, which replaces the Simulator app in Xcode 27.
 const DEVICE_HUB: &str = "com.apple.dt.Devices";
 
-/// How long a freshly started Appium is given to answer.
+/// Maximum wait for a newly spawned Appium process to respond on `/status`.
 const APPIUM_STARTUP: Duration = Duration::from_secs(60);
 
-/// The bundle id of the `WebDriverAgent` runner on a simulator.
+/// Bundle ID of the `WebDriverAgent` runner installed on the simulator.
 const WDA_BUNDLE: &str = "com.facebook.WebDriverAgentRunner.xctrunner";
 
-/// In the shared directory: the pid of the Appium these tools started.
+/// Filename in [`SimPaths::shared`] holding the PID of the Appium process
+/// started by these tools.
 const APPIUM_PID: &str = "appium.pid";
 
-/// In the shared directory: there when these tools opened the app showing the
-/// simulators, holding its bundle id.
+/// Filename in [`SimPaths::shared`] holding the bundle ID of the viewer app
+/// opened by these tools.
 const OPENED_APP: &str = "opened-app";
 
-/// Where the tools find what lives outside the workspace.
-pub(crate) struct Places {
-    /// Where `CoreSimulator` keeps each simulator's data.
+/// Host filesystem paths outside the workspace used by the simulator tools.
+pub(crate) struct SimPaths {
+    /// `CoreSimulator` directory storing per-device data.
     pub devices: Utf8PathBuf,
 
-    /// Where Xcode puts what it builds, `WebDriverAgent` among it.
+    /// Xcode `DerivedData` directory where `WebDriverAgent` builds are placed.
     pub derived_data: Utf8PathBuf,
 
-    /// What every worktree on the machine shares: whether these tools started
-    /// Appium and opened the Simulator app.
+    /// Directory shared across all worktrees for Appium PID and viewer app
+    /// markers.
     pub shared: Utf8PathBuf,
 }
 
-impl Places {
-    pub(crate) fn of_user() -> Result<Self, String> {
+impl SimPaths {
+    pub(crate) fn for_user() -> Result<Self, String> {
         let home = Utf8PathBuf::from(env::var("HOME").map_err(|_| "HOME is not set.")?);
-        let temp = Utf8PathBuf::from_path_buf(env::temp_dir())
-            .map_err(|path| format!("The temporary directory {} isn't UTF-8.", path.display()))?;
+        let temp = Utf8PathBuf::from_path_buf(env::temp_dir()).map_err(|path| {
+            format!("Temporary directory {} is not valid UTF-8.", path.display())
+        })?;
 
         Ok(Self {
             devices: home.join("Library/Developer/CoreSimulator/Devices"),
@@ -83,39 +81,41 @@ impl Places {
     }
 }
 
-/// Where the `WebDriverAgent` runner a session launches comes from.
+/// Source of the `WebDriverAgent` runner for a new Appium session.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Wda {
-    /// Already on the simulator.
+pub(crate) enum WdaSource {
+    /// Already installed on the simulator.
     Installed,
 
-    /// Built by Xcode at this path, and installed before it launches.
+    /// Prebuilt `.app` bundle under Xcode `DerivedData` to install before
+    /// launch.
     Install(Utf8PathBuf),
 
-    /// Nowhere yet: Appium builds it with `xcodebuild`.
+    /// Not available yet; Appium will build it with `xcodebuild`.
     Build,
 }
 
-/// The capabilities of a session attached to Safari on `device`.
+/// Builds the W3C/Appium capabilities for attaching to Safari on `device`.
 ///
-/// - `nativeWebTap` makes a click a touch iOS hit-tests, and
-///   `nativeWebTapStrict` skips matching web elements to native ones first.
-/// - `isHeadless`, unless `headless` is `false`, keeps Appium from restarting
-///   the simulator to show it in Device Hub, the app Xcode 27 replaced the
-///   Simulator app with: Appium doesn't count the Simulator app as showing it.
-///   Where Device Hub shows the simulator, `headless` is `false`: a headless
-///   session would close Device Hub and boot the simulator again without it.
-/// - `safariInitialUrl` empty leaves the page `ios_sim_start` opened.
-/// - `waitForIdleTimeout` bounds the wait for Safari to go idle before each
-///   touch, 10s by default, which a page that polls never does.
-/// - `autoAcceptAlerts` off stops the driver checking for an alert around every
-///   command.
-/// - `newCommandTimeout` outlasts the time an assistant takes between calls.
-/// - `wdaLocalPort` and `mjpegServerPort` are the worktree's own `ports`.
-/// - `usePreinstalledWDA` launches the `WebDriverAgent` runner `wda` names
-///   directly, where Appium otherwise launches it through `xcodebuild`, which
-///   takes about 20s; `prebuiltWDAPath` installs it first.
-pub(crate) fn capabilities(device: &Device, wda: &Wda, ports: (u16, u16), headless: bool) -> Value {
+/// - `nativeWebTap` and `nativeWebTapStrict` dispatch clicks as native touches
+///   without matching web elements to native accessibility nodes.
+/// - `isHeadless` stays `true` unless Device Hub is showing the simulator;
+///   Appium ignores the Simulator app, whereas a headless session closes Device
+///   Hub and reboots the simulator.
+/// - `safariInitialUrl` is empty so Safari keeps the URL opened by `simctl`.
+/// - `waitForIdleTimeout` caps idle waiting at 0.5s (default is 10s, which
+///   stalls on polling pages).
+/// - `autoAcceptAlerts` is disabled to skip alert checks around every command.
+/// - `newCommandTimeout` keeps the session alive across assistant turns.
+/// - `wdaLocalPort` and `mjpegServerPort` isolate this worktree's runner.
+/// - `usePreinstalledWDA` (and `prebuiltWDAPath`) skip the ~20s `xcodebuild`
+///   launch path when a runner is already installed or built.
+pub(crate) fn build_capabilities(
+    device: &Device,
+    wda: &WdaSource,
+    ports: (u16, u16),
+    headless: bool,
+) -> Value {
     let mut capabilities = json!({
         "platformName": "iOS",
         "browserName": "Safari",
@@ -134,9 +134,9 @@ pub(crate) fn capabilities(device: &Device, wda: &Wda, ports: (u16, u16), headle
         "appium:mjpegServerPort": ports.1,
     });
     match wda {
-        Wda::Build => {}
-        Wda::Installed => capabilities["appium:usePreinstalledWDA"] = json!(true),
-        Wda::Install(path) => {
+        WdaSource::Build => {}
+        WdaSource::Installed => capabilities["appium:usePreinstalledWDA"] = json!(true),
+        WdaSource::Install(path) => {
             capabilities["appium:usePreinstalledWDA"] = json!(true);
             capabilities["appium:prebuiltWDAPath"] = json!(path.as_str());
         }
@@ -145,9 +145,9 @@ pub(crate) fn capabilities(device: &Device, wda: &Wda, ports: (u16, u16), headle
     capabilities
 }
 
-/// Where the runner for `udid` comes from: the simulator when it has one
-/// installed, or else the newest one Xcode built under `derived_data`.
-fn wda(runner: &dyn ProcessRunner, udid: &str, derived_data: &Utf8Path) -> Wda {
+/// Resolves whether `WebDriverAgent` is already installed on `udid`, prebuilt
+/// under `derived_data`, or must be built.
+fn resolve_wda(runner: &dyn ProcessRunner, udid: &str, derived_data: &Utf8Path) -> WdaSource {
     let installed = runner
         .run(
             "xcrun",
@@ -156,21 +156,18 @@ fn wda(runner: &dyn ProcessRunner, udid: &str, derived_data: &Utf8Path) -> Wda {
         )
         .is_ok_and(|output| output.success());
     if installed {
-        return Wda::Installed;
+        return WdaSource::Installed;
     }
 
-    prebuilt_wda(derived_data).map_or(Wda::Build, Wda::Install)
+    find_prebuilt_wda(derived_data).map_or(WdaSource::Build, WdaSource::Install)
 }
 
-/// The `WebDriverAgent` runner the simulator launches without `xcodebuild`: the
-/// newest one Xcode built for the simulator under `derived_data`, as it built
-/// it.
-/// `None` until a first session has built one.
+/// Finds the most recently modified simulator `WebDriverAgent` runner under
+/// `derived_data`, or `None` before the first build.
 ///
-/// It keeps the `XCTest` frameworks it carries, which a real device's runner is
-/// stripped of: a simulator has none of its own, and the runner crashes without
-/// them.
-fn prebuilt_wda(derived_data: &Utf8Path) -> Option<Utf8PathBuf> {
+/// Uses the simulator build directly because it retains the embedded `XCTest`
+/// frameworks that simulators require (device builds strip them).
+fn find_prebuilt_wda(derived_data: &Utf8Path) -> Option<Utf8PathBuf> {
     fs::read_dir(derived_data)
         .into_iter()
         .flatten()
@@ -192,9 +189,9 @@ fn prebuilt_wda(derived_data: &Utf8Path) -> Option<Utf8PathBuf> {
         .map(|(_, app)| app)
 }
 
-/// The simulators installed, as `simctl` lists them.
-fn listed(runner: &dyn ProcessRunner) -> Result<Vec<Device>, String> {
-    device::devices(&checked(runner, "xcrun", &[
+/// Lists available iOS simulators from `xcrun simctl`.
+fn list_devices(runner: &dyn ProcessRunner) -> Result<Vec<Device>, String> {
+    device::parse_devices(&run_checked(runner, "xcrun", &[
         "simctl",
         "list",
         "devices",
@@ -203,43 +200,42 @@ fn listed(runner: &dyn ProcessRunner) -> Result<Vec<Device>, String> {
     ])?)
 }
 
-/// What `ios_sim_start` and `ios_sim_stop` act on, each part one a test
-/// replaces.
+/// Dependencies and settings for `ios_sim_start` and `ios_sim_stop`.
 pub(crate) struct Sim<'a, A> {
-    /// The worktree's own directory for the record of its session.
-    pub dir: &'a Utf8Path,
-    pub places: &'a Places,
+    /// Per-worktree directory storing `session.json` and `appium.log`.
+    pub session_dir: &'a Utf8Path,
+    pub paths: &'a SimPaths,
     pub worktree: &'a Worktree,
     pub runner: &'a dyn ProcessRunner,
     pub appium: &'a A,
 
-    /// Start Appium, logging to the path given, and answer its pid.
-    pub spawn: &'a dyn Fn(&Utf8Path) -> Result<u32, String>,
+    /// Spawns Appium writing output to the given log path and returns its PID.
+    pub spawn_appium: &'a dyn Fn(&Utf8Path) -> Result<u32, String>,
 
-    /// Run the simulator without a window showing it.
+    /// Run the simulator without opening a viewer window.
     pub headless: bool,
 }
 
 pub(crate) async fn start<A: Appium>(
     sim: &Sim<'_, A>,
     url: &str,
-    wanted: Option<&str>,
+    requested_device: Option<&str>,
 ) -> ToolResult {
     let Sim {
-        dir,
-        places,
+        session_dir: dir,
+        paths: places,
         worktree,
         runner,
         appium,
-        spawn,
+        spawn_appium: spawn,
         headless,
     } = *sim;
     let began = Instant::now();
-    let previous = load(dir)?.unwrap_or_default();
+    let previous = load_record(dir)?.unwrap_or_default();
 
-    // A session still attached reopens the page instead of starting over.
+    // Reuse an active session if the requested device matches.
     if let Some(session) = &previous.session
-        && wanted.is_none_or(|name| name == previous.template)
+        && requested_device.is_none_or(|name| name == previous.template)
         && appium
             .call(
                 Method::Post,
@@ -250,39 +246,39 @@ pub(crate) async fn start<A: Appium>(
             .is_ok()
     {
         return Ok(format!(
-            "Safari on {} opened {url}, in the session already started.\n",
+            "Opened {url} in Safari on {} (reused existing session).\n",
             previous.name
         )
         .into());
     }
 
-    let devices = listed(runner)?;
-    let template = device::template(&devices, wanted)?;
-    let device = device::own(runner, &devices, &template, worktree)?;
+    let devices = list_devices(runner)?;
+    let template = device::select_template(&devices, requested_device)?;
+    let device = device::ensure_device(runner, &devices, &template, worktree)?;
     let mut notes = Vec::new();
-    notes.extend(replace(runner, appium, &previous, &device).await);
+    notes.extend(shutdown_previous_device(runner, appium, &previous, &device).await);
 
     if !device.booted {
-        device::slim(runner, &places.devices, &device.udid)?;
+        device::slim_device(runner, &places.devices, &device.udid)?;
     }
-    // `bootstatus -b` boots a simulator that isn't, and waits until it has.
-    checked(runner, "xcrun", &[
+    // `bootstatus -b` boots the simulator if needed and waits until boot completes.
+    run_checked(runner, "xcrun", &[
         "simctl",
         "bootstatus",
         &device.udid,
         "-b",
     ])?;
     let booted = began.elapsed();
-    // Recorded once booted, so `ios_sim_stop` shuts it down whatever fails
-    // after.
-    let mut record = Record {
+    // Persist before starting Appium so `ios_sim_stop` can shut down the
+    // simulator if later steps fail.
+    let mut record = SessionRecord {
         udid: device.udid.clone(),
         name: device.name.clone(),
         template: template.name.clone(),
         session: None,
         calibration: None,
     };
-    save(dir, &record)?;
+    save_record(dir, &record)?;
 
     fs::create_dir_all(&places.shared)
         .map_err(|e| format!("Failed to create {}: {e}", places.shared))?;
@@ -290,12 +286,12 @@ pub(crate) async fn start<A: Appium>(
     let viewer = if headless {
         None
     } else {
-        windowed(runner, &places.shared, &device.udid, &mut notes)?
+        open_viewer_with_note(runner, &places.shared, &device.udid, &mut notes)?
     };
-    checked(runner, "xcrun", &["simctl", "openurl", &device.udid, url])?;
+    run_checked(runner, "xcrun", &["simctl", "openurl", &device.udid, url])?;
 
-    let wda = wda(runner, &device.udid, &places.derived_data);
-    let capabilities = capabilities(
+    let wda = resolve_wda(runner, &device.udid, &places.derived_data);
+    let capabilities = build_capabilities(
         &device,
         &wda,
         worktree.ports(),
@@ -310,13 +306,13 @@ pub(crate) async fn start<A: Appium>(
         .await?;
     let session = created["sessionId"]
         .as_str()
-        .ok_or_else(|| format!("Appium created a session without an id: {created}"))?;
+        .ok_or_else(|| format!("Appium created a session without a sessionId: {created}"))?;
     record.session = Some(session.to_owned());
-    save(dir, &record)?;
-    show_page(appium, session, url).await?;
+    save_record(dir, &record)?;
+    navigate_to_url(appium, session, url).await?;
 
     let mut out = format!(
-        "Safari on {}, this worktree's {}, shows {url}. Booted in {:.1}s, ready in {:.1}s.\n",
+        "Safari on {} ({}) opened {url}. Booted in {:.1}s, ready in {:.1}s.\n",
         device.name,
         template.name,
         booted.as_secs_f64(),
@@ -330,12 +326,11 @@ pub(crate) async fn start<A: Appium>(
     Ok(out.into())
 }
 
-/// Make the tab `session` is attached to show `url`.
+/// Ensures the tab attached to `session` is showing `url`.
 ///
-/// Safari launching for the first time on a simulator shows a blank tab of its
-/// own, which the session attaches to, rather than the page `openurl` asked
-/// for.
-async fn show_page<A: Appium>(appium: &A, session: &str, url: &str) -> Result<(), String> {
+/// On a simulator's first Safari launch, Safari opens a blank tab that the
+/// session attaches to instead of the URL passed to `simctl openurl`.
+async fn navigate_to_url<A: Appium>(appium: &A, session: &str, url: &str) -> Result<(), String> {
     let shown = appium
         .call(Method::Get, &format!("/session/{session}/url"), None)
         .await?;
@@ -353,15 +348,14 @@ async fn show_page<A: Appium>(appium: &A, session: &str, url: &str) -> Result<()
         .map(drop)
 }
 
-/// End the session and shut down the simulator `previous` records, when it is
-/// another than `device`, the one starting in its place; say so.
+/// Ends the session and shuts down the simulator recorded in `previous` if it
+/// differs from `device`.
 ///
-/// The record names one simulator, and a simulator left booted unrecorded would
-/// keep the shared Appium running for good.
-async fn replace<A: Appium>(
+/// Leaving an unrecorded simulator booted would prevent shared Appium shutdown.
+async fn shutdown_previous_device<A: Appium>(
     runner: &dyn ProcessRunner,
     appium: &A,
-    previous: &Record,
+    previous: &SessionRecord,
     device: &Device,
 ) -> Option<String> {
     if previous.udid.is_empty() || previous.udid == device.udid {
@@ -369,14 +363,14 @@ async fn replace<A: Appium>(
     }
 
     if let Some(session) = &previous.session {
-        // A session Appium already ended has nothing left to end.
+        // Ignore errors if Appium already closed the session.
         drop(
             appium
                 .call(Method::Delete, &format!("/session/{session}"), None)
                 .await,
         );
     }
-    // A simulator already shut down has nothing left to shut down.
+    // Ignore errors if the simulator is already shut down.
     drop(runner.run(
         "xcrun",
         &["simctl", "shutdown", &previous.udid],
@@ -384,14 +378,13 @@ async fn replace<A: Appium>(
     ));
 
     Some(format!(
-        "Shut down {}, which this worktree ran before, to start {} in its place.",
+        "Shut down previous simulator {} before starting {}.",
         previous.name, device.name
     ))
 }
 
-/// Start Appium unless it answers, logging to `dir`, the starting worktree's
-/// own directory, where the tools reading a worktree can read it, and recording
-/// in `shared` that these tools started it.
+/// Starts Appium if it is not already responding, writing logs to `dir` and
+/// recording its PID in `shared`.
 async fn ensure_appium<A: Appium>(
     runner: &dyn ProcessRunner,
     dir: &Utf8Path,
@@ -399,7 +392,7 @@ async fn ensure_appium<A: Appium>(
     appium: &A,
     spawn: &dyn Fn(&Utf8Path) -> Result<u32, String>,
 ) -> Result<(), String> {
-    if appium.answers().await {
+    if appium.is_ready().await {
         return Ok(());
     }
     fs::create_dir_all(dir).map_err(|e| format!("Failed to create {dir}: {e}"))?;
@@ -407,14 +400,14 @@ async fn ensure_appium<A: Appium>(
     let pid = spawn(&log)?;
     if !wait_for_appium(appium).await {
         return Err(format!(
-            "Started Appium (pid {pid}), but it didn't answer within {}s. Its log is at `{log}`.",
+            "Started Appium (pid {pid}), but it did not respond within {}s. See `{log}`.",
             APPIUM_STARTUP.as_secs()
         ));
     }
 
-    // Another worktree starting Appium at the same moment wins the port, and
-    // this one exits: only one that is still running is recorded.
-    if is_appium(runner, pid) {
+    // If another worktree raced and bound port 4723 first, our process exits;
+    // only record a running PID.
+    if is_appium_process(runner, pid) {
         let path = shared.join(APPIUM_PID);
         fs::write(&path, pid.to_string()).map_err(|e| format!("Failed to write {path}: {e}"))?;
     }
@@ -422,26 +415,25 @@ async fn ensure_appium<A: Appium>(
     Ok(())
 }
 
-/// The app a simulator is shown in.
+/// macOS application displaying the simulator window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Viewer {
     Simulator,
     DeviceHub,
 }
 
-/// Show the simulator `udid` in a window, as [`window`] does, adding to `notes`
-/// that it runs without one when no app opened; the app that shows it.
-fn windowed(
+/// Opens a viewer app for `udid`, appending a note to `notes` if neither viewer
+/// app is available.
+fn open_viewer_with_note(
     runner: &dyn ProcessRunner,
     shared: &Utf8Path,
     udid: &str,
     notes: &mut Vec<String>,
 ) -> Result<Option<Viewer>, String> {
-    let viewer = window(runner, shared, udid)?;
+    let viewer = open_viewer(runner, shared, udid)?;
     if viewer.is_none() {
         notes.push(
-            "Neither the Simulator app nor Device Hub opened, so the simulator runs without a \
-             window."
+            "Neither the Simulator app nor Device Hub could be opened; running headless."
                 .to_owned(),
         );
     }
@@ -449,13 +441,12 @@ fn windowed(
     Ok(viewer)
 }
 
-/// Show the simulator `udid` in a window: in the Simulator app, or in Device
-/// Hub where Xcode ships no Simulator app, recording in `shared` which of them
-/// these tools opened when it wasn't running.
+/// Opens `udid` in the Simulator app, falling back to Device Hub when the
+/// Simulator app is unavailable.
 ///
-/// Returns the app that shows it; `None` when neither opened, and the simulator
-/// runs without a window.
-fn window(
+/// Records the viewer app's bundle ID in `shared` if it was not already
+/// running.
+fn open_viewer(
     runner: &dyn ProcessRunner,
     shared: &Utf8Path,
     udid: &str,
@@ -477,7 +468,7 @@ fn window(
     ];
 
     for (viewer, app, args) in apps {
-        // An app that isn't installed reads as not running, and doesn't open.
+        // Uninstalled apps report as not running and fail to open.
         let running = runner
             .run(
                 "osascript",
@@ -501,26 +492,27 @@ fn window(
     Ok(None)
 }
 
-/// End the session, and with `shutdown`, shut the worktree's simulator down,
-/// and close Appium and the Simulator app where these tools opened them and
-/// nothing else needs them.
+/// Ends the active Appium session.
 ///
-/// Without `shutdown`, Appium, the `WebDriverAgent` runner, the simulator and
-/// Safari keep running, so the next start attaches a session in seconds.
+/// Without `shutdown`, Appium, `WebDriverAgent`, the simulator, and Safari keep
+/// running so the next `ios_sim_start` attaches in seconds.
+/// With `shutdown`, shuts down the worktree's simulator and stops Appium and
+/// the viewer app if these tools started them and no other booted simulator
+/// needs them.
 pub(crate) async fn stop<A: Appium>(sim: &Sim<'_, A>, shutdown: bool) -> ToolResult {
     let Sim {
-        dir,
-        places,
+        session_dir: dir,
+        paths: places,
         runner,
         appium,
         ..
     } = *sim;
-    let Some(mut record) = load(dir)? else {
-        return error("`ios_sim_start` recorded nothing to stop.");
+    let Some(mut record) = load_record(dir)? else {
+        return error("No session record found; nothing to stop.");
     };
 
     if let Some(session) = record.session.take() {
-        // A session Appium already ended has nothing left to end.
+        // Ignore errors if Appium already closed the session.
         drop(
             appium
                 .call(Method::Delete, &format!("/session/{session}"), None)
@@ -529,24 +521,24 @@ pub(crate) async fn stop<A: Appium>(sim: &Sim<'_, A>, shutdown: bool) -> ToolRes
     }
     if !shutdown {
         record.calibration = None;
-        save(dir, &record)?;
+        save_record(dir, &record)?;
         return Ok(format!(
-            "Ended the session. Appium and {} keep running for the next `ios_sim_start`; \
-             `ios_sim_stop` with `shutdown` closes them.\n",
+            "Ended the Appium session. Appium and {} remain running for the next `ios_sim_start`; \
+             call `ios_sim_stop` with `shutdown: true` to close them.\n",
             record.name
         )
         .into());
     }
 
-    checked(runner, "xcrun", &["simctl", "shutdown", &record.udid])?;
+    run_checked(runner, "xcrun", &["simctl", "shutdown", &record.udid])?;
     let mut notes = vec![format!("Shut down {} ({}).", record.name, record.udid)];
 
-    let still: Vec<Device> = listed(runner)?
+    let booted_devices: Vec<Device> = list_devices(runner)?
         .into_iter()
         .filter(|device| device.booted && device.udid != record.udid)
         .collect();
-    notes.push(close_appium(runner, &places.shared, &still)?);
-    notes.push(close_app(runner, &places.shared, &still)?);
+    notes.push(stop_appium(runner, &places.shared, &booted_devices)?);
+    notes.push(quit_viewer_app(runner, &places.shared, &booted_devices)?);
 
     let path = record_path(dir);
     fs::remove_file(&path).map_err(|e| format!("Failed to remove {path}: {e}"))?;
@@ -554,60 +546,61 @@ pub(crate) async fn stop<A: Appium>(sim: &Sim<'_, A>, shutdown: bool) -> ToolRes
     Ok(format!("{}\n", notes.join("\n")).into())
 }
 
-/// Stop the Appium these tools started, unless a worktree's simulator among
-/// `still`, those still booted, needs it; say which.
-fn close_appium(
+/// Stops the Appium process started by these tools unless another managed
+/// simulator in `booted_devices` still needs it.
+fn stop_appium(
     runner: &dyn ProcessRunner,
     shared: &Utf8Path,
-    still: &[Device],
+    booted_devices: &[Device],
 ) -> Result<String, String> {
     let path = shared.join(APPIUM_PID);
     let pid = fs::read_to_string(&path)
         .ok()
         .and_then(|pid| pid.trim().parse::<u32>().ok());
     let Some(pid) = pid else {
-        return Ok("Left Appium running: these tools didn't start it.".to_owned());
+        return Ok("Left Appium running (not started by these tools).".to_owned());
     };
-    if let Some(other) = still.iter().find(|device| device.is_own()) {
+    if let Some(other) = booted_devices.iter().find(|device| device.is_managed()) {
         return Ok(format!(
-            "Left Appium running: {} is still booted, for another worktree.",
+            "Left Appium running because {} is still booted for another worktree.",
             other.name
         ));
     }
 
-    let note = if is_appium(runner, pid) {
-        checked(runner, "kill", &[&pid.to_string()])?;
+    let note = if is_appium_process(runner, pid) {
+        run_checked(runner, "kill", &[&pid.to_string()])?;
         format!("Stopped Appium (pid {pid}).")
     } else {
-        format!("Appium (pid {pid}) was already gone.")
+        format!("Appium (pid {pid}) had already exited.")
     };
     fs::remove_file(&path).map_err(|e| format!("Failed to remove {path}: {e}"))?;
 
     Ok(note)
 }
 
-/// Quit the app showing the simulators when these tools opened it and none of
-/// the simulators it shows is `still` booted; say what became of it.
-fn close_app(
+/// Quits the viewer app opened by these tools if no simulators in
+/// `booted_devices` remain booted.
+fn quit_viewer_app(
     runner: &dyn ProcessRunner,
     shared: &Utf8Path,
-    still: &[Device],
+    booted_devices: &[Device],
 ) -> Result<String, String> {
     let marker = shared.join(OPENED_APP);
     let Ok(app) = fs::read_to_string(&marker) else {
-        return Ok(
-            "Left the app showing simulators as it was: these tools didn't open it.".to_owned(),
-        );
+        return Ok("Left the viewer app open (not opened by these tools).".to_owned());
     };
     let (app, name) = match app.trim() {
         DEVICE_HUB => (DEVICE_HUB, "Device Hub"),
         _ => (SIMULATOR_APP, "the Simulator app"),
     };
-    if let Some(other) = still.first() {
-        return Ok(format!("Left {name} open: {} is still booted.", other.name));
+    if let Some(other) = booted_devices.first() {
+        return Ok(format!(
+            "Left {name} open because {} is still booted.",
+            other.name
+        ));
     }
 
-    checked(runner, "osascript", &[
+    run_checked(runner, "osascript", &[
         "-e",
         &format!("tell application id \"{app}\" to quit"),
     ])?;
@@ -616,11 +609,11 @@ fn close_app(
     Ok(format!("Quit {name}."))
 }
 
-/// Poll Appium until it answers or [`APPIUM_STARTUP`] passes; whether it did.
+/// Polls `/status` until Appium responds or [`APPIUM_STARTUP`] elapses.
 async fn wait_for_appium<A: Appium>(appium: &A) -> bool {
     let deadline = Instant::now() + APPIUM_STARTUP;
     loop {
-        if appium.answers().await {
+        if appium.is_ready().await {
             return true;
         }
         if Instant::now() >= deadline {
@@ -630,9 +623,9 @@ async fn wait_for_appium<A: Appium>(appium: &A) -> bool {
     }
 }
 
-/// Whether `pid` is an Appium, and not a process the number was handed to since
-/// it was recorded.
-fn is_appium(runner: &dyn ProcessRunner, pid: u32) -> bool {
+/// Returns `true` if `pid` is still an Appium process (guards against PID
+/// reuse).
+fn is_appium_process(runner: &dyn ProcessRunner, pid: u32) -> bool {
     runner
         .run(
             "ps",
@@ -642,8 +635,8 @@ fn is_appium(runner: &dyn ProcessRunner, pid: u32) -> bool {
         .is_ok_and(|output| output.success() && output.stdout.contains("appium"))
 }
 
-/// Start Appium in a process group of its own, so it outlives this tool, with
-/// its output in `log`.
+/// Spawns Appium in its own process group so it outlives this tool, logging to
+/// `log`.
 pub(crate) fn spawn_appium(log: &Utf8Path) -> Result<u32, String> {
     let out = fs::File::create(log).map_err(|e| format!("Failed to create {log}: {e}"))?;
     let err = out

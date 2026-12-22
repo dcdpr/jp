@@ -4,10 +4,10 @@ use serde_json::Value;
 
 use crate::ios::appium::{Appium, Method};
 
-/// One request a [`Fake`] expects, and its answer.
+/// Expected request and canned response for [`MockAppium`].
 pub(crate) struct Reply {
     pub method: Method,
-    /// A part of the path the request must hold.
+    /// Substring that the request path must contain.
     pub path: &'static str,
     pub answer: Result<Value, String>,
 }
@@ -20,14 +20,14 @@ pub(crate) fn reply(method: Method, path: &'static str, answer: Result<Value, St
     }
 }
 
-/// An Appium that answers the requests it expects, in order, and records every
-/// request it was sent.
-pub(crate) struct Fake {
+/// Mock [`Appium`] client that verifies requests in order and records every
+/// call.
+pub(crate) struct MockAppium {
     replies: RefCell<VecDeque<Reply>>,
     pub calls: RefCell<Vec<(Method, String, Option<Value>)>>,
 }
 
-impl Fake {
+impl MockAppium {
     pub(crate) fn new(replies: Vec<Reply>) -> Self {
         Self {
             replies: RefCell::new(replies.into()),
@@ -36,10 +36,10 @@ impl Fake {
     }
 }
 
-impl Appium for Fake {
+impl Appium for MockAppium {
     #[expect(
         clippy::unused_async_trait_impl,
-        reason = "the trait's method is async, as the HTTP client's is"
+        reason = "Appium::call is async to support the HTTP client"
     )]
     async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, String> {
         self.calls

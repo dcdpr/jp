@@ -15,8 +15,8 @@ optional = true
 
 # The server's tools, under a `safari_` prefix: their own names (`screenshot`,
 # `close_tab`) don't say what they act on. The server defines their parameters.
-# Each call shows as a function call with no results: what they return is for
-# the assistant to read.
+# Render each call as a function call without inline results, since the return
+# payload is meant for the assistant rather than the terminal.
 [conversation.tools]
 safari_browser_console_messages = { enable = false, source = "mcp.safari.browser_console_messages", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
 safari_browser_dialogs = { enable = false, source = "mcp.safari.browser_dialogs", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
