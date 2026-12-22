@@ -17,9 +17,10 @@ expression: v
         ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01EohtNBhT9pAsrTRbNA1uJr",
+            id: "toolu_01Qm35g5WaYU29qLoBbhmzMs",
             name: "get_weather",
         },
+        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -32,7 +33,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01EohtNBhT9pAsrTRbNA1uJr",
+                    id: "toolu_01Qm35g5WaYU29qLoBbhmzMs",
                     name: "get_weather",
                     decoding: None,
                 },
@@ -55,9 +56,8 @@ expression: v
         Finished(
             Completed,
         ),
-        KeepAlive,
         ToolCallPending {
-            id: "toolu_01VuhcD6MYbT6ybmw4h618QM",
+            id: "toolu_015vsszCdhKLUdbXanPgZ786",
             name: "get_weather",
         },
         KeepAlive,
@@ -77,7 +77,7 @@ expression: v
             index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_01VuhcD6MYbT6ybmw4h618QM",
+                    id: "toolu_015vsszCdhKLUdbXanPgZ786",
                     name: "get_weather",
                     decoding: None,
                 },
@@ -125,7 +125,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "'s the weather:",
+                "'s the",
             ),
             metadata: {},
         },
@@ -133,7 +133,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "\n\n- **Paris:**",
+                " current",
             ),
             metadata: {},
         },
@@ -141,7 +141,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " 18 degrees and s",
+                " weather:\n\n- **Pa",
             ),
             metadata: {},
         },
@@ -149,7 +149,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "unny\n- **Tok",
+                "ris:** 18 ",
             ),
             metadata: {},
         },
@@ -157,7 +157,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "yo:** 18 deg",
+                "degrees and",
             ),
             metadata: {},
         },
@@ -165,7 +165,71 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "rees and sunny",
+                " sunny\n- **T",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "okyo:** 18 ",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "degrees and sunny",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "\n\nThe tool did",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "n't spec",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "ify units",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                ", so the temperature is sh",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "own as retur",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "ned.",
             ),
             metadata: {},
         },

@@ -73,6 +73,13 @@ use crate::{
 
 static PROVIDER: ProviderId = ProviderId::Anthropic;
 
+/// Stop reason of a response whose structured output or strict tool call never
+/// matched its schema.
+///
+/// See:
+/// <https://platform.claude.com/docs/en/build-with-claude/structured-outputs/output-that-never-matches>
+const SCHEMA_ENFORCEMENT_FAILED: &str = "schema_enforcement_failed";
+
 /// Anthropic limits the number of explicit cache breakpoints to 4 per request,
 /// returning an API error if the request exceeds this limit.
 ///
@@ -386,16 +393,21 @@ impl Anthropic {
     ///
     /// Marks each skipped login for re-login so later requests skip it without
     /// re-checking.
+    /// Any notices returned by the login check, such as an unqualified runtime
+    /// version, are appended to `attempt.warnings`.
     /// HTTP attempts are returned unchanged.
-    /// Returns the check error on adapter or version failures, rejections that
-    /// re-login cannot fix, or an exhausted credential chain.
+    /// Returns the check error on adapter failures, rejections that re-login
+    /// cannot fix, or an exhausted credential chain.
     async fn usable(&self, mut attempt: resolve::Attempt, model: &str) -> Result<resolve::Attempt> {
         loop {
             let Route::Acp(directory) = &attempt.route else {
                 return Ok(attempt);
             };
             let error = match (self.check_login)(directory.clone()).await {
-                Ok(()) => return Ok(attempt),
+                Ok(warnings) => {
+                    attempt.warnings.extend(warnings);
+                    return Ok(attempt);
+                }
                 Err(error) if error.needs_relogin() => error,
                 Err(error) => return Err(error.into()),
             };
@@ -1807,13 +1819,15 @@ fn create_request(
         // No effort is sent here, and the API default (`high`) is the highest
         // level `between_tools` accepts.
         builder.thinking(types::ExtendedThinking::BetweenTools);
+    } else if supports_thinking && !model.supports_disabling_thinking() {
+        // Reasoning is off on a model that always thinks. Omitting `thinking`
+        // lets it think adaptively, the only mode it supports, and `low` is the
+        // lowest effort every adaptive model accepts. Without an effort the
+        // API default applies, which is `medium` or `high`.
+        effort = Some(Effort::Low);
     } else if supports_thinking && !thinking_active {
         // Reasoning is off and the model can disable thinking, so disable it
         // explicitly to prevent thinking by default.
-        //
-        // Models that always think never reach here (`thinking_active` stays
-        // true for them); omitting the field lets them think adaptively, the
-        // only mode they support.
         builder.thinking(types::ExtendedThinking::Disabled);
     } else if model.reasoning.is_none()
         && matches!(parameters.reasoning, Some(ReasoningConfig::Off))
@@ -2136,6 +2150,16 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
         Entry {
             aliases: &[],
             value: ModelOverrides {
+                knowledge_cutoff: cutoff(2026, 10),
+                always_on: true,
+                preserved_thinking: true,
+                reported: adaptive(true, true),
+                ..ModelOverrides::new("claude-opus-5-6")
+            },
+        },
+        Entry {
+            aliases: &[],
+            value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 6),
                 always_on: true,
                 preserved_thinking: true,
@@ -2149,6 +2173,18 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2026, 5),
                 reported: adaptive(true, true),
                 ..ModelOverrides::new("claude-opus-5")
+            },
+        },
+        // Rejects both `thinking: disabled` and `between_tools`, so adaptive
+        // thinking is its lowest setting.
+        Entry {
+            aliases: &[],
+            value: ModelOverrides {
+                knowledge_cutoff: cutoff(2026, 10),
+                always_on: true,
+                preserved_thinking: true,
+                reported: adaptive(true, true),
+                ..ModelOverrides::new("claude-sonnet-5-6")
             },
         },
         // Rejects `thinking: disabled` and forced `tool_choice`, like Opus 5.5,
@@ -2410,6 +2446,11 @@ fn map_event(
             vec![Ok(map_content_delta(delta, index, is_structured))]
         }
         ContentBlockStop { index } => vec![Ok(Event::flush(index))],
+        MessageDelta { delta, .. }
+            if delta.stop_reason.as_deref() == Some(SCHEMA_ENFORCEMENT_FAILED) =>
+        {
+            vec![Err(schema_enforcement_error())]
+        }
         MessageDelta { delta, .. } => map_message_delta(&delta).into_iter().map(Ok).collect(),
         // `message_stop` is Anthropic's terminal event. Emit `Finished` here so
         // the stream carries its own completion signal: a stream that ends
@@ -2979,6 +3020,18 @@ fn map_content_delta(delta: types::ContentBlockDelta, index: usize, is_structure
             Event::tool_call_args(index, partial_json)
         }
     }
+}
+
+/// Build the error for a response that ended with
+/// [`SCHEMA_ENFORCEMENT_FAILED`].
+///
+/// The response is unusable, including any tool calls that finished before it
+/// ended.
+/// The error is not retryable.
+fn schema_enforcement_error() -> StreamError {
+    StreamError::other(
+        "The model's response did not match the requested output schema or a strict tool schema",
+    )
 }
 
 fn map_message_delta(delta: &types::MessageDelta) -> Option<Event> {

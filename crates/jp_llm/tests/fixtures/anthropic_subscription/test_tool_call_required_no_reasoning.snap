@@ -7,22 +7,9 @@ expression: v
         Flushed(
             ConversationEvent {
                 timestamp: 2020-01-01 0:00:00.0 +00,
-                kind: ChatResponse(
-                    Reasoning {
-                        reasoning: "",
-                    },
-                ),
-                metadata: {
-                    "anthropic_thinking_signature": String("CAQSwAYKEAgkGAI4AUIIdGhpbmtpbmcSDBf6yMH8FD4OVRe5ZxoMEFzV4OzePnOHtrLkIjBnWJpt4u1J5qaQPPdi8b/lAapfo8pXyAK4IYINXV+1PYgPtFKA5pG49i4UWp5eVhQq3QXhYMLV6j2owlx3CBLqbN6fIA30yW8XM6KVMq3aUoW9/2FKQEewjlvniCmjbgQ/S6U0chdTabTVkIB/L6NJG1M3Umt6lateadPFcs3E/3tdjowJdeDwsuKxErVky+BxzyRN39tjslN2fVfhQKDhnjjEGWhWGe9WbeTFV/YjgsF7MfrTTBrNLzDgjr83ImpUUNRF4N5LdWtd2t6GYL+YZwYL6Mdmn52aIZF/BzViscMTcwOO6/IkIdZAcFkoR/oRpbaG8DjVQhPwgfgIEGsO3VG/y2Cao82wb9sGUSv39DFaE+KBcXBFhuy70OLkVzG1MZxXbX5ZjSpOeSU6rq2DAL1/V3ZxxETZVCBtJKPW5eTCj6pxLTmJNJ9KNrSOI2C317nJb+yHnHZ7MXiMaABvfam0kV32isYLuZDS1wJ5czS7LuMVbN+SgN4Xxahm2/VSntzAHFoBZrzAfBCDwj5pIIWOOxWJjOXaNbwvvmMqRNiJPXupnrHE+NPrElXWY1P/FThNFlGsoCxTQ72tofIXNEn3NlY0Pe4D78Lzc61WTUvow7E9C0j4OZTCX7SYVLo/btDHYAvixGWD6fmuQxIeTC+FHb4/Ilm0ByHRZx6JuzSjwNwVA+VJlKp8H19+sCQnUxQtG34v8B48tonKhIUo2KC7nX5a69Louba88v8/iPFX0JGGE/hgxNLk5/wyApdSEwAMaOFb0xNPBDSKvGBouNORM3dvqdEMPO5fUg9MGnWglUby5zn3qwn0fL4OGtmDDwlj4w/jIsjNU9PnnvNIR0j6rLqwUbtOQdT0EVaH5KxOBZS+T9qItRA0wz5VUFNietrB2aVuw2rDpgqZ3tFRq7y2EwODU4GsDcS1Ax9mNMqzo7BnMVEET8qlJjSzLgi+nqsbNJktkQAuA+wIQOWSCPxWraSQBpsciDZRf2QwkNZZpkZ9IgjS4vYGe3ZwDpA99vofgETsi7ds2jUJRh2hGAE="),
-                },
-            },
-        ),
-        Flushed(
-            ConversationEvent {
-                timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01Sz2yZNYAsRdwEmkSGjaMkJ",
+                        id: "toolu_01EFQ5imu17TnePZEUnJt2L5",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),
@@ -40,7 +27,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "I ran the tool with `bar` set to `\"foo\"` and left `foo` at its default. It returned `working!`.",
+                        message: "I ran the tool with `bar` set to `\"foo\"`, and it returned \"working!\".",
                     },
                 ),
                 metadata: {},

@@ -84,10 +84,13 @@ fn reasoning_off_on_sonnet_5_5_sends_between_tools() {
     );
 }
 
-/// Opus 5.5 and Fable reject `thinking: disabled` and have no lower setting, so
-/// the option is omitted and the model thinks adaptively.
+/// Opus 5.5 and later, Sonnet 5.6, and Fable reject `thinking: disabled` and
+/// have no lower setting, so the option is omitted and the model thinks
+/// adaptively.
 #[test]
 fn reasoning_off_on_an_always_on_model_sends_no_thinking() {
+    assert_eq!(thinking_with_reasoning_off("claude-opus-5-6"), None);
+    assert_eq!(thinking_with_reasoning_off("claude-sonnet-5-6"), None);
     assert_eq!(thinking_with_reasoning_off("claude-opus-5-5"), None);
     assert_eq!(thinking_with_reasoning_off("claude-fable-5-2"), None);
     assert_eq!(thinking_with_reasoning_off("claude-fable-5-1"), None);

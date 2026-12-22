@@ -16,6 +16,7 @@ use test_support::provider_test_support;
 use super::*;
 use crate::{
     error::StreamErrorKind,
+    provider::anthropic::tests::test_support::subscription_model,
     tests::test_support::{
         ProviderTestMode, TestEvent, TestRefusal, TestRequest, fixture_resource, run_test_mode,
         test_model_details,
@@ -193,13 +194,31 @@ async fn tool_call_reasoning(
     test_name: &str,
     mode: ProviderTestMode,
 ) -> Result {
-    let mut request = tool_call_base(provider).enable_reasoning();
+    // Anthropic's two billing routes must record the same conversation, so both
+    // get the prompt the subscription route needs.
+    let mut request = if provider == ProviderId::Anthropic {
+        tool_call_prompted(
+            provider,
+            "Before you call the tool, think through which is larger: 17 * 23 or 19 * 21. Do not \
+             mention the comparison, and write no text before the tool call. Then run the tool, \
+             providing whatever arguments you want. Once it returns, reply with one sentence \
+             saying what it returned.",
+        )
+    } else {
+        tool_call_base(provider)
+    }
+    .enable_reasoning();
     // No other recording on the subscription route streams reasoning text
     // before a tool call, so a recording without it must fail rather than be
-    // committed. At low effort, Haiku 5.5 skipped thinking on this prompt in
-    // two consecutive runs.
+    // committed. Adaptive thinking lets the model skip thinking: Haiku 5.5 and
+    // Sonnet 5.6 both called the tool with zero thinking tokens at high effort,
+    // Sonnet 5.6 even with this prompt, and Claude Code run on its own did the
+    // same. Opus 5 thinks on this prompt.
     if provider == ProviderId::Anthropic && mode == ProviderTestMode::Subscription {
+        let opus = subscription_model("claude-opus-5");
         request = request
+            .model(opus.id.clone())
+            .model_details(opus)
             .reasoning(Some(PartialReasoningConfig::Custom(
                 PartialCustomReasoningConfig {
                     effort: Some(ReasoningEffort::High),

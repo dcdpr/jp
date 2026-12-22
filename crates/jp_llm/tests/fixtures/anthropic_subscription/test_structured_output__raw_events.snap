@@ -16,6 +16,43 @@ expression: v
         KeepAlive,
         ResponseStart,
         KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {
+                "anthropic_thinking_signature": String("CAQSwgcKEAgkGAI4AUIIdGhpbmtpbmcSDPgL3VwNtL9jGP+xlxoMrzQnWZwjq9mfYobmIjDWLQVde/RpUUOHpl8HoQVVkt7A3ZRs5I/OerhWIXF8u6UxEsBV9r26S/Fkj54kEqUq3wbeVGR2i2QxfvIabE0qsZyJkZS+VL4SPg+8FADRUUNyYkUzNLi7VY6hU/AFkCszPP4y4mEDfP5Cj8+TY0LS1TK09a0UbKUjLTqMVOpaIwrzmH+OzjxYJbCCNbG8GBp1FAtDP/usUz/5uaiIxioeqxwM8z3V35LcVgjfKzPRvtDkQWKOSxpo+xow7jL5O+C3niUX0CgHsNI02mQRVxYtHDztDrtI7IiJfYzqhpOLm7NP0ZoPVI9cYjNyAC5Q/JDo/q+p24slIBJNZtWORRy2Z9/FPwRn4NigddBimMJU0EnCE6XpU2cY+qqBCpNs/ZXA4/truYJKICjKyo5TyiGpnCJ9enhxcB9D/Vl+reEWLXv7X5XALSAwrHZRP8LBsnQN0Ad4yScYTXX4hv9/mSlWEHvQ5W16Xp8K/cefEabg9bxUwAKxhpXeOxH2p5yWGCE0YnMR/lsOy8LmKK4DurjDKMobp6L6bVwJLO6tznGPXhdQ8qL99SgRaHyIgZozxbDY8r9ZhzeQKZU8UINS0ptSrQukO+wnRhAa1UDQkbPin9R0tZHq9LJW90PvOhSp8pabTXiROZ1hmI5DocYowfaVaxndQBOQTsFepVz7zfahJPoXNHzLgoVskXkDT+FIGhMaS6Fb2C6CU3isSGPweKBlNlWb0qAfqZRiO7sRVlr5FTYFhW8WYf3ISiPdAz15rMz25nAq81ca6P7CiMQg0Tr7ntPNds9Zq/w8cWAc/hPKOj3utz8zIBBMI6RLOGtlQxZSJU/S3n9JPW++paqirDwlXPpFLp1LDjZKF6yO2tQsY+EXTcVdKdgGkMYIuxpIRMmRjr2L18WlkzLqE8Nimc/eiYabeqjUW7nnb7YqN4iz//CS2UWU9+E7dTYY/+E91VkePlgB6MPxP8lqRRnNn3d9z/mQilO1osP4OH4XEuLJf0BwubMopj/qrtBZ4H1uRtmz5rZzQojsMiS33W0Eibx1zrWNi+9tgqPNgb2VRJ460robuZIZz1zqc0EK9qcQPIrsvfjRbGS5kToEgFAd6r8tMkooKwTtyl1pJLTV59FyJvi2Ek2SM8G75y70mbJQwKAgehKQZaC26FnQhr/fvxd8vy+HS31+MsvKL/zKrURksKwuWHqSYQVllg/033YlcVxP3xgB"),
+            },
+        },
+        KeepAlive,
+        Flush {
+            index: 0,
+            metadata: {},
+        },
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -40,14 +77,14 @@ expression: v
         KeepAlive,
         KeepAlive,
         Part {
-            index: 1,
+            index: 2,
             part: Structured(
-                "{\"titles\":[\"Generate Title for Conversation\"]}",
+                "{\"titles\":[\"Requesting a Conversation Title\"]}",
             ),
             metadata: {},
         },
         Flush {
-            index: 1,
+            index: 2,
             metadata: {},
         },
         Finished(

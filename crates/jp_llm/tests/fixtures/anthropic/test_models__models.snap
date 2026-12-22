@@ -7,6 +7,96 @@ expression: v
         id: ModelIdConfig {
             provider: Anthropic,
             name: Name(
+                "claude-sonnet-5-6",
+            ),
+        },
+        display_name: Some(
+            "Claude Sonnet 5.6",
+        ),
+        context_window: Some(
+            1000000,
+        ),
+        max_output_tokens: Some(
+            128000,
+        ),
+        reasoning: Some(
+            Supported {
+                mode: Adaptive {
+                    xhigh: true,
+                    max: true,
+                },
+                can_disable: false,
+            },
+        ),
+        knowledge_cutoff: Some(
+            2026-10-01,
+        ),
+        deprecated: Some(
+            Active,
+        ),
+        structured_output: Some(
+            true,
+        ),
+        prefill: Some(
+            false,
+        ),
+        subscription: None,
+        features: [
+            "interleaved-thinking",
+            "context-editing",
+            "adaptive-thinking",
+            "preserved-thinking",
+        ],
+    },
+    ModelDetails {
+        id: ModelIdConfig {
+            provider: Anthropic,
+            name: Name(
+                "claude-opus-5-6",
+            ),
+        },
+        display_name: Some(
+            "Claude Opus 5.6",
+        ),
+        context_window: Some(
+            1000000,
+        ),
+        max_output_tokens: Some(
+            128000,
+        ),
+        reasoning: Some(
+            Supported {
+                mode: Adaptive {
+                    xhigh: true,
+                    max: true,
+                },
+                can_disable: false,
+            },
+        ),
+        knowledge_cutoff: Some(
+            2026-10-01,
+        ),
+        deprecated: Some(
+            Active,
+        ),
+        structured_output: Some(
+            true,
+        ),
+        prefill: Some(
+            false,
+        ),
+        subscription: None,
+        features: [
+            "interleaved-thinking",
+            "context-editing",
+            "adaptive-thinking",
+            "preserved-thinking",
+        ],
+    },
+    ModelDetails {
+        id: ModelIdConfig {
+            provider: Anthropic,
+            name: Name(
                 "claude-fable-5-2",
             ),
         },
@@ -590,50 +680,6 @@ expression: v
         },
         display_name: Some(
             "Claude Haiku 4.5",
-        ),
-        context_window: Some(
-            200000,
-        ),
-        max_output_tokens: Some(
-            64000,
-        ),
-        reasoning: Some(
-            Supported {
-                mode: Budgetted {
-                    min_tokens: 1024,
-                    max_tokens: None,
-                },
-                can_disable: true,
-            },
-        ),
-        knowledge_cutoff: Some(
-            2025-07-01,
-        ),
-        deprecated: Some(
-            Active,
-        ),
-        structured_output: Some(
-            true,
-        ),
-        prefill: Some(
-            true,
-        ),
-        subscription: None,
-        features: [
-            "interleaved-thinking",
-            "context-editing",
-            "sampling-parameters",
-        ],
-    },
-    ModelDetails {
-        id: ModelIdConfig {
-            provider: Anthropic,
-            name: Name(
-                "claude-sonnet-4-5-20250929",
-            ),
-        },
-        display_name: Some(
-            "Claude Sonnet 4.5",
         ),
         context_window: Some(
             200000,

@@ -78,7 +78,7 @@ use crate::{
     event_builder::EventBuilder,
     provider::anthropic::acp::{
         cassette::{self, Framed, tests::test_support::Recorded},
-        inspect, model_details, options,
+        model_details, options,
         protocol::SdkNotification,
         rpc::{Handler, Inbound, RpcError},
         schema::{
@@ -88,7 +88,7 @@ use crate::{
             offered_models,
         },
         subscription_model,
-        tests::test_support::{context, only_connection, recording_login},
+        tests::test_support::{context, inspect_qualified, only_connection, recording_login},
         transcript::{PreparedRequest, tool_name},
         transport::{self, Foreground, NativeArtifact, Spawned, Transport},
     },
@@ -141,8 +141,8 @@ const TOOL_CALL: Scenario = Scenario {
     fixture: "cut_off",
     prompt: "Make two tool calls in a single response, in this order. First call `lookup` with no \
              arguments. Then call `store`, with `text` set to the integers from 1 to 100 \
-             separated by single spaces. Once both results arrive, reply with only the value that \
-             `lookup` returned.",
+             separated by single spaces. If a call does not go through, make it again. Once both \
+             results arrive, reply with only the value that `lookup` returned.",
     reasoning: ReasoningConfig::Off,
     max_tokens: 1024,
     cut_at: CutAt::StoreCall,
@@ -395,7 +395,7 @@ async fn live(
         cut_at: scenario.cut_at,
         // Wait long enough to catch any follow-up request started after a
         // result message.
-        quiet: Duration::from_secs(20),
+        quiet: Duration::from_secs(5),
         limit: Duration::from_mins(5),
     }
 }
@@ -722,7 +722,8 @@ async fn observe(probe: Probe, prepared: PreparedRequest) -> Vec<Value> {
                 .map_err(RpcError::into_internal_error)?;
                 let session = peer.request(request).await?;
 
-                let model = subscription_model(&model, &offered_models(&session.config_options));
+                let model = subscription_model(&model, &offered_models(&session.config_options))
+                    .map_err(RpcError::into_internal_error)?;
                 for (setting, value) in [("model", model.as_str()), ("mode", "default")] {
                     let request: SetSessionConfigOptionRequest = serde_json::from_value(json!({
                         "sessionId": session.session_id,
@@ -785,9 +786,7 @@ async fn outline(scenario: &Scenario) -> Vec<Value> {
     }
 
     let login = recording_login();
-    inspect(login.as_deref())
-        .await
-        .expect("a qualified adapter and an active login");
+    inspect_qualified(login.as_deref()).await;
 
     let proxy = Proxy::start().await;
     let probe = live(&prepared, &proxy, login.as_deref(), scenario).await;

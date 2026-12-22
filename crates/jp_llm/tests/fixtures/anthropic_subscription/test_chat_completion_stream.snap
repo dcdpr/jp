@@ -9,7 +9,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "Hello! I received your test message. I'm working in `/private/tmp/jp-agent-recording` on macOS, and I'm ready to help. What would you like me to do?",
+                        message: "Hello! I received your test message. I'm working as an agent in the environment described above, but I don't currently have tools to run commands or read and write files, so I can only respond in text.\n\nIs there something you'd like me to help with? For example, I could explain a shell command, discuss code, or help plan a task that you could then run yourself.",
                     },
                 ),
                 metadata: {},
