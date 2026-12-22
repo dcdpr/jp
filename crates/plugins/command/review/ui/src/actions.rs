@@ -66,7 +66,8 @@ impl Action {
 /// draft reply, on a sent one, and resolve it; and open a resolved or dismissed
 /// one again.
 /// Draft and open range-anchored comments can also be moved (including endorsed
-/// proposals), unless they are suggestions.
+/// proposals), unless they are suggestions; moving a proposed reply moves its
+/// thread ([`moves`]).
 ///
 /// An answered proposal from a delegated review waits for the next pass as
 /// written: its body cannot be edited, though its anchor can still be moved.
@@ -80,14 +81,43 @@ pub fn actions(comment: &Comment) -> Vec<Action> {
         (Status::Open, true) => vec![Action::EditReply, Action::WithdrawReply, Action::Resolve],
         (Status::Resolved | Status::Dismissed, _) => vec![Action::Reopen],
     };
-    let movable = comment.anchor.range.is_some()
-        && comment.suggestion.is_none()
-        && matches!(comment.status, Status::Draft | Status::Open);
-    if movable {
+    if movable(comment) {
         actions.push(Action::Move);
     }
 
     actions
+}
+
+/// Whether `comment` itself can move: a draft or open comment on a range, and
+/// no suggestion, whose replacement text is for the text it was written on.
+fn movable(comment: &Comment) -> bool {
+    comment.anchor.range.is_some()
+        && comment.suggestion.is_none()
+        && matches!(comment.status, Status::Draft | Status::Open)
+}
+
+/// The number of the comment moving `comment` moves: the thread a proposed
+/// reply replies in, whose anchor it has; `comment` itself otherwise.
+#[must_use]
+pub fn moves(comment: &Comment) -> Option<u32> {
+    comment.reply_to.or_else(|| number(comment))
+}
+
+/// The proposed replies in `comments` whose thread can't move, which moving
+/// them would move: their cards offer no Move.
+#[must_use]
+pub fn stuck(comments: &[Comment]) -> Vec<u32> {
+    comments
+        .iter()
+        .filter(|comment| {
+            comment.reply_to.is_some_and(|thread| {
+                !comments
+                    .iter()
+                    .any(|found| number(found) == Some(thread) && movable(found))
+            })
+        })
+        .filter_map(number)
+        .collect()
 }
 
 /// The number of `comment` in its review: `3` of `R-1h4k2m9#3`.

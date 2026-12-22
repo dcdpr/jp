@@ -243,6 +243,55 @@ fn an_endorsed_proposal_moves_on_the_record() {
     }]);
 }
 
+/// A proposed reply has the anchor of the thread it replies in, and a pass
+/// sends it into that thread: moving it moves the thread, on the thread's
+/// record, and the reply goes along.
+#[test]
+fn moving_a_proposed_reply_moves_its_thread() {
+    let mut review = sent();
+    review
+        .add_comment(NewComment {
+            role: Role::Reviewer,
+            author: "rfd's delegated review".to_owned(),
+            created_at: at(2),
+            content: Content {
+                anchor: on("2"),
+                body: "Agreed.".to_owned(),
+                suggestion: None,
+                question: false,
+            },
+        })
+        .unwrap();
+    let proposed = review.comment_mut(2).unwrap();
+    proposed.reply_to = Some(1);
+    proposed.proposal = Some(Proposal {
+        delegation: 1,
+        endorsed_at: Some(at(3)),
+        dismissed_at: None,
+        shared: false,
+        notes_from: 0,
+    });
+
+    assert_eq!(
+        review.move_comment(2, on("5"), jane(), at(4)),
+        Ok(Moved::Sent)
+    );
+
+    let thread = review.comment(1).unwrap();
+    assert_eq!(thread.content.anchor, on("5"));
+    assert_eq!(thread.moves, [Move {
+        from: on("2"),
+        role: Role::Reviewer,
+        author: JANE.to_owned(),
+        created_at: at(4),
+        after: 0,
+        told: None,
+    }]);
+    let proposed = review.comment(2).unwrap();
+    assert_eq!(proposed.content.anchor, on("5"));
+    assert_eq!(proposed.moves, [], "the record is the thread's");
+}
+
 /// A draft is the reviewer's until a pass sends it, and the assistant hasn't
 /// seen it.
 #[test]

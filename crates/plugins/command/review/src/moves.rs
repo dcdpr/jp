@@ -11,6 +11,10 @@
 //!
 //! Suggestions cannot be moved because their replacement text targets the
 //! original range.
+//!
+//! A delegated review's proposed reply has the anchor of the thread it replies
+//! in, and a pass sends it into that thread: moving it moves the thread, and a
+//! thread's proposed replies move with it.
 
 use std::mem;
 
@@ -58,16 +62,17 @@ pub enum Moved {
 
 impl Review {
     /// Move range-anchored comment `number` to `to` on behalf of `(role,
-    /// author)`.
+    /// author)`; for a proposed reply, the thread it replies in.
     ///
     /// Resolved comments must be reopened first, and pending proposals must be
     /// endorsed first.
     /// Only the reviewer can move a draft.
+    /// The proposed replies in the moved comment's thread take its new anchor.
     pub fn move_comment(
         &mut self,
         number: u32,
         to: Anchor,
-        (role, author): (Role, String),
+        who: (Role, String),
         at: DateTime<Utc>,
     ) -> Result<Moved, Refusal> {
         self.writable()?;
@@ -75,6 +80,28 @@ impl Review {
             return Err(Refusal::MoveWithoutRange);
         }
 
+        let number = self.comment(number)?.reply_to.unwrap_or(number);
+        let moved = self.move_one(number, to, who, at)?;
+        let anchor = self.comment(number)?.content.anchor.clone();
+        for reply in self
+            .comments
+            .iter_mut()
+            .filter(|comment| comment.reply_to == Some(number))
+        {
+            reply.content.anchor = anchor.clone();
+        }
+
+        Ok(moved)
+    }
+
+    /// Move comment `number`, which replies in no thread, to `to`.
+    fn move_one(
+        &mut self,
+        number: u32,
+        to: Anchor,
+        (role, author): (Role, String),
+        at: DateTime<Utc>,
+    ) -> Result<Moved, Refusal> {
         let comment = self.comment_mut(number)?;
         comment.check_movable()?;
         if role == Role::Assistant && comment.status() == Status::Draft {
@@ -121,6 +148,17 @@ impl Comment {
         }
 
         Ok(())
+    }
+
+    /// Mark the reviewer moves reported in one of the passes `unread` as not
+    /// yet reported: those passes ended without the assistant reading their
+    /// message.
+    pub(crate) fn untell(&mut self, unread: &[u32]) {
+        for entry in &mut self.moves {
+            if entry.told.is_some_and(|pass| unread.contains(&pass)) {
+                entry.told = None;
+            }
+        }
     }
 
     /// Mark all unnotified reviewer moves on this comment as reported in pass

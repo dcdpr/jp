@@ -141,6 +141,48 @@ fn a_comment_on_a_range_moves_while_draft_or_open() {
     );
 }
 
+/// Moving a proposed reply moves the thread it replies in: its card offers Move
+/// while the thread can move, and its move is the thread's.
+#[test]
+fn a_proposed_reply_moves_with_its_thread() {
+    let on_range = |number: u32, suggestion: Option<&str>| Comment {
+        id: format!("R-1h4k2m9#{number}"),
+        anchor: AnchorView {
+            path: Some("a.md".to_owned()),
+            range: Some("2".to_owned()),
+            ..comment(Status::Open, Role::Reviewer, &[], false).anchor
+        },
+        suggestion: suggestion.map(ToOwned::to_owned),
+        ..comment(Status::Open, Role::Reviewer, &[Role::Assistant], false)
+    };
+    let reply_in = |number: u32, thread: u32| Comment {
+        status: Status::Draft,
+        reply_to: Some(thread),
+        proposal: Some(Proposal {
+            delegation: 1,
+            profile: "rfd".to_owned(),
+            endorsed_at: Some("2026-11-17T10:00:00Z".parse().unwrap()),
+            dismissed_at: None,
+            shared: false,
+        }),
+        ..on_range(number, None)
+    };
+    let comments = [
+        on_range(1, None),
+        on_range(2, Some("Shorter.")),
+        reply_in(3, 1),
+        reply_in(4, 2),
+    ];
+
+    assert_eq!(moves(&comments[2]), Some(1), "the thread moves");
+    assert_eq!(moves(&comments[0]), Some(1));
+    assert_eq!(
+        stuck(&comments),
+        [4],
+        "a reply in a suggestion's thread offers no Move"
+    );
+}
+
 #[test]
 fn a_comment_is_numbered_by_its_id() {
     let draft = comment(Status::Draft, Role::Reviewer, &[], false);

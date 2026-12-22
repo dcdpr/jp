@@ -403,6 +403,58 @@ fn a_moved_comment_says_where_it_was() {
     );
 }
 
+/// A pass that failed before its turn ran told the assistant nothing: the pass
+/// that sends the comment again says where it was.
+#[test]
+fn a_move_a_failed_pass_reported_is_reported_again() {
+    let mut review = first_pass();
+    review.passes.created(1, "jp-c17629384710");
+    for number in [1, 2, 3] {
+        review
+            .answer(number, reply(Role::Assistant, Some(Verdict::Ask), "Where?"))
+            .unwrap();
+    }
+    review.passes.end(1, Ended {
+        outcome: Outcome::Completed,
+        at: at(4),
+        version: Some(1),
+        error: None,
+        answer: None,
+    });
+    let to = Anchor {
+        version: 1,
+        target: range("docs/a.md", "4"),
+    };
+    review
+        .move_comment(1, to, (Role::Reviewer, "Jane".to_owned()), at(5))
+        .unwrap();
+    review
+        .reply(1, "Jane".to_owned(), at(5), "Here.".to_owned())
+        .unwrap();
+    review.submit(new_pass(1, None)).unwrap();
+    review.passes.end(2, Ended {
+        outcome: Outcome::Failed,
+        at: at(6),
+        version: None,
+        error: Some("The provider refused the request.".to_owned()),
+        answer: None,
+    });
+
+    review.submit(new_pass(1, None)).unwrap();
+
+    assert_eq!(
+        message_of(&review, 3),
+        concat!(
+            "# Review R-1h4k2m9, pass 3\n",
+            "\n## Comments\n",
+            "\n### R-1h4k2m9#1 at docs/a.md:4\n",
+            "\n> Second line.\n",
+            "\nMoved here from docs/a.md:3:1-3:6 in version 1 by Jane, 2026-11-17T10:05:00Z.\n",
+            "\n#### Reply\n\nHere.\n",
+        )
+    );
+}
+
 /// A comment the reviewer moved while pass 1 ran, before the assistant answered
 /// it: pass 1's message predates the move, so the next pass that sends the
 /// comment says where it was.

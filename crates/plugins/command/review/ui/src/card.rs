@@ -50,6 +50,17 @@ pub(crate) struct Actor<A> {
     /// Comment number currently being moved; the next text selection offers to
     /// move this comment there.
     pub moving: RwSignal<Option<u32>>,
+
+    /// Proposed replies whose cards offer no Move, as their thread can't move
+    /// ([`actions::stuck`]).
+    pub stuck: Vec<u32>,
+}
+
+impl<A> Actor<A> {
+    /// Whether `comment`'s card offers Move, when its own state allows it.
+    fn moves(&self, comment: &Comment) -> bool {
+        actions::number(comment).is_none_or(|number| !self.stuck.contains(&number))
+    }
 }
 
 /// The id of the card of the comment numbered `number`.
@@ -230,7 +241,10 @@ where
     let number = actions::number(&comment);
     let status = comment.status;
     let listed = close.is_none();
-    let onto_change = act.as_ref().map(|actor| actor.act.clone());
+    let onto_change = act
+        .as_ref()
+        .filter(|actor| actor.moves(&comment))
+        .map(|actor| actor.act.clone());
     let buttons = act.map(|act| buttons(&comment, act));
     let proposed = comment.proposal.as_ref().map(|proposal| {
         p().class("mb-1.5 text-xs text-muted")
@@ -346,20 +360,22 @@ fn folded(comment: &Comment) -> impl RenderHtml + use<> {
 
 /// Render action buttons for `comment`, dispatched through `actor`.
 ///
-/// While this comment is being moved, its Move button stays pressed and
-/// relabels to "Cancel move".
+/// While the comment this one moves is being moved ([`actions::moves`]), its
+/// Move button stays pressed and relabels to "Cancel move".
 fn buttons<A>(comment: &Comment, actor: Actor<A>) -> impl RenderHtml + use<A>
 where
     A: Fn(Action, &Comment) + Clone + Send + Sync + 'static,
 {
-    let Actor { act, moving } = actor;
-    let number = actions::number(comment);
+    let offers_move = actor.moves(comment);
+    let Actor { act, moving, .. } = actor;
+    let target = actions::moves(comment);
     let buttons = actions::actions(comment)
         .into_iter()
+        .filter(|action| *action != Action::Move || offers_move)
         .map(|action| {
             let (act, comment) = (act.clone(), comment.clone());
             let pressed =
-                move || action == Action::Move && number.is_some() && moving.get() == number;
+                move || action == Action::Move && target.is_some() && moving.get() == target;
             button()
                 .attr("type", "button")
                 .class(move || {

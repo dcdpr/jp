@@ -33,16 +33,14 @@ pub(super) fn inline(page: Page) -> Memo<Option<Inline>> {
     let kind = compose::kind(page.compose());
 
     Memo::new(move |_| {
-        if !dom::wide() || page.view.with(|view| view.changes.is_some()) {
-            return None;
-        }
+        let changes = page.view.with(|view| view.changes.is_some());
         let file = page.shown.get()?;
         let shown = page
             .file
             .with(|file| Some(file.as_ref()?.as_ref().ok()?.version))?;
         let picked = page.picked.get();
 
-        kind.with(|kind| {
+        let inline = kind.with(|kind| {
             page.review.with(|review| {
                 let review = review.as_ref()?;
                 with_shown(page, &file, |file| {
@@ -52,7 +50,11 @@ pub(super) fn inline(page: Page) -> Memo<Option<Inline>> {
                     ])
                 })
             })
-        })
+        });
+
+        // The width is no signal: read after every signal, so a change to any
+        // of them reads it again once the window crossed the breakpoint.
+        inline.filter(|_| dom::wide() && !changes)
     })
 }
 
@@ -131,15 +133,19 @@ const SHEET: &str = "fixed inset-x-0 bottom-0 z-30 max-h-[55dvh] overflow-y-auto
 pub(super) fn sheet(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
     let compose = page.compose();
     let shown = Memo::new(move |_| {
-        let aside = page.panel.get()
-            || site.get() == Some(Site::Sheet)
-            || compose.moving.with(Option::is_some)
-            || compose.pending.with(Option::is_some);
-        if dom::wide() || aside {
+        let picked = page.picked.get();
+        let panel = page.panel.get();
+        let composing = site.get() == Some(Site::Sheet);
+        let moving = compose.moving.with(Option::is_some);
+        let pending = compose.pending.with(Option::is_some);
+
+        // The width is no signal: read after every signal, so a change to any
+        // of them reads it again once the window crossed the breakpoint.
+        if dom::wide() || panel || composing || moving || pending {
             return None;
         }
 
-        page.picked.get()
+        picked
     });
 
     move || {

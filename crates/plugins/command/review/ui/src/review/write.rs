@@ -73,9 +73,16 @@ pub(super) fn writable(page: Page) -> bool {
 pub(super) fn actor(
     page: Page,
 ) -> Option<Actor<impl Fn(Action, &Comment) + Clone + Send + Sync + 'static>> {
+    let stuck = page.review.with_untracked(|review| {
+        review
+            .as_ref()
+            .map_or_default(|review| actions::stuck(&review.comments))
+    });
+
     writable(page).then_some(Actor {
         act: move |action: Action, comment: &Comment| act(page, action, comment),
         moving: page.compose().moving,
+        stuck,
     })
 }
 
@@ -102,7 +109,7 @@ fn act(page: Page, action: Action, comment: &Comment) {
         }
         Action::Withdraw => withdraw(page, &id, number, Drafted::Comment),
         Action::WithdrawReply => withdraw(page, &id, number, Drafted::Reply),
-        Action::Move => start_move(page, number),
+        Action::Move => start_move(page, actions::moves(comment).unwrap_or(number)),
         Action::MoveOntoChange => move_onto_change(page, &id, comment),
         Action::Resolve => write(page, Call::post_empty(client::resolve_url(&id, number))),
         Action::Reopen => write(
@@ -121,13 +128,16 @@ fn act(page: Page, action: Action, comment: &Comment) {
 
 /// Toggle move mode for comment `number` so the next text selection offers to
 /// move it there.
+///
+/// Picking the comment leaves a changes view for the file, where no text can be
+/// selected ([`pick`]).
 fn start_move(page: Page, number: u32) {
     let moving = page.compose().moving;
     if moving.get_untracked() == Some(number) {
         return moving.set(None);
     }
 
-    page.picked.set(Some(number));
+    pick(page, number);
     moving.set(Some(number));
     // Close the comments sheet on narrow screens so the file is visible for
     // text selection.
