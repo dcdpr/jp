@@ -103,8 +103,8 @@ items = [
     """\
     **Let `?` do the conversion.** When the `?` operator already calls `From::from` on the error, \
     do not wrap the error manually. Write `.ok_or("msg")?` not `.ok_or_else(|| \
-    Error::from("msg"))?`. This applies to all similar patterns: `map_err`, `ok_or`, `ok_or_else` \
-    — if `?` can do the conversion, let it.\
+    Error::from("msg"))?`. This applies to all similar patterns (`map_err`, `ok_or`, `ok_or_else`): \
+    if `?` can do the conversion, let it.\
     """,
     """\
     **Use expression-oriented style.** Prefer `let x = if cond { a } else { b };` over declaring a \
