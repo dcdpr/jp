@@ -25,9 +25,12 @@ pages:
 
 - **Login.** First sign-in uses `client_id=dynamic_agent_client`,
   `agent_name_hint`, and a persisted `ext_agent_host_id`, with a `127.0.0.1`
-  loopback callback and scopes `offline_access resource.invoke
-  chatgpt.tokens.use.direct`.
-  The issued `oaiapp_…` client ID is stored per account and reused for refresh.
+  loopback callback and scopes `openid profile email offline_access
+  resource.invoke chatgpt.tokens.use.direct` (identity plus plan use; a token
+  without `chatgpt.tokens.use.direct` does not authorize plan usage).
+  The issued `oaiapp_…` client ID is bound to one user and the workspace chosen
+  at registration, so credentials are stored per user and workspace, not per
+  email, and reused for refresh.
 - **Requests.** `store: false` and `stream: true` are required.
   Unsupported: `max_output_tokens`, `temperature`, `top_p`, `truncation`,
   `metadata`, `user`, `prompt_cache_retention`, `previous_response_id`,

@@ -19,8 +19,9 @@ pub(super) fn prepare_subscription_request(request: &mut Request) {
 
 /// Strip `prompt_cache_options` and every `prompt_cache_breakpoint`.
 ///
-/// The subscription host rejects both with `400 <field> is not supported on
-/// this model`, even on models that accept them via the platform API.
+/// The subscription host rejects these with `400 <field> is not supported on
+/// this model` (seen for `prompt_cache_options` on GPT-6.3 Astra), even on
+/// models that accept them via the platform API.
 /// Without them the host caches with its defaults, so `cache = "off"` cannot
 /// disable caching on this route and `cache = "long"` cannot extend the
 /// lifetime.
