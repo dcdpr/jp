@@ -250,7 +250,10 @@ fn wasm_test<R: ProcessRunner>(
 
     let scope = cargo_scope(&crates, "--workspace");
     let profile = profile.map(|name| format!("--profile={name}"));
-    let runner_config = runner_config(&root.join(RUNNER_SCRIPT));
+    // Joined with `/` rather than `Utf8Path::join`, which uses `\` on Windows:
+    // `sh` reads `/` on every platform.
+    let script = format!("{root}/{RUNNER_SCRIPT}");
+    let runner_config = runner_config(Utf8Path::new(&script));
     // No `--quiet`: cargo hands it on to the test runner, and
     // `wasm-bindgen-test-runner` takes no flags.
     let mut args = vec![
