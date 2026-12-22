@@ -157,13 +157,6 @@ pub enum Error {
         #[source]
         source: Utf8Error,
     },
-    /// The installed versions have not been qualified together.
-    #[error("unsupported Claude ACP {check}: {actual:?}; expected {expected}\n\n{InstallHint}")]
-    UnsupportedVersion {
-        check: Check,
-        actual: String,
-        expected: &'static str,
-    },
     /// Authentication output is not the expected JSON representation.
     #[error("Claude Code returned invalid authentication status")]
     AuthStatus(#[source] serde_json::Error),
@@ -371,17 +364,21 @@ enum Plan {
 }
 
 /// A check that the login in a directory can serve subscription requests.
-pub(super) type CheckLogin = fn(Option<Utf8PathBuf>) -> BoxFuture<'static, Result<(), Error>>;
+///
+/// Returns the notices to show the user about a login that can, such as a
+/// runtime version JP is not qualified against.
+pub(super) type CheckLogin =
+    fn(Option<Utf8PathBuf>) -> BoxFuture<'static, Result<Vec<String>, Error>>;
 
 /// Process-wide cache of verified logins shared across provider instances.
-static VERIFIED_LOGINS: LazyLock<VerifiedLogins> =
+static VERIFIED_LOGINS: LazyLock<VerifiedLogins<Vec<String>>> =
     LazyLock::new(|| VerifiedLogins::new(verified::VERIFIED_FOR));
 
 /// Run [`inspect`] for `directory` unless it passed within
 /// [`verified::VERIFIED_FOR`].
 pub(super) fn inspect_login(
     directory: Option<Utf8PathBuf>,
-) -> BoxFuture<'static, Result<(), Error>> {
+) -> BoxFuture<'static, Result<Vec<String>, Error>> {
     Box::pin(async move {
         VERIFIED_LOGINS
             .verify(directory, async |directory| {
@@ -391,27 +388,33 @@ pub(super) fn inspect_login(
     })
 }
 
-/// Verify the installed adapter/runtime pair and its active subscription login.
-pub(super) async fn inspect(directory: Option<&Utf8Path>) -> Result<(), Error> {
-    inspect_versions(directory).await?;
+/// Verify the installed runtime and its active subscription login.
+///
+/// Returns a notice for each runtime version that differs from the one JP is
+/// qualified against; see [`version_notices`].
+pub(super) async fn inspect(directory: Option<&Utf8Path>) -> Result<Vec<String>, Error> {
+    let notices = inspect_versions(directory).await?;
     let login = match directory {
         Some(directory) => Login::Named(directory.to_owned()),
         None => Login::Inherited(env::var("CLAUDE_CONFIG_DIR").ok().map(Utf8PathBuf::from)),
     };
-    validate_auth(&run(Check::Authentication, directory).await?, login).map(drop)
+    validate_auth(&run(Check::Authentication, directory).await?, login)?;
+    Ok(notices)
 }
 
-async fn inspect_versions(directory: Option<&Utf8Path>) -> Result<(), Error> {
+async fn inspect_versions(directory: Option<&Utf8Path>) -> Result<Vec<String>, Error> {
     let adapter = run(Check::AdapterVersion, directory).await?;
     let claude = run(Check::ClaudeVersion, directory).await?;
-    qualify_versions(&adapter, &claude)
+    version_notices(&adapter, &claude)
 }
 
 pub(super) async fn login(directory: &Utf8Path) -> Result<AccountIdentity, Error> {
     if !directory.is_absolute() {
         return Err(Error::NativeDirectory);
     }
-    inspect_versions(Some(directory)).await?;
+    for notice in inspect_versions(Some(directory)).await? {
+        warn!("{notice}");
+    }
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -458,10 +461,15 @@ pub(super) async fn logout(directory: &Utf8Path) -> Result<(), Error> {
 }
 
 /// The `claude-agent-acp` release the ACP flow is qualified against.
-pub(super) const ADAPTER_VERSION: &str = "0.102.0";
+///
+/// Other releases still run, with a notice; see [`version_notices`].
+pub(super) const ADAPTER_VERSION: &str = "0.119.0";
 
-/// The Claude Code release bundled with [`ADAPTER_VERSION`].
-pub(super) const CLAUDE_VERSION: &str = "2.1.321";
+/// The Claude Code release the ACP flow is qualified against.
+///
+/// Upstream's [`ADAPTER_VERSION`] bundles 2.1.353; 2.1.354 is the first release
+/// that serves Claude Opus 5.6.
+pub(super) const CLAUDE_VERSION: &str = "2.1.354";
 
 /// Documentation URL for installing the ACP adapter.
 const SETUP_GUIDE_URL: &str = "https://jp.computer/help/claude-agent-acp";
@@ -490,28 +498,36 @@ fn classify_io_error(check: Check, source: io::Error) -> Error {
     Error::Io { check, source }
 }
 
-fn qualify_versions(adapter: &[u8], claude: &[u8]) -> Result<(), Error> {
-    for (check, output, expected) in [
-        (Check::AdapterVersion, adapter, ADAPTER_VERSION),
-        (Check::ClaudeVersion, claude, CLAUDE_VERSION),
+/// Compare the `--version` output of the adapter and of its Claude Code with
+/// the releases JP is qualified against.
+///
+/// Returns a notice for each that differs, such as `using unsupported
+/// claude-agent-acp version 0.110.0, see <SETUP_GUIDE_URL>`, and none when both
+/// match.
+/// A different release is not refused: it may well work, and the notice says JP
+/// has not verified that it does.
+fn version_notices(adapter: &[u8], claude: &[u8]) -> Result<Vec<String>, Error> {
+    let mut notices = vec![];
+    for (check, name, output, expected) in [
+        (
+            Check::AdapterVersion,
+            "claude-agent-acp",
+            adapter,
+            ADAPTER_VERSION,
+        ),
+        (Check::ClaudeVersion, "Claude Code", claude, CLAUDE_VERSION),
     ] {
         let actual = str::from_utf8(output)
             .map_err(|source| Error::Encoding { check, source })?
             .trim();
-        let version = if check == Check::ClaudeVersion {
-            actual.strip_suffix(" (Claude Code)").unwrap_or(actual)
-        } else {
-            actual
-        };
+        let version = actual.strip_suffix(" (Claude Code)").unwrap_or(actual);
         if version != expected {
-            return Err(Error::UnsupportedVersion {
-                check,
-                actual: actual.to_owned(),
-                expected,
-            });
+            notices.push(format!(
+                "using unsupported {name} version {version}, see {SETUP_GUIDE_URL}"
+            ));
         }
     }
-    Ok(())
+    Ok(notices)
 }
 
 fn validate_auth(output: &[u8], login: Login) -> Result<AccountIdentity, Error> {
@@ -657,17 +673,17 @@ fn preferred(mut values: Vec<&str>) -> Option<&str> {
 /// - If `offers` contains an option in the same family whose version matches
 ///   `name` (e.g. `claude-fable-5-2` matches `fable` labeled `Fable 5.2`, and
 ///   `claude-opus-5` matches `claude-opus-5`), returns the [`preferred`] match.
-/// - If no offered option matches the version, logs a warning and falls back to
-///   the [`preferred`] option in the same family so existing conversations keep
-///   working when Claude Code retires an older version.
+/// - If `name` has a version and no offered option in its family matches it,
+///   returns [`Error::ModelUnavailable`] naming the options that family offers.
+/// - If `name` has no version, returns the [`preferred`] option in its family.
 /// - If `offers` is empty, `name` belongs to no known family, or `offers` has
 ///   no option in that family, returns `name` unchanged.
-fn subscription_model(name: &str, offers: &[SessionConfigSelectOption]) -> String {
+fn subscription_model(name: &str, offers: &[SessionConfigSelectOption]) -> Result<String, Error> {
     let Some(family) = family_of(name) else {
-        return name.to_owned();
+        return Ok(name.to_owned());
     };
     if offers.is_empty() {
-        return name.to_owned();
+        return Ok(name.to_owned());
     }
 
     let in_family: Vec<&SessionConfigSelectOption> = offers
@@ -675,37 +691,39 @@ fn subscription_model(name: &str, offers: &[SessionConfigSelectOption]) -> Strin
         .filter(|option| option.value.0.to_ascii_lowercase().contains(family))
         .collect();
 
-    let wanted = version(name, family);
-    if !wanted.is_empty() {
-        let same_version = in_family
-            .iter()
-            .filter(|option| offered_version(option, family) == wanted)
-            .map(|option| option.value.0.as_str())
-            .collect();
-        if let Some(value) = preferred(same_version) {
-            return value.to_owned();
-        }
-    }
-
-    let Some(value) = preferred(
-        in_family
-            .iter()
-            .map(|option| option.value.0.as_str())
-            .collect(),
-    ) else {
+    if in_family.is_empty() {
         warn!(
             model = name,
             family, "Claude Code offers no model in this family."
         );
-        return name.to_owned();
-    };
+        return Ok(name.to_owned());
+    }
 
-    warn!(
-        model = name,
-        chosen = value,
-        "Claude Code does not offer this version; using another model in its family."
-    );
-    value.to_owned()
+    let wanted = version(name, family);
+    let candidates = in_family
+        .iter()
+        .filter(|option| wanted.is_empty() || offered_version(option, family) == wanted)
+        .map(|option| option.value.0.as_str())
+        .collect();
+    if let Some(value) = preferred(candidates) {
+        return Ok(value.to_owned());
+    }
+
+    let offered = in_family
+        .iter()
+        .map(|option| match &option.name {
+            Some(label) => format!("{} ({label})", option.value.0),
+            None => option.value.0.clone(),
+        })
+        .collect::<Vec<_>>();
+    let offered = match offered.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => offered.join(""),
+    };
+    Err(Error::ModelUnavailable {
+        model: Name(name.to_owned()),
+        detail: format!("this Claude Code release does not offer it; it offers {offered}"),
+    })
 }
 
 /// Map a Claude Code model option (`value` and optional `display_name`) to a JP

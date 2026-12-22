@@ -16,6 +16,7 @@ fn context(user_email: Option<&str>) -> SessionContext {
             platform: "darwin",
             shell: "zsh (login shell: fish)".into(),
             os_version: "Darwin 27.0.0".into(),
+            has_no_tools: false,
         },
         model: model_identity("claude-sonnet-5-5").unwrap(),
         user_email: user_email.map(str::to_owned),
@@ -24,8 +25,8 @@ fn context(user_email: Option<&str>) -> SessionContext {
     }
 }
 
-// The payloads Claude Code 2.1.321 wrote after a session's first prompt, with
-// the account email blanked.
+// The payloads Claude Code wrote after a session's first prompt, with the
+// account email blanked.
 #[test]
 fn attachments_are_the_records_claude_code_writes() {
     assert_eq!(context(None).attachments(), vec![
@@ -35,6 +36,20 @@ fn attachments_are_the_records_claude_code_writes() {
         json!({"type":"date","date":"2026-11-26"}),
         json!({"type":"credential_org","organizationUuid":"00000000-0000-4000-8000-000000000000"}),
     ]);
+}
+
+// Claude Code 2.1.354 marks the environment of a session that has no tools.
+// Without the mark, it appends a record noting the change after the newest
+// prompt, and the request no longer extends the previous turn's.
+#[test]
+fn a_session_without_tools_says_so_in_its_environment() {
+    let mut context = context(None);
+    context.environment.has_no_tools = true;
+
+    assert_eq!(
+        context.attachments()[0],
+        json!({"type":"environment","snapshot":{"workingDirectory":"/work/project","isWorktree":true,"isGitRepo":true,"additionalWorkingDirectories":[],"platform":"darwin","shell":"zsh (login shell: fish)","osVersion":"Darwin 27.0.0","hasNoTools":true}})
+    );
 }
 
 #[test]
@@ -104,6 +119,8 @@ fn known_models_have_claude_codes_identity() {
     let names = [
         "claude-fable-5-2",
         "claude-fable-5-1",
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
         "claude-sonnet-5-5",
         "claude-haiku-5-5",
     ]
@@ -111,6 +128,8 @@ fn known_models_have_claude_codes_identity() {
     assert_eq!(names, [
         Some("Fable 5.2".into()),
         Some("Fable 5.1".into()),
+        Some("Opus 5.6".into()),
+        Some("Sonnet 5.6".into()),
         Some("Sonnet 5.5".into()),
         Some("Haiku 5.5".into()),
     ]);

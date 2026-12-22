@@ -168,6 +168,12 @@ pub enum Action {
     /// Send tool responses back to the LLM (starts a new cycle).
     SendFollowUp,
 
+    /// Discard the response and send the same request again.
+    ///
+    /// The turn stays in the streaming phase; the shell ends the current stream
+    /// and requests a new one from the conversation as it stands.
+    Resend,
+
     /// Turn finished successfully.
     Done,
 }
@@ -222,6 +228,10 @@ pub struct TurnCoordinator {
     ///
     /// Reset when a continuation starts a new streaming cycle.
     stopped: bool,
+
+    /// Whether this turn already sent a request again after a response failed
+    /// its schema.
+    resent_after_schema_mismatch: bool,
 }
 
 impl TurnCoordinator {
@@ -256,6 +266,7 @@ impl TurnCoordinator {
             author,
             printer,
             stopped: false,
+            resent_after_schema_mismatch: false,
         }
     }
 
@@ -278,6 +289,7 @@ impl TurnCoordinator {
         stream.start_turn(request);
 
         self.state = TurnPhase::Streaming;
+        self.resent_after_schema_mismatch = false;
     }
 
     /// Process one event from a Provider stream.
@@ -375,18 +387,7 @@ impl TurnCoordinator {
                 // call truncated by max_tokens) so the notice can name them.
                 let dropped_tools = self.event_builder.incomplete_tool_calls();
 
-                if matches!(reason, FinishReason::Refused { .. }) {
-                    // `FinishReason::Refused` contract: any partial output
-                    // already streamed must be discarded. Drop the unflushed
-                    // buffer instead of pushing it, and remove any assistant
-                    // content already flushed into the current turn this cycle.
-                    self.event_builder.clear();
-                    stream.pop_while(ConversationEvent::is_chat_response);
-                } else {
-                    for event in self.event_builder.drain() {
-                        self.push_event(stream, event);
-                    }
-                }
+                self.commit_or_discard_response(stream, &reason);
 
                 // A turn that still owes tool execution continues this response
                 // past the cycle boundary, so a separator owed by reasoning
@@ -406,6 +407,19 @@ impl TurnCoordinator {
                 // cycle's first chunk resets the controller back to live
                 // mode.
                 self.view.signal_typewriter_drain();
+
+                if matches!(reason, FinishReason::SchemaMismatch)
+                    && !self.resent_after_schema_mismatch
+                    && !has_unresponded_tool_calls_in_current_turn(stream)
+                {
+                    self.resent_after_schema_mismatch = true;
+                    self.printer.eprintln(
+                        "The model's response did not match its schema and was discarded. Sending \
+                         the request again.",
+                    );
+                    self.prepare_continuation();
+                    return HandleEventOutcome::new(Action::Resend);
+                }
 
                 // Surface a chrome line for a non-standard finish (truncation,
                 // refusal, unknown stop reason), or for a clean completion
@@ -473,6 +487,37 @@ impl TurnCoordinator {
         self.push_event(stream, event);
 
         HandleEventOutcome::committed(Action::Continue, CommittedEvent::InvalidToolCall(call))
+    }
+
+    /// Commit what the response left in the event buffer, or discard the
+    /// response when `reason` says it is unusable.
+    ///
+    /// A refusal discards everything the model wrote this cycle.
+    /// A schema mismatch discards the block that was still streaming; it
+    /// discards the rest of the cycle too unless the cycle holds finished tool
+    /// calls, which matched their schemas and may already be running.
+    fn commit_or_discard_response(
+        &mut self,
+        stream: &mut ConversationStream,
+        reason: &FinishReason,
+    ) {
+        match reason {
+            FinishReason::Refused { .. } => {
+                self.event_builder.clear();
+                stream.pop_while(ConversationEvent::is_chat_response);
+            }
+            FinishReason::SchemaMismatch => {
+                self.event_builder.clear();
+                if !has_unresponded_tool_calls_in_current_turn(stream) {
+                    stream.pop_while(ConversationEvent::is_chat_response);
+                }
+            }
+            _ => {
+                for event in self.event_builder.drain() {
+                    self.push_event(stream, event);
+                }
+            }
+        }
     }
 
     fn transition_from_streaming(
@@ -906,6 +951,14 @@ fn finish_notice(reason: &FinishReason, dropped_tools: &[String]) -> Option<Stri
                  retry it on another model with `--model`."
             ))
         }
+        FinishReason::SchemaMismatch => Some(match dropped_tools {
+            [] => "The model's response did not match its schema and was discarded.".to_owned(),
+            [name] => format!("The `{name}` tool call did not match its schema and was discarded."),
+            names => format!(
+                "Tool calls did not match their schemas and were discarded ({}).",
+                names.join(", ")
+            ),
+        }),
         FinishReason::Other(value) => {
             let detail = value
                 .as_str()

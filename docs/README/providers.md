@@ -25,11 +25,14 @@ Subscription entries in the authentication chain send requests through Claude
 Code's ACP adapter, `claude-agent-acp`.
 API-key entries use Anthropic's HTTP API and require no external runtime.
 
-ACP compatibility checks require `claude-agent-acp` 0.102.0 with Claude Code
-2.1.321 and an active Pro, Max, or Ultra login:
+JP is tested against `claude-agent-acp` 0.119.0 with Claude Code 2.1.354, and
+warns at the start of each turn when another release is installed.
+Subscription requests need an active Pro, Max, or Ultra login.
+No published adapter bundles Claude Code 2.1.354 yet; [claude-agent-acp]
+describes how to build one, which Claude Opus 5.6 needs.
 
 ```sh
-npm install --global --prefix "$HOME/.local" --include=optional @agentclientprotocol/claude-agent-acp@0.102.0
+npm install --global --prefix "$HOME/.local" --include=optional @agentclientprotocol/claude-agent-acp@0.119.0
 export PATH="$HOME/.local/bin:$PATH"
 claude-agent-acp --version
 claude-agent-acp --cli --version
@@ -279,3 +282,4 @@ See the [qualification procedure] for the diagnostic format.
 
 [back to README]: ../../README.md
 [qualification procedure]: ../wiki/00dxybe-anthropic-acp-qualification.md
+[claude-agent-acp]: ../help/claude-agent-acp.md

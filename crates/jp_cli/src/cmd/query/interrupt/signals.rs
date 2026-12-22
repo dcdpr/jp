@@ -252,7 +252,7 @@ pub fn handle_llm_event(
 
     let outcome = turn_coordinator.handle_event(conversation_stream, event);
     let loop_action = match outcome.action {
-        Action::Done | Action::ExecuteTools => LoopAction::Break,
+        Action::Done | Action::ExecuteTools | Action::Resend => LoopAction::Break,
         Action::Continue | Action::SendFollowUp => LoopAction::Continue,
     };
 

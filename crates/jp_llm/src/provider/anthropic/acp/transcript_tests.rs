@@ -411,6 +411,7 @@ fn session_context() -> SessionContext {
             platform: "darwin",
             shell: "zsh (login shell: fish)".into(),
             os_version: "Darwin 27.0.0".into(),
+            has_no_tools: false,
         },
         model: ModelIdentity {
             model_id: "claude-sonnet-5-5".into(),

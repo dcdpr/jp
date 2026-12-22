@@ -3,7 +3,8 @@
 //! Verifying a login spawns three subprocesses and takes over 500 ms.
 //! A single query checks before model lookup, before the chat request, and
 //! again for inquiries or background tasks on separate provider instances, so
-//! successful checks are cached for [`VERIFIED_FOR`].
+//! successful checks are cached for [`VERIFIED_FOR`], along with what they
+//! returned.
 
 use std::{
     collections::HashMap,
@@ -20,21 +21,21 @@ use tokio::sync::Mutex as AsyncMutex;
 /// Short enough that a long-running process detects a lapsed login.
 pub(super) const VERIFIED_FOR: Duration = Duration::from_secs(300);
 
-/// Timestamp of the last successful check for one login, guarded by a mutex
-/// while a check is in flight.
-type LastVerified = Arc<AsyncMutex<Option<Instant>>>;
+/// When the last successful check for one login ran and what it returned,
+/// guarded by a mutex while a check is in flight.
+type LastVerified<T> = Arc<AsyncMutex<Option<(Instant, T)>>>;
 
-/// Cache of recent login verification timestamps, keyed by login directory.
+/// Cache of recent login verification results, keyed by login directory.
 ///
 /// Failed checks are not cached so fixing the installation or signing in takes
 /// effect on the next call.
 #[derive(Debug)]
-pub(super) struct VerifiedLogins {
+pub(super) struct VerifiedLogins<T> {
     ttl: Duration,
-    logins: Mutex<HashMap<Option<Utf8PathBuf>, LastVerified>>,
+    logins: Mutex<HashMap<Option<Utf8PathBuf>, LastVerified<T>>>,
 }
 
-impl VerifiedLogins {
+impl<T: Clone> VerifiedLogins<T> {
     pub(super) fn new(ttl: Duration) -> Self {
         Self {
             ttl,
@@ -43,7 +44,7 @@ impl VerifiedLogins {
     }
 
     /// Run `check` for `directory` unless a previous check succeeded within the
-    /// TTL.
+    /// TTL, and return what the check that succeeded returned.
     ///
     /// Concurrent callers for the same login wait for the in-flight check
     /// rather than running duplicate checks.
@@ -51,10 +52,10 @@ impl VerifiedLogins {
         &self,
         directory: Option<Utf8PathBuf>,
         check: F,
-    ) -> Result<(), E>
+    ) -> Result<T, E>
     where
         F: FnOnce(Option<Utf8PathBuf>) -> Fut,
-        Fut: Future<Output = Result<(), E>>,
+        Fut: Future<Output = Result<T, E>>,
     {
         let login = self
             .logins
@@ -64,14 +65,16 @@ impl VerifiedLogins {
             .or_default()
             .clone();
 
-        let mut verified_at = login.lock().await;
-        if verified_at.is_some_and(|at| at.elapsed() < self.ttl) {
-            return Ok(());
+        let mut verified = login.lock().await;
+        if let Some((at, result)) = verified.as_ref()
+            && at.elapsed() < self.ttl
+        {
+            return Ok(result.clone());
         }
 
-        check(directory).await?;
-        *verified_at = Some(Instant::now());
-        Ok(())
+        let result = check(directory).await?;
+        *verified = Some((Instant::now(), result.clone()));
+        Ok(result)
     }
 }
 

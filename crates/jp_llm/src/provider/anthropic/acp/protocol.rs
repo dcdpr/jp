@@ -628,6 +628,8 @@ impl State {
                     }
                 } else if stop_reason.as_deref() == Some("max_tokens") {
                     FinishReason::MaxTokens
+                } else if stop_reason.as_deref() == Some("schema_enforcement_failed") {
+                    FinishReason::SchemaMismatch
                 } else if is_error || subtype != "success" {
                     if let Some(detail) = self.rate_limit_error.take() {
                         return Err(StreamError::other(detail));
@@ -715,7 +717,10 @@ impl State {
                 if let (Some(message), Some(usage)) = (&self.current_message, usage) {
                     self.usage.observe_usage(&message.id, &message.model, usage);
                 }
-                if matches!(delta.stop_reason.as_deref(), Some("max_tokens" | "refusal")) {
+                if matches!(
+                    delta.stop_reason.as_deref(),
+                    Some("max_tokens" | "refusal" | "schema_enforcement_failed")
+                ) {
                     events.extend(self.retire_previews());
                 }
             }

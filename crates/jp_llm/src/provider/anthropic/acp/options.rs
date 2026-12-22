@@ -7,10 +7,7 @@ use jp_config::assistant::request::CachePolicy;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{
-    subscription_model,
-    transcript::{PreparedRequest, SESSION_TITLE},
-};
+use super::transcript::{PreparedRequest, SESSION_TITLE};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -147,7 +144,7 @@ pub(super) fn metadata(
                 // offered model list, so pass the API model name here; once the
                 // session opens, `drive` resolves the `model` config option
                 // against the offered list.
-                model: subscription_model(&prepared.model, &[]),
+                model: prepared.model.to_string(),
                 effort: prepared.effort.as_ref(),
                 thinking,
                 tools: [],

@@ -298,6 +298,7 @@ pub(super) fn launch(
         login_directory,
         prepared.model.as_ref(),
         shell.as_deref(),
+        &prepared.tools,
     );
     let artifact = NativeArtifact::write(
         prepared,
@@ -519,7 +520,15 @@ pub(super) async fn drive(
                     offered_models(&response.config_options),
                 )
             };
-            let model = subscription_model(&prepared.model, &offers);
+            // A model this Claude Code does not offer fails the request rather
+            // than running on another model of its family.
+            let model = subscription_model(&prepared.model, &offers).map_err(|error| {
+                record_failure(
+                    &foreground_state,
+                    StreamError::new(StreamErrorKind::UnknownModel, error.to_string())
+                        .with_source(error),
+                )
+            })?;
             for (config_id, value) in [("model", model.as_str()), ("mode", "default")] {
                 let request: SetSessionConfigOptionRequest = serde_json::from_value(
                     json!({"sessionId":session,"configId":config_id,"value":value}),

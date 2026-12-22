@@ -267,20 +267,20 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_request",
-      "content": "Please run the tool, providing whatever arguments you want."
+      "content": "Before you call the tool, think through which is larger: 17 * 23 or 19 * 21. Do not mention the comparison, and write no text before the tool call. Then run the tool, providing whatever arguments you want. Once it returns, reply with one sentence saying what it returned."
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "reasoning": "I need to run the tool with whatever arguments the user wants. The schema makes \"bar\" required and limits it to \"foo\", so I'll set bar to \"foo\" and leave foo at its default of \"foo\".\n\n",
+      "reasoning": "I'm comparing the two products: 17 times 23 is 391 and 19 times 21 is 399, so 19 times 21 is the larger one. I'll hold off on mentioning that comparison and make the tool call right away, with no text before it.\n\n",
       "metadata": {
-        "anthropic_thinking_signature": "Q0FRU3B3WUtFQWdrR0FJNEFVSUlkR2hwYm10cGJtY1NEUEZGWjNRdGtqbUFmSVFmTHhvTUwyQXhMNEgwNld0RlNITWJJakFHQUFkRDBQQ01GckJsbVRIVGtMaFo1Z0x4MksxNk5FdVdlWkthZlUrL2gxM1NPLy81eWlxekpPY1M2Q0RVdzFVcXhBVXVGeW1xU1BTeVNzcTFTNytjelh2VXJMcm1odHRaczA0ZXAyZzk0Wk9UUFBFekpvZHpSUW9ONlFydmN5VjBUejVKNFo5TUxweVN4OXJjMFZpQlN1dHFQTHM3ZWdDaDQ3QTNqdThEdjdGdytoTzlZU2MvMFRTNW5IeEswaE15N2JuQ2tyaU5JTnRNN1Q4dmxSRzRIUTA5K0w3SXgrM05qUnpzN1NUVHF1Ynh6WmpFTW0wUWZuekRtYW9aYjBYTkJEQzdqS0VlQm9Ra1ZzWjZCWC9aVlZhNnlwMC9DYko1dk01dUJneVNmUkJjQVJaUytpTmJlWGk5dytTWFdmZWVpNmdYSUtiUCt2SWhmcjZycXVrWVAySitDVXErNTNya3FFTTNuRW1VTm42VUU2OGZzRG5MQXV2MXVnTXVkakt6STVWbDFMRGdVUFhQOEZBR2JlNFF2WXdWZitGekptalNMNTNMYlo2RnkweHdORXAyZk1qbC9ERnVnVEt6Ujg4cHlSTnc3cVd6Y0t1djhWQ1o5ZzBjQkpmQWxPSW5DVFRtcGRITTM5dVUwcUozbzFRYzlLOS9qUXZkSWVNM3BNUEJ1alVkK1Y2UTJHb0x5c0N5d0VoWkJacm81VitMMzZHQ042OUpJWGVsaVYwOWVNeWZnWStCNkJualdvbVpwNmZPNjRUQkNNcGttTVNLNWV2aHpaaXJ0OVBVOGZtS1VaRFFCQVM0N2x3VFdNYXBSZ1dtMXhuUHd5K0hSdEFIUUVRQVV4NlE3VmVsc09UYlpnVktiOG5YNEgyTS9weWR2R0ZPMHhzTTQyNlNKeTBTMk5UUFRkc0NoaTk4TCsyc292eHdrdk5NQ3R2R3I4ZFlVY0Y0UjFkUDFaNTg5WUVHMmxOZVhXNUQ2QTFhSzhNaHVjSVZWeXY1dlVYMUE4MThqZWdHMGZZdDRVWTU4L3Y5L0Q0ZmJkVFdpYnpkUlpBa3l4dm1SWDRxMjkyemZKOVF3M003Y3J6Q3VaNnZXV244QUJIM1h0NkZOTGpBcTJQczZvVjVlRjkxQmdqMUNvL3hJSC9wTk9Nc21NTEJzelI0dEI4RzVYc3BsSU1OL212L0VZbno0SmhqRFY0OWNGVHZvM1VNdUdyS2NSeHpNcFloQzNYdW5Kano3Vk9ITVhURk1OaGc3Sm9wWFpxaW1Lczl1TktHNWQ2WE9hTm1OeFBsVUUwcG1yZThGdFZubUlReHpTN055RzR6RXNxQ3ZNUDdaejkzTlp3WUFRPT0="
+        "anthropic_thinking_signature": "Q0FJUzhnUUs5d0lJSkJnQ0trQWg2elBldStVMjM1TllzM29lTmQxZTh2bE1IYmg3elo1cHZNWDNoK09VWjVoOTE3MU1CcXMrM09vQnJDZFd1eGI3TDkwa2V0eVp4ZDRMYXlBcnJ4dWJNZzFqYkdGMVpHVXRiM0IxY3kwMU9BRkNDSFJvYVc1cmFXNW5VaFJOV1VOU1QxOU5UMFJGVEY5SVJVUkhSVWhQUjFva056azJNVGRsT1dFdE1tRTNZUzAwWkRreUxXSTBOR010T0Rrek1HRXdObVkzTUdaa2NoQzNtK0QwNTdrRW16MTB6dnJ5bWtWcWlBRUJtZ0VQQ2cxamJHRjFaR1V0YjNCMWN5MDFxQUhkOEtqWkJyQUJBc0lCUXdnSEVBQWFGUUU3N1FGZS9RSTBQUU5QTndVUjFCSE9TQVFtclNBRE1nUVNjYzhsT2dSZThURDhRZ1M4bmN4clNnUUVZRnhkVUFGYUJOa0Y0VlpnQW1nQmNBTGFBV0FLRm5CeVpXWnBlRjlpWldadmNtVmZZbXh2WTJ0ZmRqRVNJT3dmckRDUS9iWWptdnhxbUtqU0s4N21JZUJvRHVVSTl2bCt0eGp5cnVTNElnQXlJTUxBRThocW5KTGlMNVp2UFlZWGRvK0xla1RKQXEzTUNYdjZIZ21LKzA0ZlNBa1NETWMzOW9BSW5yb1dlKzlQYWhvTW9KalBUMmQ5bHRrc2JybnBJakJodFF5WUpOZ3NhV28vUlNlZjhaNkFsSXNlVVJtY1FQVDZXVVlYaDhwVEFyVHd4NGx0a2R2UVRnL3BxbWpZaHZZcXB3R09MbTFxRitiZUREQ1k1WU5LV29QYTNrM2R6RlNPK0FyZ1FiOXFERU8wQkdid0xoZHZLWGVPS3dFMnRlblB1Y0dzOGtoQ0FWTDhlNnF4YmhLRTRzdjh2SG5NNStXUTE1czV4amVXU0lUdnZaUXBzNjZxWTdkRHZEMjlNNW0wUW40Z2dQQm5rREdLcENhYnlOdGlDV1dUaW1tVjQxZUhOQjNiNVpvWEpBb1AwdWlLNjBSVGhOL1IwM1JRU1FQczJOZGZTS3o1QVpaNnlpamZSZUxNMGs1R3JZRGlaZ1BpanhnQg=="
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01Uy9S486WwLPCusPA8Pvn8W",
+      "id": "toolu_016GidYc8yJBUfx59mCNe22y",
       "name": "run_me",
       "arguments": {
         "bar": "Zm9v"
@@ -289,14 +289,14 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01Uy9S486WwLPCusPA8Pvn8W",
+      "id": "toolu_016GidYc8yJBUfx59mCNe22y",
       "content": "d29ya2luZyE=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "I ran the tool with `bar=\"foo\"` and left `foo` at its default value. It returned \"working!\"."
+      "message": "The tool returned \"working!\"."
     }
   ]
 }

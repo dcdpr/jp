@@ -327,6 +327,9 @@ fn failure_reason(finish: Option<&FinishReason>) -> String {
             format!("the model stopped early ({detail}), so any summary it produced is incomplete")
         }
         Some(FinishReason::Retry) => "the provider asked to rebuild the request".to_owned(),
+        Some(FinishReason::SchemaMismatch) => {
+            "the model's response did not match the requested schema".to_owned()
+        }
         Some(FinishReason::Completed) | None => "the model returned an empty response".to_owned(),
     }
 }

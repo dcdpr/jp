@@ -744,6 +744,30 @@ fn exhausted_runtime_output_limit_is_not_a_generic_or_retryable_error() {
     assert!(!error.is_retryable());
 }
 
+/// Claude Code ends a turn whose structured output or strict tool call failed
+/// its schema with the API's stop reason, whatever its `subtype`.
+#[test]
+fn schema_enforcement_failure_is_not_reported_as_completion() {
+    let mut state = state();
+    state.sdk(notification(json!({"type":"result","subtype":"success","is_error":true,"stop_reason":"schema_enforcement_failed"}))).unwrap();
+    assert_eq!(state.final_events.take().unwrap(), vec![Event::Finished(
+        FinishReason::SchemaMismatch
+    )]);
+}
+
+/// A tool call still streaming when its schema check fails never finishes, so
+/// its preview is retracted.
+#[test]
+fn schema_enforcement_failure_retracts_an_unfinished_tool_preview() {
+    let mut state = state();
+    state.sdk(notification(json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"unmatched","name":"mcp__jp__lookup","input":{}}}}))).unwrap();
+    let events = state.sdk(notification(json!({"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"schema_enforcement_failed"}}}))).unwrap();
+    assert_eq!(events, vec![Event::ToolCallPendingEnd {
+        id: "unmatched".into()
+    }]);
+    assert!(!state.has_tool_activity());
+}
+
 #[test]
 fn token_limit_is_not_reported_as_completion() {
     let mut state = state();

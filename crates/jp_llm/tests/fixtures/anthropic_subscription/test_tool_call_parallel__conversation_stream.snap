@@ -269,7 +269,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01EohtNBhT9pAsrTRbNA1uJr",
+      "id": "toolu_01M424HBHipE4ZxZtM6SNzSh",
       "name": "get_weather",
       "arguments": {
         "city": "UGFyaXM="
@@ -278,7 +278,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01VuhcD6MYbT6ybmw4h618QM",
+      "id": "toolu_01QmdMXGzvfR9464Di2j9DnK",
       "name": "get_weather",
       "arguments": {
         "city": "VG9reW8="
@@ -287,14 +287,14 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01EohtNBhT9pAsrTRbNA1uJr",
+      "id": "toolu_01M424HBHipE4ZxZtM6SNzSh",
       "content": "MTggZGVncmVlcyBhbmQgc3Vubnk=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01VuhcD6MYbT6ybmw4h618QM",
+      "id": "toolu_01QmdMXGzvfR9464Di2j9DnK",
       "content": "MTggZGVncmVlcyBhbmQgc3Vubnk=",
       "is_error": false
     },

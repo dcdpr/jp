@@ -132,25 +132,25 @@ fn exhausted() -> EventStream {
 fn reject_sub(
     directory: Option<Utf8PathBuf>,
     reason: acp::Rejection,
-) -> result::Result<(), acp::Error> {
+) -> result::Result<Vec<String>, acp::Error> {
     match directory {
         Some(directory) if directory.as_str().ends_with("/sub") => Err(acp::Error::LoginRejected {
             login: acp::Login::Named(directory),
             reason,
         }),
-        _ => Ok(()),
+        _ => Ok(vec![]),
     }
 }
 
 fn sub_signed_out(
     directory: Option<Utf8PathBuf>,
-) -> BoxFuture<'static, result::Result<(), acp::Error>> {
+) -> BoxFuture<'static, result::Result<Vec<String>, acp::Error>> {
     Box::pin(async move { reject_sub(directory, acp::Rejection::SignedOut) })
 }
 
 fn sub_uses_an_api_key(
     directory: Option<Utf8PathBuf>,
-) -> BoxFuture<'static, result::Result<(), acp::Error>> {
+) -> BoxFuture<'static, result::Result<Vec<String>, acp::Error>> {
     Box::pin(async move {
         reject_sub(directory, acp::Rejection::ApiKey {
             origin: "apiKeyHelper".into(),
@@ -194,7 +194,7 @@ async fn a_signed_out_login_falls_back_to_the_next_subscription() {
 
 fn sub_and_sub2_signed_out(
     directory: Option<Utf8PathBuf>,
-) -> BoxFuture<'static, result::Result<(), acp::Error>> {
+) -> BoxFuture<'static, result::Result<Vec<String>, acp::Error>> {
     Box::pin(async move {
         match directory {
             Some(directory)
@@ -206,9 +206,45 @@ fn sub_and_sub2_signed_out(
                     reason: acp::Rejection::SignedOut,
                 })
             }
-            _ => Ok(()),
+            _ => Ok(vec![]),
         }
     })
+}
+
+fn unsupported_runtime(
+    _: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, result::Result<Vec<String>, acp::Error>> {
+    Box::pin(async {
+        Ok(vec![
+            "using unsupported claude-agent-acp version 0.110.0, see https://jp.computer/help/claude-agent-acp".to_owned(),
+        ])
+    })
+}
+
+/// An unsupported runtime still serves the request, and the turn opens with a
+/// notice naming its version.
+/// Later requests the same turn sends, such as the ones after tool calls, do
+/// not repeat it.
+#[tokio::test]
+async fn an_unsupported_runtime_is_reported_at_the_start_of_the_turn() {
+    let (mut provider, model, _store) = provider(&["sub:sub"]);
+    provider.check_login = unsupported_runtime;
+
+    let attempt = provider.resolve_usable(model.name()).await.unwrap();
+    let events = provider
+        .with_acp_fallback(&model, attempt, Box::pin(stream::empty()))
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(notices(&events), vec![
+        "using unsupported claude-agent-acp version 0.110.0, see https://jp.computer/help/claude-agent-acp"
+    ]);
+
+    let attempt = provider.resolve_usable(model.name()).await.unwrap();
+    let events = provider
+        .with_acp_fallback(&model, attempt, Box::pin(stream::empty()))
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(notices(&events), [] as [&str; 0]);
 }
 
 // Every signed-out login encountered before the request is sent produces a

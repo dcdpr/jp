@@ -7,6 +7,9 @@ expression: turn
     "system": "session_title_changed"
   },
   {
+    "system": "ui_invalidate"
+  },
+  {
     "system": "status"
   },
   {
@@ -65,13 +68,13 @@ expression: turn
     ]
   },
   {
+    "stream": "content_block_stop"
+  },
+  {
     "system": "session_state_changed"
   },
   {
     "permission": "mcp__jp__lookup"
-  },
-  {
-    "stream": "content_block_stop"
   },
   {
     "stream": "content_block_start",
@@ -115,7 +118,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "The `lookup` call returned, but I only got the first result back — the `store` call didn't go out in that block. Let me "
+        "text": "Only the `lookup` call went through in that block, so here's the `store` call:"
       }
     ]
   },
@@ -135,13 +138,13 @@ expression: turn
     ]
   },
   {
+    "stream": "content_block_stop"
+  },
+  {
     "system": "session_state_changed"
   },
   {
     "permission": "mcp__jp__store"
-  },
-  {
-    "stream": "content_block_stop"
   },
   {
     "stream": "message_delta",

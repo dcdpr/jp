@@ -33,6 +33,7 @@ fn attempt_on(selected: Selected) -> Attempt {
         selected: Some(selected),
         notices: vec![],
         switches: vec![],
+        warnings: vec![],
         tried: HashSet::new(),
     }
 }

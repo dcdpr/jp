@@ -17,9 +17,10 @@ expression: v
         ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_017FHVxKszxacVfqFE8J2q49",
+            id: "toolu_01C29ABgpZkDHkafNSCShXob",
             name: "ping",
         },
+        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -28,7 +29,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_017FHVxKszxacVfqFE8J2q49",
+                    id: "toolu_01C29ABgpZkDHkafNSCShXob",
                     name: "ping",
                     decoding: None,
                 },
@@ -61,14 +62,13 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
         ResponseStart,
         KeepAlive,
         KeepAlive,
         Part {
             index: 2,
             part: Message(
-                "The",
+                "The `ping` tool retur",
             ),
             metadata: {},
         },
@@ -76,15 +76,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " `ping` tool returned",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 2,
-            part: Message(
-                " \"",
+                "ned \"",
             ),
             metadata: {},
         },

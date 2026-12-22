@@ -52,7 +52,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " test message.",
+                " test message. I'm working",
             ),
             metadata: {},
         },
@@ -60,7 +60,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " I'm working",
+                " in the",
             ),
             metadata: {},
         },
@@ -68,7 +68,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " in `",
+                " environ",
             ),
             metadata: {},
         },
@@ -76,7 +76,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "/private/tmp/j",
+                "ment described",
             ),
             metadata: {},
         },
@@ -84,7 +84,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "p-agent-recording`",
+                " above (",
             ),
             metadata: {},
         },
@@ -92,7 +92,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " on macOS, and I'",
+                "mac",
             ),
             metadata: {},
         },
@@ -100,7 +100,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "m ready to help.",
+                "OS, z",
             ),
             metadata: {},
         },
@@ -108,7 +108,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " What would you like me",
+                "sh/",
             ),
             metadata: {},
         },
@@ -116,7 +116,119 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " to do?",
+                "fish shell, working",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " directory /",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "private/tmp/jp",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "-agent-recording), but",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " I don't have t",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ools available",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " to run commands or read/",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "write files in this session",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                ".\n\nHow can I help you?",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " I can answer questions, expl",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ain code",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " or",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " commands, or help you",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " dra",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ft something.",
             ),
             metadata: {},
         },

@@ -51,8 +51,10 @@ use crate::{
             self, Framed,
             tests::test_support::{self as replay, Recorded, recorded_session},
         },
-        inspect, model_details, options, served_models,
-        tests::test_support::{UsageCapture, context, only_connection, recording_login},
+        model_details, options, served_models,
+        tests::test_support::{
+            UsageCapture, context, inspect_qualified, only_connection, recording_login,
+        },
         transcript::PreparedRequest,
         transport::{self, Connection, NativeArtifact},
         usage::UNREAD_BOUNDARY_TOKENS,
@@ -307,9 +309,7 @@ async fn cache_reconstruction() {
     if recording {
         // Reaching the runtime with a stale adapter or a lapsed login produces
         // a failure that reads as a protocol problem, so check first.
-        inspect(login.as_deref())
-            .await
-            .expect("a qualified adapter and an active login");
+        inspect_qualified(login.as_deref()).await;
     }
     let scripts = if recording {
         Vec::new()
@@ -417,7 +417,7 @@ fn notes_query(
 /// its first request must read everything the first turn's request cached: the
 /// attached notes, the reply Claude Code inserted after them, and the context
 /// records JP writes after the first prompt.
-/// The first turn is a single request, so with Claude Code 2.1.321 its last
+/// The first turn is a single request, so with Claude Code 2.1.354 its last
 /// cache breakpoint sits on the `# Environment` system message sent after the
 /// first prompt.
 /// This test measures the cache read, not the request layout.
@@ -433,9 +433,7 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
     let recording = cassette::recording();
     let login = recording.then(recording_login).flatten();
     if recording {
-        inspect(login.as_deref())
-            .await
-            .expect("a qualified adapter and an active login");
+        inspect_qualified(login.as_deref()).await;
     }
     let scripts = if recording {
         Vec::new()
@@ -517,9 +515,7 @@ async fn a_resource_attached_on_a_later_prompt_reaches_the_model() {
     let recording = cassette::recording();
     let login = recording.then(recording_login).flatten();
     if recording {
-        inspect(login.as_deref())
-            .await
-            .expect("a qualified adapter and an active login");
+        inspect_qualified(login.as_deref()).await;
     }
     let scripts = if recording {
         Vec::new()
@@ -576,9 +572,7 @@ async fn a_resource_attached_on_a_later_prompt_reaches_the_model() {
 async fn listed_models() {
     let listed = if cassette::recording() {
         let login = recording_login();
-        inspect(login.as_deref())
-            .await
-            .expect("a qualified adapter and an active login");
+        inspect_qualified(login.as_deref()).await;
         transport::list_models(login.as_deref()).await.unwrap()
     } else {
         let script = only_connection("models");
@@ -628,9 +622,7 @@ async fn unknown_model_is_refused_as_unknown() {
     let recording = cassette::recording();
     let login = recording.then(recording_login).flatten();
     if recording {
-        inspect(login.as_deref())
-            .await
-            .expect("a qualified adapter and an active login");
+        inspect_qualified(login.as_deref()).await;
     }
 
     let model = model_details(&"foobarbaz".parse().unwrap());

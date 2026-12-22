@@ -25,37 +25,41 @@ pub(crate) mod test_support;
 mod workflow_tests;
 
 #[test]
-fn qualified_runtime_pair() {
-    qualify_versions(b"0.102.0\n", b"2.1.321 (Claude Code)\n").unwrap();
-    assert_matches!(
-        qualify_versions(b"0.103.0", b"2.1.321"),
-        Err(Error::UnsupportedVersion {
-            check: Check::AdapterVersion,
-            ..
-        })
-    );
-    assert_matches!(
-        qualify_versions(b"0.102.0", b"2.1.322"),
-        Err(Error::UnsupportedVersion {
-            check: Check::ClaudeVersion,
-            ..
-        })
-    );
-    assert_matches!(
-        qualify_versions(b"0.102.0", b"2.1.321-extra"),
-        Err(Error::UnsupportedVersion { .. })
+fn the_qualified_runtime_pair_has_no_version_notices() {
+    assert_eq!(
+        version_notices(b"0.119.0\n", b"2.1.354 (Claude Code)\n").unwrap(),
+        [] as [String; 0]
     );
 }
 
+/// Another release still runs; each version that differs from the qualified one
+/// is named in its own notice.
 #[test]
-fn unsupported_adapter_names_the_install_command() {
-    let error = qualify_versions(b"0.110.0\n", b"2.1.400 (Claude Code)\n").unwrap_err();
+fn an_unqualified_runtime_is_reported_not_rejected() {
     assert_eq!(
-        error.to_string(),
-        "unsupported Claude ACP adapter-version check: \"0.110.0\"; expected 0.102.0\n\
-         \n  \
-         % https://jp.computer/help/claude-agent-acp\n  \
-         $ npm install --global @agentclientprotocol/claude-agent-acp@0.102.0"
+        version_notices(b"0.110.0\n", b"2.1.354 (Claude Code)\n").unwrap(),
+        ["using unsupported claude-agent-acp version 0.110.0, see https://jp.computer/help/claude-agent-acp"]
+    );
+    // Upstream's 0.119.0 release bundles a Claude Code that does not serve
+    // Opus 5.6.
+    assert_eq!(
+        version_notices(b"0.119.0\n", b"2.1.353 (Claude Code)\n").unwrap(),
+        ["using unsupported Claude Code version 2.1.353, see https://jp.computer/help/claude-agent-acp"]
+    );
+    assert_eq!(version_notices(b"0.120.0", b"2.1.354-extra").unwrap(), [
+        "using unsupported claude-agent-acp version 0.120.0, see https://jp.computer/help/claude-agent-acp",
+        "using unsupported Claude Code version 2.1.354-extra, see https://jp.computer/help/claude-agent-acp",
+    ]);
+}
+
+#[test]
+fn unreadable_version_output_is_an_error() {
+    assert_matches!(
+        version_notices(b"\xff", b"2.1.354"),
+        Err(Error::Encoding {
+            check: Check::AdapterVersion,
+            ..
+        })
     );
 }
 
@@ -177,51 +181,64 @@ const RECORDED: &[(&str, &str)] = &[
 fn an_api_model_is_sent_as_the_offer_with_its_version() {
     let offers = offered(RECORDED);
 
-    assert_eq!(subscription_model("claude-opus-5-5", &offers), "opus");
-    assert_eq!(
-        subscription_model("claude-opus-5", &offers),
-        "claude-opus-5"
-    );
-    assert_eq!(subscription_model("claude-fable-5-2", &offers), "fable");
-    assert_eq!(
-        subscription_model("claude-fable-5-1", &offers),
-        "claude-fable-5-1"
-    );
-    assert_eq!(subscription_model("claude-sonnet-5-5", &offers), "sonnet");
-    assert_eq!(
-        subscription_model("claude-sonnet-5", &offers),
-        "claude-sonnet-5"
-    );
+    let sent = |name| subscription_model(name, &offers).unwrap();
+
+    assert_eq!(sent("claude-opus-5-5"), "opus");
+    assert_eq!(sent("claude-opus-5"), "claude-opus-5");
+    assert_eq!(sent("claude-fable-5-2"), "fable");
+    assert_eq!(sent("claude-fable-5-1"), "claude-fable-5-1");
+    assert_eq!(sent("claude-sonnet-5-5"), "sonnet");
+    assert_eq!(sent("claude-sonnet-5"), "claude-sonnet-5");
     // Date suffixes are ignored on both the offered option and the requested
     // model name.
-    assert_eq!(
-        subscription_model("claude-haiku-4-5", &offers),
-        "claude-haiku-4-5-20251001"
-    );
-    assert_eq!(
-        subscription_model("claude-opus-4-7-20260416", &offers),
-        "claude-opus-4-7"
-    );
+    assert_eq!(sent("claude-haiku-4-5"), "claude-haiku-4-5-20251001");
+    assert_eq!(sent("claude-opus-4-7-20260416"), "claude-opus-4-7");
 }
 
 #[test]
 fn a_dotted_version_matches_a_dashed_one() {
     let offers = offered(RECORDED);
 
-    assert_eq!(subscription_model("claude-fable-5.2", &offers), "fable");
     assert_eq!(
-        subscription_model("claude-opus-4.8", &offers),
+        subscription_model("claude-fable-5.2", &offers).unwrap(),
+        "fable"
+    );
+    assert_eq!(
+        subscription_model("claude-opus-4.8", &offers).unwrap(),
         "claude-opus-4-8"
     );
 }
 
+/// A version Claude Code does not offer is an error, not a request served by
+/// another model of the same family.
 #[test]
-fn without_its_version_a_model_is_sent_as_its_family() {
+fn a_version_claude_code_does_not_offer_is_unavailable() {
+    let offers = offered(&[
+        ("opus", "Opus 5.5"),
+        ("claude-opus-4-8", "Opus 4.8"),
+        ("sonnet", "Sonnet 5.5"),
+    ]);
+
+    let error = subscription_model("claude-opus-5-6", &offers).unwrap_err();
+
+    assert_matches!(&error, Error::ModelUnavailable { model, .. } if model.as_ref() == "claude-opus-5-6");
+    assert_eq!(
+        error.to_string(),
+        "Claude Code cannot use model `claude-opus-5-6`: this Claude Code release does not offer \
+         it; it offers opus (Opus 5.5) and claude-opus-4-8 (Opus 4.8)"
+    );
+    assert_matches!(
+        subscription_model("claude-opus-4-1", &offers),
+        Err(Error::ModelUnavailable { .. })
+    );
+}
+
+/// A name without a version asks for the family, so its preferred offer serves.
+#[test]
+fn a_family_name_without_a_version_is_sent_as_its_family() {
     let offers = offered(RECORDED);
 
-    assert_eq!(subscription_model("claude-opus-9", &offers), "opus");
-    assert_eq!(subscription_model("claude-opus-4-1", &offers), "opus");
-    assert_eq!(subscription_model("claude-fable-6", &offers), "fable");
+    assert_eq!(subscription_model("claude-opus", &offers).unwrap(), "opus");
 }
 
 #[test]
@@ -230,28 +247,36 @@ fn several_offers_of_a_version_prefer_the_1m_variant_then_the_bare_alias() {
         subscription_model(
             "claude-opus-5-5",
             &offered(&[("opus", "Opus 5.5"), ("opus[1m]", "Opus 5.5")])
-        ),
+        )
+        .unwrap(),
         "opus[1m]"
     );
     assert_eq!(
         subscription_model(
-            "claude-opus-9",
+            "claude-opus",
             &offered(&[("claude-opus-4-8", "Opus 4.8"), ("opus", "Opus 5.5")])
-        ),
+        )
+        .unwrap(),
         "opus"
     );
 }
 
 #[test]
 fn without_a_matching_offer_the_api_name_is_sent() {
-    assert_eq!(subscription_model("claude-opus-5", &[]), "claude-opus-5");
+    assert_eq!(
+        subscription_model("claude-opus-5", &[]).unwrap(),
+        "claude-opus-5"
+    );
 
     let offers = offered(&[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")]);
     assert_eq!(
-        subscription_model("claude-haiku-4-5", &offers),
+        subscription_model("claude-haiku-4-5", &offers).unwrap(),
         "claude-haiku-4-5"
     );
-    assert_eq!(subscription_model("foobarbaz", &offers), "foobarbaz");
+    assert_eq!(
+        subscription_model("foobarbaz", &offers).unwrap(),
+        "foobarbaz"
+    );
 }
 
 #[test]
@@ -301,7 +326,7 @@ fn a_listed_model_round_trips_to_its_offer() {
     let offers = offered(RECORDED);
 
     for model in served_models(&offers) {
-        let sent = subscription_model(&model.id.name, &offers);
+        let sent = subscription_model(&model.id.name, &offers).unwrap();
         let label = offers
             .iter()
             .find(|option| option.value.0 == sent)
@@ -327,7 +352,7 @@ fn an_unlabelled_alias_is_the_newest_model_in_its_family() {
             .iter()
             .map(|model| model.id.to_string())
             .collect::<Vec<_>>(),
-        ["anthropic/claude-sonnet-5-5"]
+        ["anthropic/claude-sonnet-5-6"]
     );
 }
 
@@ -485,7 +510,7 @@ async fn missing_runtime_has_setup_guidance() {
         "required binary `claude-agent-acp` not found on PATH\n\
          \n  \
          % https://jp.computer/help/claude-agent-acp\n  \
-         $ npm install --global @agentclientprotocol/claude-agent-acp@0.102.0"
+         $ npm install --global @agentclientprotocol/claude-agent-acp@0.119.0"
     );
 }
 

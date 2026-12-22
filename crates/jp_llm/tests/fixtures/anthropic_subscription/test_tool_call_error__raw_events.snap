@@ -45,7 +45,7 @@ expression: v
                 "",
             ),
             metadata: {
-                "anthropic_thinking_signature": String("CAQS0QYKEAgkGAI4AUIIdGhpbmtpbmcSDC5nGOK9mWlZ65291xoMX+VuCkJKXKQAzvHGIjDFar6tyTKpSnADkipex6G/+FA0ffOYJuJOpJZbZCEyWBT8lnHO+khMJ4a4czxoEBQq7gXFk4pvNqxCjh1PILcLi+lLwce8giW4S05FfBX0MXDcKNtlLW0nYXIAt3bQeZv4gReYFORx+VagmhECS6xLYVTFkOuSG9rMn3zFIiP0gCmnnmnZhVr7wyYqUKQz/Fg1cCyW7i6A3qG0L2VamQUqVuMhiCor9BOdHnP7CiHUWFwxHwTFX2dEI0lTzYJt8lJstdWWROwv7LeQV0KSvqj/UixRK8cBaOBPmXkK/lIlgj/b49qlvNSU3N7nt2TiDZimCvAD1quNhcl6T00SRFztWvU6onN+8FQCRUd3cM1TD0Dgr9mVwHr9KPU+hD6Ku+cNSwcEekzjp1wpM6dI6x8lyWlcvUD9nSk1yUfvYXYdMPUsO/Tq96E3PVLG87F3TrcAf0kNMFHzg6Clz+78kqN43xoILrzV/GR4E5lt1FytcMYUX2qTAY0h9UwWy4hL+PxrbJW06YAcgrQWv6WZ4cFhppEpnIyJx4RbzWnG9G0lAObK7tHJz6IyfU1MyuL6YtCpMcR7IySTYPYT6Hr7e5oTlXHshLY+AOa2UBff8Navf18IaI8DxqAMxqAjoYRrkgxF09u2Lrs+QRu7J9QWhNr2RVyKkmeAIWz5oVH2lV5TsRUkE4mRb8BHUeFxen44sja7j4ZBo99uXcjvy49Pu5g2s2BBl2ZSyDFlTxOlSPpnz5WY8kgY564wS7EOXfTHUCA4vwm3qV+30cjQDfNZ/8tdHeYXD1PtWOhxGMwUiO1LfrDi+Pklqd3OHnKuJE6a3sL9fpN4C5+4U+yAuLovGqHINE/fifDWJnAhF11FkaO38bGoCqVWX1a+vmju3m9EtIKcSJYS+4u9xucxhBsOmQiNBHNPhzzA5HS/qWw0DepsVU2msyGUro0g81MDIGQArumWv9zk5zXv+K2ugGa4B+sr3fCQDvvTQ2ocn6xP5LKvRqmmxhgPjoN3dGhGONHpqbyo6O+hRCh5hj5L/LpyUrpLajUgwXsUgAmUmCVPk2ZpWaMYAQ=="),
+                "anthropic_thinking_signature": String("CAQSugYKEAgkGAI4AUIIdGhpbmtpbmcSDCzdzP6UnIFUA0P/JBoM8ikrlSUeOU3pnZniIjCIxii3//UB/27nqfGbbQ8gvmercIi1YZRpfQQfpIX7xquJIu9USsoX6AaChfkwpRUq1wXNQm5iA0Ji8ysPplFb6zBn10p+7fIsNdwq7drwlSOVFfowZo6dkIDUsK/Sj+BvIMpKuuJKTelDmuMoYXRTRo5uQ7u4pBivjWQtTDxOhITN734e5Sjg0h0qk3lKYRhA54LYy3cEIlq/9jNxwNi2NAdv7yqzfFzjsNI2uiw0atqKIcsc79+p2c/MPctLgZ8d3Faa4N2uB7rlBOcuQhcz5mVSqDxHOriYcx5L0C2iU4lPQ34aHrbb1AKUAFHlY3VDP2mH4Zb2y9Sq2fNxuqG9ih4agbwko1I7frMzDTyCSA+lVX4Cxc9K3Q/fR43+cwRUjJSicwbwLWvYu5dD5kpUodZbIfebB9xzCRrAAe+dtIlll/GJMtkH4fLi63gnq8sNL2Tx8lrkuSDSGaiyTWBhepLJpvzMXz9aT9TFgQuJEivwfgHNQ1Bk4D0J4INQcgb/lNpjbqScBsLbn+51Z1gn5bN3QpJbePUMJgVbnbjuMz8x99xYu/fKLOdvxqcScPr9VqduW+xZ1X22sUd0eiqMIyM9fh+S5iNINmYu5GQpBqnDM6loQiPTq2eI+vHDKx1rkQsn9ZYDNYod3Y9OV2bfMQ4Z5hmjbC9/239q+/OjPvkMG6LIfGFwAksMmbqHUi/qdBGfPQvClWfe9BB4CvrES8y8sUQEKbkVZqtX894CWCajrPG/w+fKke3rmGvFX9YuvkFWu9bW6GI0Fxo7827I1nRVHRPMhQBB9X9cD+nsmlZAcYHYlkl/R9ZlB3YCHnHmCDwNOvbvNhbkZtiyepqzNnQIQcI5lpyuN/Vmydp0gZ9oI9VxeemKa4gbRVSajLJJ5J2NXb+Dn5fRsIVhS1eShaC8uaHp9n3N5bN9XvrLgaf3Q9sEK26s/ejInLOoa3S2mPMOY5j59VwE4Qm9ZXDepm2/aEc5NhCzKGRd6p7jpQ4uQAzbXcmUSLyG+ez/FVbpDFiuwCV99DayGAE="),
             },
         },
         KeepAlive,
@@ -54,9 +54,10 @@ expression: v
             metadata: {},
         },
         ToolCallPending {
-            id: "toolu_01Q3TCnri5oY5DdnyDF5M86Q",
+            id: "toolu_01AN4b7xvNTaCeUUkCp2PzdB",
             name: "run_me",
         },
+        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -68,7 +69,7 @@ expression: v
             index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_01Q3TCnri5oY5DdnyDF5M86Q",
+                    id: "toolu_01AN4b7xvNTaCeUUkCp2PzdB",
                     name: "run_me",
                     decoding: None,
                 },
@@ -88,11 +89,10 @@ expression: v
             index: 2,
             metadata: {},
         },
+        KeepAlive,
         Finished(
             Completed,
         ),
-        KeepAlive,
-        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -133,7 +133,7 @@ expression: v
                 "",
             ),
             metadata: {
-                "anthropic_thinking_signature": String("CAQSjwcKEAgkGAI4AUIIdGhpbmtpbmcSDE3c8a08oNAeIEQctBoMPItpbiC0g2AThuS6IjBscuncOT/jRlxXtuAFh3/Xrh1eC4icdNPiHJWbQoaROqtk+B0yURto+F5Nap3AhoQqrAYj8j78LCGc4lkqx/IwGGOIEzeZP/tIbZFAFC4lWle4UdJvo6T7/mfJ3MP8hXZ4U24cyfaXCls4469jDtjuKt61SnJ+tO+H0bIevW1WYbtP6Oalt+ATbxiOUbqwwSH6SHh9NFL0+v4Mdvwp1HUgNtx3nkP+MPiDArteEeQpujYbeCmzSYyuoDZWFc+7YDLvn3o2++aO1dxbftCJavZzfJJDvl3dd6T6lVIcFBdB32DVkGmk1e1aKVVUxMWajmMq6vho7NZy/BHPExVulsLZv9J9iik/5JS2o3IMoYGi6giVtZBPFZe5sTSvgf+rISdoxS1J9oF/ZxGz9YoFlbInVKVvM4cRBkuROocKemR+gRe/hRNZhqmQpBVigEpzke1b5sYrUQrga6RkPxC0BSiRR2gug95HCcZDcTtow337faE4dTvd3p4513hpea6VDuMZU6JYSVqd5fgZXRdYUPvRf27ehiUKCDjIQBzzG1YidX0nANen7/EWmQFud7TYdNn7dukV2J3aTFb+3A/IweEcTswlfWRuLTLVbsD++ZqWJXO75MoVNjXUhxWqoSPXjGjfNIOSsXMRy2KXerWBW/rSyW4bwLjZhnWCgKh1aGnOURbiHe8t5IrHdfsm1QG9IoBVHG4PL0wAGv5ZtCPhwq/pgaxwOZBYsp9+y0UftMippzcUYT2t9O4K9Vc6DIxS3NvYuWwYtNiQWbI60uxtUSinmwhC7vC/arqa9B9C3l79jf0naRlnTOOski/HMiXrVBfGKgQIQNm6/a7K5Xorlz+78xLLzOO4Wd2JFXnNNeSJazXGER+CCsfHx/4CLJC8tnMjgbNStJ7OI15SRSg6GwsWfsh3aajr6UoNacSfEM95iUsI0h/T6s35ZmZO7DE9uo4CPFG5fjASNJDWu0crhQZe7I4Un/ul7kEAzDHK7CuwzUWlWmZf+zFUwV2TccUebscYLAQoLDaJtW1+CXktqeZes7IyOZyVUCdxct4fOPhuA0JWbwyIGBH70q/HxULMGTnwxvZB2dxHPiEMnBRAek5hCV/gx+P5R0wp/u5PB4BuhhQtG4yM8XnC4Zgo3yS1xBgB"),
+                "anthropic_thinking_signature": String("CAQSigcKEAgkGAI4AUIIdGhpbmtpbmcSDBKheE6zBMiHWYxa7RoMzJ7WdxaS2gOqN5ZgIjDL5p4AxcPKfEFoN+MCM8sr3TX3TJ2GZDOtRRFXXwRIiaznSbVLTXxtNfYpLhgiXSwqpwYp1vCp5pLAFJWMM9AKA7px4/FPng/CjYY0m0NZV4AQfPta6hkyMV1G1JgxAINWNwlsBE1gz5rapL8O+du2m9Y3ewTneGxWz0sh7EmRiT3YGiRofU6nVHv9YqB1dWevYGn4dzj+9xPyhiGadC+sepL4M0pA8JBren6Ub6YeHJ6lCFFQ0hETC/SEkNEGa1P0RsSsi/kNOOxxYLnAMB1e7Izck8JCGwQ0AwN2yv2R4oth+8kAgb5cigSaTlAg66SZwYwuG6K1+1nIkhC8rYrVFHJ1F88WRfHSpVrNa0E7/EXlDI980rPV+ux0EYq/kJVoQOmcvJcL2INPqFFh6pcPEpolYGsw4QZvqdiTGdvla5WQFoanXeHuxbS8fFimSiAqFFjKBVSDhgYPtX9tXIBlwYd7XEKxRg+LE0f5ioEiwelONFnU5HI8lZI1M0V7K3sz44RPGaxz3ArQ7wg77SMvNxOBEViyTS3vs1IEakE4Y02YkOm0/j+pLu5rKL6qmz4551rwvR+grYObp7JCJYOoEcbBYwBOl55d0Q5JtyVhiKJD2X5ZZ1jF8S+QoBepC6o3vmD+nqYQGmgV2YP8VXbpjKXWNkQ92436MozdSQRafptB9VSorsezbYuVAx0hNDYwExj7/SUF7cDdJrdLI+u9aBDUHR7ZdZGIwbjw7MnzkifhXCff2fLc37z2iVaLoBxFqxCveV9hIxlutoFJ6NIDGhCNPt9Nx9oIuLEc724hbZNe170Jldr53gvtPe8zTDU9EcTPT1S/xtpScQusozXfYCXObQSVgIobHF3ISqE9lRAZlgo1JST2OXt3yaV6W26YNyBQpqjsLgNvJuDUm5jdS86aCI17HaMCEBmaqVkEUjS/2Tf0P3hJ3N8KY3a2zTXSdTvXWVmVaWsOnDK59BIaOtwnikon1VFrj5G4tvo67KB3jkg0+gOXar2K3qph+ieveNmKDtmrvrmuzwNzFiYOulDpWcw5wLIX37pZeUfHNZ7wZolgDPI1gum0Xc+8GOglMSO71J1h62m1OUa8YibeB+uYqeUahyBbmiuNjYuNtVy8b2FFtAHmmdgYAQ=="),
             },
         },
         KeepAlive,
@@ -153,7 +153,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                " tool ran but",
+                " tool ran, but it fail",
             ),
             metadata: {},
         },
@@ -161,7 +161,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                " failed. I called `run_",
+                "ed. I called `run_me",
             ),
             metadata: {},
         },
@@ -169,7 +169,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                "me` with `bar` set",
+                "` with `bar: \"fo",
             ),
             metadata: {},
         },
@@ -177,7 +177,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                " to `\"foo\"` and",
+                "o\"` and the default",
             ),
             metadata: {},
         },
@@ -185,7 +185,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                " left",
+                " `foo`",
             ),
             metadata: {},
         },
@@ -193,7 +193,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                " `foo` at its default.",
+                " value, and it",
             ),
             metadata: {},
         },
@@ -201,7 +201,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                " The server returned an error: `",
+                " returned the",
             ),
             metadata: {},
         },
@@ -209,7 +209,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                "run",
+                " error:",
             ),
             metadata: {},
         },
@@ -217,7 +217,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                "_me` failed because",
+                " \"the disk is full.\"",
             ),
             metadata: {},
         },
@@ -225,7 +225,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                " the disk is full.",
+                "\n\nI can",
             ),
             metadata: {},
         },
@@ -233,7 +233,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                "\n\nNothing was produ",
+                "'t free",
             ),
             metadata: {},
         },
@@ -241,7 +241,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                "ced, so there",
+                " up",
             ),
             metadata: {},
         },
@@ -249,7 +249,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                " is no output to show",
+                " disk space with",
             ),
             metadata: {},
         },
@@ -257,7 +257,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                ".",
+                " the",
             ),
             metadata: {},
         },
@@ -265,7 +265,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                " Once dis",
+                " tools I have, so the",
             ),
             metadata: {},
         },
@@ -273,7 +273,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                "k space is freed, I can",
+                " call did",
             ),
             metadata: {},
         },
@@ -281,7 +281,7 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                " run",
+                "n't complete. Once",
             ),
             metadata: {},
         },
@@ -289,7 +289,23 @@ expression: v
         Part {
             index: 4,
             part: Message(
-                " it",
+                " space",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " is available on",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " the machine, I can run it",
             ),
             metadata: {},
         },

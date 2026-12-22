@@ -17,9 +17,10 @@ expression: v
         ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01Gm71tXr4SdHdLNnNjT8Tx6",
+            id: "toolu_01YSW5LYGgLSRKRUeMLYVHTb",
             name: "run_me",
         },
+        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -31,7 +32,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01Gm71tXr4SdHdLNnNjT8Tx6",
+                    id: "toolu_01YSW5LYGgLSRKRUeMLYVHTb",
                     name: "run_me",
                     decoding: None,
                 },
@@ -64,7 +65,6 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
         ResponseStart,
         KeepAlive,
         KeepAlive,
@@ -87,7 +87,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "foo\"`",
+                "foo\"`, le",
             ),
             metadata: {},
         },
@@ -95,7 +95,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                ", using the default for",
+                "aving `foo` at its",
             ),
             metadata: {},
         },
@@ -103,7 +103,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " `foo`. It",
+                " default. It",
             ),
             metadata: {},
         },
@@ -111,7 +111,31 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " returned \"working!\"",
+                " returned `working",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                "!`,",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                " so the tool is functioning",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                ".",
             ),
             metadata: {},
         },

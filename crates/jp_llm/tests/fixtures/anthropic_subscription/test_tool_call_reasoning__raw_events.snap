@@ -12,8 +12,6 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
-        KeepAlive,
         ResponseStart,
         KeepAlive,
         Part {
@@ -27,119 +25,122 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                "I need",
+                "I'm com",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " to run the tool with what",
+                "paring the",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                "ever arguments the user w",
+                " two",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                "ants. The schema mak",
+                " products:",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                "es \"bar\" required",
+                " 17 ",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " and",
+                "times 23 is 391 ",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " limits it",
+                "and 19 times 21 ",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " to \"",
+                "is 399, so 19 ",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                "foo\", so I'll set",
+                "times 21 is the",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " bar to \"foo\" and",
+                " larger one. I'll",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " le",
+                " hold off on mentioning",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                "ave foo at its default of",
+                " that",
             ),
             metadata: {},
         },
-        KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " \"foo\".",
+                " comparison and make the",
             ),
             metadata: {},
         },
         KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                " tool call right away,",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                " with no text before it.",
+            ),
+            metadata: {},
+        },
         KeepAlive,
         Part {
             index: 0,
@@ -149,25 +150,26 @@ expression: v
             metadata: {},
         },
         KeepAlive,
-        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
                 "",
             ),
             metadata: {
-                "anthropic_thinking_signature": String("CAQSpwYKEAgkGAI4AUIIdGhpbmtpbmcSDPFFZ3QtkjmAfIQfLxoML2AxL4H06WtFSHMbIjAGAAdD0PCMFrBlmTHTkLhZ5gLx2K16NEuWeZKafU+/h13SO//5yiqzJOcS6CDUw1UqxAUuFymqSPSySsq1S7+czXvUrLrmhttZs04ep2g94ZOTPPEzJodzRQoN6QrvcyV0Tz5J4Z9MLpySx9rc0ViBSutqPLs7egCh47A3ju8Dv7Fw+hO9YSc/0TS5nHxK0hMy7bnCkriNINtM7T8vlRG4HQ09+L7Ix+3NjRzs7STTqubxzZjEMm0QfnzDmaoZb0XNBDC7jKEeBoQkVsZ6BX/ZVVa6yp0/CbJ5vM5uBgySfRBcARZS+iNbeXi9w+SXWfeei6gXIKbP+vIhfr6rqukYP2J+CUq+53rkqEM3nEmUNn6UE68fsDnLAuv1ugMudjKzI5Vl1LDgUPXP8FAGbe4QvYwVf+FzJmjSL53LbZ6Fy0xwNEp2fMjl/DFugTKzR88pyRNw7qWzcKuv8VCZ9g0cBJfAlOInCTTmpdHM39uU0qJ3o1Qc9K9/jQvdIeM3pMPBujUd+V6Q2GoLysCywEhZBZro5V+L36GCN69JIXeliV09eMyfgY+B6BnjWomZp6fO64TBCMpkmMSK5evhzZirt9PU8fmKUZDQBAS47lwTWMapRgWm1xnPwy+HRtAHQEQAUx6Q7VelsOTbZgVKb8nX4H2M/pydvGFO0xsM426SJy0S2NTPTdsChi98L+2sovxwkvNMCtvGr8dYUcF4R1dP1Z589YEG2lNeXW5D6A1aK8MhucIVVyv5vUX1A818jegG0fYt4UY58/v9/D4fbdTWibzdRZAkyxvmRX4q292zfJ9Qw3M7crzCuZ6vWWn8ABH3Xt6FNLjAq2Ps6oV5eF91Bgj1Co/xIH/pNOMsmMLBszR4tB8G5XsplIMN/mv/EYnz4JhjDV49cFTvo3UMuGrKcRxzMpYhC3XunJjz7VOHMXTFMNhg7JopXZqimKs9uNKG5d6XOaNmNxPlUE0pmre8FtVnmIQxzS7NyG4zEsqCvMP7Zz93NZwYAQ=="),
+                "anthropic_thinking_signature": String("CAIS8gQK9wIIJBgCKkAh6zPeu+U235NYs3oeNd1e8vlMHbh7zZ5pvMX3h+OUZ5h9171MBqs+3OoBrCdWuxb7L90ketyZxd4LayArrxubMg1jbGF1ZGUtb3B1cy01OAFCCHRoaW5raW5nUhRNWUNST19NT0RFTF9IRURHRUhPR1okNzk2MTdlOWEtMmE3YS00ZDkyLWI0NGMtODkzMGEwNmY3MGZkchC3m+D057kEmz10zvrymkVqiAEBmgEPCg1jbGF1ZGUtb3B1cy01qAHd8KjZBrABAsIBQwgHEAAaFQE77QFe/QI0PQNPNwUR1BHOSAQmrSADMgQScc8lOgRe8TD8QgS8ncxrSgQEYFxdUAFaBNkF4VZgAmgBcALaAWAKFnByZWZpeF9iZWZvcmVfYmxvY2tfdjESIOwfrDCQ/bYjmvxqmKjSK87mIeBoDuUI9vl+txjyruS4IgAyIMLAE8hqnJLiL5ZvPYYXdo+LekTJAq3MCXv6HgmK+04fSAkSDMc39oAInroWe+9PahoMoJjPT2d9ltksbrnpIjBhtQyYJNgsaWo/RSef8Z6AlIseURmcQPT6WUYXh8pTArTwx4ltkdvQTg/pqmjYhvYqpwGOLm1qF+beDDCY5YNKWoPa3k3dzFSO+ArgQb9qDEO0BGbwLhdvKXeOKwE2tenPucGs8khCAVL8e6qxbhKE4sv8vHnM5+WQ15s5xjeWSITvvZQps66qY7dDvD29M5m0Qn4ggPBnkDGKpCabyNtiCWWTimmV41eHNB3b5ZoXJAoP0uiK60RThN/R03RQSQPs2NdfSKz5AZZ6yijfReLM0k5GrYDiZgPijxgB"),
             },
         },
+        KeepAlive,
         KeepAlive,
         Flush {
             index: 0,
             metadata: {},
         },
         ToolCallPending {
-            id: "toolu_01Uy9S486WwLPCusPA8Pvn8W",
+            id: "toolu_016GidYc8yJBUfx59mCNe22y",
             name: "run_me",
         },
+        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -179,7 +181,7 @@ expression: v
             index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_01Uy9S486WwLPCusPA8Pvn8W",
+                    id: "toolu_016GidYc8yJBUfx59mCNe22y",
                     name: "run_me",
                     decoding: None,
                 },
@@ -212,14 +214,13 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
         ResponseStart,
         KeepAlive,
         KeepAlive,
         Part {
             index: 3,
             part: Message(
-                "I ran the t",
+                "The tool returned \"",
             ),
             metadata: {},
         },
@@ -227,47 +228,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "ool with `bar=\"",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                "foo\"` and left",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                " `",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                "foo` at its default value",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                ". It",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                " returned \"working!\".",
+                "working!\".",
             ),
             metadata: {},
         },

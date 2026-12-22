@@ -42,7 +42,7 @@ expression: v
         Part {
             index: 1,
             part: Structured(
-                "{\"titles\":[\"Generate Title for Conversation\"]}",
+                "{\"titles\":[\"Generating a Conversation Title\"]}",
             ),
             metadata: {},
         },

@@ -17,9 +17,10 @@ expression: v
         ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01EohtNBhT9pAsrTRbNA1uJr",
+            id: "toolu_01M424HBHipE4ZxZtM6SNzSh",
             name: "get_weather",
         },
+        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -32,7 +33,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01EohtNBhT9pAsrTRbNA1uJr",
+                    id: "toolu_01M424HBHipE4ZxZtM6SNzSh",
                     name: "get_weather",
                     decoding: None,
                 },
@@ -55,9 +56,8 @@ expression: v
         Finished(
             Completed,
         ),
-        KeepAlive,
         ToolCallPending {
-            id: "toolu_01VuhcD6MYbT6ybmw4h618QM",
+            id: "toolu_01QmdMXGzvfR9464Di2j9DnK",
             name: "get_weather",
         },
         KeepAlive,
@@ -77,7 +77,7 @@ expression: v
             index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_01VuhcD6MYbT6ybmw4h618QM",
+                    id: "toolu_01QmdMXGzvfR9464Di2j9DnK",
                     name: "get_weather",
                     decoding: None,
                 },

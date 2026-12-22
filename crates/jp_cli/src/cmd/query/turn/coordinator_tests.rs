@@ -661,6 +661,96 @@ fn test_refused_discards_flushed_partial_text() {
     assert!(stream.iter().any(ConversationEvent::is_chat_request));
 }
 
+/// A response that failed its schema and called no tools is discarded and sent
+/// again, once per turn.
+/// The second failure ends the turn.
+#[test]
+fn schema_mismatch_without_tool_calls_resends_once() {
+    let mut stream = ConversationStream::new_test();
+    let (printer, _out, err) = Printer::memory(OutputFormat::Text);
+    let printer = Arc::new(printer);
+    let mut coordinator = TurnCoordinator::new(
+        printer.clone(),
+        AppConfig::new_test().style,
+        None,
+        None,
+        None,
+    );
+
+    coordinator.start_turn(&mut stream, ChatRequest::from("extract the name"));
+    coordinator.handle_event(&mut stream, Event::message(0, "Thinking it over."));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    coordinator.handle_event(&mut stream, Event::structured(1, "{\"name\": \"Al"));
+
+    let first =
+        coordinator.handle_event(&mut stream, Event::Finished(FinishReason::SchemaMismatch));
+
+    assert!(matches!(first.action, Action::Resend));
+    assert_eq!(coordinator.current_phase(), TurnPhase::Streaming);
+    assert!(!stream.iter().any(ConversationEvent::is_chat_response));
+    assert!(stream.iter().any(ConversationEvent::is_chat_request));
+
+    coordinator.handle_event(&mut stream, Event::structured(0, "{\"name\": \"Al"));
+    let second =
+        coordinator.handle_event(&mut stream, Event::Finished(FinishReason::SchemaMismatch));
+    printer.flush();
+
+    assert!(matches!(second.action, Action::Done));
+    assert_eq!(coordinator.current_phase(), TurnPhase::Complete);
+    assert!(!stream.iter().any(ConversationEvent::is_chat_response));
+    // The resent response continues under the header the first one printed.
+    assert_eq!(
+        err.lock().as_str(),
+        format!(
+            "{HEADER}The model's response did not match its schema and was discarded. Sending the \
+             request again.\nThe model's response did not match its schema and was discarded.\n"
+        )
+    );
+}
+
+/// Tool calls that finished before the failure matched their schemas and are
+/// kept for execution; the blocks still streaming are discarded.
+#[test]
+fn schema_mismatch_keeps_finished_tool_calls() {
+    let mut stream = ConversationStream::new_test();
+    let (printer, _out, err) = Printer::memory(OutputFormat::Text);
+    let printer = Arc::new(printer);
+    let mut coordinator = TurnCoordinator::new(
+        printer.clone(),
+        AppConfig::new_test().style,
+        None,
+        None,
+        None,
+    );
+
+    coordinator.start_turn(&mut stream, ChatRequest::from("read both files"));
+    coordinator.handle_event(&mut stream, Event::tool_call_start(0, "call_1", "read"));
+    coordinator.handle_event(&mut stream, Event::tool_call_args(0, "{\"path\": \"a\"}"));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    coordinator.handle_event(&mut stream, Event::message(1, "Now the second fi"));
+    coordinator.handle_event(&mut stream, Event::tool_call_start(2, "call_2", "write"));
+    coordinator.handle_event(&mut stream, Event::tool_call_args(2, "{\"pa"));
+
+    let outcome =
+        coordinator.handle_event(&mut stream, Event::Finished(FinishReason::SchemaMismatch));
+    printer.flush();
+
+    assert!(matches!(outcome.action, Action::ExecuteTools));
+    assert_eq!(
+        stream
+            .iter()
+            .filter_map(ConversationEvent::as_tool_call_request)
+            .map(|request| request.id.as_str())
+            .collect::<Vec<_>>(),
+        ["call_1"]
+    );
+    assert!(!stream.iter().any(ConversationEvent::is_chat_response));
+    assert_eq!(
+        err.lock().as_str(),
+        format!("{HEADER}The `write` tool call did not match its schema and was discarded.\n")
+    );
+}
+
 /// A max-tokens finish surfaces a chrome notice on stderr, never on stdout.
 #[test]
 fn test_max_tokens_finish_emits_chrome_notice() {

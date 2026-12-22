@@ -289,7 +289,7 @@ expression: v
       "type": "chat_response",
       "data": {
         "titles": [
-          "Generate Title for Conversation"
+          "Generating a Conversation Title"
         ]
       }
     }

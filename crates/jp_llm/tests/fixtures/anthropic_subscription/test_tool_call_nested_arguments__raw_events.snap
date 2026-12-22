@@ -17,9 +17,10 @@ expression: v
         ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01KEqyBePTZDAGbqAJuH4Hjz",
+            id: "toolu_016EUXML3Ym6rVETYQnLsMJN",
             name: "read_files",
         },
+        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -36,7 +37,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01KEqyBePTZDAGbqAJuH4Hjz",
+                    id: "toolu_016EUXML3Ym6rVETYQnLsMJN",
                     name: "read_files",
                     decoding: None,
                 },
@@ -70,14 +71,13 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
         ResponseStart,
         KeepAlive,
         KeepAlive,
         Part {
             index: 2,
             part: Message(
-                "Here's what each file contains:",
+                "Here",
             ),
             metadata: {},
         },
@@ -85,7 +85,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "\n\n- **a.txt**",
+                "'s what each file contains:",
             ),
             metadata: {},
         },
@@ -93,7 +93,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " contains the single word `alp",
+                "\n\n- **a",
             ),
             metadata: {},
         },
@@ -101,7 +101,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "ha`.\n- **b.",
+                ".txt** contains the",
             ),
             metadata: {},
         },
@@ -109,7 +109,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "txt** contains the single word",
+                " single word `alpha`.",
             ),
             metadata: {},
         },
@@ -117,7 +117,23 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " `beta`.",
+                "\n- **b.txt**",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                " contains the single word `beta",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                "`.",
             ),
             metadata: {},
         },

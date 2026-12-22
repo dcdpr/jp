@@ -10,7 +10,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use jp_credentials::{CATEGORY_LLM, CredentialSecret, CredentialStore, PROVIDER_ANTHROPIC};
 use serde_json::Value;
 use tracing::{
@@ -27,6 +27,7 @@ use crate::{
                 Framed,
                 tests::test_support::{self as replay, PreparedLog, Record, Replay},
             },
+            inspect,
         },
         tests::test_support::AgentObserver,
     },
@@ -100,6 +101,25 @@ pub(crate) fn recording_login() -> Option<Utf8PathBuf> {
         })
         .min_by_key(|(name, _)| *name)
         .map(|(_, directory)| directory.clone())
+}
+
+/// Check that the installed runtime is the qualified pair and `login` is
+/// active, before a recording spends subscription allowance.
+///
+/// A query on another runtime only warns, but a recording made with one is
+/// rejected when it is replayed, so recording refuses it up front.
+///
+/// # Panics
+///
+/// Panics if the check fails or reports an unqualified runtime.
+pub(crate) async fn inspect_qualified(login: Option<&Utf8Path>) {
+    let notices = inspect(login)
+        .await
+        .expect("an installed adapter and an active login");
+    assert!(
+        notices.is_empty(),
+        "recordings need the qualified runtime: {notices:?}"
+    );
 }
 
 /// The query context the recorded tests run in: the current directory as the
