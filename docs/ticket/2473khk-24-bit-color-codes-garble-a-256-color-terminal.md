@@ -32,17 +32,17 @@ process.
 
 ## Fix
 
-Decided in the discussion under T-1xfj8xb: one translation stage in the
-printer's worker, wrapped around its three writers (`out`, `err`, and `tty` in
-`Worker`), installed only when the terminal lacks 24-bit color.
+Decided in the discussion under T-1xfj8xb: one translation stage in the printer
+worker, wrapped around its three writers (`out`, `err`, and `tty` in `Worker`),
+installed only when the terminal lacks 24-bit color.
 Everything the printer writes ends at one of the three: ordinary output after
 the output floor, widget drawing, which skips the floor, and status-region
 frames, which are written straight to `err`.
 Translating at each source instead omits colors that JP did not produce itself.
 
 - **Separate from the output floor.** The floor does not parse under
-  `style.sanitize = "off"`, and a terminal's color depth has nothing to do with
-  that setting.
+  `style.sanitize = "off"`, and terminal color depth has nothing to do with that
+  setting.
 - **Only color parameters change.** An RGB color in an SGR sequence becomes the
   nearest palette entry (`Color::to_ansi256`), and every other byte is forwarded
   as written.
@@ -51,11 +51,11 @@ Translating at each source instead omits colors that JP did not produce itself.
 - **State is kept across writes.** The typewriter writes a character at a time,
   so a sequence arrives in pieces.
 - **Detection stays `COLORTERM`, with no config key.** A conversation stores its
-  config, and a terminal's color depth is not a property of a conversation.
+  config, and terminal color depth is not a property of a conversation.
   A 24-bit terminal that does not set `COLORTERM` gets the nearest palette
   color, which is safe on both kinds of terminal.
 
-<!-- end list -->
+Tasks:
 
 - [ ] Add the stage to `jp_printer` and install it around `out`, `err`, and
       `tty` when `Printer::true_color()` is `false`.
@@ -68,9 +68,9 @@ Translating at each source instead omits colors that JP did not produce itself.
 
 The two renderers keep their own mapping.
 Table stripes are shaded within the palette (`jp_md::preset::stripe_bg`),
-because a tint a few percent from its base can land on the base's own palette
-entry when the two are mapped separately, and inside reasoning the base is the
-reasoning background.
+because a tint a few percent from its base can land on the same palette entry as
+the base when the two are mapped separately, and inside reasoning the base is
+the reasoning background.
 
 ## Not covered
 

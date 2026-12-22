@@ -29,7 +29,7 @@ of them or none.
       Any attribute left unset falls back to
       `style.markdown.elements.delimiter`, matching current behavior.
 
-<!-- end list -->
+For example:
 
 ```toml
 # Backticks in yellow, every other syntax character as it is.
@@ -39,8 +39,8 @@ fg = "yellow"
 
 ## Themes
 
-Under [RFD 154] a named theme colors neither markers nor syntax characters: they
-stay dim.
+Under [RFD 154] a named theme colors neither markers nor syntax characters.
+Both stay dim.
 Some theme files do define them.
 `gruvbox-dark` has a color for the punctuation of headings, bold and italic
 text, inline code, quotes, and list items, each a darker shade of the color of
@@ -58,7 +58,7 @@ becomes one too, so a theme can style them in its layer without a new mechanism.
 - **What `inherit` means on a per-element delimiter.** On `delimiter` it is the
   text around the span, since delimiters are written outside the style of the
   text they mark.
-  A marker's `inherit` is the text it introduces.
+  On a marker, `inherit` is the text it introduces.
 
 ## Notes
 

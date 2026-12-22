@@ -21,9 +21,9 @@ The picker is for a user who wants a named theme: for code blocks
 
 - **The choice is written to the user-global config**, as `user.name` is
   (`maybe_ask_and_persist_user_name` in `jp_cli::cmd::init`).
-  The workspace's `.jp/config.toml` is shared, and a theme is one user's
+  The workspace `.jp/config.toml` is shared, and a theme is one user's
   preference.
-- **Keeping the terminal's colors is the first option**, and writes no key.
+- **Keeping the terminal colors is the first option**, and writes no key.
 
 ## Open questions
 

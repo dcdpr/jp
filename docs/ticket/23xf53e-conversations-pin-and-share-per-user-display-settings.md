@@ -14,7 +14,7 @@ repository.
 Part of that config describes the conversation: its model, tools, attachments,
 and instructions.
 Part of it describes the person reading the conversation and their terminal: the
-syntax highlighting theme, the colors of markdown elements, the wrap width,
+syntax highlighting theme, the colors of markdown elements, the wrap width, and
 `user.name`.
 The second part is pinned like the first and shared with everyone who checks out
 the conversation.
@@ -69,8 +69,8 @@ None is chosen.
   This is where the discussion ended.
 - **Defaults pinned, configured values followed.** A conversation keeps the
   program defaults it was created with, so a changed default does not reach it.
-  A value set in the workspace or user-global config is picked up on the
-  conversation's next run and stored from then on.
+  A value set in the workspace or user-global config is picked up on the next
+  run of the conversation and stored from then on.
   This option was raised and set aside in the same discussion.
 
 ## What any of them has to deal with
@@ -105,7 +105,7 @@ None is chosen.
   pinned from then on.
 - What `--cfg` and a persona do when they set a per-user key on a conversation.
 - How the rule reads next to [RFD 141], under which config files and environment
-  stop filling an existing conversation's gaps, and how a turn delegated from a
+  stop filling gaps in an existing conversation, and how a turn delegated from a
   plugin host resolves the per-user part.
 - How the user-local copy and the workspace projection stay in step when one
   holds a file or a field the other does not ([RFD 031]).

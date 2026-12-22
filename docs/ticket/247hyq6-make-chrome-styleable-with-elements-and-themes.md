@@ -46,7 +46,7 @@ Two parts of chrome are configurable, both as one color:
 The other settings (`style.tool_call.*`, `style.reasoning.display`,
 `conversation.tools.*.style.*`) decide what is shown, not how it is colored.
 
-## What markdown's design already provides
+## What the markdown design already provides
 
 - **The style of one element.** `Style`, `ElementColor`, and `Intensity` in
   `jp_md::style` depend only on `jp_term` (`AnsiState`, `Color`).
@@ -55,7 +55,7 @@ The other settings (`style.tool_call.*`, `style.reasoning.display`,
   `style::markdown` the same way.
 - **The layers.** A chrome element resolves as a markdown element does: JP's
   default, then a theme, then the user's keys.
-- **The default.** Chrome already uses the terminal's palette entries with bold
+- **The default.** Chrome already uses the terminal palette entries with bold
   and dim, apart from at least the two fixed colors above, so the rule that a
   text color is a palette entry holds without change.
 - **The theme keys.** `style.markdown.elements.theme` and `code_block.theme`
@@ -67,7 +67,7 @@ The other settings (`style.tool_call.*`, `style.reasoning.display`,
 
 ## What is new
 
-- **Element names.** Each name is a config key and therefore a public contract.
+- **Element names.** Each name is a config key, so it is a public contract.
   Start from the elements drawn in every conversation: the role header, the tool
   call header, argument keys and values, timers, and notices.
 - **Theme colors for chrome.** A theme file has no color for a tool name.

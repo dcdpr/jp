@@ -16,9 +16,9 @@ Phase 1 of [RFD 154].
 
 Markdown takes the colors of code, inline code, and quoted text from
 `style.markdown.theme`, which defaults to `auto`: `gruvbox-light` or
-`gruvbox-dark` based on the terminal's light or dark scheme, defaulting to
+`gruvbox-dark` based on the terminal light or dark scheme, defaulting to
 `gruvbox-dark` when the terminal does not respond.
-Any terminal using another color scheme still gets gruvbox's code colors.
+Any terminal using another color scheme still gets gruvbox code colors.
 
 With no theme named, markdown follows the terminal: text colors use its 16-color
 palette, and shaded areas tint its reported background.
@@ -43,32 +43,32 @@ theme = { light = "gruvbox-light", dark = "gruvbox-dark" }
       `ToolRenderer`, and plugin output call.
 - [ ] Default `jp_md`'s `Formatter` to `ansi`.
       Currently it defaults to `gruvbox-dark` (`theme::resolve(None)`), which
-      the ticket plugin's tool preview shows.
+      the ticket plugin tool preview shows.
 - [ ] Make inline code and quoted text ordinary elements: `jp_md::preset` stops
       deriving their colors from the code theme (`theme_code_fg`,
       `theme_blockquote_fg`).
       Neither has a foreground color of its own.
-      The code block label keeps the color it takes from the code block's theme.
+      The code block label keeps the color it takes from the code block theme.
 - [ ] Give inline code palette entry 3 (yellow) when nothing else distinguishes
       it: `rendered` mode with no background shade.
-- [ ] Shade code blocks and inline code from the terminal's background: with no
-      named theme, blend the terminal's reported background 10% toward its
+- [ ] Shade code blocks and inline code from the terminal background: with no
+      named theme, blend the reported terminal background 10% toward its
       foreground, and omit the shade when the terminal reports no background.
       On a terminal without 24-bit color, pick the shade from the 256-color
       palette, as table stripes do.
-      Under a named theme, a code block keeps the theme's background.
+      Under a named theme, a code block keeps the theme background.
 - [ ] Update `jp config show --themes` and the doc comments that name the
       removed keys.
 
 ## Notes
 
-- `jp_md` already receives the terminal's background
+- `jp_md` already receives the terminal background
   (`Formatter::terminal_background`, added for table stripes).
 - Under `ansi`, a rendered code block currently keeps its fences because the
   theme has no background.
   With a shade from the terminal it is drawn as a shaded block, and keeps its
   fences only when the terminal reports no colors.
-- This is a breaking change: a config file that names a removed key is handled
-  as any unknown key is.
+- This is a breaking change.
+  A config file that names a removed key is handled as an unknown key.
 
 [RFD 154]: ../rfd/154-markdown-colors-follow-the-terminal-by-default.md

@@ -11,7 +11,7 @@ Promoting a draft rewrites references to a *different* document when the draft's
 slot previously belonged to another draft that is still cited in the repository.
 
 Observed when the draft in slot 38 was promoted to RFD 140 (the review
-frontend): T-0571g2h cited that slot's ID for "root-qualified extends paths".
+frontend): T-0571g2h cited that slot ID for "root-qualified extends paths".
 That earlier draft was created in slot 38 in `809bba6af` and renumbered to D61
 in `c078a9b8d`, leaving the citation in T-0571g2h pointing at slot 38.
 `jp rfd draft` later allocated the free slot 38 to the review frontend, and

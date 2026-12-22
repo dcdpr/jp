@@ -10,9 +10,9 @@
 
 ## Summary
 
-Terminal markdown takes its colors from the terminal by default: text colors use
-the terminal's 16-color palette, and shaded areas tint the terminal's reported
-background.
+Terminal markdown takes its colors from the terminal by default.
+Text colors use the terminal 16-color palette, and shaded areas tint the
+reported terminal background.
 A theme applies only when the user names one.
 A named theme colors every markdown element it defines, code blocks can specify
 their own theme, and `style.markdown.elements.*` overrides both.
@@ -20,42 +20,41 @@ their own theme, and `style.markdown.elements.*` overrides both.
 ## Context
 
 [RFD 084] gives terminal markdown a stylesheet with two sources of color.
-Headings and links use the terminal's own palette entries, so they follow the
-terminal's color scheme.
+Headings and links use the terminal palette entries, so they follow the terminal
+color scheme.
 Code, inline code, and quoted text take their colors from the syntax theme named
 by `style.markdown.theme`.
 
 That key defaults to `auto`.
-`auto` reads the terminal's reported foreground and background colors,
-determines whether the terminal is light or dark, and selects
-`style.markdown.theme_light` (`gruvbox-light`) or `style.markdown.theme_dark`
-(`gruvbox-dark`).
+`auto` reads the reported terminal foreground and background colors, determines
+whether the terminal is light or dark, and selects `style.markdown.theme_light`
+(`gruvbox-light`) or `style.markdown.theme_dark` (`gruvbox-dark`).
 
 - **The default is a guess.** `auto` tells light from dark, not which scheme the
   terminal has.
-  Any terminal not using gruvbox displays code in gruvbox's colors, and a
-  terminal that does not respond is treated as dark.
+  Any terminal not using gruvbox displays code in gruvbox colors, and a terminal
+  that does not respond is treated as dark.
 - **A named theme applies to only a few elements.** It recolors code, inline
   code, and quoted text, while prose, headings, and links stay unchanged.
 - **One key colors two things.** A user who wants a rich theme for code blocks
   gets its colors on inline code and quoted text as well.
-- **Three keys select one theme:** `theme`, `theme_light`, and `theme_dark`.
+- **Three keys select one theme.** Theme selection is split across `theme`,
+  `theme_light`, and `theme_dark`.
 
 Shaded areas that JP draws itself already ignore the theme.
-The reasoning background and table stripes tint the terminal's reported
-background and are omitted when the terminal reports no background.
+The reasoning background and table stripes tint the reported terminal background
+and are omitted when the terminal reports no background.
 
 The bundled `ansi` theme highlights code using palette entries 1 through 6 and
 sets no background.
-Its colors follow the terminal's color scheme, including on output already
+Its colors follow the terminal color scheme, including on output already
 printed.
 
-This decision leaves out:
+Excluded from this decision:
 
 - **Color depth and `NO_COLOR`**: T-2473khk and T-2473p7v.
 - **Color expressions in config values**: T-1zqptrr.
-- **Whether display settings belong in a conversation's stored config**:
-  T-23xf53e.
+- **Whether display settings belong in stored conversation config**: T-23xf53e.
 
 ## Decision
 
@@ -66,7 +65,7 @@ With no theme named, three rules hold:
 1. **Text colors use the terminal palette.** Headings and links keep the palette
    entries defined in [RFD 084], and code is highlighted with the `ansi` theme.
    Inline code and quoted text have no foreground color of their own.
-2. **Shades tint the terminal's background.** The background of code blocks and
+2. **Shades tint the terminal background.** The background of code blocks and
    inline code is the reported background blended 10% toward the reported
    foreground.
    Inline code is distinguished by this shade.
@@ -101,7 +100,7 @@ Both keys are unset by default.
 
 A theme value is either a theme name or a table with `light` and `dark` keys.
 A table selects a theme using the colors the terminal reports at startup, and
-falls back to `ansi` when the terminal reports none.
+falls back to `ansi` when the terminal reports no colors.
 
 `style.markdown.theme`, `style.markdown.theme_light`, and
 `style.markdown.theme_dark` are removed.
@@ -111,14 +110,14 @@ falls back to `ansi` when the terminal reports none.
 `elements.theme` sets the foreground of an element to the color the theme
 defines for it:
 
-| Element              | The theme's color for |
-| -------------------- | --------------------- |
-| `text`               | plain text            |
-| `heading.h1` to `h6` | a heading             |
-| `strong`, `emph`     | bold and italic text  |
-| `inline_code`        | inline code           |
-| `blockquote.body`    | quoted text           |
-| `link.label`         | link text             |
+| Element              | Theme color for      |
+| -------------------- | -------------------- |
+| `text`               | plain text           |
+| `heading.h1` to `h6` | a heading            |
+| `strong`, `emph`     | bold and italic text |
+| `inline_code`        | inline code          |
+| `blockquote.body`    | quoted text          |
+| `link.label`         | link text            |
 
 - A theme defines one heading color, so all six levels share it.
 - Any element not defined by the theme keeps its default from the three rules.
@@ -132,19 +131,20 @@ defines for it:
 
 `text` is a new element under `style.markdown.elements`, supporting the style
 keys from [RFD 084].
-It is the root style: every other element is drawn on top of it, so at the top
-level `inherit` resolves to `text`.
+It is the root style.
+Every other element is drawn on top of it, so top-level `inherit` resolves to
+`text`.
 
 ### Order of precedence
 
-An element's style resolves through three layers, each overriding the previous
-one attribute by attribute:
+Each element resolves its style through three layers, each overriding the
+previous one attribute by attribute:
 
 1. The preset of its display mode ([RFD 084]), with the default colors above.
 2. The named theme.
 3. The user's `style.markdown.elements.*` keys.
 
-<!-- end list -->
+For example:
 
 ```toml
 [style.markdown.elements]
@@ -193,9 +193,9 @@ style.markdown.elements.code_block.theme=<name>`.
   gruvbox colors.
   This is a breaking change in the changelog.
 - **A mismatched theme is hard to read.** Theme-colored text sits on the
-  terminal's background.
+  terminal background.
   Because the user chose the theme explicitly, setting `text.fg = "default"`
-  restores prose to the terminal's foreground color.
+  restores prose to the terminal foreground color.
 - **Themes differ in coverage.** A theme that defines few markdown colors leaves
   most elements at their defaults.
 - **Headings share a color under a theme.**
@@ -216,10 +216,10 @@ style.markdown.elements.code_block.theme=<name>`.
   Making them configurable reuses the layers, with elements under
   `style.<section>.elements.*`, and a `style.theme` key above
   `style.markdown.elements.theme` extends the chain of theme keys without
-  breaking a config file.
+  breaking existing config files.
 - **The syntax characters of one element can be styled later** (T-247hyq7).
-  Spans share one `delimiter` element today, and a per-element `delimiter`
-  falling back to it is a set of new optional keys that a theme can also set.
+  Spans share one `delimiter` element, and a per-element `delimiter` falling
+  back to it is a set of new optional keys that a theme can also set.
 
 ## Alternatives
 
@@ -231,8 +231,8 @@ style.markdown.elements.code_block.theme=<name>`.
   The theme files JP loads already define colors for markdown, role names in
   config are a permanent contract, and no second frontend reads `style.*`.
   Chrome can take theme colors without one (see Consequences).
-- **A global `style.theme`.** Because a theme colors markdown only, moving it
-  now is a breaking rename with no extra scope.
+- **A global `style.theme`.** Because a theme colors markdown only, moving it is
+  a breaking rename with no extra scope.
   `style.theme` can be added once a theme colors elements outside markdown, with
   `elements.theme` falling back to it when unset.
 - **Keep `style.markdown.theme` as the code theme.** The name implies broader
@@ -251,7 +251,7 @@ style.markdown.elements.code_block.theme=<name>`.
   and identifiers in backticks throughout prose.
   Yellow is kept only for the fallback case where nothing else distinguishes
   inline code.
-- **Paint the theme's background behind all output.** This makes any theme
+- **Paint the theme background behind all output.** This makes any theme
   readable on any terminal, but turns JP's output into a solid block of a
   different color.
   It can be added as an opt-in later.

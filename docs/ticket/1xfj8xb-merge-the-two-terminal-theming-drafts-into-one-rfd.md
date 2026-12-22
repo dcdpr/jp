@@ -200,11 +200,11 @@ document.
 
 What replaces them:
 
-- **Color depth**: T-2473khk, a translation stage around the printer's writers.
+- **Color depth**: T-2473khk, a translation stage around the printer writers.
 - **`NO_COLOR`**: T-2473p7v.
 - **Themes**: [RFD 154], built by T-2473khm and T-2473p7w.
   The default follows the terminal: the `ansi` theme for code, palette entries
-  for text colors, and shades tinted from the terminal's reported background.
+  for text colors, and shades tinted from the reported terminal background.
   A theme is named on the element tree, with `style.markdown.elements.theme` and
   `style.markdown.elements.code_block.theme`.
 - **A theme picker in `jp init`**: T-2473qkw.
@@ -216,27 +216,27 @@ What replaces them:
 
 The two open questions in the description:
 
-- **Palette roles and RFD 084's presets.** There are no palette roles.
+- **Palette roles and RFD 084 presets.** There are no palette roles.
   The presets stay, and a named theme is a layer between them and the user's
   element keys, taking its colors from the theme file JP already loads.
-- **Inline code's foreground.** By default it has no foreground color: its
-  background shade distinguishes it, and it falls back to yellow only when
+- **Inline code foreground.** By default it has no foreground color.
+  Its background shade distinguishes it, and it falls back to yellow only when
   rendered with no shade.
-  Under a named theme it takes the theme's color.
+  Under a named theme it takes the theme color.
 
 On the earlier comments:
 
 - `terminal-colorsaurus` stays, and `termbg` is not adopted.
 - The terminal query does not move, so the constraint on reading keys while it
   is in flight stands as written.
-- The reasoning background and table stripes stay tints of the terminal's
+- The reasoning background and table stripes stay tints of the terminal
   background under any theme.
 - A named theme colors prose, through a new `text` element.
-  Painting the theme's background behind all output is omitted.
+  Painting the theme background behind all output is omitted.
 - T-1zqptrr stays its own pre-RFD; see the comment there.
 
 Dropped: the `jp_style` crate, base16 palettes with role names in color values,
-and `style.theme` (see [RFD 154]'s Alternatives), and the `style.terminal.*`
+and `style.theme` (see Alternatives in [RFD 154]), and the `style.terminal.*`
 keys (see T-2473khk for color depth).
 
 [RFD 084]: https://jp.computer/rfd/084

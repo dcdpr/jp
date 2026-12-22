@@ -35,21 +35,21 @@ fg = "inherit"
       formats as `code_block.theme`.
       An unset `code_block.theme` follows it.
 - [ ] Add the `text` element: the style every other element is drawn on.
-      When unset, prose stays in the terminal's default foreground.
+      When unset, prose stays in the default terminal foreground.
 - [ ] Add the theme as a layer in `jp_md::preset::sheet`, above the presets and
       below the caller's stylesheet.
       It sets the foreground of `text`, `heading.h1` to `h6`, `strong`, `emph`,
-      `inline_code`, `blockquote.body`, and `link.label` from the theme's color
+      `inline_code`, `blockquote.body`, and `link.label` from the theme color
       for each, and leaves any element not defined by the theme at its preset
       style.
-- [ ] Under a named theme, give inline code the theme's background as well,
+- [ ] Under a named theme, give inline code the theme background as well,
       matching current behavior.
 - [ ] Leave markers, syntax characters, table stripes, and the reasoning
-      background alone: a theme does not color them.
+      background alone, because a theme does not color them.
       T-247hyq7 asks whether it should color the first two.
 - [ ] Test the order of the three layers, a theme with no heading color, and `fg
       = "inherit"` over a theme: in `## A **heading**`, `strong.fg = "inherit"`
-      keeps the heading's color.
+      keeps the heading color.
 
 ## Notes
 
