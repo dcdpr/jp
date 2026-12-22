@@ -32,7 +32,7 @@ of them or none.
 For example:
 
 ```toml
-# Backticks in yellow, every other syntax character as it is.
+# Color backticks yellow; leave all other syntax characters unchanged.
 [style.markdown.elements.inline_code.delimiter]
 fg = "yellow"
 ```
@@ -51,8 +51,8 @@ becomes one too, so a theme can style them in its layer without a new mechanism.
 
 ## Open questions
 
-- **Whether a theme colors them** whenever it defines them, or only when opted
-  in via a key.
+- **Whether a theme colors markers and delimiters** whenever it defines them, or
+  only when opted in via a config key.
   Opt-in behavior preserves the current appearance under a theme and decouples
   the shipping order of this ticket and T-2473p7w.
 - **What `inherit` means on a per-element delimiter.** On `delimiter` it is the

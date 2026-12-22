@@ -39,7 +39,7 @@ type.
 
 ## Directions raised
 
-None is chosen.
+No direction has been chosen.
 
 - **A list of paths in the file**, matching the shape of `ApplyDelta::unsets` in
   conversations.
@@ -62,11 +62,11 @@ None is chosen.
   [RFD 151] requires merging to be associative, so an unset in a file merged
   into an `extends` tree must resolve identically to applying the layers in
   order.
-- Whether `JP_CFG_*` variables get it too.
+- Whether `JP_CFG_*` environment variables support unsetting keys too.
 - Whether files and conversations encode "cleared" the same way.
   T-0kwgqkx, T-0gqh7z7, and T-1zj4qje are the conversation side of the same gap,
-  and T-0fgdq7z (no opinion against empty, for collections) is a neighboring
-  one.
+  and T-0fgdq7z (distinguishing "no opinion" from empty for collections) is a
+  related gap.
 
 ## Done when
 

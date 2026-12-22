@@ -236,8 +236,8 @@ On the earlier comments:
 - T-1zqptrr stays its own pre-RFD; see the comment there.
 
 Dropped: the `jp_style` crate, base16 palettes with role names in color values,
-and `style.theme` (see Alternatives in [RFD 154]), and the `style.terminal.*`
-keys (see T-2473khk for color depth).
+`style.theme` (see Alternatives in [RFD 154]), and the `style.terminal.*` keys
+(see T-2473khk for color depth).
 
 [RFD 084]: https://jp.computer/rfd/084
 [RFD 154]: https://jp.computer/rfd/154

@@ -93,8 +93,7 @@ RFD 001 still says the site build excludes `drafts/`, and gives that as the
 reason a published RFD may not cite a draft.
 The reason that holds is permanence: a draft can be removed, and its ID reused.
 
-So removing a draft removes its page, and its address answers "not found" from
-then on.
+Removing a draft removes its page, so its URL returns 404 from then on.
 That is the contract, and `delete` leaves no stub behind, because a stub would
 give the draft a permanent address.
 
@@ -116,7 +115,7 @@ such as "that draft rejects X" stays checkable.
   A version per release does not hold a draft that was added and removed between
   two releases, so the commit stays the address.
 
-What it needs:
+Requirements:
 
 - **Permalinks are ignored by the ID scan and by promotion.** A permalink to a
   draft file contains the draft ID in its path (`…/drafts/DNN-slug.md`).

@@ -64,7 +64,7 @@ Tasks:
 - [ ] Test a sequence split across writes, typewriter output, a widget frame
       that passes through unchanged apart from its colors, and highlighted code.
 
-## Left as it is
+## Unchanged
 
 The two renderers keep their own mapping.
 Table stripes are shaded within the palette (`jp_md::preset::stripe_bg`),

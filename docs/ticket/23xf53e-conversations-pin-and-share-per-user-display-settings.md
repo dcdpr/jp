@@ -50,7 +50,7 @@ It came out of the theming discussion under T-1xfj8xb.
 
 ## Directions raised
 
-None is chosen.
+No direction has been chosen.
 
 - **Namespaces a conversation does not store.** A `config.*` namespace that
   stays out of conversations is being built separately (#1462).
@@ -73,7 +73,7 @@ None is chosen.
   run of the conversation and stored from then on.
   This option was raised and set aside in the same discussion.
 
-## What any of them has to deal with
+## Constraints
 
 - **`style.*` holds both kinds of setting.** Personas set
   `style.reasoning.display` and `style.tool_call.show`: the `committer` persona
@@ -93,7 +93,7 @@ None is chosen.
 
 ## Open questions
 
-- Which keys are per user.
+- Which keys are per-user.
   The theme, element colors, and `user.name` are; `style.reasoning.display` is
   not.
   `editor.*`, `interrupt.*`, `style.sanitize`, and `style.markdown.display` need

@@ -255,11 +255,11 @@ implementation plan, a Decision records concise context, consequences, and the
 alternatives it set aside, and a Guide or Process document is free-form.
 
 A Decision has no implementation plan.
-The work it calls for is filed as tickets labelled `relevant-rfd=NNN`, under its
-tracking ticket once it is accepted, so the plan lives in one place and moves
-with the work.
-What the decision leaves out ends its Context section, and what it enables later
-is a consequence.
+File implementation tasks as tickets labelled `relevant-rfd=NNN` under the
+tracking ticket once the RFD is accepted, so the plan lives in one place and
+moves with the work.
+What the decision excludes belongs at the end of its Context section, and what
+it enables later belongs in Consequences.
 
 To create a new draft:
 

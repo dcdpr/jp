@@ -465,9 +465,9 @@ This phase is independent of [RFD 141] and can merge on its own.
   exercising a plugin `query` request with `cfg =
   ["WORKSPACE:conversation.labels"]`.
 
-This phase depends on Phase 1 and on [RFD 141]'s single resolver (T-26tkx5h),
-and ships in the same release as [RFD 141] so `-c WORKSPACE::keep` is available
-when implicit gap-filling is removed.
+This phase depends on Phase 1 and on the single resolver from [RFD 141]
+(T-26tkx5h), and ships in the same release as [RFD 141] so `-c WORKSPACE::keep`
+is available when implicit gap-filling is removed.
 
 ### Phase 3: `jp config set`
 

@@ -253,7 +253,7 @@ conversation's config.
 - `crates/jp_cli/src/cmd/plugin/dispatch.rs`: `conversation_config` for
   delegated turns.
 - `crates/jp_config/src/fill.rs`: `FillDefaults` and `fill_map`.
-- T-26tkx5h and T-26tkx5j: the work this decision calls for.
+- T-26tkx5h and T-26tkx5j: implementation tasks for this decision.
 
 [#1104]: https://github.com/dcdpr/jp/pull/1104
 [#1131]: https://github.com/dcdpr/jp/pull/1131

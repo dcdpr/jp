@@ -11,9 +11,9 @@
 Phase 2 of [RFD 141].
 Depends on T-26tkx5h.
 
-Once config files stop filling an existing conversation, an entry missing from
-its config is the user's to import.
-Errors and documentation have to say so.
+Once config files stop filling gaps in an existing conversation, the user must
+import any missing entry explicitly.
+Errors and documentation must explain this.
 
 - [ ] Update the errors for unknown `--tool` names, unknown model aliases, tool
       entries missing `source`, and plugin checksum mismatches to state whether

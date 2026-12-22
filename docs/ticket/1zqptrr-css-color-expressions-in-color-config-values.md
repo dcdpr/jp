@@ -88,7 +88,7 @@ For this ticket:
   `terminal-background`, `terminal-foreground`, and the prefixes above are the
   only names this has to define.
 - **No `style.terminal.background`.** That key came from those drafts and is not
-  being added, which leaves the fallback question with one candidate fewer.
+  being added, which leaves the fallback question with one fewer candidate.
   RFD 154 omits shaded backgrounds when the terminal reports no colors, which is
   one possible fallback for an unresolvable expression.
 

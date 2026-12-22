@@ -27,7 +27,8 @@ existing patterns.
 State facts, not opinions.
 What makes this decision necessary now?
 
-End with what the decision leaves out, where a reader might expect it covered.
+End by listing what this decision excludes, where a reader might expect
+coverage.
 
 ## Decision
 
@@ -42,15 +43,15 @@ What becomes easier?
 What becomes harder?
 What trade-offs are we accepting?
 
-The work the decision calls for is not listed here.
-It is filed as tickets that name this RFD (`relevant-rfd=NNN`), under its
-tracking ticket once it is accepted.
+Do not list implementation tasks here.
+File them as tickets labelled `relevant-rfd=NNN` under the tracking ticket once
+the RFD is accepted.
 
 ## Alternatives
 
-The options considered and not taken, and why each was set aside.
-What was rejected often explains the decision better than the decision does, and
-keeps it from being proposed again.
+List the options considered and rejected, along with why each was set aside.
+Recording rejected options explains the decision and prevents them from being
+proposed again.
 
 ## References
 

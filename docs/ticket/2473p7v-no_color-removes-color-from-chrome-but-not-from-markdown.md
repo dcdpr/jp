@@ -10,10 +10,10 @@
 
 With `NO_COLOR` set, part of JP's output loses its colors and part keeps them.
 
-- **Loses them:** chrome styled through `crossterm`'s `Stylize`, which most of
-  `jp_cli` uses.
+- **Color removed:** chrome styled through `crossterm`'s `Stylize`, which most
+  of `jp_cli` uses.
   `crossterm` checks `NO_COLOR` itself (`Colored::ansi_color_disabled`).
-- **Keeps them:** everything that writes SGR sequences directly, including
+- **Color kept:** everything that writes SGR sequences directly, including
   markdown and syntax highlighting (`jp_md`), the reasoning background, and
   table stripes.
 
@@ -21,7 +21,7 @@ Nothing in JP's own code reads the variable.
 This has not been verified in a terminal, but follows from `crossterm`'s
 documented behavior and the fact that no crate under `crates/` reads `NO_COLOR`.
 
-## Wanted
+## Expected behavior
 
 With `NO_COLOR` set to a non-empty value, JP writes no foreground or background
 color on any stream.
@@ -33,8 +33,8 @@ disables color rather than text attributes.
 JP honors the variable itself, in one place, and disables dependencies' own
 `NO_COLOR` handling.
 
-- **One place.** The color-depth stage of T-2473khk sits around every writer the
-  printer has.
+- **One place.** The color-depth stage from T-2473khk wraps every printer
+  writer.
   "No color" adds another depth that drops the color parameters of an SGR
   sequence and keeps the attributes.
 - **`crossterm`'s check is switched off** with
@@ -61,8 +61,8 @@ JP honors the variable itself, in one place, and disables dependencies' own
 
 ## Open questions
 
-- **Renderers have to know too.** A shaded element is drawn differently without
-  its shade.
+- **Renderers must also check `NO_COLOR`.** A shaded element is drawn
+  differently without its shade.
   [RFD 084] keeps the fences of a rendered code block that has no background,
   and leaves inline code unpadded.
   Removing the background at the writer leaves a label line and padding with
@@ -77,7 +77,7 @@ JP honors the variable itself, in one place, and disables dependencies' own
 ## Order
 
 After T-2473khk.
-Turning crossterm's check off also waits for T-0ffsv2r and T-1nj87v2.
+Turning `crossterm`'s check off also waits for T-0ffsv2r and T-1nj87v2.
 
 [RFD 084]: ../rfd/084-markdown-display-modes-and-element-styling.md
 [RFD 104]: ../rfd/104-terminal-capability-and-promptability-signals.md

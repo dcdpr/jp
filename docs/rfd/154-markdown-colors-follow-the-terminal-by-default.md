@@ -93,9 +93,9 @@ Both keys are unset by default.
 
 | `elements.theme` | `code_block.theme` | Code blocks | Every other element |
 | ---------------- | ------------------ | ----------- | ------------------- |
-| unset            | unset              | `ansi`      | the three rules     |
+| unset            | unset              | `ansi`      | terminal defaults   |
 | `T`              | unset              | `T`         | `T`                 |
-| unset            | `C`                | `C`         | the three rules     |
+| unset            | `C`                | `C`         | terminal defaults   |
 | `T`              | `C`                | `C`         | `T`                 |
 
 A theme value is either a theme name or a table with `light` and `dark` keys.
@@ -113,14 +113,14 @@ defines for it:
 | Element              | Theme color for      |
 | -------------------- | -------------------- |
 | `text`               | plain text           |
-| `heading.h1` to `h6` | a heading            |
+| `heading.h1` to `h6` | headings             |
 | `strong`, `emph`     | bold and italic text |
 | `inline_code`        | inline code          |
 | `blockquote.body`    | quoted text          |
 | `link.label`         | link text            |
 
 - A theme defines one heading color, so all six levels share it.
-- Any element not defined by the theme keeps its default from the three rules.
+- Any element not defined by the theme keeps its terminal default.
 - Inline code also takes its background from the theme so its foreground and
   background remain readable together.
   A code block under a named theme takes its highlighting and its background
@@ -140,7 +140,7 @@ Every other element is drawn on top of it, so top-level `inherit` resolves to
 Each element resolves its style through three layers, each overriding the
 previous one attribute by attribute:
 
-1. The preset of its display mode ([RFD 084]), with the default colors above.
+1. The display mode preset ([RFD 084]), with the default colors above.
 2. The named theme.
 3. The user's `style.markdown.elements.*` keys.
 
@@ -150,7 +150,7 @@ For example:
 [style.markdown.elements]
 theme = "gruvbox-dark"
 
-# Bold text in the color of the text around it.
+# Bold text inherits the surrounding text color.
 [style.markdown.elements.strong]
 fg = "inherit"
 
@@ -212,14 +212,15 @@ style.markdown.elements.code_block.theme=<name>`.
   and the theme is one layer within it.
 - **Chrome can be styled the same way later** (T-247hyq6).
   Role headers, tool call headers, and notices already use palette entries with
-  bold or dim, so they follow the first rule.
+  bold or dim, so they follow the terminal-palette rule.
   Making them configurable reuses the layers, with elements under
   `style.<section>.elements.*`, and a `style.theme` key above
   `style.markdown.elements.theme` extends the chain of theme keys without
   breaking existing config files.
 - **The syntax characters of one element can be styled later** (T-247hyq7).
-  Spans share one `delimiter` element, and a per-element `delimiter` falling
-  back to it is a set of new optional keys that a theme can also set.
+  Spans share one `delimiter` element; adding per-element `delimiter` keys that
+  fall back to it requires only new optional keys, which a theme can also
+  populate.
 
 ## Alternatives
 
@@ -230,7 +231,7 @@ style.markdown.elements.code_block.theme=<name>`.
   shared with other frontends.
   The theme files JP loads already define colors for markdown, role names in
   config are a permanent contract, and no second frontend reads `style.*`.
-  Chrome can take theme colors without one (see Consequences).
+  Chrome can take theme colors without a role palette (see Consequences).
 - **A global `style.theme`.** Because a theme colors markdown only, moving it is
   a breaking rename with no extra scope.
   `style.theme` can be added once a theme colors elements outside markdown, with
@@ -259,8 +260,8 @@ style.markdown.elements.code_block.theme=<name>`.
 ## References
 
 - [RFD 084]: the stylesheet, presets, and display modes this decision amends.
-- T-1xfj8xb: the investigation this decision came out of.
-- T-249t3mx: the work this decision calls for.
+- T-1xfj8xb: the investigation that led to this decision.
+- T-249t3mx: tracking ticket for implementing this decision.
 - [bat's 8-bit themes]: where the `ansi` theme comes from, and what it promises.
 
 [RFD 084]: 084-markdown-display-modes-and-element-styling.md

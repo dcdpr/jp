@@ -26,7 +26,7 @@ effect.
 [style.markdown.elements]
 theme = "gruvbox-dark"
 
-# Bold text in the color of the text around it.
+# Bold text inherits the surrounding text color.
 [style.markdown.elements.strong]
 fg = "inherit"
 ```

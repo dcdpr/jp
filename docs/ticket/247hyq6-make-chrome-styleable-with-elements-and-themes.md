@@ -15,7 +15,7 @@ Markdown is styled one element at a time: `style.markdown.elements.*` sets the
 colors and text attributes of each, the default follows the terminal, and a
 named theme can color every element ([RFD 154]).
 The chrome JP draws around a conversation has none of this.
-Its colors and attributes are fixed in code, mostly through crossterm's
+Its colors and attributes are fixed in code, mostly through `crossterm`'s
 `Stylize`.
 
 [RFD 084] deferred this ("Migrating `tool_call`, `reasoning`, and other style
@@ -44,7 +44,7 @@ At least:
 Two parts of chrome are configurable, both as one color:
 `style.reasoning.background`, and the per-tool backgrounds in #1380 (open).
 The other settings (`style.tool_call.*`, `style.reasoning.display`,
-`conversation.tools.*.style.*`) decide what is shown, not how it is colored.
+`conversation.tools.*.style.*`) control what is shown, not how it is colored.
 
 ## What the markdown design already provides
 
@@ -71,9 +71,10 @@ The other settings (`style.tool_call.*`, `style.reasoning.display`,
   Start from the elements drawn in every conversation: the role header, the tool
   call header, argument keys and values, timers, and notices.
 - **Theme colors for chrome.** A theme file has no color for a tool name.
-  `gruvbox-dark` and `ansi` both define a function name, a string, a comment,
-  and inserted, deleted, and changed lines, which a tool name, an argument
-  value, dim text, and a success, error, or warning can take.
+  `gruvbox-dark` and `ansi` both define colors for function names, strings,
+  comments, and diff states (inserted, deleted, changed), which map cleanly to
+  tool names, argument values, dim text, and success, error, or warning
+  indicators.
   Coverage across other themes has not been checked.
 - **Call sites.** Chrome is styled where it is printed, across many files in
   `jp_cli`.
