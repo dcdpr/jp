@@ -361,6 +361,11 @@ pub struct Comment {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replies: Vec<Reply>,
 
+    /// Moves recorded for this comment after it was sent, in chronological
+    /// order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<Move>,
+
     /// The reviewer's reply, held until the next pass sends it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_reply: Option<Reply>,
@@ -377,6 +382,24 @@ pub struct Comment {
     /// replies to; the pass that sends it moves it into that thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<u32>,
+}
+
+/// A recorded move of a sent comment to a different range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Move {
+    /// File the comment was anchored to before the move.
+    pub path: String,
+
+    /// Line/column range before the move, in `version`.
+    pub range: String,
+    pub version: u32,
+
+    pub role: Role,
+    pub author: String,
+    pub created_at: DateTime<Utc>,
+
+    /// Number of replies in the thread when the move occurred.
+    pub after: usize,
 }
 
 /// A reply to a comment.
@@ -490,6 +513,12 @@ pub struct Replaced {
     /// Source text covered by `range`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+
+    /// Whole lines from the anchor's version that `text` replaced, widened to
+    /// include each modified or deleted hunk overlapping the anchor so both
+    /// sides compare line for line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
 }
 
 /// Where an anchor falls in a version.

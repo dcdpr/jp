@@ -18,11 +18,11 @@ use tachys::{
     prelude::*,
 };
 
-use super::{Page, progress, write};
+use super::{Page, progress, with_shown, write};
 use crate::{
     card::card,
     compose,
-    dom::link,
+    dom::{self, link},
     layout::{self, Site},
     route::{ReviewView, Route, Showing},
     text,
@@ -77,6 +77,17 @@ pub(super) fn panel(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
         ))
 }
 
+/// Close the comments sheet.
+///
+/// On narrow screens this also clears the selected comment so its thread sheet
+/// does not immediately replace the comments sheet.
+pub(super) fn shut(page: Page) {
+    page.panel.set(false);
+    if !dom::wide() {
+        page.picked.set(None);
+    }
+}
+
 /// The heading of the comments, which stays at their top: whether resolved ones
 /// are listed, starting a comment, and hiding the sheet.
 fn head(page: Page, scoping: RwSignal<bool>) -> impl RenderHtml {
@@ -93,7 +104,7 @@ fn head(page: Page, scoping: RwSignal<bool>) -> impl RenderHtml {
                     "{} lg:hidden",
                     widget::small_button_class(Tone::Quiet)
                 ))
-                .on(ev::click, move |_| page.panel.set(false))
+                .on(ev::click, move |_| shut(page))
                 .child("Close"),
         ))
 }
@@ -123,9 +134,11 @@ fn resolved(page: Page) -> Option<impl RenderHtml> {
 fn settle(page: Page) -> Option<impl RenderHtml> {
     let file = page.shown.get()?;
     let listed = page.review.with(|review| {
-        review
-            .as_ref()
-            .map_or_default(|review| layout::proposals(&review.comments, &file))
+        review.as_ref().map_or_default(|review| {
+            with_shown(page, &file, |file| {
+                layout::proposals(&review.comments, file)
+            })
+        })
     });
     if listed.is_empty() || !write::writable(page) {
         return None;
@@ -313,7 +326,9 @@ fn cards(page: Page) -> AnyView {
         return ().into_any();
     };
 
-    let order = layout::order(&comments, &file, view.resolved);
+    let order = with_shown(page, &file, |file| {
+        layout::order(&comments, file, view.resolved)
+    });
     if order.is_empty() {
         return p()
             .class("py-2 text-sm text-muted")
@@ -331,7 +346,6 @@ fn cards(page: Page) -> AnyView {
                 &view,
                 act.clone(),
                 page.picked,
-                move |number| write::pick(page, number),
             )
         })
         .collect::<Vec<_>>()

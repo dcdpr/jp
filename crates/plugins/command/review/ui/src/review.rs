@@ -38,18 +38,21 @@ use reactive_graph::{
     spawn_local,
 };
 use tachys::{
-    html::element::{Div, div, main},
+    html::{
+        element::{Div, div, main},
+        event as ev,
+    },
     prelude::*,
     reactive_graph::node_ref::NodeRef,
 };
-use web_sys::{Element, HtmlDivElement};
+use web_sys::{Element, HtmlDivElement, MouseEvent};
 
 use crate::{
     actions, card, client,
     compose::{self, Compose},
     dom::{self, Nav, keep_polling},
     highlight,
-    layout::{self, APPROVED, CHANGED, FOCUS, Inline, PENDING, Site},
+    layout::{self, APPROVED, CHANGED, FOCUS, Inline, PENDING, Shown, Site},
     mapping, poll,
     route::{Changes, ReviewView, Route, Span},
     seat::{self, Order, Seat},
@@ -154,9 +157,9 @@ const LAYOUT: &str = "lg:grid lg:grid-cols-[minmax(0,43rem)_20rem] lg:justify-ce
 const STAGE: &str =
     "relative min-w-0 px-4 py-6 lg:col-start-1 lg:row-start-1 lg:px-0 toc:col-start-2";
 
-/// The classes of the file's column while the comments are a sheet over the
-/// bottom of a narrow screen: room under the file to scroll its end out from
-/// under the sheet.
+/// File column classes when a bottom sheet (comments panel or selected thread)
+/// is open on a narrow screen, adding bottom padding so the end of the file can
+/// scroll clear of the sheet.
 const STAGE_UNDER_SHEET: &str = "relative min-w-0 px-4 py-6 max-lg:pb-[60dvh] lg:col-start-1 \
                                  lg:row-start-1 lg:px-0 toc:col-start-2";
 
@@ -202,11 +205,41 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
     thread::seat(page, inline);
     write::follow_selection(page, site);
     write::follow_keys(page);
-    write::drop_pick(page);
     write::follow_history(page);
     write::drop_selection(page);
 
-    main().child((header::top(page, site), columns(page, inline, site)))
+    main()
+        .on(ev::click, move |event: MouseEvent| {
+            write::click(page, &event);
+        })
+        .child((header::top(page, site), columns(page, inline, site)))
+}
+
+/// Invoke `with` with the rendered [`Shown`] state for `path`, tracking reads
+/// of `page.file`.
+fn with_shown<T>(page: Page, path: &str, with: impl FnOnce(Shown<'_>) -> T) -> T {
+    let drawn = page.file.with(|file| drawn(file.as_ref()));
+    with(Shown {
+        path,
+        drawn: drawn.as_deref(),
+    })
+}
+
+/// Untracked variant of [`with_shown`].
+fn with_shown_untracked<T>(page: Page, path: &str, with: impl FnOnce(Shown<'_>) -> T) -> T {
+    let drawn = page.file.with_untracked(|file| drawn(file.as_ref()));
+    with(Shown {
+        path,
+        drawn: drawn.as_deref(),
+    })
+}
+
+/// Extract rendered source byte ranges from a loaded file reply, or `None` if
+/// not yet loaded.
+fn drawn(file: Option<&Result<FileReply, String>>) -> Option<Vec<[usize; 2]>> {
+    let reply = file?.as_ref().ok()?;
+
+    Some(mapping::drawn(reply.html.as_deref().unwrap_or_default()))
 }
 
 /// Where the composer is drawn while it is open ([`layout::site`]), `inline`
@@ -229,7 +262,7 @@ fn columns(page: Page, inline: Memo<Option<Inline>>, site: Memo<Option<Site>>) -
         outline::outline(page),
         div()
             .class(move || {
-                if page.panel.get() {
+                if page.panel.get() || page.picked.get().is_some() {
                     STAGE_UNDER_SHEET
                 } else {
                     STAGE
@@ -244,6 +277,7 @@ fn columns(page: Page, inline: Memo<Option<Inline>>, site: Memo<Option<Site>>) -
                 progress::read_line(page),
             )),
         panel::panel(page, site),
+        thread::sheet(page, site),
         compose::at(page.compose(), site, Site::Sheet),
     ))
 }
@@ -253,28 +287,40 @@ fn columns(page: Page, inline: Memo<Option<Inline>>, site: Memo<Option<Site>>) -
 /// of the file's text, to the end of `stage`, when `under` is `None`, or none
 /// of the text is drawn.
 ///
+/// `find` names the seat under the bytes: [`seat::under`], or
+/// [`seat::under_line`] for a seat inside a code block.
+///
 /// Returns where `host` sits in the file's text, or `None` when it was parked.
 fn seat_under(
     page: Page,
     host: &Element,
-    pane: Option<HtmlDivElement>,
+    pane: Option<&HtmlDivElement>,
     stage: &Element,
     under: Option<([usize; 2], Order)>,
+    find: fn(&Element, &str, [usize; 2]) -> Option<Seat>,
 ) -> Option<Seat> {
     let seat = under.zip(pane).and_then(|((bytes, order), pane)| {
         page.file.with_untracked(|file| {
             let source = &file.as_ref()?.as_ref().ok()?.source;
-            Some((seat::under(&pane, source, bytes)?, order))
+            Some((find(pane, source, bytes)?, order))
         })
     });
 
-    let Some((seat, order)) = seat else {
+    let (taken, split) = if let Some((seat, order)) = seat {
+        let split = seat::take(host, &seat, order);
+        (Some(seat), split)
+    } else {
         seat::park(host, stage);
-        return None;
+        (None, false)
     };
-    seat::take(host, &seat, order);
+    // Rejoin any code block previously split by `host` now that it moved.
+    let mended = pane.is_some_and(|pane| seat::mend(pane));
+    // Splitting or rejoining moves DOM nodes, collapsing highlight ranges.
+    if split || mended {
+        highlight::repaint();
+    }
 
-    Some(seat)
+    taken
 }
 
 /// Poll the review for as long as the page shows it, asking again at once when
@@ -538,17 +584,19 @@ fn marks(page: Page, file: &str, version: u32) -> Vec<(&'static str, [usize; 2])
         let approvals = review
             .as_ref()
             .map_or_default(|review| review.approvals.as_slice());
-        let picked = comments
-            .iter()
-            .find(|comment| picked.is_some() && actions::number(comment) == picked)
-            .and_then(|comment| layout::passage(comment, file));
-        let mut wanted: Vec<_> = layout::approved(approvals, file)
-            .into_iter()
-            .map(|(_, bytes)| (APPROVED, bytes))
-            .collect();
-        wanted.extend(layout::highlights(comments, file, resolved));
+        with_shown(page, file, |shown| {
+            let picked = comments
+                .iter()
+                .find(|comment| picked.is_some() && actions::number(comment) == picked)
+                .and_then(|comment| layout::passage(comment, shown));
+            let mut wanted: Vec<_> = layout::approved(approvals, file)
+                .into_iter()
+                .map(|(_, bytes)| (APPROVED, bytes))
+                .collect();
+            wanted.extend(layout::highlights(comments, shown, resolved));
 
-        (wanted, picked)
+            (wanted, picked)
+        })
     });
     if let Some((path, marked, bytes)) = page.compose().marked.get()
         && path == file
@@ -606,7 +654,7 @@ fn reveal(
             .iter()
             .find(|comment| actions::number(comment) == Some(number))?;
 
-        layout::passage(comment, &file)
+        with_shown_untracked(page, &file, |shown| layout::passage(comment, shown))
     });
     // Position the inline thread host before measuring the target passage.
     // `thread::seat` runs in a separate animation frame that may execute after

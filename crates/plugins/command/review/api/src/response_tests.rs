@@ -305,6 +305,15 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                     reference: None,
                     proposal: None,
                 }],
+                moves: vec![Move {
+                    path: "docs/notes.md".to_owned(),
+                    range: "2".to_owned(),
+                    version: 1,
+                    role: Role::Reviewer,
+                    author: "Jane".to_owned(),
+                    created_at: at("2026-11-17T10:04:30Z"),
+                    after: 1,
+                }],
                 draft_reply: Some(draft_thanks()),
                 resolved_at: None,
                 proposal: None,
@@ -333,6 +342,9 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
             r#""suggestion":"Opening","#,
             r#""replies":[{"role":"assistant","author":"jp","created_at":"2026-11-17T10:04:00Z","#,
             r#""body":"Done.","body_html":"<p>Done.</p>\n","verdict":"accept","pass":1}],"#,
+            r#""moves":[{"path":"docs/notes.md","range":"2","version":1,"role":"reviewer","#,
+            r#""author":"Jane","#,
+            r#""created_at":"2026-11-17T10:04:30Z","after":1}],"#,
             r#""draft_reply":{"role":"reviewer","author":"Jane","created_at":"2026-11-17T10:05:00Z","#,
             r#""body":"Thanks.","body_html":"<p>Thanks.</p>\n"}}]}"#,
         ),
@@ -358,11 +370,12 @@ fn an_outdated_anchor_carries_what_took_its_texts_place() {
             range: Some("3-4".to_owned()),
             bytes: [9, 30],
             text: Some("Opening line\nAnd more.".to_owned()),
+            was: Some("First line".to_owned()),
         }),
         concat!(
             r#"{"version":2,"path":"docs/notes.md","range":"3:1-3:6","outdated":true,"#,
             r#""replaced":{"version":3,"pass":1,"range":"3-4","bytes":[9,30],"#,
-            r#""text":"Opening line\nAnd more."}}"#,
+            r#""text":"Opening line\nAnd more.","was":"First line"}}"#,
         ),
     );
     pinned(
@@ -372,6 +385,7 @@ fn an_outdated_anchor_carries_what_took_its_texts_place() {
             range: None,
             bytes: [9, 9],
             text: None,
+            was: None,
         }),
         concat!(
             r#"{"version":2,"path":"docs/notes.md","range":"3:1-3:6","outdated":true,"#,

@@ -70,6 +70,7 @@ fn the_change_to_an_outdated_comments_text_says_when_and_how() {
         range: Some("5-6".to_owned()),
         bytes: [28, 57],
         text: Some("New.".to_owned()),
+        was: Some("Old.".to_owned()),
     };
     let removed = Replaced {
         range: None,
@@ -292,6 +293,31 @@ fn a_file_is_listed_with_its_unresolved_comments() {
 fn the_resolved_switch_says_what_it_does_next() {
     assert_eq!(resolved(2, false), "Show 2 resolved");
     assert_eq!(resolved(2, true), "Hide resolved");
+}
+
+#[test]
+fn a_move_says_where_the_comment_was() {
+    let found = Move {
+        path: "docs/a.md".to_owned(),
+        range: "12:3-12:9".to_owned(),
+        version: 4,
+        role: Role::Reviewer,
+        author: "Jane".to_owned(),
+        created_at: "2026-11-17T10:04:00Z".parse().unwrap(),
+        after: 1,
+    };
+
+    assert_eq!(
+        moved(&found),
+        "Moved here from docs/a.md:12:3-12:9 in version 4, 2026-11-17 10:04 UTC."
+    );
+    assert_eq!(
+        moved(&Move {
+            role: Role::Assistant,
+            ..found
+        }),
+        "Moved here by the assistant from docs/a.md:12:3-12:9 in version 4, 2026-11-17 10:04 UTC."
+    );
 }
 
 #[test]

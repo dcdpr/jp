@@ -13,6 +13,8 @@ fn the_theme_list_marks_the_defaults_of_auto() {
         ),
         indoc::indoc! {"
             auto (default)
+            github-light
+            github-dark
             ansi
             base16
             base16-eighties.dark

@@ -57,9 +57,14 @@ pub const REPAINT: &str = "jp-repaint";
 /// The selector of a block of the file.
 pub(crate) const BLOCK: &str = ".jp-text";
 
+/// Cached arguments from the last [`paint`] call, used by [`repaint`].
+type Drawn = (Element, String, Vec<(&'static str, [usize; 2])>);
+
 thread_local! {
-    /// The blocks of the file the highlights last drawn cover.
+    /// File blocks covered by the last painted highlights.
     static PAINTED: RefCell<Vec<Element>> = const { RefCell::new(Vec::new()) };
+
+    static LAST: RefCell<Option<Drawn>> = const { RefCell::new(None) };
 }
 
 #[wasm_bindgen]
@@ -181,6 +186,13 @@ pub fn paint(container: &Element, source: &str, wanted: &[(&'static str, [usize;
     let Some(registry) = registry() else {
         return;
     };
+    LAST.with(|last| {
+        last.replace(Some((
+            container.clone(),
+            source.to_owned(),
+            wanted.to_vec(),
+        )));
+    });
     let spans = spans(container);
     let mut drawn = vec![];
 
@@ -216,6 +228,19 @@ pub fn paint(container: &Element, source: &str, wanted: &[(&'static str, [usize;
         }
     }
     redraw(changed);
+}
+
+/// Re-apply the most recent [`paint`] call against the current DOM.
+///
+/// Moving DOM nodes (such as splitting or rejoining a code block) collapses any
+/// `Range` inside them, so highlights must be rebuilt after such mutations.
+pub fn repaint() {
+    let Some((container, source, wanted)) = LAST.with(|last| last.borrow().clone()) else {
+        return;
+    };
+    if container.is_connected() {
+        paint(&container, &source, &wanted);
+    }
 }
 
 /// The block of the file `range` is in.
@@ -278,5 +303,6 @@ pub fn clear() {
     for name in HIGHLIGHTS {
         registry.delete(name);
     }
+    LAST.with(RefCell::take);
     redraw(PAINTED.with(RefCell::take));
 }

@@ -95,6 +95,12 @@ pub fn resolve_url(id: &str, number: u32) -> String {
     format!("{}/resolve", comment_url(id, number))
 }
 
+/// `POST /api/reviews/{id}/comments/{number}/move`.
+#[must_use]
+pub fn move_url(id: &str, number: u32) -> String {
+    format!("{}/move", comment_url(id, number))
+}
+
 /// `POST /api/reviews/{id}/comments/{number}/reopen`.
 #[must_use]
 pub fn reopen_comment_url(id: &str, number: u32) -> String {

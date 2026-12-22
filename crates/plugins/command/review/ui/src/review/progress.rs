@@ -111,7 +111,7 @@ fn seat(page: Page, host: NodeRef<Div>, seated: RwSignal<Option<bool>>) {
             if let (Some(host), Some(stage)) = (host.get_untracked(), stage) {
                 // After a comment on the block, which was read too.
                 let under = bytes.map(|[_, end]| ([0, end], Order::Last));
-                let taken = seat_under(page, &host, pane, &stage, under);
+                let taken = seat_under(page, &host, pane.as_ref(), &stage, under, seat::under);
                 let within = bytes
                     .zip(taken)
                     .map(|([_, end], taken)| seat::end(&taken) > Some(end));

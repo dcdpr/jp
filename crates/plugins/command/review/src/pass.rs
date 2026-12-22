@@ -378,8 +378,19 @@ impl Review {
         }
 
         let number = self.passes.list.last().map_or(1, |pass| pass.number + 1);
+        // Passes that ended before running a turn never delivered their move
+        // notes; re-report them in this pass.
+        let unread: Vec<u32> = self
+            .passes
+            .list
+            .iter()
+            .filter(|pass| pass.ended.as_ref().is_some_and(|ended| !ended.ran()))
+            .map(|pass| pass.number)
+            .collect();
         for &sent in &comments {
-            self.comment_mut(sent)?.send(number);
+            let comment = self.comment_mut(sent)?;
+            comment.clear_moves_told(&unread);
+            comment.send(number);
         }
         let mut comments: Vec<u32> = comments
             .into_iter()
@@ -411,6 +422,7 @@ impl Comment {
         if self.role == Role::Reviewer {
             self.pass.get_or_insert(number);
         }
+        self.mark_moves_told(number);
         let notes: Vec<usize> = self
             .replies
             .iter()

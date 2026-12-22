@@ -2309,6 +2309,7 @@ dependencies = [
  "doc",
  "jp-review-api",
  "jp_id",
+ "jp_md",
  "jp_plugin",
  "jp_tool",
  "md-html",
@@ -3442,6 +3443,8 @@ dependencies = [
  "comrak",
  "indoc",
  "pretty_assertions",
+ "syntect",
+ "two-face",
 ]
 
 [[package]]
