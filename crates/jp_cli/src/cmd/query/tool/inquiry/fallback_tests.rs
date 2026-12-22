@@ -197,6 +197,32 @@ async fn response_exceeding_byte_limit_does_not_fall_back() {
     assert_eq!(main_requests.lock().unwrap().len(), 0);
 }
 
+/// A model whose answers the provider rejects was reached, so the inquiry fails
+/// instead of moving to the fallback model.
+#[tokio::test]
+async fn unusable_response_does_not_fall_back() {
+    let kind = StreamErrorKind::UnusableResponse { retryable: true };
+    let (rejecting, requests) =
+        MockProvider::with_stream_error(kind, "schema not matched").capturing_requests();
+    let model = InquiryModel::known(Arc::new(rejecting), ModelDetails::empty(cheap_model()));
+    let (backend, main_requests) = backend(model, true);
+
+    let error = ask(&backend, 1).await.unwrap_err();
+
+    assert!(
+        matches!(
+            &error,
+            InquiryError::Provider(jp_llm::Error::Stream(StreamError {
+                kind: StreamErrorKind::UnusableResponse { .. },
+                ..
+            }))
+        ),
+        "got: {error:?}"
+    );
+    assert_eq!(requests.lock().unwrap().len(), 2);
+    assert_eq!(main_requests.lock().unwrap().len(), 0);
+}
+
 /// Malformed structured answers are not retried on the fallback model.
 #[tokio::test]
 async fn malformed_answer_does_not_fall_back() {

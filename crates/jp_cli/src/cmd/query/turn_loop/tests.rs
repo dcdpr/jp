@@ -99,6 +99,9 @@ mod tool_order;
 #[path = "agent_turn_tests.rs"]
 mod agent_turn_tests;
 
+#[path = "unusable_response_tests.rs"]
+mod unusable_response_tests;
+
 fn empty_executor_source() -> Box<dyn ExecutorSource> {
     Box::new(TestExecutorSource::new())
 }

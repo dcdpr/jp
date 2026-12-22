@@ -7,6 +7,7 @@ mod http;
 mod quota;
 pub mod resolve;
 mod resources;
+mod schema_gate;
 mod thinking_off;
 mod thinking_repair;
 
@@ -47,6 +48,7 @@ use self::{
     block_binding::{PRESERVED_THINKING, block_binding, log_input_transformations},
     continuation::{Continuation, continue_trailing_assistant},
     resolve::Route,
+    schema_gate::{checks_schemas_late, withhold_until_accepted},
     thinking_repair::thinking_repair,
 };
 use super::{
@@ -311,6 +313,8 @@ impl Anthropic {
     ///
     /// `max_tokens` is the configured output limit; when set, a response that
     /// reaches it is not chained with another request.
+    /// If a response can still fail its schemas when it ends, its tool calls
+    /// and structured output are withheld until then (see [`schema_gate`]).
     /// When the conversation ends with an assistant message, the response
     /// stream is transformed by [`Continuation::apply`].
     fn send(
@@ -347,6 +351,7 @@ impl Anthropic {
             "Request payload."
         );
 
+        let withhold = checks_schemas_late(model, &request);
         let events = call(
             client,
             request,
@@ -356,6 +361,15 @@ impl Anthropic {
             quota::QuotaWatch::new(self.store.as_ref(), attempt.selected.as_ref())
                 .with_seen(self.seen_notices.clone()),
         );
+
+        // The keep-alive reads an unflushed tool call as still streaming, so it
+        // must see the flushes before the gate withholds them.
+        let events = with_tool_call_keepalive(events, TOOL_CALL_KEEPALIVE_INTERVAL);
+        let events = if withhold {
+            withhold_until_accepted(events)
+        } else {
+            events
+        };
 
         Ok(match continuation {
             Some(continuation) => continuation.apply(events),
@@ -745,10 +759,7 @@ impl Provider for Anthropic {
             }
         });
 
-        Ok(with_tool_call_keepalive(
-            Box::pin(stream),
-            TOOL_CALL_KEEPALIVE_INTERVAL,
-        ))
+        Ok(Box::pin(stream))
     }
 }
 
@@ -2046,6 +2057,11 @@ struct ModelOverrides {
     /// `thinking` blocks against the preceding prefix.
     preserved_thinking: bool,
 
+    /// Whether the model only generates strict tool calls and structured output
+    /// that match their schemas, as Claude 5.5 and earlier do.
+    /// Later models check a response only when it ends, and can reject it then.
+    guarantees_schemas: bool,
+
     /// Snapshot of capabilities from `/v1/models/{id}`, used when the live
     /// model lookup fails or times out.
     reported: Option<Reported>,
@@ -2075,6 +2091,7 @@ impl ModelOverrides {
             always_on: false,
             between_tools: false,
             preserved_thinking: false,
+            guarantees_schemas: false,
             reported: None,
         }
     }
@@ -2125,6 +2142,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 always_on: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-fable-5-2")
             },
         },
@@ -2135,6 +2153,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 always_on: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-fable-5-1")
             },
         },
@@ -2144,6 +2163,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2026, 1),
                 always_on: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-fable-5")
             },
         },
@@ -2164,6 +2184,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 always_on: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-5-5")
             },
         },
@@ -2172,6 +2193,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 5),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-5")
             },
         },
@@ -2197,6 +2219,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 between_tools: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-5-5")
             },
         },
@@ -2205,6 +2228,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 1),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-5")
             },
         },
@@ -2214,6 +2238,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-haiku-5-5")
             },
         },
@@ -2222,6 +2247,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 1),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-8")
             },
         },
@@ -2230,6 +2256,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 1),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-7")
             },
         },
@@ -2239,6 +2266,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2025, 8),
                 sampling: true,
                 reported: adaptive(false, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-4-6")
             },
         },
@@ -2248,6 +2276,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2025, 8),
                 sampling: true,
                 reported: adaptive(false, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-6")
             },
         },
@@ -2258,6 +2287,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 prefill: true,
                 sampling: true,
                 reported: budgetted(200_000),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-5")
             },
         },
@@ -2268,6 +2298,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 prefill: true,
                 sampling: true,
                 reported: budgetted(200_000),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-haiku-4-5")
             },
         },
@@ -2278,6 +2309,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 prefill: true,
                 sampling: true,
                 reported: budgetted(200_000),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-4-5")
             },
         },
@@ -2291,6 +2323,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 ),
                 prefill: true,
                 sampling: true,
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-1")
             },
         },
@@ -3027,9 +3060,8 @@ fn map_content_delta(delta: types::ContentBlockDelta, index: usize, is_structure
 ///
 /// The response is unusable, including any tool calls that finished before it
 /// ended.
-/// The error is not retryable.
 fn schema_enforcement_error() -> StreamError {
-    StreamError::other(
+    StreamError::unusable_response(
         "The model's response did not match the requested output schema or a strict tool schema",
     )
 }
@@ -3037,6 +3069,11 @@ fn schema_enforcement_error() -> StreamError {
 fn map_message_delta(delta: &types::MessageDelta) -> Option<Event> {
     match delta.stop_reason.as_deref()? {
         "max_tokens" => Some(Event::Finished(FinishReason::MaxTokens)),
+        // The response filled the context window and is cut short, which
+        // raising `max_tokens` or requesting a continuation cannot fix.
+        reason @ "model_context_window_exceeded" => {
+            Some(Event::Finished(FinishReason::Other(reason.into())))
+        }
         // A safety classifier declined the request. `stop_details` carries the
         // category and explanation; both are absent for an uncategorized
         // refusal.

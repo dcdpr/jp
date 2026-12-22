@@ -879,6 +879,12 @@ async fn drive_turn(
                                 received_provider_event = true;
                                 stream_retry.reset();
                             }
+                            if matches!(
+                                &event,
+                                Event::Finished(reason) if *reason != FinishReason::Retry
+                            ) {
+                                stream_retry.accept_response();
+                            }
 
                             // Register preparing tool calls. Flush the markdown
                             // buffer first so buffered text appears before the

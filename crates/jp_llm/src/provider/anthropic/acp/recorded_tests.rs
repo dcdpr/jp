@@ -749,7 +749,9 @@ async fn an_unmatchable_schema_fails_the_request() {
         panic!("expected a stream error, got {result:?}")
     };
     assert_eq!(error.message(), "Claude Code returned no structured output");
-    assert!(!error.is_retryable());
+    assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
+        retryable: false
+    });
     assert_eq!(finish, None);
 
     if recording {

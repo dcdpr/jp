@@ -23,6 +23,10 @@
 //!    `TurnPhase::Streaming`, rebuilds the thread (which now includes the
 //!    flushed content), and creates a fresh stream
 //!
+//! An unusable response ([`StreamErrorKind::UnusableResponse`]) takes a
+//! different path: its content is removed from the `ConversationStream` instead
+//! of committed, and the request is resent once without a backoff.
+//!
 //! [`StreamError::is_retryable`]: jp_llm::StreamError::is_retryable
 
 use std::{
@@ -33,7 +37,7 @@ use std::{
 
 use jp_config::assistant::request::RequestConfig;
 use jp_conversation::ConversationStream;
-use jp_llm::{StreamError, StreamErrorKind, retry_delay};
+use jp_llm::{StreamError, StreamErrorKind, retry::MAX_UNUSABLE_RESPONSE_RETRIES, retry_delay};
 use jp_printer::{Printer, RegionStyle, StatusRegion};
 use jp_workspace::ConversationMut;
 use tokio::time::Instant;
@@ -186,6 +190,15 @@ pub struct StreamRetryState {
     /// the window was too short; a rate limit in between does not reset it.
     idle_timeouts: u32,
 
+    /// Number of unusable responses since the last accepted one.
+    ///
+    /// [`reset`] leaves this count alone: an unusable response streams content
+    /// before it fails, so clearing the count on the first event would resend
+    /// the request forever.
+    ///
+    /// [`reset`]: Self::reset
+    unusable_responses: u32,
+
     /// Clock readings recorded when the current request attempt started.
     attempt_started: ClockMark,
 
@@ -207,6 +220,7 @@ impl StreamRetryState {
             patch_sets_shrink: true,
             consecutive_rebuilds: 0,
             idle_timeouts: 0,
+            unusable_responses: 0,
             attempt_started: ClockMark::now(),
             uncounted_since: None,
             notice: StatusRegion::inert(),
@@ -235,6 +249,22 @@ impl StreamRetryState {
         self.consecutive_rebuilds = 0;
         self.idle_timeouts = 0;
         self.uncounted_since = None;
+    }
+
+    /// Record that the provider completed a response without rejecting it.
+    ///
+    /// Call this when a response ends with a terminal event, so that each
+    /// request in the turn gets its own allowance of unusable responses.
+    pub fn accept_response(&mut self) {
+        self.unusable_responses = 0;
+    }
+
+    /// Record an unusable response and return whether to resend its request.
+    ///
+    /// Setting `max_retries` to `0` disables the resend.
+    fn authorize_resend(&mut self) -> bool {
+        self.unusable_responses += 1;
+        self.unusable_responses <= MAX_UNUSABLE_RESPONSE_RETRIES.min(self.config.max_retries)
     }
 
     /// Retire the retry notice, erasing its row.
@@ -477,6 +507,39 @@ pub(crate) fn agent_restart_is_safe(events: &ConversationStream) -> bool {
         .all(|request| events.find_tool_call_response(&request.id).is_some())
 }
 
+/// Discard an unusable response, and prepare to resend its request if `error`
+/// is retryable and the allowance permits.
+///
+/// The response is removed from the conversation whether or not the request is
+/// resent, so later requests never replay it.
+/// Text that already reached the terminal stays there, so the notice is a
+/// permanent line that explains why the answer starts over.
+fn handle_unusable_response(
+    error: StreamError,
+    retry_state: &mut StreamRetryState,
+    turn_coordinator: &mut TurnCoordinator,
+    conv: &ConversationMut,
+    printer: &Arc<Printer>,
+) -> StreamErrorOutcome {
+    retry_state.retire_notice();
+    turn_coordinator.flush_renderer();
+    printer.flush_instant();
+    conv.update_events(|stream| turn_coordinator.discard_response(stream));
+
+    if !error.is_retryable() || !retry_state.authorize_resend() {
+        error!("Response unusable; not sending the request again: {error}");
+        return StreamErrorOutcome::Fatal(jp_llm::Error::Stream(error).into());
+    }
+
+    warn!("Response unusable; sending the request again: {error}");
+    printer.eprintln(format!(
+        "⚠ {}, discarded. Sending the request again.",
+        error.kind.as_str()
+    ));
+    turn_coordinator.prepare_continuation();
+    StreamErrorOutcome::Retry
+}
+
 /// Single source of truth for handling stream errors during LLM streaming.
 ///
 /// Decides whether to retry, flushes state, notifies the user, and waits for
@@ -505,6 +568,10 @@ pub async fn handle_stream_error(
         );
         turn_coordinator.prepare_retry_continuation();
         return StreamErrorOutcome::Retry;
+    }
+
+    if matches!(error.kind, StreamErrorKind::UnusableResponse { .. }) {
+        return handle_unusable_response(error, retry_state, turn_coordinator, conv, printer);
     }
 
     // Always flush buffered renderer output and any unflushed partial content

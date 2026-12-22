@@ -11,8 +11,15 @@ use crate::{
     event::{Event, NoticeSink},
     model::ModelDetails,
     query::ChatQuery,
-    stream::with_output_limit,
+    stream::{EventStream, with_output_limit},
 };
+
+/// How many times to resend a request whose response was unusable (see
+/// [`StreamErrorKind::UnusableResponse`]).
+///
+/// Every attempt is billed in full, and a second failure usually means that the
+/// prompt and the schema ask for different things.
+pub const MAX_UNUSABLE_RESPONSE_RETRIES: u32 = 1;
 
 /// Configuration for resilient stream retries.
 #[derive(Debug, Clone)]
@@ -66,6 +73,8 @@ impl RetryConfig {
 /// `config.max_retries` times.
 /// Provider-confirmed credential changes resubmit immediately without using
 /// that budget.
+/// An unusable response is discarded and the request resent immediately, up to
+/// [`MAX_UNUSABLE_RESPONSE_RETRIES`] times, unless `config.max_retries` is `0`.
 ///
 /// Non-retryable errors and errors from `chat_completion_stream` itself (before
 /// streaming starts) are propagated immediately.
@@ -84,6 +93,7 @@ pub async fn collect_with_retry(
     notices: &NoticeSink,
 ) -> Result<Vec<Event>> {
     let mut attempt = 0u32;
+    let mut unusable_responses = 0u32;
 
     loop {
         let stream = provider
@@ -98,37 +108,25 @@ pub async fn collect_with_retry(
             None => stream,
         };
 
-        let mut stream = std::pin::pin!(stream);
-        let mut collected: Vec<Event> = vec![];
-        let mut failure = None;
-
-        while let Some(item) = stream.next().await {
-            match item {
-                Ok(Event::Notice(notice)) => notices.emit(&notice),
-                Ok(event) => collected.push(event),
-                Err(error) => {
-                    failure = Some(error);
-                    break;
-                }
-            }
-        }
-
-        let error = match failure {
-            // Contract: a well-formed stream ends with `Event::Finished`. A
-            // stream that ends without one was cut short (e.g. a dropped
-            // connection); treat it as a transient failure and retry rather
-            // than returning a truncated result.
-            None if collected
-                .last()
-                .is_some_and(|e| matches!(e, Event::Finished(_))) =>
-            {
-                return Ok(collected);
-            }
-            None => StreamError::transient("provider stream ended without a terminal event"),
-            Some(error) => error,
+        let error = match collect_response(stream, notices).await {
+            Ok(events) => return Ok(events),
+            Err(error) => error,
         };
 
         if error.kind == StreamErrorKind::CredentialChanged {
+            continue;
+        }
+        if matches!(error.kind, StreamErrorKind::UnusableResponse { .. }) {
+            let allowance = MAX_UNUSABLE_RESPONSE_RETRIES.min(config.max_retries);
+            if !error.is_retryable() || unusable_responses >= allowance {
+                warn!(error = error.to_string(), "Response unusable; giving up.");
+                return Err(error.into());
+            }
+            unusable_responses += 1;
+            debug!(
+                error = error.to_string(),
+                "Response unusable; sending the request again."
+            );
             continue;
         }
         attempt += 1;
@@ -160,6 +158,35 @@ pub async fn collect_with_retry(
 
         tokio::time::sleep(delay).await;
     }
+}
+
+/// Collect the events of one response, handing each [`Event::Notice`] to
+/// `notices`.
+///
+/// # Errors
+///
+/// Returns the stream's error, or a transient one if the stream ends without
+/// [`Event::Finished`]: such a response was cut short (e.g. by a dropped
+/// connection) and its events are incomplete.
+async fn collect_response(
+    mut stream: EventStream,
+    notices: &NoticeSink,
+) -> std::result::Result<Vec<Event>, StreamError> {
+    let mut collected = vec![];
+    while let Some(item) = stream.next().await {
+        match item? {
+            Event::Notice(notice) => notices.emit(&notice),
+            event => collected.push(event),
+        }
+    }
+
+    if !matches!(collected.last(), Some(Event::Finished(_))) {
+        return Err(StreamError::transient(
+            "provider stream ended without a terminal event",
+        ));
+    }
+
+    Ok(collected)
 }
 
 /// How long to wait before the next attempt, spread so that callers which

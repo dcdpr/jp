@@ -92,6 +92,106 @@ async fn collected_requests_follow_credential_changes_without_transient_retries(
     ]);
 }
 
+/// Rejects its first `rejections` responses after streaming part of them.
+struct RejectingProvider {
+    rejections: usize,
+    requests: AtomicUsize,
+}
+
+impl Provider for RejectingProvider {
+    async fn model_details(&self, _: &Name) -> Result<ModelDetails> {
+        Ok(model())
+    }
+    async fn models(&self) -> Result<Vec<ModelDetails>> {
+        Ok(vec![model()])
+    }
+    async fn chat_completion_stream(&self, _: &ModelDetails, _: ChatQuery) -> Result<EventStream> {
+        let request = self.requests.fetch_add(1, Ordering::SeqCst);
+        let events = if request < self.rejections {
+            vec![
+                Ok(Event::message(0, "rejected")),
+                Err(StreamError::unusable_response("schema not matched")),
+            ]
+        } else {
+            vec![
+                Ok(Event::message(0, "accepted")),
+                Ok(Event::Finished(FinishReason::Completed)),
+            ]
+        };
+        Ok(Box::pin(stream::iter(events)))
+    }
+}
+
+/// Collect from a [`RejectingProvider`], returning the result and the number of
+/// requests sent.
+async fn collect_rejected(rejections: usize, max_retries: u32) -> (Result<Vec<Event>>, usize) {
+    let provider = RejectingProvider {
+        rejections,
+        requests: AtomicUsize::new(0),
+    };
+    let config = RetryConfig {
+        max_retries,
+        ..RetryConfig::default()
+    };
+    let sink = NoticeSink::new(|_| {});
+    let result = collect_with_retry(&provider, &model(), empty_query(), &config, &sink).await;
+    (result, provider.requests.load(Ordering::SeqCst))
+}
+
+#[tokio::test]
+async fn collect_with_retry_replaces_an_unusable_response() {
+    let (result, requests) = collect_rejected(1, 3).await;
+
+    assert_eq!(result.unwrap(), vec![
+        Event::message(0, "accepted"),
+        Event::Finished(FinishReason::Completed),
+    ]);
+    assert_eq!(requests, 2);
+}
+
+#[tokio::test]
+async fn collect_with_retry_resends_after_an_unusable_response_only_once() {
+    let (result, requests) = collect_rejected(2, 3).await;
+
+    assert!(
+        matches!(
+            &result,
+            Err(Error::Stream(error))
+                if error.kind == StreamErrorKind::UnusableResponse { retryable: true }
+        ),
+        "{result:?}"
+    );
+    assert_eq!(requests, 2);
+}
+
+#[tokio::test]
+async fn collect_with_retry_does_not_resend_when_the_provider_gave_up() {
+    let kind = StreamErrorKind::UnusableResponse { retryable: false };
+    let (provider, requests) =
+        MockProvider::with_stream_error(kind, "no structured result").capturing_requests();
+    let sink = NoticeSink::new(|_| {});
+
+    let result = collect_with_retry(
+        &provider,
+        &model(),
+        empty_query(),
+        &RetryConfig::default(),
+        &sink,
+    )
+    .await;
+
+    assert!(result.is_err());
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn collect_with_retry_does_not_resend_when_retries_are_disabled() {
+    let (result, requests) = collect_rejected(1, 0).await;
+
+    assert!(result.is_err());
+    assert_eq!(requests, 1);
+}
+
 #[test]
 fn backoff_increases() {
     let d1 = exponential_backoff(1, TEST_BASE_BACKOFF_MS, TEST_MAX_BACKOFF_SECS);
@@ -209,6 +309,7 @@ fn stream_error_is_retryable() {
     assert!(StreamError::connect("test").is_retryable());
     assert!(StreamError::rate_limit(None).is_retryable());
     assert!(StreamError::transient("test").is_retryable());
+    assert!(StreamError::unusable_response("test").is_retryable());
 
     // Non-retryable
     assert!(!StreamError::other("test").is_retryable());
