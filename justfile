@@ -2870,7 +2870,7 @@ _coverage-setup: (_rustup_component "llvm-tools") _install-llvm-cov (_install "c
 # cargo-llvm-cov disables the QuickInstall strategy in its binstall metadata,
 # so `--only-signed` can never be satisfied. Install separately without it.
 @_install-llvm-cov: _install-binstall
-    just _retry cargo binstall {{quiet_flag}} --locked --disable-telemetry --no-confirm cargo-llvm-cov@{{llvm_cov_version}}
+    just _retry cargo binstall {{quiet_flag}} --locked --disable-telemetry --no-confirm cargo-llvm-cov@{{llvm_cov_version}} >&2
 
 # Check for security vulnerabilities on CI.
 [group('ci')]
@@ -2971,8 +2971,12 @@ _browser-crates:
 # cargo-binstall tries each request three times, 200ms apart, so a network
 # outage of more than a second fails the crates.io index lookup and the whole
 # install with it.
+#
+# cargo-binstall logs to stdout, which belongs to the recipe depending on this
+# one (`just build-changelog > change-log.md`), so its output goes to stderr.
+# The installers in `_install-binstall` do the same.
 @_install +CRATES: _install-binstall
-    just _retry cargo binstall {{quiet_flag}} --locked --disable-telemetry --no-confirm --only-signed {{CRATES}}
+    just _retry cargo binstall {{quiet_flag}} --locked --disable-telemetry --no-confirm --only-signed {{CRATES}} >&2
 
 # Run COMMAND, running it again after a failure, up to 3 attempts.
 #
@@ -3185,15 +3189,15 @@ _install-comfort *args:
 #
 # The installer is saved to a file before it runs. Piped straight into `sh`, a
 # failed download hands `sh` an empty script, which exits zero.
-#
-# Any other version than `binstall_version` is replaced, not only a missing one:
-# CI restores `~/.cargo/bin` from caches written before a version bump.
 [unix]
 _install-binstall:
     #!/usr/bin/env sh
     set -eu
 
-    if [ "$(cargo-binstall -V 2>/dev/null || true)" = "{{binstall_version}}" ]; then
+    # Any version will do locally. CI restores `~/.cargo/bin` from caches written
+    # before a `binstall_version` bump, so there the version has to match.
+    if command -v cargo-binstall >/dev/null 2>&1 \
+        && { [ -z "${CI:-}" ] || [ "$(cargo-binstall -V)" = "{{binstall_version}}" ]; }; then
         exit 0
     fi
 
@@ -3203,20 +3207,22 @@ _install-binstall:
     curl -L --proto '=https' --tlsv1.2 -sSf --retry 10 --retry-all-errors --retry-max-time 60 -o "$installer" \
         https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh
 
-    just _retry env BINSTALL_VERSION={{binstall_version}} sh "$installer"
+    just _retry env BINSTALL_VERSION={{binstall_version}} sh "$installer" >&2
 
-# Windows unpacks the release archive with Windows' own `tar.exe`, so neither
-# of cargo-binstall's installers runs. The shell installer needs `unzip`, which
-# Git for Windows 2.56.1(2) and later do not ship. The PowerShell installer
-# fails when `powershell.exe` is started from PowerShell 7 through another
-# process, as CI starts it: it inherits PowerShell 7's module path and cannot
-# find `New-TemporaryFile`.
+# Windows downloads the release archive for `binstall_version` and unpacks it
+# with Windows' own `tar.exe`, rather than running an installer script fetched
+# from cargo-binstall's `main` branch. The PowerShell installer fails when
+# `powershell.exe` is started from PowerShell 7 through another process, as CI
+# starts it: it inherits PowerShell 7's module path and cannot find
+# `New-TemporaryFile`.
 [windows]
 [script("bash")]
 _install-binstall:
     set -euo pipefail
 
-    if [ "$(cargo-binstall -V 2>/dev/null || true)" = "{{binstall_version}}" ]; then
+    # See the unix recipe for why only CI requires `binstall_version`.
+    if command -v cargo-binstall >/dev/null 2>&1 \
+        && { [ -z "${CI:-}" ] || [ "$(cargo-binstall -V)" = "{{binstall_version}}" ]; }; then
         exit 0
     fi
 
@@ -3229,10 +3235,10 @@ _install-binstall:
         "https://github.com/cargo-bins/cargo-binstall/releases/download/v{{binstall_version}}/$asset"
 
     # Git Bash's own `tar` is GNU tar, which cannot read a zip archive.
-    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$asset"
+    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$asset" >&2
 
-    ./cargo-binstall.exe --self-install \
-        || ./cargo-binstall.exe -y --force "cargo-binstall@{{binstall_version}}"
+    ./cargo-binstall.exe --self-install >&2 \
+        || ./cargo-binstall.exe -y --force "cargo-binstall@{{binstall_version}}" >&2
 
 [working-directory: 'docs']
 @_docs-install:
