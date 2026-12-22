@@ -1,7 +1,7 @@
 [conversation.tools.git_commit]
 enable = "explicit"
 run = "ask"
-style.inline_results = "full"
+style.inline_results = "off"
 
 source = "local"
 command = "just serve-tools {{context}} {{tool}}"
@@ -9,7 +9,8 @@ summary = "Commit the staged changes to the local git repository."
 
 examples = """
 ```json
-{"message": "feat: add lazy loading for tool descriptions\n\nSplit tool descriptions into summary and detail fields."}
+{"message": "feat: add lazy loading for tool descriptions\n\nSplit tool descriptions into summary \
+and detail fields."}
 ```
 """
 

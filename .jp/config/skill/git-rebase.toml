@@ -27,8 +27,8 @@ and `theirs` is the uncommitted changes.
 """
 
 [conversation.tools]
-git_rebase = { enable = true, run = "ask", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
-git_resolve = { enable = true, run = "ask", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
+git_rebase = { enable = true, run = "allow", result = "allow" }
+git_resolve = { enable = true, run = "allow", result = "allow" }
 
 [[assistant.instructions]]
 title = "Git Rebase: Resolve With Intent"
