@@ -365,8 +365,8 @@ enum Plan {
 
 /// A check that the login in a directory can serve subscription requests.
 ///
-/// Returns the notices to show the user about a login that can, such as a
-/// runtime version JP is not qualified against.
+/// Returns any user-facing notices for a valid login, such as an unqualified
+/// runtime version.
 pub(super) type CheckLogin =
     fn(Option<Utf8PathBuf>) -> BoxFuture<'static, Result<Vec<String>, Error>>;
 
@@ -495,14 +495,14 @@ fn classify_io_error(check: Check, source: io::Error) -> Error {
     Error::Io { check, source }
 }
 
-/// Compare the `--version` output of the adapter and of its Claude Code with
-/// the releases JP is qualified against.
+/// Compare the `--version` output of the adapter and of its bundled Claude Code
+/// with the releases JP is qualified against.
 ///
 /// Returns a notice for each that differs, such as `using unsupported
 /// claude-agent-acp version 0.110.0, see <SETUP_GUIDE_URL>`, and none when both
 /// match.
-/// A different release is not refused: it may well work, and the notice says JP
-/// has not verified that it does.
+/// Unqualified releases are allowed to run; the notice warns that JP has not
+/// been tested against them.
 fn version_notices(adapter: &[u8], claude: &[u8]) -> Result<Vec<String>, Error> {
     let mut notices = vec![];
     for (check, name, output, expected) in [

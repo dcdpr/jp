@@ -36,12 +36,12 @@ pub struct StructuredRenderer {
     /// lives inside every turn loop's future.
     filter: Box<ContentWriter<String>>,
 
-    /// Output held back until [`flush`] releases it or [`discard`] drops it, or
-    /// `None` when output prints as it arrives.
+    /// Output buffer flushed by [`flush`] or cleared by [`discard`], or `None`
+    /// when output prints immediately.
     ///
     /// [`discard`]: Self::discard
     /// [`flush`]: Self::flush
-    held: Option<String>,
+    buffer: Option<String>,
 }
 
 impl StructuredRenderer {
@@ -51,19 +51,18 @@ impl StructuredRenderer {
             started: false,
             mode,
             filter: model_output_filter(mode),
-            held: None,
+            buffer: None,
         }
     }
 
-    /// Hold output back until [`flush`], so a response the provider rejects
-    /// after streaming it can be dropped with [`discard`] before it reaches the
-    /// terminal.
+    /// Buffer output until [`flush`] so a response rejected by the provider can
+    /// be dropped with [`discard`] before it reaches the terminal.
     ///
     /// [`discard`]: Self::discard
     /// [`flush`]: Self::flush
     #[must_use]
-    pub fn holding(mut self) -> Self {
-        self.held = Some(String::new());
+    pub fn buffered(mut self) -> Self {
+        self.buffer = Some(String::new());
         self
     }
 
@@ -100,18 +99,16 @@ impl StructuredRenderer {
         }
     }
 
-    /// Close the fenced code block, if one was opened, and print any held
-    /// output.
+    /// Close the fenced code block, if open, and print any buffered output.
     ///
-    /// A sequence the last fragment left unfinished is dropped ahead of the
-    /// fence, so it cannot swallow it.
+    /// Drops any incomplete escape sequence left by the last fragment ahead of
+    /// the closing fence.
     pub fn flush(&mut self) {
         self.close();
-        self.release();
+        self.flush_buffer();
     }
 
-    /// Close the fenced code block, if one was opened, keeping held output
-    /// held.
+    /// Close the fenced code block, if open, leaving buffered output unflushed.
     pub fn close(&mut self) {
         if self.started {
             // Writing to a `String` is infallible.
@@ -122,35 +119,33 @@ impl StructuredRenderer {
         }
     }
 
-    /// Drop the held output, as if the response it belongs to never streamed.
+    /// Discard buffered output without printing it.
     ///
-    /// Output already printed stays printed.
+    /// Output already written to the printer is unaffected.
     pub fn discard(&mut self) {
-        if let Some(held) = &mut self.held {
-            held.clear();
+        if let Some(buffer) = &mut self.buffer {
+            buffer.clear();
         }
         self.started = false;
         self.filter = model_output_filter(self.mode);
     }
 
-    /// Reset the renderer state, discarding tracking of whether a code fence is
-    /// open.
+    /// Reset the renderer state and clear open code-fence tracking.
     ///
-    /// Held output is printed as it stands, open fence included, the way it
-    /// would have printed without holding.
-    /// A sequence the interrupted stream left unfinished is discarded.
+    /// Flushes any buffered output as-is, including an open fence.
+    /// Drops any incomplete escape sequence from an interrupted stream.
     pub fn reset(&mut self) {
-        self.release();
+        self.flush_buffer();
         self.started = false;
         self.filter = model_output_filter(self.mode);
     }
 
-    /// Print the held output, if any.
-    fn release(&mut self) {
-        if let Some(held) = self.held.as_mut().map(std::mem::take)
-            && !held.is_empty()
+    /// Write any buffered output to the printer.
+    fn flush_buffer(&mut self) {
+        if let Some(buffer) = self.buffer.as_mut().map(std::mem::take)
+            && !buffer.is_empty()
         {
-            self.printer.print(held);
+            self.printer.print(buffer);
         }
     }
 
@@ -162,10 +157,10 @@ impl StructuredRenderer {
         }
     }
 
-    /// Print `text`, or hold it when this renderer holds its output.
+    /// Write `text` to the buffer when buffering, or directly to the printer.
     fn emit(&mut self, text: String) {
-        match &mut self.held {
-            Some(held) => held.push_str(&text),
+        match &mut self.buffer {
+            Some(buffer) => buffer.push_str(&text),
             None => self.printer.print(text),
         }
     }

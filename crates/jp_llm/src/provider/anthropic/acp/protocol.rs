@@ -659,10 +659,10 @@ impl State {
                         ));
                     }
                     match (self.structured, structured_output) {
-                        // Claude Code validates the answer against the schema
-                        // itself, through its `StructuredOutput` tool, and after
-                        // its own retries ends the turn as a success without
-                        // one.
+                        // Claude Code validates structured output through its
+                        // `StructuredOutput` tool and, after exhausting its own
+                        // retries, ends the turn as a success with no
+                        // `structured_output` payload.
                         (true, None) => FinishReason::SchemaMismatch,
                         (true, Some(data)) => {
                             events.push(Event::Part {

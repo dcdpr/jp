@@ -58,7 +58,7 @@ use crate::{
 /// than leaving a sequence of string fragments.
 ///
 /// Returns `None` when the response carried no structured data, or ended with
-/// [`FinishReason::SchemaMismatch`], whose structured output can be cut short.
+/// [`FinishReason::SchemaMismatch`], where structured output may be truncated.
 #[must_use]
 pub fn structured_data(events: Vec<Event>) -> Option<Value> {
     let mut builder = EventBuilder::new();

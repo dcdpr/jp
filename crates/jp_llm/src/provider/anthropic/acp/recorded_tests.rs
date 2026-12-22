@@ -673,14 +673,14 @@ async fn unknown_model_is_refused_as_unknown() {
     }
 }
 
-/// A schema no output can match, the way Anthropic documents provoking
-/// `schema_enforcement_failed`: every object must hold another one.
+/// Uses an unsatisfiable recursive schema (every object requires another nested
+/// object), which Anthropic documents for triggering
+/// `schema_enforcement_failed`.
 ///
-/// Claude Code does not send the schema to the API as an output format.
-/// It gives the model a `StructuredOutput` tool, validates each call against
-/// the schema itself, retries, and then ends the turn as a success with no
-/// structured result.
-/// JP ends that response as a schema mismatch rather than as an answer.
+/// Claude Code validates structured output via its `StructuredOutput` tool
+/// rather than sending the schema as an API output format.
+/// After exhausting its retries, it ends the turn as a success with no
+/// structured result, which JP maps to [`FinishReason::SchemaMismatch`].
 #[tokio::test]
 async fn an_unmatchable_schema_ends_as_a_schema_mismatch() {
     let recording = cassette::recording();
@@ -754,7 +754,7 @@ async fn an_unmatchable_schema_ends_as_a_schema_mismatch() {
 }
 
 /// Claude Code offers the newest model of a family under the family alias,
-/// labelled with its version (`sonnet`, labelled `Sonnet 5.6`).
+/// labeled with its version (`sonnet`, labeled `Sonnet 5.6`).
 /// A request for `claude-sonnet-5-6` must select that offer and be answered by
 /// that model, not by another model of the family.
 #[tokio::test]

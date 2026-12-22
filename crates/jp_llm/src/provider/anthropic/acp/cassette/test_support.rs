@@ -502,7 +502,7 @@ pub(crate) fn comparable(message: &Value) -> Value {
     message
 }
 
-/// Remove each value at `path` that the message has.
+/// Remove every matching value at `path` from `message`.
 fn remove(message: &mut Value, path: &[&str]) {
     for_each_parent(message, path, &mut |node, leaf| {
         if let Some(fields) = node.as_object_mut() {

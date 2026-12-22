@@ -14,13 +14,14 @@ JP sends Anthropic subscription requests through Claude Code, by way of the
 `claude-agent-acp` adapter.
 The release pair JP is tested against is `ADAPTER_VERSION` and `CLAUDE_VERSION`
 in `crates/jp_llm/src/provider/anthropic/acp.rs`.
-Any other pair still runs, with a `WARN` at the start of each turn, but a
-recording refuses it.
+Any other pair still runs, with a `WARN` at the start of each turn, but running
+tests with `RECORD=1` refuses it.
 W-00dxybe explains what the recorded tests measure; this page is the procedure.
 
 The commands are for fish and run from the repository root.
-Two variables recur: the credential store and the directory of the login the
-recorded tests use, which is the registered subscription whose name sorts first.
+Two variables are used throughout: the credential store path and the login
+directory for the recorded tests (the registered subscription whose name sorts
+first).
 
 ```fish
 set creds "$HOME/Library/Application Support/jp/credentials.json"   # ~/.local/share/jp/credentials.json on Linux
@@ -35,8 +36,8 @@ set sdk (npm view @agentclientprotocol/claude-agent-acp@$acp dependencies --json
 npm view @anthropic-ai/claude-agent-sdk@$sdk claudeCodeVersion
 ```
 
-The last line is the Claude Code release that adapter bundles.
-When no published adapter bundles the Claude Code you need, build an
+The last line is the Claude Code release that the adapter bundles.
+When no published adapter bundles the Claude Code version you need, build an
 unreleased one from source, as step 2 shows.
 
 ## 2. Install
@@ -62,9 +63,8 @@ npm ci && npm run build && npm pack
 npm install --global --prefix $prefix ./agentclientprotocol-claude-agent-acp-*.tgz
 ```
 
-Such a build reports the adapter version in its `package.json`, which can be
-that of a published release; only the Claude Code version then tells the two
-apart.
+A source build reports the adapter version from `package.json`, which may match
+a published release; only the Claude Code version distinguishes them.
 
 Check the result:
 
@@ -77,14 +77,14 @@ claude-agent-acp --version; claude-agent-acp --cli --version
 
 ## 3. Update JP
 
-- Set `ADAPTER_VERSION` and `CLAUDE_VERSION` in
+- Update `ADAPTER_VERSION` and `CLAUDE_VERSION` in
   `crates/jp_llm/src/provider/anthropic/acp.rs`, and the version tests in
   `crates/jp_llm/src/provider/anthropic/acp/tests.rs`.
-- Update the versions and install command in `docs/help/claude-agent-acp.md`
-  and `docs/README/providers.md`, and the pair at the top of W-00dxybe.
+- Update the versions and install command in `docs/help/claude-agent-acp.md` and
+  `docs/README/providers.md`, and the pair at the top of W-00dxybe.
 - Add any new model to `KNOWLEDGE_CUTOFFS` in
-  `crates/jp_llm/src/provider/anthropic/acp/context.rs`, with the cutoff step 7
-  reads from Claude Code.
+  `crates/jp_llm/src/provider/anthropic/acp/context.rs`, using the cutoff from
+  step 7.
 
 Until the change merges, run queries with `just run q ...`.
 An installed `jp` built from an earlier `main` checks against the earlier pair,
@@ -117,10 +117,10 @@ RECORD=1 just test -p jp_llm <test name>
 reads nothing from the cache that the first turn wrote.
 That means the second request differs from the first somewhere before the first
 request's cache breakpoint.
-The test passing is the check; the commands below find the difference when it
-fails.
-A passing run prints a second turn whose `cache_read_input_tokens` is the first
-turn's `cache_creation_input_tokens`, or one less.
+If the test passes, the check is complete; use the commands below to diagnose a
+failure.
+In a passing run, the second turn's `cache_read_input_tokens` equals the first
+turn's `cache_creation_input_tokens` (or one less).
 
 Claude Code saves no session for a conversation's first turn, so only the second
 turn's session file exists.
@@ -133,11 +133,11 @@ set id (string match -rg '"turn":2,"usage":\{"native_session_id":"([^"]+)"' < /t
 set t2 $login/projects/*/$id.jsonl
 ```
 
-The messages of the second request, with each one's role and whether it carries
-a cache breakpoint.
+Inspect the messages of the second request, showing each message's role and
+whether it carries a cache breakpoint.
 The breakpoint sits on the last message.
-A system message after the newest prompt means Claude Code appended a record
-noting a change, which the next command names:
+A system message after the newest prompt means Claude Code appended a change
+record, which the next command inspects:
 
 ```fish
 jq -s '(map(select(.type == "api-request-blob")) | map({(.hash): .message.role}) | add) as $role
@@ -146,16 +146,16 @@ jq -s '(map(select(.type == "api-request-blob")) | map({(.hash): .message.role})
      | {i: $i, role: $role[.value], marked: any($request.cacheControl[]; .path[0:2] == ["messages", $i])}]' $t2
 ```
 
-The context records JP wrote, next to the ones Claude Code writes in a session
-of its own.
-They must match record for record, apart from the values that describe the
-machine and the model and these two:
+Compare the context records JP wrote against those Claude Code writes in a
+native session.
+They must match record for record, apart from machine- and model-specific values
+and these two differences:
 
 - JP's `session_context` is empty, because JP turns Claude Code's git
   instructions off.
 - `hasNoTools` appears only in a session without tools, such as the test's.
 
-No record JP's session holds may carry a `changes` field:
+No record in JP's session may carry a `changes` field:
 
 ```fish
 claude-agent-acp --cli --model claude-sonnet-5-5 -p "Reply with ok."
@@ -184,7 +184,7 @@ A count of 0 makes the check inconclusive; stop there.
 Then check that JP suppresses it.
 The task runs as the second turn of a conversation, because Claude Code saves no
 session for a first turn.
-Set `name` to a login `jp provider llm auth list` shows:
+Set `name` to a login listed by `jp provider llm auth list`:
 
 ```fish
 set name sub
@@ -207,4 +207,4 @@ claude-agent-acp --cli --model claude-opus-5-6 -p "Reply with ok."
 jq -c 'select(.type == "attachment") | .attachment | select(.type == "model")' (ls -t ~/.claude/projects/*/*.jsonl | head -1)
 ```
 
-`identity.knowledgeCutoff` is the value `KNOWLEDGE_CUTOFFS` must hold.
+Copy `identity.knowledgeCutoff` into `KNOWLEDGE_CUTOFFS`.

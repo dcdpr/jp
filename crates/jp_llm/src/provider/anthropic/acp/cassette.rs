@@ -99,7 +99,7 @@ const REDACTED: &str = "[redacted]";
 /// recorded as-is.
 /// A recording only changes when somebody deliberately re-records it, and that
 /// diff is read before it merges.
-/// A [`ANY_ELEMENT`] segment stands for every element of an array.
+/// An [`ANY_ELEMENT`] segment matches every element of an array.
 const SENSITIVE: &[&[&str]] = &[
     &["params", "authStatus", "account", "email"],
     &["params", "authStatus", "account", "organization"],
@@ -138,11 +138,11 @@ const SENSITIVE: &[&[&str]] = &[
 /// A path segment matching every element of an array.
 const ANY_ELEMENT: &str = "*";
 
-/// Call `visit` with each parent object of the leaf key in `path` that
-/// `message` has, and the leaf key.
+/// Call `visit` with the leaf key and each matching parent object in `message`
+/// along `path`.
 ///
-/// A parent exists when every intermediate key does; an [`ANY_ELEMENT`] segment
-/// continues into each element of the array at that point.
+/// Traverses each intermediate key; an [`ANY_ELEMENT`] segment descends into
+/// every element of an array.
 fn for_each_parent(message: &mut Value, path: &[&str], visit: &mut impl FnMut(&mut Value, &str)) {
     let Some((leaf, parents)) = path.split_last() else {
         return;
@@ -165,7 +165,7 @@ fn descend(node: &mut Value, keys: &[&str], leaf: &str, visit: &mut impl FnMut(&
     }
 }
 
-/// Replace each value at `path` that the message has.
+/// Replace every matching value at `path` with [`REDACTED`].
 fn redact(message: &mut Value, path: &[&str]) {
     for_each_parent(message, path, &mut |node, leaf| {
         if let Some(value) = node.get_mut(leaf) {

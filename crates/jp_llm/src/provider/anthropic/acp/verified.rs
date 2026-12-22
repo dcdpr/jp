@@ -3,8 +3,8 @@
 //! Verifying a login spawns three subprocesses and takes over 500 ms.
 //! A single query checks before model lookup, before the chat request, and
 //! again for inquiries or background tasks on separate provider instances, so
-//! successful checks are cached for [`VERIFIED_FOR`], along with what they
-//! returned.
+//! successful checks are cached for [`VERIFIED_FOR`], along with their return
+//! values.
 
 use std::{
     collections::HashMap,
@@ -21,8 +21,8 @@ use tokio::sync::Mutex as AsyncMutex;
 /// Short enough that a long-running process detects a lapsed login.
 pub(super) const VERIFIED_FOR: Duration = Duration::from_secs(300);
 
-/// When the last successful check for one login ran and what it returned,
-/// guarded by a mutex while a check is in flight.
+/// Timestamp and result of the last successful check for a login, guarded by a
+/// mutex while a check is in flight.
 type LastVerified<T> = Arc<AsyncMutex<Option<(Instant, T)>>>;
 
 /// Cache of recent login verification results, keyed by login directory.
@@ -44,7 +44,7 @@ impl<T: Clone> VerifiedLogins<T> {
     }
 
     /// Run `check` for `directory` unless a previous check succeeded within the
-    /// TTL, and return what the check that succeeded returned.
+    /// TTL, returning the cached or fresh result.
     ///
     /// Concurrent callers for the same login wait for the in-flight check
     /// rather than running duplicate checks.

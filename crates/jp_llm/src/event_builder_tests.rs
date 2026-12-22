@@ -410,8 +410,8 @@ fn structured_data_reads_a_completed_response() {
     assert_eq!(structured_data(events), Some(json!({"name": "Alice"})));
 }
 
-/// A response that failed its schema can hold JSON that was cut short, which
-/// would otherwise come back as a string.
+/// A response that failed its schema can contain truncated JSON, which
+/// `EventBuilder` would otherwise return as a plain string.
 #[test]
 fn structured_data_rejects_a_schema_mismatch() {
     let events = vec![

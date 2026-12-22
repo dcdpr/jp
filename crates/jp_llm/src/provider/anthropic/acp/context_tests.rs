@@ -40,7 +40,7 @@ fn attachments_are_the_records_claude_code_writes() {
 
 // Claude Code 2.1.354 marks the environment of a session that has no tools.
 // Without the mark, it appends a record noting the change after the newest
-// prompt, and the request no longer extends the previous turn's.
+// prompt, and the request no longer extends the previous turn's prefix.
 #[test]
 fn a_session_without_tools_says_so_in_its_environment() {
     let mut context = context(None);

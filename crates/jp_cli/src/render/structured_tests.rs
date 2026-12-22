@@ -31,12 +31,12 @@ fn renders_json_in_code_fence() {
     assert_eq!(*out.lock(), "```json\n{\"name\": \"Alice\"}\n```\n");
 }
 
-/// A held renderer prints a block only once its response is known to be usable,
-/// even when the block closed before then.
+/// A buffered renderer prints a block only when flushed, even after the code
+/// fence is closed.
 #[test]
-fn held_output_prints_when_released() {
+fn buffered_output_prints_when_flushed() {
     let (renderer, out, printer) = create_renderer();
-    let mut renderer = renderer.holding();
+    let mut renderer = renderer.buffered();
 
     renderer.render_chunk(&ChatResponse::Structured {
         data: Value::String("{\"name\": \"Alice\"}".into()),
@@ -54,7 +54,7 @@ fn held_output_prints_when_released() {
 #[test]
 fn discarded_output_never_prints() {
     let (renderer, out, printer) = create_renderer();
-    let mut renderer = renderer.holding();
+    let mut renderer = renderer.buffered();
 
     renderer.render_chunk(&ChatResponse::Structured {
         data: Value::String("{\"name\": \"Al".into()),

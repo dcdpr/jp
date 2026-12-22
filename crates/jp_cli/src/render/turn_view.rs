@@ -234,11 +234,12 @@ impl TurnView {
         self.structured.close();
     }
 
-    /// Drop the structured output of a response the provider rejected after
-    /// streaming it, before it reaches the terminal.
+    /// Discard buffered structured output from a rejected response before it
+    /// reaches the terminal.
     ///
-    /// In the live flow structured output is held until the response finishes;
-    /// text already printed stays printed.
+    /// In [`RenderFlow::Live`], structured output is buffered until the
+    /// response finishes.
+    /// Text already printed is unaffected.
     pub fn discard_response(&mut self) {
         self.structured.discard();
     }
@@ -423,10 +424,11 @@ impl TurnView {
     }
 }
 
-/// The structured renderer for `flow`.
+/// Build a [`StructuredRenderer`] for `flow`.
 ///
-/// A live response can be rejected after it streamed, so its structured output
-/// is held until the response finishes; a replayed one is already accepted.
+/// Live responses buffer structured output until the response finishes so a
+/// rejected response can be discarded.
+/// Replayed responses are already accepted and print immediately.
 fn structured_renderer(
     printer: Arc<Printer>,
     sanitize: SanitizeMode,
@@ -434,7 +436,7 @@ fn structured_renderer(
 ) -> StructuredRenderer {
     let renderer = StructuredRenderer::new(printer, sanitize);
     match flow {
-        RenderFlow::Live => renderer.holding(),
+        RenderFlow::Live => renderer.buffered(),
         RenderFlow::Replay => renderer,
     }
 }

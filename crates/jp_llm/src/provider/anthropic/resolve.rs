@@ -140,8 +140,8 @@ pub(super) struct Attempt {
     /// over multiple credentials before sending reports every switch.
     pub switches: Vec<Switch>,
 
-    /// Notices about the selected credential that do not stop it serving the
-    /// request, such as an ACP runtime JP is not qualified against.
+    /// Notices about the selected credential that do not stop it from serving
+    /// the request, such as an ACP runtime JP is not qualified against.
     ///
     /// Each is a standing condition, shown once per provider.
     pub warnings: Vec<String>,
@@ -174,7 +174,7 @@ impl Attempt {
 
     /// Drain and return the notices to surface for this attempt.
     ///
-    /// Warnings come first, each the first time `seen` meets it.
+    /// Warnings come first, deduplicated against `seen`.
     /// See [`SeenNotices::report`] for which skips are shown.
     pub(super) fn take_notices(&mut self, seen: &SeenNotices) -> Vec<String> {
         let warnings = mem::take(&mut self.warnings)

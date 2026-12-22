@@ -66,8 +66,8 @@ async fn a_passed_check_is_not_run_again_within_the_ttl() {
     assert_eq!(check.runs(), 1);
 }
 
-/// A cached check answers with what the check returned, so a caller that hits
-/// the cache still learns about an unsupported runtime.
+/// A cache hit returns the cached check result so subsequent callers still
+/// receive notices about an unsupported runtime.
 #[tokio::test]
 async fn a_cached_check_returns_the_original_result() {
     let logins = VerifiedLogins::new(VERIFIED_FOR);
