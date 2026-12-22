@@ -9,7 +9,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01QHXW5Lv1BJTFyZFjUfbUWf",
+                        id: "toolu_019Nw2GVRvojmwghv5PQLcBB",
                         name: "run_me",
                         arguments: {
                             "bar": Array [

@@ -617,6 +617,59 @@ fn what_identifies_the_recorder_never_reaches_the_file() {
     assert!(!contents.contains("Example Inc"), "{contents}");
 }
 
+/// Claude Code also reports the login as a list of accounts, each naming its
+/// organization, which by default is the account's email address.
+#[test]
+fn every_listed_account_is_redacted() {
+    let directory = camino_tempfile::tempdir().unwrap();
+    let path = directory.path().join("traffic.jsonl");
+    let tap = recorder(path.as_std_path());
+
+    tap.observe(
+        Side::Agent,
+        &json!({
+            "method": "auth/status_update",
+            "params": {"state": "authenticated", "accounts": [
+                {
+                    "label": "Claude Max",
+                    "active": true,
+                    "organization": "someone@example.com's Organization",
+                    "_meta": {"claudeCode": {"kind": "account", "plan": "max"}},
+                },
+                {
+                    "label": "Claude Pro",
+                    "active": false,
+                    "email": "other@example.com",
+                    "organization": "Example Inc",
+                },
+            ]},
+        }),
+    );
+
+    let contents = std::fs::read_to_string(&path).unwrap();
+    let recorded = parse(&contents).unwrap();
+
+    assert_eq!(
+        recorded[0].message["params"]["accounts"],
+        json!([
+            {
+                "label": "Claude Max",
+                "active": true,
+                "organization": "[redacted]",
+                "_meta": {"claudeCode": {"kind": "account", "plan": "max"}},
+            },
+            {
+                "label": "Claude Pro",
+                "active": false,
+                "email": "[redacted]",
+                "organization": "[redacted]",
+            },
+        ])
+    );
+    assert!(!contents.contains("example.com"), "{contents}");
+    assert!(!contents.contains("Example Inc"), "{contents}");
+}
+
 /// A message that simply lacks a redacted field is the common case, and has to
 /// pass through rather than grow one.
 #[test]

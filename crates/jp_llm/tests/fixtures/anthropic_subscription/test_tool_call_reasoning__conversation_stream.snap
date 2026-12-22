@@ -272,15 +272,15 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "reasoning": "I'm comparing the two products: 17 times 23 is 391 and 19 times 21 is 399, so 19 times 21 is the larger one. I'll hold off on mentioning that comparison and make the tool call right away, with no text before it.\n\n",
+      "reasoning": "I'm comparing 17×23 (391) with 19×21 (399), and 19×21 comes out larger. I won't bring that up in my reply. I'll make the tool call directly, with no text before it.\n\n",
       "metadata": {
-        "anthropic_thinking_signature": "Q0FJUzhnUUs5d0lJSkJnQ0trQWg2elBldStVMjM1TllzM29lTmQxZTh2bE1IYmg3elo1cHZNWDNoK09VWjVoOTE3MU1CcXMrM09vQnJDZFd1eGI3TDkwa2V0eVp4ZDRMYXlBcnJ4dWJNZzFqYkdGMVpHVXRiM0IxY3kwMU9BRkNDSFJvYVc1cmFXNW5VaFJOV1VOU1QxOU5UMFJGVEY5SVJVUkhSVWhQUjFva056azJNVGRsT1dFdE1tRTNZUzAwWkRreUxXSTBOR010T0Rrek1HRXdObVkzTUdaa2NoQzNtK0QwNTdrRW16MTB6dnJ5bWtWcWlBRUJtZ0VQQ2cxamJHRjFaR1V0YjNCMWN5MDFxQUhkOEtqWkJyQUJBc0lCUXdnSEVBQWFGUUU3N1FGZS9RSTBQUU5QTndVUjFCSE9TQVFtclNBRE1nUVNjYzhsT2dSZThURDhRZ1M4bmN4clNnUUVZRnhkVUFGYUJOa0Y0VlpnQW1nQmNBTGFBV0FLRm5CeVpXWnBlRjlpWldadmNtVmZZbXh2WTJ0ZmRqRVNJT3dmckRDUS9iWWptdnhxbUtqU0s4N21JZUJvRHVVSTl2bCt0eGp5cnVTNElnQXlJTUxBRThocW5KTGlMNVp2UFlZWGRvK0xla1RKQXEzTUNYdjZIZ21LKzA0ZlNBa1NETWMzOW9BSW5yb1dlKzlQYWhvTW9KalBUMmQ5bHRrc2JybnBJakJodFF5WUpOZ3NhV28vUlNlZjhaNkFsSXNlVVJtY1FQVDZXVVlYaDhwVEFyVHd4NGx0a2R2UVRnL3BxbWpZaHZZcXB3R09MbTFxRitiZUREQ1k1WU5LV29QYTNrM2R6RlNPK0FyZ1FiOXFERU8wQkdid0xoZHZLWGVPS3dFMnRlblB1Y0dzOGtoQ0FWTDhlNnF4YmhLRTRzdjh2SG5NNStXUTE1czV4amVXU0lUdnZaUXBzNjZxWTdkRHZEMjlNNW0wUW40Z2dQQm5rREdLcENhYnlOdGlDV1dUaW1tVjQxZUhOQjNiNVpvWEpBb1AwdWlLNjBSVGhOL1IwM1JRU1FQczJOZGZTS3o1QVpaNnlpamZSZUxNMGs1R3JZRGlaZ1BpanhnQg=="
+        "anthropic_thinking_signature": "Q0FJUzFBUUs5d0lJSkJnQ0trRFRGZFVMYzRObDBibTRiYnpxOTVXR3dXVmkzTnVDYkxQejhoOURReEYwZmZlY0hRREFGakt4SG8yL1FwRVRCWWpZYlN4d0tneTVSWWRhcElVTGhSMU9NZzFqYkdGMVpHVXRiM0IxY3kwMU9BRkNDSFJvYVc1cmFXNW5VaFJOV1VOU1QxOU5UMFJGVEY5SVJVUkhSVWhQUjFva056azJNVGRsT1dFdE1tRTNZUzAwWkRreUxXSTBOR010T0Rrek1HRXdObVkzTUdaa2NoQzNtK0QwNTdrRW16MTB6dnJ5bWtWcWlBRUJtZ0VQQ2cxamJHRjFaR1V0YjNCMWN5MDFxQUhzMEtuWkJyQUJBc0lCUXdnSEVBQWFGUUU3N1FGZS9RSTBQUU5QTndVUjFCSE9TQVFtclNBRE1nUVNjYzhsT2dSZThURDhRZ1M4bmN4clNnUUVZRnhkVUFGYUJOa0Y0VlpnQW1nQmNBTGFBV0FLRm5CeVpXWnBlRjlpWldadmNtVmZZbXh2WTJ0ZmRqRVNJT3dmckRDUS9iWWptdnhxbUtqU0s4N21JZUJvRHVVSTl2bCt0eGp5cnVTNElnQXlJTUxBRThocW5KTGlMNVp2UFlZWGRvK0xla1RKQXEzTUNYdjZIZ21LKzA0ZlNBa1NESVZlejhwTmRwYXN0dDRYaWhvTTZvblVkVGdsTE5mNWVqZXBJakJRNzZNYUhNL1E0cUFlQ3NqS1ZKa214OXpycTNiUktwVk9kbzJjOFJEWDVuZXYrbXNvL0hKdkxaVmdMTHVOMCtBcWlRRlhqeWFVYTRnWEtWYWxNdFZKdGtLWkNiU3o4bnBLdW1PVFAzUVp0WU1IQXI2Q0dQbVVJZnFLdzNmOTBkWlo1ZVpNSnNlK0Q0cG8zN2hVaytLUms3SldyYVBpU3hwM0pSWnJnNFdrRFpPeFdPNG1abXZzZExGMUUrQVdzMG4rb0Ura0UySzVKdFg4YThSWkt4OGFYSmJjUTJDemE5UnZaak5QUHIwQTNCTStlbHQ3TS9aQWdJYS95UmdC"
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_016GidYc8yJBUfx59mCNe22y",
+      "id": "toolu_014kJmAP4ijSTceCun18qJDM",
       "name": "run_me",
       "arguments": {
         "bar": "Zm9v"
@@ -289,7 +289,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_016GidYc8yJBUfx59mCNe22y",
+      "id": "toolu_014kJmAP4ijSTceCun18qJDM",
       "content": "d29ya2luZyE=",
       "is_error": false
     },

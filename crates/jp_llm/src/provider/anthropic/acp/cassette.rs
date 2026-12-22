@@ -99,9 +99,13 @@ const REDACTED: &str = "[redacted]";
 /// recorded as-is.
 /// A recording only changes when somebody deliberately re-records it, and that
 /// diff is read before it merges.
+/// A [`ANY_ELEMENT`] segment stands for every element of an array.
 const SENSITIVE: &[&[&str]] = &[
     &["params", "authStatus", "account", "email"],
     &["params", "authStatus", "account", "organization"],
+    // A login's organization is named after its email address by default.
+    &["params", "accounts", ANY_ELEMENT, "email"],
+    &["params", "accounts", ANY_ELEMENT, "organization"],
     &["params", "cwd"],
     &["params", "message", "cwd"],
     &["params", "message", "original_cwd"],
@@ -131,29 +135,43 @@ const SENSITIVE: &[&[&str]] = &[
     ],
 ];
 
-/// Navigate `message` to the parent object of the leaf key in `path`, returning
-/// the parent and leaf key if all intermediate keys exist.
-fn parent_mut<'a, 'p>(
-    message: &'a mut Value,
-    path: &[&'p str],
-) -> Option<(&'a mut Value, &'p str)> {
-    let (leaf, parents) = path.split_last()?;
+/// A path segment matching every element of an array.
+const ANY_ELEMENT: &str = "*";
 
-    let mut node = message;
-    for key in parents {
-        node = node.get_mut(*key)?;
-    }
-
-    Some((node, leaf))
+/// Call `visit` with each parent object of the leaf key in `path` that
+/// `message` has, and the leaf key.
+///
+/// A parent exists when every intermediate key does; an [`ANY_ELEMENT`] segment
+/// continues into each element of the array at that point.
+fn for_each_parent(message: &mut Value, path: &[&str], visit: &mut impl FnMut(&mut Value, &str)) {
+    let Some((leaf, parents)) = path.split_last() else {
+        return;
+    };
+    descend(message, parents, leaf, visit);
 }
 
-/// Replace the value at `path`, if the message has one there.
-fn redact(message: &mut Value, path: &[&str]) {
-    if let Some((node, leaf)) = parent_mut(message, path)
-        && let Some(value) = node.get_mut(leaf)
-    {
-        *value = Value::String(REDACTED.to_owned());
+fn descend(node: &mut Value, keys: &[&str], leaf: &str, visit: &mut impl FnMut(&mut Value, &str)) {
+    let Some((key, rest)) = keys.split_first() else {
+        visit(node, leaf);
+        return;
+    };
+
+    if *key == ANY_ELEMENT {
+        for element in node.as_array_mut().into_iter().flatten() {
+            descend(element, rest, leaf, visit);
+        }
+    } else if let Some(child) = node.get_mut(*key) {
+        descend(child, rest, leaf, visit);
     }
+}
+
+/// Replace each value at `path` that the message has.
+fn redact(message: &mut Value, path: &[&str]) {
+    for_each_parent(message, path, &mut |node, leaf| {
+        if let Some(value) = node.get_mut(leaf) {
+            *value = Value::String(REDACTED.to_owned());
+        }
+    });
 }
 
 impl Recording {

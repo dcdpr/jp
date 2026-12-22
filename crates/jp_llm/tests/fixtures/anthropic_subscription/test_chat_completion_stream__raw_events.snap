@@ -20,7 +20,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "H",
+                "Hello",
             ),
             metadata: {},
         },
@@ -28,7 +28,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ello",
+                "! I received your test",
             ),
             metadata: {},
         },
@@ -36,7 +36,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "! I received",
+                " message. I",
             ),
             metadata: {},
         },
@@ -44,7 +44,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " your",
+                "'m working",
             ),
             metadata: {},
         },
@@ -52,7 +52,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " test message. I'm working",
+                " as an",
             ),
             metadata: {},
         },
@@ -60,7 +60,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " in the",
+                " agent in the",
             ),
             metadata: {},
         },
@@ -68,7 +68,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " environ",
+                " environment described",
             ),
             metadata: {},
         },
@@ -76,7 +76,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ment described",
+                " above, but I don",
             ),
             metadata: {},
         },
@@ -84,7 +84,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " above (",
+                "'t curr",
             ),
             metadata: {},
         },
@@ -92,7 +92,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "mac",
+                "ently have t",
             ),
             metadata: {},
         },
@@ -100,7 +100,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "OS, z",
+                "ools to run commands or read and",
             ),
             metadata: {},
         },
@@ -108,7 +108,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "sh/",
+                " write files, so I can only",
             ),
             metadata: {},
         },
@@ -116,7 +116,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "fish shell, working",
+                " respond in",
             ),
             metadata: {},
         },
@@ -124,7 +124,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " directory /",
+                " text.",
             ),
             metadata: {},
         },
@@ -132,7 +132,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "private/tmp/jp",
+                "\n\nIs",
             ),
             metadata: {},
         },
@@ -140,7 +140,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "-agent-recording), but",
+                " there something",
             ),
             metadata: {},
         },
@@ -148,7 +148,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " I don't have t",
+                " you'd like me to help with",
             ),
             metadata: {},
         },
@@ -156,7 +156,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ools available",
+                "? For",
             ),
             metadata: {},
         },
@@ -164,7 +164,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " to run commands or read/",
+                " example, I could explain a",
             ),
             metadata: {},
         },
@@ -172,7 +172,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "write files in this session",
+                " sh",
             ),
             metadata: {},
         },
@@ -180,7 +180,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                ".\n\nHow can I help you?",
+                "ell command,",
             ),
             metadata: {},
         },
@@ -188,7 +188,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " I can answer questions, expl",
+                " disc",
             ),
             metadata: {},
         },
@@ -196,7 +196,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ain code",
+                "uss code, or help pl",
             ),
             metadata: {},
         },
@@ -204,7 +204,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " or",
+                "an a task",
             ),
             metadata: {},
         },
@@ -212,7 +212,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " commands, or help you",
+                " that you could",
             ),
             metadata: {},
         },
@@ -220,7 +220,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " dra",
+                " then",
             ),
             metadata: {},
         },
@@ -228,7 +228,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ft something.",
+                " run yourself.",
             ),
             metadata: {},
         },

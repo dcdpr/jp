@@ -17,7 +17,7 @@ expression: v
         ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_018CZiCh82KRuu8MR2pYiHLQ",
+            id: "toolu_01JJvfMF4xueXi87yDtTixWZ",
             name: "run_me",
         },
         KeepAlive,
@@ -32,7 +32,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_018CZiCh82KRuu8MR2pYiHLQ",
+                    id: "toolu_01JJvfMF4xueXi87yDtTixWZ",
                     name: "run_me",
                     decoding: None,
                 },
@@ -71,7 +71,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "The tool ",
+                "I",
             ),
             metadata: {},
         },
@@ -79,7 +79,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "ran success",
+                " ran the tool with",
             ),
             metadata: {},
         },
@@ -87,7 +87,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "fully and",
+                " `bar` set to `\"",
             ),
             metadata: {},
         },
@@ -95,7 +95,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " returned \"",
+                "foo\"` (",
             ),
             metadata: {},
         },
@@ -103,7 +103,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "working!\". I called it with `",
+                "le",
             ),
             metadata: {},
         },
@@ -111,7 +111,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "bar`",
+                "aving `foo` at its",
             ),
             metadata: {},
         },
@@ -119,7 +119,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " set to `\"foo\"`",
+                " default). It",
             ),
             metadata: {},
         },
@@ -127,7 +127,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " and left",
+                " returned:",
             ),
             metadata: {},
         },
@@ -135,7 +135,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " `foo` at its default value",
+                " \"",
             ),
             metadata: {},
         },
@@ -143,7 +143,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                ".",
+                "working!\"",
             ),
             metadata: {},
         },

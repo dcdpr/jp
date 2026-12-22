@@ -211,6 +211,12 @@ pub struct TurnCoordinator {
     /// When set, emit each completed event as NDJSON.
     json_emitter: Option<JsonEmitter>,
 
+    /// Structured responses of the current response, emitted as NDJSON once the
+    /// response finishes, so one the provider rejects is never emitted.
+    ///
+    /// They follow the response's other records rather than sit between them.
+    held_json: Vec<ConversationEvent>,
+
     /// Display name to stamp onto interrupt-reply [`ChatRequest`]s for
     /// transcript attribution.
     /// `None` means the request stays unattributed.
@@ -263,6 +269,7 @@ impl TurnCoordinator {
             event_builder: EventBuilder::new(),
             view,
             json_emitter,
+            held_json: vec![],
             author,
             printer,
             stopped: false,
@@ -410,7 +417,6 @@ impl TurnCoordinator {
 
                 if matches!(reason, FinishReason::SchemaMismatch)
                     && !self.resent_after_schema_mismatch
-                    && !has_unresponded_tool_calls_in_current_turn(stream)
                 {
                     self.resent_after_schema_mismatch = true;
                     self.printer.eprintln(
@@ -464,7 +470,7 @@ impl TurnCoordinator {
     /// Drops the call if its ID or tool name is empty, because a response
     /// cannot be paired with an unnamed or ID-less request.
     fn record_invalid_tool_call(
-        &self,
+        &mut self,
         stream: &mut ConversationStream,
         call: InvalidToolCall,
     ) -> HandleEventOutcome {
@@ -493,9 +499,11 @@ impl TurnCoordinator {
     /// response when `reason` says it is unusable.
     ///
     /// A refusal discards everything the model wrote this cycle.
-    /// A schema mismatch discards the block that was still streaming; it
-    /// discards the rest of the cycle too unless the cycle holds finished tool
-    /// calls, which matched their schemas and may already be running.
+    /// A schema mismatch makes the whole response unusable: its tool calls are
+    /// discarded too, even those that finished, and its structured output never
+    /// reaches the terminal or the NDJSON output.
+    /// A call already handed to the tool coordinator is stopped when the turn
+    /// abandons its batch, before the next request.
     fn commit_or_discard_response(
         &mut self,
         stream: &mut ConversationStream,
@@ -508,9 +516,9 @@ impl TurnCoordinator {
             }
             FinishReason::SchemaMismatch => {
                 self.event_builder.clear();
-                if !has_unresponded_tool_calls_in_current_turn(stream) {
-                    stream.pop_while(ConversationEvent::is_chat_response);
-                }
+                self.held_json.clear();
+                self.view.discard_response();
+                stream.pop_while(|event| event.is_chat_response() || event.is_tool_call_request());
             }
             _ => {
                 for event in self.event_builder.drain() {
@@ -518,6 +526,7 @@ impl TurnCoordinator {
                 }
             }
         }
+        self.release_held_json();
     }
 
     fn transition_from_streaming(
@@ -628,6 +637,8 @@ impl TurnCoordinator {
 
     /// Drop the per-request event buffer and re-enter the streaming phase.
     fn prepare_next_cycle(&mut self) {
+        // An interrupted or retried response is kept, not rejected.
+        self.release_held_json();
         // The committed partial response replaces these per-request buffers.
         self.event_builder = EventBuilder::new();
         self.state = TurnPhase::Streaming;
@@ -641,6 +652,7 @@ impl TurnCoordinator {
     /// printer and becomes visible before the interrupt menu appears.
     pub fn flush_renderer(&mut self) {
         self.view.flush();
+        self.release_held_json();
     }
 
     /// Flush the renderer at a streaming-cycle boundary the same response
@@ -854,14 +866,32 @@ impl TurnCoordinator {
     }
 
     /// Push an event to the stream and emit as JSON if in JSON mode.
-    fn push_event(&self, stream: &mut ConversationStream, event: impl Into<ConversationEvent>) {
+    ///
+    /// A structured response is emitted once its response finishes; see
+    /// `held_json`.
+    fn push_event(&mut self, stream: &mut ConversationStream, event: impl Into<ConversationEvent>) {
         let event = event.into();
-        self.emit_json(&event);
+        if self.json_emitter.is_some()
+            && event
+                .as_chat_response()
+                .is_some_and(ChatResponse::is_structured)
+        {
+            self.held_json.push(event.clone());
+        } else {
+            self.emit_json(&event);
+        }
         stream
             .current_turn_mut()
             .add_event(event)
             .build()
             .expect("Invalid ConversationStream state");
+    }
+
+    /// Emit the structured responses held back for the current response.
+    fn release_held_json(&mut self) {
+        for event in std::mem::take(&mut self.held_json) {
+            self.emit_json(&event);
+        }
     }
 
     /// Emit a conversation event as NDJSON if in JSON mode.
@@ -951,14 +981,9 @@ fn finish_notice(reason: &FinishReason, dropped_tools: &[String]) -> Option<Stri
                  retry it on another model with `--model`."
             ))
         }
-        FinishReason::SchemaMismatch => Some(match dropped_tools {
-            [] => "The model's response did not match its schema and was discarded.".to_owned(),
-            [name] => format!("The `{name}` tool call did not match its schema and was discarded."),
-            names => format!(
-                "Tool calls did not match their schemas and were discarded ({}).",
-                names.join(", ")
-            ),
-        }),
+        FinishReason::SchemaMismatch => {
+            Some("The model's response did not match its schema and was discarded.".to_owned())
+        }
         FinishReason::Other(value) => {
             let detail = value
                 .as_str()

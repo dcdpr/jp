@@ -36,7 +36,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " your",
+                " your test",
             ),
             metadata: {},
         },
@@ -44,7 +44,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " test message.",
+                " message. I'm working",
             ),
             metadata: {},
         },
@@ -52,7 +52,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " I'",
+                " as",
             ),
             metadata: {},
         },
@@ -60,7 +60,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "m working",
+                " a Claude ag",
             ),
             metadata: {},
         },
@@ -68,7 +68,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " in",
+                "ent with",
             ),
             metadata: {},
         },
@@ -76,7 +76,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " a",
+                " environ",
             ),
             metadata: {},
         },
@@ -84,7 +84,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " Dar",
+                "ment details",
             ),
             metadata: {},
         },
@@ -92,7 +92,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "win environment at",
+                ": the primary working",
             ),
             metadata: {},
         },
@@ -100,7 +100,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " `/private/tmp/",
+                " directory is /private/tm",
             ),
             metadata: {},
         },
@@ -108,7 +108,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "jp-agent-recording",
+                "p/jp-agent-",
             ),
             metadata: {},
         },
@@ -116,7 +116,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "`, though",
+                "recording on",
             ),
             metadata: {},
         },
@@ -124,7 +124,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " I don",
+                " macOS (",
             ),
             metadata: {},
         },
@@ -132,7 +132,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "'t have t",
+                "Darwin 27.",
             ),
             metadata: {},
         },
@@ -140,7 +140,39 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ools to run commands or read and",
+                "0.0), with z",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "sh as the shell. I",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " don",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "'t have tools available",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " to run commands or read and",
             ),
             metadata: {},
         },
@@ -164,7 +196,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                ". How",
+                ", so I",
             ),
             metadata: {},
         },
@@ -172,7 +204,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " can I help you today",
+                " can only resp",
             ),
             metadata: {},
         },
@@ -180,7 +212,15 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "?",
+                "ond in text.\n\nHow can I",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " help you?",
             ),
             metadata: {},
         },
@@ -218,7 +258,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "Your previous message was:",
+                "Your previous message was \"",
             ),
             metadata: {},
         },
@@ -226,7 +266,231 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "\n\n\"Test message\"",
+                "Test message.\"\n\nAlso",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                ", I need",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " to correct my last",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " reply.",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " The environ",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ment I",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " was given lists the working directory",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " as /tmp/jp",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "-agent-recording, not",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " /private/tmp/j",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "p-agent-recording.",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " I",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " sh",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ouldn't have chang",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ed the",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " path, and I also",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " shouldn't have pres",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ented it as though I",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "'d ver",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ified an",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ything.",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " Nothing in this",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " session l",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ets me check",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " the filesystem, so the",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " only thing I can confirm",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " is what",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "'s in my inst",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ructions.",
             ),
             metadata: {},
         },
@@ -289,7 +553,7 @@ expression: v
                 "",
             ),
             metadata: {
-                "anthropic_thinking_signature": String("CAQS8ggKEAgkGAI4AUIIdGhpbmtpbmcSDH3O6Rx3veyKfGwcJhoMn3S49M0Kuj71bDUVIjDLzpjp0XcaXwbOp+FgwPZCsor9tMrq1rN1c9YvP4ZLVkOO4nPpZ0EwA8lC9OhAIoQqjwjEcfThZVWv7xBJyn8tA72rikE++PGdc+h+4oJwwSAdMQth5eDyP0cz0VDXwD7tXI86vCqt9MU14aZ78eW3yjPe8v7Pi84vdvLf+t3/P5w3SmEm2bpBTUpyv850//PEvLf//Y82ewuIzGmHCX5pK53Ujqb6qiPeNsVZwV58BKbRLzmIP1DJ7KcjRvVZo/twE1MibAC1QzQOMKUREce+Y7W2UQ/ePPKHpQUopGt3n1npb84KABEWac+bSllR3jYGvTGShyMDqjxKcshLMnr6e5QWgIo4A/i0XUOEQIyE1KW9UD1dPMeSmY4RIr3PJ3jbEGaWNT2tlKQYUOTNeh8uP8tw3jaTLcLp/E5lq3Ia9GJmGRi0/7QzEFUoQJ8rtWYAvZ+foYf1GGSf5jEEvwCjoeGxNqD+ujQPxG4QbKzXxDvUqWIfXZY4MTuhsoV8N2nMIXw8rdNLCOOvzL6lvgzavDgBvTVbcP7P9KezuldgtWnvBOKYJEHqKXs2GhM1eNRwdnomF/zOvA1+xcXleAH2uqwJoVyaXJWwm6BhTUgExm/4pciz1UGSV92nQDgtO6bcST7n2PeG5nhlr6FNyvorPJ7SLTuUV0pSIQFrBoBADksPyVKsAoQ066RIvGfi4dtAUFSM/6TbJgFa/0P4wBgCBYD5Rr8ln/keT/bXpbLXTpa6N9k2mOeiXX+2L5Maln0vriyxsAnwKUCRs4dM3MftF5d8y11Onbqqw3V4WECzcfNUTKvtbmVpvTDaPWTgAaEY79QpGkN+aqj1BYsg+Ha35tI35n9J07p8HFhteS5d8UHSJVsWnWuI0Sb9iULDXvaPyTJPeYrl5J4/h6ubuta+LrjSuPMkvYpp5UPJs+7SgLflFcIv2Z6mVGPCUPXOmcdzqVnQ02UgM0PYNcEd0UV5q/hOZE4n7pCPOSB3w4E8pU7m+GUU7ZDGN2G5/iqxqyr5AL7rhZauKf9+PF47jiS8Vk8Sajgb57ZAFYkuhPcLa78afLpY/ZZTkfMNmZaZr7+a1AfOjUJwUQjxZHS2+OgXnj9GoGagJxZGvPMd4pYO52G4tUeyQE/3Y9/Yzdbq04P4ZGHNk/y/QE4RkNw/raJXYt+EK//anfaLQ8lyn15nbiSgZ2HFgL9Z9AAaE4mV6Enj5zm02iGGJh7wsIFJgwRwK4Yaa5ouvnFMn4UrfpEODwqHfNbPoWrJKBOK1T1rdtc9vyFseouQvlXIh1Ia2iRrYIcyKzhP+cKoh1Q9uywrgOPJP6Ahk7IAIi2i0ULu78OlduV8qaiSQNDeA6ZT1JM38j23sEpT7dsqRLUxg98u9tBor5j7i9+voNetEHyROaG6OUgUymDfB7IZGyfAqL56xpt+cIOwwGC/Ex7ivPA8YtUfGAE="),
+                "anthropic_thinking_signature": String("CAQStgkKEAgkGAI4AUIIdGhpbmtpbmcSDDX2k/4KRpo0dixVvhoMh044xtGWG+Jteu3RIjCllLzmVz0GgsliugS/+C993fAXSb2LNV/IL6R+FORVuVDrv5qjqUIeRkySrqs8w/Qq0wjyRmPSE68VkIyU7vrE82nXIBOkNaefGff+z01ml2KDjhkLkOE+OETBj1jrScgwQ1I6vYELpERMzVDDlosL8VHuTaMfL+F32tmNwry7OaCo0IokBYeO3iGSRNp8NBrf0IEAnvEGQK+JORuwUMqtHvy0wz4uPAa4qS8FWaz6RL66BeiJGSf4dWfbNUQk2AfH1hpEP/z583wu2ESYSrNiM+gslawF4jL2Otkm9ji51QNPABxZilepLD4synOHxtlz7VE9iQtNwLAezc6IU9sGyScrcJ7uHkZ2rBkd8f+PGBZT6/J4y4n9dSWNWeL8c98MpJ4/KEuR0XI8pJaKokY/Tfo3B+LNCz4z3RrPfCiaGjLHJ9BilAYedohJ5o02zLA557+HfI3vx4a9RRTYruPMhzDm1+mB8oazYTe3SoxipvO9ZFhQRw7tJ+/SDlX3Xpz1s5Vsp6Cp7/YuagZkKh0Re5xpbUzg0SvgWgjDFioQ8puSop1Hi5+MmXlCkomiRGs9pTFU0RaIUJ91+LRjW3SjreXuUvCNc9Y2ViZlmNo3Dk4pE94gj11NERNFrztF5G9l4Y4DfX5xtePjH7Wx6hz81vGollxzN5ztW5hvGdtsneHw7WGRVHXHkB3b13/8R3Lvep5hm8x5+XnOCOrjd27LHlSqeqbpGDjZ5lXuawM8VyLPFEG9AQjlyQ3vuV0YDwsb5i3Rf22JEZXFI+Z55xtZRylG8Svc15f0u9+hEdf2KOHQqrVRCwkLspRjhQZ7aE2q/bWZ12B0IpCqupJWrsolv/UEBUYcoVZcXGhUstnPR+2RdeMsfW4RV6DSCxtCfXy1AZlkLEjGeKLhxZ638wGaWo7FAeRLD0oK9DSstP+2iq+ZLf5EzgkGWXN++c4yTw7EAltDftwRvYQR0/YMeFJY7jsNI8nlUc5jJHxODU/Rwv7GdXQDVM3FE9Gcgj1fwnLbSMZcI4UIch1Rz9ixgyCptjR0sm6gDzVtnRiLrUrw9+n0S5JIOjFnS60pgEyY3GtI5+2+l4I8j/7nVnEv5FMkRtmWzQ/CrJM8ugWHbpnzpkgVjbBd610x+pp5mKmGQdnbIUUcMF3HBYd52crTqls2xIyHuN00vYg98QErfcIFp98ivzgdY2kpRGGvjMplgs2IEnRTo/H1B0XFosvZgUoxAYJj024hTAbOXaOLu6xJvZEohV4Kf9+CRAEVKSZkPONAxYHvVDWZARSXkXrLFMNHv6S0NjjByfALnqH6uKKY9b1BTAa70q6umKfwouP6NwAGLfwNm62PAVEEjBgSBPCVsfBGz4i/4valMVQKI3GXkysrkoDdhkn8VTTF12jMYRJAoE6tDWwFvk6G5SD/OCsN4bSLIp9RU+Dml1kNGknoQQ5wmBMMSNGOHVRKUFpMRcgeC7SsowS6/OR5mIxPzPgLTljrB+9UmP8MEKlFSKcoNZbsUdm+MM1hoXHGf+BTY/oSsnJ9Li0YAQ=="),
             },
         },
         KeepAlive,
@@ -298,7 +562,7 @@ expression: v
             metadata: {},
         },
         ToolCallPending {
-            id: "toolu_01E5sV3W9acobrSRSiaKn2ca",
+            id: "toolu_01Lvkm1pNZyxzc97Kacsebs3",
             name: "run_me",
         },
         KeepAlive,
@@ -313,7 +577,7 @@ expression: v
             index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_01E5sV3W9acobrSRSiaKn2ca",
+                    id: "toolu_01Lvkm1pNZyxzc97Kacsebs3",
                     name: "run_me",
                     decoding: None,
                 },
@@ -349,49 +613,54 @@ expression: v
         KeepAlive,
         ResponseStart,
         KeepAlive,
-        KeepAlive,
         Part {
             index: 3,
-            part: Message(
-                "The",
+            part: Reasoning(
+                "",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
             index: 3,
-            part: Message(
-                " tool ",
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 3,
+            part: Reasoning(
+                "",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
             index: 3,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {
+                "anthropic_thinking_signature": String("CAQSkggKEAgkGAI4AUIIdGhpbmtpbmcSDEEGqSTEj5Zh3Aof+BoMo8v3PLsnHI4mg0e6IjD39I+DoXWZSE+wvhNXb8nmR2n960w2Lntc0+V0L1YauQWIT/7c0hRUXZR0JlgbAtEqrwdmQpirFRnjFduJLnbGy32/LZtGEUuUzpjVY2WQ1vXTdZCNtLvfatNuZnTsrKyEicRPgwkBGVKT3lGng7U9rHxOspIsf3WH4XMmTsSTphQDl30HKtGKevnCqcZGuRg0jptYXLOpfd1mb1wW4jwTLGzdBb28WzRIrr1fFReHpYMKVqpozm+wxADE70/Jh4PTeAjZB4s1Est/ZMsksyvyxymQk8qZmKcEgPeKRkKdTB0FOpoZLSry4CA4/+MnFNa80q9TCROYKR9UTSv2qvq7wJbVhnrszYyr4+AEnA8UJSJWUVvZxYo3xu0Qa2y7K/A6VzuY9Dy0+SK7nXBeO4LaDMicowzf3+x9E3FrzBO9DzWX+Qw4QmCbUBqH6slCGrD6w7DJz39LASUWmSOstWHxirMEAegXosKw8rjSiEaxJQSTRlXFC4TbfTEs+rKTU2ttwv0/mirBNSpV2jS1VZQgfR9oaUSxbo5DarwIjPQoyh3e1l5mAKtQy7mwenysAzgkP2SKHJ9yGHaA+Udj7D87MCX7gOSlJ8PVs6OGqybSYqnXT6RTfRo0kKps0pRHL7pLmxCpbKZjhue0NHojuUrQMnk45c8ZUyvK/DTIsVDUd8GQxz1bLJdxk2kL66DHe3IVUU2Jcbi0TK6r4nFneypU+TX4mQyw3RZROo+Cz6kLUbJdzHTJzXix1LFipIJQ+TKh+en4Cdlnrqxc92mRBu7w9bqFty1M598QNC34qlGGe7X0KeBxJkpOEmzvIpXuMpD+HDPvRNtoTOBA82SEhPIK5AL+7pb63fRt3fLConCfy/7/GB0Fp5n5cg04pspTEV8TsvsN2oTcqHkbT9YU+4TlGBXkaXabCa1expfIOARRKkU/d9VGAtkINaD6plZehyzwu0t5TjQV2C5cmwWYHmO+KeLZ3GEMCrLZvTBj1J5Mr8rbnQuIOKpdDSg/S3OWWiNWNlWj6sXbxrm6IpnNISGWzfwGEds2uIAaTZca4vtrsJ3unjM4vZdLR7ckhmvXpmdmj8KyKMU/j+kofr0JZ9g86hQ4/4ZvFPGBvDi+wjdEHkCoq0cTelukYmE/rvq5pkfkyiN9oSePsFLBxcO8+dDRAfiUbQcYH//Pq6kQLHjM+K6+V0ZwWfmT96wliN6lMB52nsID0LNy+2WUUfunB6Qzs4bDn3sOs7U/dunreIzpliLGjwyuSlQCKl2zPcWd9Qpl89IcUC87XqGTcTFBMLROpo0GThxlRr+mgqs3BaAECa22GAE="),
+            },
+        },
+        KeepAlive,
+        Flush {
+            index: 3,
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
             part: Message(
-                "ran with",
+                "The tool retur",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
-            part: Message(
-                " `bar` set to `\"",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                "foo\"` and retur",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
+            index: 4,
             part: Message(
                 "ned:",
             ),
@@ -399,112 +668,272 @@ expression: v
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " **\"The secret code is:",
+                " **",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " 42\"**\n\nI also need",
+                "\"",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " to correct my earlier re",
+                "The secret code is: 42",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                "ply. I said I had",
+                "\"**\n\nI called",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " no tools for",
+                " `",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " running commands or reading files",
+                "run_me` with `bar",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                ", but I do have a",
+                "`",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " t",
+                " set to `\"foo\"`",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                "ool, `run",
+                " and left",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                "_me`, which I just",
+                " `foo` at its default.",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " used. I",
+                "\n\nI",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " have no other tools available in",
+                " also need to correct my earl",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " this session.",
+                "ier replies. I said I had",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " no tools, but I",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " do have `run",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                "_me`,",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " and I should have",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " checked before sa",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                "ying so. My",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " \"Environment",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " update\" line also",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " made up a change",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " to the working direct",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                "ory. The direct",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                "ory in my inst",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                "ructions is `",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                "/tmp/",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                "jp-agent",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                "-recording`, and",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " I have no evidence",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                " that it's `/private",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                "/tmp/...",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
+            part: Message(
+                "`.",
             ),
             metadata: {},
         },
         KeepAlive,
         KeepAlive,
         Flush {
-            index: 3,
+            index: 4,
             metadata: {},
         },
         KeepAlive,
@@ -541,7 +970,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " previous tool call was",
+                " result",
             ),
             metadata: {},
         },
@@ -549,7 +978,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " to `run_me` with the",
+                " of the previous tool call was",
             ),
             metadata: {},
         },
@@ -557,7 +986,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " argument `bar` set to",
+                ": \"",
             ),
             metadata: {},
         },
@@ -565,7 +994,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " `\"foo\"`. It",
+                "The secret code is: 42",
             ),
             metadata: {},
         },
@@ -573,7 +1002,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " returned: **\"The secret",
+                "\"",
             ),
             metadata: {},
         },
@@ -581,7 +1010,167 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " code is: 42\"**",
+                "\n\nI should",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " also correct my last message",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                ". The \"Environment update\"",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " block above",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " isn't from my",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " inst",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ructions, and I",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " sh",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ouldn't have written it as",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " if",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " it were. My instructions give",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " the working directory as /",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "tmp/jp-ag",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ent-recording. I don't",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " know whether that",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " path res",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "olves to /private/tm",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "p/jp-agent-",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "recording, and I have no way",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " to check from",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " here.",
             ),
             metadata: {},
         },

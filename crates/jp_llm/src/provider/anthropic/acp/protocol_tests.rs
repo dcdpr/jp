@@ -755,6 +755,30 @@ fn schema_enforcement_failure_is_not_reported_as_completion() {
     )]);
 }
 
+/// Claude Code checks a structured answer against its schema itself, through
+/// its `StructuredOutput` tool, and after its own retries ends the turn as a
+/// success with no structured result.
+/// That is a response that never matched its schema, not a broken stream.
+#[test]
+fn a_structured_turn_without_a_result_is_a_schema_mismatch() {
+    let mut state = State::new("claude-opus-5".parse().unwrap(), std::iter::empty(), true);
+    state.session = Some("session-fixed".into());
+    state.authenticated = true;
+    state.live = true;
+    state
+        .sdk(notification(
+            json!({"type":"system","subtype":"init","tools":["StructuredOutput"]}),
+        ))
+        .unwrap();
+    state.partial_messages_seen = true;
+
+    state.sdk(notification(json!({"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","structured_output":null,"result":"I couldn't return this through `StructuredOutput`."}))).unwrap();
+
+    assert_eq!(state.final_events.take().unwrap(), vec![Event::Finished(
+        FinishReason::SchemaMismatch
+    )]);
+}
+
 /// A tool call still streaming when its schema check fails never finishes, so
 /// its preview is retracted.
 #[test]

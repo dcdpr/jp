@@ -3,7 +3,10 @@ use jp_config::{
     style::reasoning::{ReasoningBackground, ReasoningDisplayConfig},
     types::color::Color,
 };
-use jp_conversation::event::{ChatResponse, ToolCallRequest};
+use jp_conversation::{
+    EventKind,
+    event::{ChatResponse, ToolCallRequest},
+};
 use jp_llm::{event::FinishReason, event_builder::InvalidArguments};
 use jp_printer::{OutputFormat, Printer};
 use serde_json::{Map, Value, json};
@@ -708,10 +711,11 @@ fn schema_mismatch_without_tool_calls_resends_once() {
     );
 }
 
-/// Tool calls that finished before the failure matched their schemas and are
-/// kept for execution; the blocks still streaming are discarded.
+/// A response that failed its schema is unusable as a whole: tool calls that
+/// finished before the failure are discarded with the rest rather than run, and
+/// the request is sent again.
 #[test]
-fn schema_mismatch_keeps_finished_tool_calls() {
+fn schema_mismatch_discards_finished_tool_calls_and_resends() {
     let mut stream = ConversationStream::new_test();
     let (printer, _out, err) = Printer::memory(OutputFormat::Text);
     let printer = Arc::new(printer);
@@ -735,20 +739,149 @@ fn schema_mismatch_keeps_finished_tool_calls() {
         coordinator.handle_event(&mut stream, Event::Finished(FinishReason::SchemaMismatch));
     printer.flush();
 
-    assert!(matches!(outcome.action, Action::ExecuteTools));
-    assert_eq!(
-        stream
-            .iter()
-            .filter_map(ConversationEvent::as_tool_call_request)
-            .map(|request| request.id.as_str())
-            .collect::<Vec<_>>(),
-        ["call_1"]
-    );
+    assert!(matches!(outcome.action, Action::Resend));
+    assert_eq!(coordinator.current_phase(), TurnPhase::Streaming);
+    assert!(!stream.iter().any(ConversationEvent::is_tool_call_request));
     assert!(!stream.iter().any(ConversationEvent::is_chat_response));
     assert_eq!(
         err.lock().as_str(),
-        format!("{HEADER}The `write` tool call did not match its schema and was discarded.\n")
+        format!(
+            "{HEADER}The model's response did not match its schema and was discarded. Sending the \
+             request again.\n"
+        )
     );
+}
+
+/// A schema failure discards only the response it ended: earlier tool rounds in
+/// the same turn, with their calls and results, are kept.
+#[test]
+fn schema_mismatch_keeps_earlier_tool_rounds() {
+    let mut stream = ConversationStream::new_test();
+    let (printer, _out, _err) = Printer::memory(OutputFormat::Text);
+    let mut coordinator = TurnCoordinator::new(
+        Arc::new(printer),
+        AppConfig::new_test().style,
+        None,
+        None,
+        None,
+    );
+
+    coordinator.start_turn(&mut stream, ChatRequest::from("read the file"));
+    coordinator.handle_event(&mut stream, Event::message(0, "Reading it."));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    coordinator.handle_event(&mut stream, Event::tool_call_start(1, "call_1", "read"));
+    coordinator.handle_event(&mut stream, Event::tool_call_args(1, "{\"path\": \"a\"}"));
+    coordinator.handle_event(&mut stream, Event::flush(1));
+    coordinator.handle_event(&mut stream, Event::Finished(FinishReason::Completed));
+    coordinator.handle_tool_responses(&mut stream, vec![ToolCallResponse {
+        id: "call_1".into(),
+        result: Ok("contents".into()),
+    }]);
+
+    coordinator.handle_event(&mut stream, Event::message(0, "Now the second."));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    coordinator.handle_event(&mut stream, Event::tool_call_start(1, "call_2", "read"));
+    coordinator.handle_event(&mut stream, Event::tool_call_args(1, "{\"path\": \"b\"}"));
+    coordinator.handle_event(&mut stream, Event::flush(1));
+    let outcome =
+        coordinator.handle_event(&mut stream, Event::Finished(FinishReason::SchemaMismatch));
+
+    assert!(matches!(outcome.action, Action::Resend));
+    assert_eq!(
+        stream
+            .iter()
+            .map(|event| match &event.kind {
+                EventKind::ChatRequest(request) => format!("request: {}", request.content),
+                EventKind::ChatResponse(ChatResponse::Message { message }) => {
+                    format!("response: {message}")
+                }
+                EventKind::ToolCallRequest(call) => format!("call: {}", call.id),
+                EventKind::ToolCallResponse(response) => format!("result: {}", response.id),
+                _ => String::new(),
+            })
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>(),
+        [
+            "request: read the file",
+            "response: Reading it.",
+            "call: call_1",
+            "result: call_1",
+        ]
+    );
+}
+
+/// Structured output that failed its schema never reaches stdout, even when its
+/// block closed before the provider reported the failure; only the answer to
+/// the resent request does.
+#[test]
+fn schema_mismatch_prints_only_the_accepted_structured_answer() {
+    let mut stream = ConversationStream::new_test();
+    let (printer, out, _err) = Printer::memory(OutputFormat::Text);
+    let printer = Arc::new(printer);
+    let mut coordinator = TurnCoordinator::new(
+        printer.clone(),
+        AppConfig::new_test().style,
+        None,
+        None,
+        None,
+    );
+
+    coordinator.start_turn(&mut stream, ChatRequest::from("extract the name"));
+    coordinator.handle_event(&mut stream, Event::structured(0, "{\"name\": \"Al"));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    let first =
+        coordinator.handle_event(&mut stream, Event::Finished(FinishReason::SchemaMismatch));
+    coordinator.handle_event(&mut stream, Event::structured(0, "{\"name\": \"Alice\"}"));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    let second = coordinator.handle_event(&mut stream, Event::Finished(FinishReason::Completed));
+    printer.flush();
+
+    assert!(matches!(first.action, Action::Resend));
+    assert!(matches!(second.action, Action::Done));
+    assert_eq!(
+        strip_ansi(out.lock().as_str()),
+        "```json\n{\"name\": \"Alice\"}\n```\n"
+    );
+}
+
+/// In JSON mode the discarded answer is never emitted either: only the answer
+/// to the resent request becomes an NDJSON record.
+#[test]
+fn schema_mismatch_emits_only_the_accepted_structured_answer() {
+    let mut stream = ConversationStream::new_test();
+    let (printer, out, _err) = Printer::memory(OutputFormat::Json);
+    let printer = Arc::new(printer);
+    let mut coordinator = TurnCoordinator::new(
+        printer.clone(),
+        AppConfig::new_test().style,
+        None,
+        None,
+        None,
+    );
+
+    coordinator.start_turn(&mut stream, ChatRequest::from("extract the name"));
+    coordinator.handle_event(&mut stream, Event::structured(0, "{\"name\": \"Al"));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    coordinator.handle_event(&mut stream, Event::Finished(FinishReason::SchemaMismatch));
+    coordinator.handle_event(&mut stream, Event::structured(0, "{\"name\": \"Alice\"}"));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    coordinator.handle_event(&mut stream, Event::Finished(FinishReason::Completed));
+    printer.flush();
+
+    // Records carry the wall-clock time they were emitted at.
+    let records = out
+        .lock()
+        .lines()
+        .map(|line| {
+            let mut record: Value = serde_json::from_str(line).unwrap();
+            record.as_object_mut().unwrap().remove("timestamp");
+            record
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(records, [
+        json!({"type": "chat_request", "content": "extract the name"}),
+        json!({"type": "chat_response", "data": {"name": "Alice"}}),
+    ]);
 }
 
 /// A max-tokens finish surfaces a chrome notice on stderr, never on stdout.

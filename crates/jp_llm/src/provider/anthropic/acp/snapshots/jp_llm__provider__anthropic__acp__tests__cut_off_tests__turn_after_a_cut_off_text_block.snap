@@ -71,10 +71,10 @@ expression: turn
     "stream": "content_block_stop"
   },
   {
-    "permission": "mcp__jp__lookup"
+    "system": "session_state_changed"
   },
   {
-    "system": "session_state_changed"
+    "permission": "mcp__jp__lookup"
   },
   {
     "stream": "message_delta",

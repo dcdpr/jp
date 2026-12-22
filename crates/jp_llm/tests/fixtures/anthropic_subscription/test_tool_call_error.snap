@@ -7,22 +7,9 @@ expression: v
         Flushed(
             ConversationEvent {
                 timestamp: 2020-01-01 0:00:00.0 +00,
-                kind: ChatResponse(
-                    Reasoning {
-                        reasoning: "",
-                    },
-                ),
-                metadata: {
-                    "anthropic_thinking_signature": String("CAQSugYKEAgkGAI4AUIIdGhpbmtpbmcSDCzdzP6UnIFUA0P/JBoM8ikrlSUeOU3pnZniIjCIxii3//UB/27nqfGbbQ8gvmercIi1YZRpfQQfpIX7xquJIu9USsoX6AaChfkwpRUq1wXNQm5iA0Ji8ysPplFb6zBn10p+7fIsNdwq7drwlSOVFfowZo6dkIDUsK/Sj+BvIMpKuuJKTelDmuMoYXRTRo5uQ7u4pBivjWQtTDxOhITN734e5Sjg0h0qk3lKYRhA54LYy3cEIlq/9jNxwNi2NAdv7yqzfFzjsNI2uiw0atqKIcsc79+p2c/MPctLgZ8d3Faa4N2uB7rlBOcuQhcz5mVSqDxHOriYcx5L0C2iU4lPQ34aHrbb1AKUAFHlY3VDP2mH4Zb2y9Sq2fNxuqG9ih4agbwko1I7frMzDTyCSA+lVX4Cxc9K3Q/fR43+cwRUjJSicwbwLWvYu5dD5kpUodZbIfebB9xzCRrAAe+dtIlll/GJMtkH4fLi63gnq8sNL2Tx8lrkuSDSGaiyTWBhepLJpvzMXz9aT9TFgQuJEivwfgHNQ1Bk4D0J4INQcgb/lNpjbqScBsLbn+51Z1gn5bN3QpJbePUMJgVbnbjuMz8x99xYu/fKLOdvxqcScPr9VqduW+xZ1X22sUd0eiqMIyM9fh+S5iNINmYu5GQpBqnDM6loQiPTq2eI+vHDKx1rkQsn9ZYDNYod3Y9OV2bfMQ4Z5hmjbC9/239q+/OjPvkMG6LIfGFwAksMmbqHUi/qdBGfPQvClWfe9BB4CvrES8y8sUQEKbkVZqtX894CWCajrPG/w+fKke3rmGvFX9YuvkFWu9bW6GI0Fxo7827I1nRVHRPMhQBB9X9cD+nsmlZAcYHYlkl/R9ZlB3YCHnHmCDwNOvbvNhbkZtiyepqzNnQIQcI5lpyuN/Vmydp0gZ9oI9VxeemKa4gbRVSajLJJ5J2NXb+Dn5fRsIVhS1eShaC8uaHp9n3N5bN9XvrLgaf3Q9sEK26s/ejInLOoa3S2mPMOY5j59VwE4Qm9ZXDepm2/aEc5NhCzKGRd6p7jpQ4uQAzbXcmUSLyG+ez/FVbpDFiuwCV99DayGAE="),
-                },
-            },
-        ),
-        Flushed(
-            ConversationEvent {
-                timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01AN4b7xvNTaCeUUkCp2PzdB",
+                        id: "toolu_01GZRhwS1SQ4MxaD8YMXDtnm",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),
@@ -44,7 +31,7 @@ expression: v
                     },
                 ),
                 metadata: {
-                    "anthropic_thinking_signature": String("CAQSigcKEAgkGAI4AUIIdGhpbmtpbmcSDBKheE6zBMiHWYxa7RoMzJ7WdxaS2gOqN5ZgIjDL5p4AxcPKfEFoN+MCM8sr3TX3TJ2GZDOtRRFXXwRIiaznSbVLTXxtNfYpLhgiXSwqpwYp1vCp5pLAFJWMM9AKA7px4/FPng/CjYY0m0NZV4AQfPta6hkyMV1G1JgxAINWNwlsBE1gz5rapL8O+du2m9Y3ewTneGxWz0sh7EmRiT3YGiRofU6nVHv9YqB1dWevYGn4dzj+9xPyhiGadC+sepL4M0pA8JBren6Ub6YeHJ6lCFFQ0hETC/SEkNEGa1P0RsSsi/kNOOxxYLnAMB1e7Izck8JCGwQ0AwN2yv2R4oth+8kAgb5cigSaTlAg66SZwYwuG6K1+1nIkhC8rYrVFHJ1F88WRfHSpVrNa0E7/EXlDI980rPV+ux0EYq/kJVoQOmcvJcL2INPqFFh6pcPEpolYGsw4QZvqdiTGdvla5WQFoanXeHuxbS8fFimSiAqFFjKBVSDhgYPtX9tXIBlwYd7XEKxRg+LE0f5ioEiwelONFnU5HI8lZI1M0V7K3sz44RPGaxz3ArQ7wg77SMvNxOBEViyTS3vs1IEakE4Y02YkOm0/j+pLu5rKL6qmz4551rwvR+grYObp7JCJYOoEcbBYwBOl55d0Q5JtyVhiKJD2X5ZZ1jF8S+QoBepC6o3vmD+nqYQGmgV2YP8VXbpjKXWNkQ92436MozdSQRafptB9VSorsezbYuVAx0hNDYwExj7/SUF7cDdJrdLI+u9aBDUHR7ZdZGIwbjw7MnzkifhXCff2fLc37z2iVaLoBxFqxCveV9hIxlutoFJ6NIDGhCNPt9Nx9oIuLEc724hbZNe170Jldr53gvtPe8zTDU9EcTPT1S/xtpScQusozXfYCXObQSVgIobHF3ISqE9lRAZlgo1JST2OXt3yaV6W26YNyBQpqjsLgNvJuDUm5jdS86aCI17HaMCEBmaqVkEUjS/2Tf0P3hJ3N8KY3a2zTXSdTvXWVmVaWsOnDK59BIaOtwnikon1VFrj5G4tvo67KB3jkg0+gOXar2K3qph+ieveNmKDtmrvrmuzwNzFiYOulDpWcw5wLIX37pZeUfHNZ7wZolgDPI1gum0Xc+8GOglMSO71J1h62m1OUa8YibeB+uYqeUahyBbmiuNjYuNtVy8b2FFtAHmmdgYAQ=="),
+                    "anthropic_thinking_signature": String("CAQSugcKEAgkGAI4AUIIdGhpbmtpbmcSDGHwqdTtLgrjxtDkHxoMOYOmvf+chCuJ7uATIjBpc68h4DeiEeEC2cewAvWUV4EpKz+qRQMRQtTWR8EH5YWyYHZvEl7Bhxe3F5TkLuUq1wauwAJt/ZhfkpoE4IwKQ+870YiXL1OW78BoJ6ZnKuw3MUa1nuq/8Rxodhow2ggFivu3byIdzbYsYnSd8uwFBH38J1o9ZVOxFg8KM19ezatnYoWumUFMWqFgAD/WKs0N15cG6M0jshevlQH81T+ClcRVzXg481kcG6m9RnRsx2GvkrdGQ21WrmTpVQPTqDoPII6XUsvU44E8ld3rGqvH2TUgWEFD4sIN4551Fk3ELj7NpD9LKbkQry9fsx+SYycTT6rpWp6iu3fH3cPMOnQ6rEd5NqEXYYa9iNnh6K1Sha9BfWW0Ho/7q5Cdz7jgQh/SBBWWC2kySWYb8i0rk5XbHla7oGBEIkBsR3QjZjlOa7vZqO9wvkWKDop9W5xGhGa8glnaf3OwwfYROncAVksvLV+0qbiwfMD6tS0VQ8V69EeFrmVhX5R3KT+flPfjqOQ+CIOMf5V7p0VChy7gjgwVItUMmLwFZweYgEpFKaEVJ6/PkeO8wPtFz0uOX4S6bg1lXLHDa9gpJ3YPYLR2pQwzgkGwjES1wGzlKZQsx+qJcfIzHVUKLKbHfSXKLZc9wXd3ooWMf37Dp3a2xsCzrdVDxd22OVO8aweobIfd8VXqim0f9/dLemLU4tAIs0EncnDwHGNTY7T3G4XYBfTkSlwBu+UzKADx/1Ds0m/oH8RapVFN2DA7O/a+nlh86czKdVR2v/6Kvudtw3hQYlJOaupm+kDNx6srcH0iy5qEhEcvfINEuDJaRavgmJwChmT3s1NVPbqpwypY/STeL5jRChOWhoCV/oru0vCQQEGpj5u8JQ8gf/GVR1N7yOmfkxm8lOUkHtT7BPROtou+SsL+FIiw1N822NnqFcblzqSdGK+gUByV837O7PsYRbFBqB6hXD3SMWsrDInA+sJuhO8hOQpBf0fiZKoChN1TxXXyoT28IHpIX+YZKjmDwVujg0Xn594z8xCsVYzK42GoAcWwUQjb/XPslLOwKRCFWNC8UTUQq1bP356kM38hy57o8rSGpH6N9+6ig4ep1oqsxOt4h/CEbQqfih8prlTC5o4lDjYGTzT0DEiSzEWzRUumf58/NcVWSA1Yuy8oXqJ4cvX5o1i0JqOLa0WO+8zhAbogD1CkX7u9nZoR66Qf45UYAQ=="),
                 },
             },
         ),
@@ -53,7 +40,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "The tool ran, but it failed. I called `run_me` with `bar: \"foo\"` and the default `foo` value, and it returned the error: \"the disk is full.\"\n\nI can't free up disk space with the tools I have, so the call didn't complete. Once space is available on the machine, I can run it again.",
+                        message: "The tool ran once, with `bar` set to `\"foo\"` and `foo` left at its default. It failed with the error: **the disk is full.** The tool didn't produce any output.\n\nThe failure seems to come from the machine's storage, not from the arguments. I didn't retry, since a retry would likely fail the same way until space is freed. If you clear some disk space, I can run it again.",
                     },
                 ),
                 metadata: {},

@@ -17,9 +17,10 @@ expression: v
         ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_017wvXG9fb566nVC3XtxEAuv",
+            id: "toolu_01EFQ5imu17TnePZEUnJt2L5",
             name: "run_me",
         },
+        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -31,7 +32,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_017wvXG9fb566nVC3XtxEAuv",
+                    id: "toolu_01EFQ5imu17TnePZEUnJt2L5",
                     name: "run_me",
                     decoding: None,
                 },
@@ -64,14 +65,21 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
         ResponseStart,
         KeepAlive,
         KeepAlive,
         Part {
             index: 2,
             part: Message(
-                "I ran the tool with",
+                "I",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                " ran the tool with",
             ),
             metadata: {},
         },
@@ -95,15 +103,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                ", and",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 2,
-            part: Message(
-                " it returned \"",
+                ", and it returned \"",
             ),
             metadata: {},
         },
@@ -112,46 +112,6 @@ expression: v
             index: 2,
             part: Message(
                 "working!\".",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 2,
-            part: Message(
-                " I",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 2,
-            part: Message(
-                " used the default for",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 2,
-            part: Message(
-                " `foo`,",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 2,
-            part: Message(
-                " so I",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 2,
-            part: Message(
-                " didn't pass it.",
             ),
             metadata: {},
         },

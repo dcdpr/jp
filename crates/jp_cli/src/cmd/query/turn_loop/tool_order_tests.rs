@@ -1391,6 +1391,49 @@ async fn a_call_cut_short_by_the_token_limit_is_answered_without_an_executor() {
     .unwrap();
 }
 
+/// A response that fails its schema after one of its calls finished streaming
+/// is unusable as a whole: the call, already being prepared, is stopped rather
+/// than run, nothing of it is recorded, and the request is sent again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_from_a_response_that_failed_its_schema_never_runs() {
+    Box::pin(timeout(Duration::from_secs(10), async {
+        let config = described_tool(&json!({"run": "allow"}));
+        let runs = Arc::new(AtomicUsize::new(0));
+        let stalled = Arc::new(Notify::new());
+        // The call stalls while preparing until it is cancelled, so it is in
+        // flight when the failure arrives.
+        let source = StagedExecutor::source({
+            let runs = Arc::clone(&runs);
+            let stalled = Arc::clone(&stalled);
+            move |request, _| {
+                StagedExecutor::new(request, false, &runs)
+                    .preparing(Preparing::Stalling(Arc::clone(&stalled)))
+            }
+        });
+        let provider = Arc::new(GatedProvider {
+            first: call_events(&[("call_1", "tool")]).remove(0),
+            rest: vec![Event::Finished(FinishReason::SchemaMismatch)],
+            gate: stalled,
+            requests: AtomicUsize::new(0),
+        });
+
+        let turn = Scenario::new(&config, source, provider.clone(), &[])
+            .run()
+            .await;
+
+        turn.result.unwrap();
+        assert_eq!(turn.responses, Vec::<ToolCallResponse>::new());
+        assert_eq!(runs.load(Ordering::SeqCst), 0, "the call never ran");
+        assert_eq!(
+            provider.requests.load(Ordering::SeqCst),
+            2,
+            "the request was sent again"
+        );
+    }))
+    .await
+    .unwrap();
+}
+
 /// Restarting tool calls re-submits every call without a response; a call
 /// recorded with empty arguments after rejection is rejected again rather than
 /// executed.

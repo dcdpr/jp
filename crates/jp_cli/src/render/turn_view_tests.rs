@@ -203,13 +203,15 @@ fn a_structured_response_closes_the_region_for_later_prompts() {
 fn structured_output_is_shown_the_way_style_sanitize_asks() {
     // A schema asking for a string stores the model's escape in the value, and
     // this is where it reaches the terminal. The live flow keeps the role
-    // header off stdout, so the answer is all that lands there.
+    // header off stdout, so the answer is all that lands there, once the
+    // response finishes.
     let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
     let printer = Arc::new(printer);
     let style = AppConfig::new_test().style;
     let mut view = TurnView::new(printer.clone(), style, None, None, RenderFlow::Live);
 
     view.render_chat_response(&ChatResponse::structured(json!("\u{1b}[31mred")));
+    view.finish_response();
     printer.flush();
 
     assert_eq!(*out.lock(), "```json\nred\n```\n");
@@ -227,6 +229,7 @@ fn a_rebuilt_view_shows_structured_output_under_the_new_setting() {
     off.sanitize = Sanitization::Off;
     view.reconfigure(printer.clone(), off, None, None);
     view.render_chat_response(&ChatResponse::structured(json!("\u{1b}[31mred")));
+    view.finish_response();
     printer.flush();
 
     assert_eq!(*out.lock(), "```json\n\x1b[31mred\n```\n");

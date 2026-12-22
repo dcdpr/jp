@@ -463,13 +463,10 @@ pub(super) async fn logout(directory: &Utf8Path) -> Result<(), Error> {
 /// The `claude-agent-acp` release the ACP flow is qualified against.
 ///
 /// Other releases still run, with a notice; see [`version_notices`].
-pub(super) const ADAPTER_VERSION: &str = "0.119.0";
+pub(super) const ADAPTER_VERSION: &str = "0.119.1";
 
-/// The Claude Code release the ACP flow is qualified against.
-///
-/// Upstream's [`ADAPTER_VERSION`] bundles 2.1.353; 2.1.354 is the first release
-/// that serves Claude Opus 5.6.
-pub(super) const CLAUDE_VERSION: &str = "2.1.354";
+/// The Claude Code release bundled with [`ADAPTER_VERSION`].
+pub(super) const CLAUDE_VERSION: &str = "2.1.355";
 
 /// Documentation URL for installing the ACP adapter.
 const SETUP_GUIDE_URL: &str = "https://jp.computer/help/claude-agent-acp";

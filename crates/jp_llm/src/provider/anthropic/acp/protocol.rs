@@ -658,19 +658,24 @@ impl State {
                              without them",
                         ));
                     }
-                    if self.structured {
-                        let data = structured_output.ok_or_else(|| {
-                            StreamError::other("Claude Code returned no structured result")
-                        })?;
-                        events.push(Event::Part {
-                            index: self.next_index,
-                            part: EventPart::Structured(data.to_string()),
-                            metadata: Map::new(),
-                        });
-                        events.push(Event::flush(self.next_index));
-                        self.next_index += 1;
+                    match (self.structured, structured_output) {
+                        // Claude Code validates the answer against the schema
+                        // itself, through its `StructuredOutput` tool, and after
+                        // its own retries ends the turn as a success without
+                        // one.
+                        (true, None) => FinishReason::SchemaMismatch,
+                        (true, Some(data)) => {
+                            events.push(Event::Part {
+                                index: self.next_index,
+                                part: EventPart::Structured(data.to_string()),
+                                metadata: Map::new(),
+                            });
+                            events.push(Event::flush(self.next_index));
+                            self.next_index += 1;
+                            FinishReason::Completed
+                        }
+                        (false, _) => FinishReason::Completed,
                     }
-                    FinishReason::Completed
                 };
                 events.push(Event::Finished(finish));
                 self.final_events = Some(events);

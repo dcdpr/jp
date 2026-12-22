@@ -475,10 +475,10 @@ pub enum FinishReason {
     /// The response did not match the structured output schema or a strict tool
     /// schema the request asked for.
     ///
-    /// The provider stopped generating, and the response is not usable as a
-    /// whole: structured output in it can be cut short, and a block that never
-    /// finished must be discarded.
-    /// Tool calls that already finished matched their schemas.
+    /// The provider stopped generating, and the response is not usable: discard
+    /// all of it, tool calls that finished included, and do not run them.
+    /// Structured output in it can be cut short or missing.
+    /// The request itself is valid, so sending it again can succeed.
     SchemaMismatch,
 
     /// The assistant has stopped generating tokens for some reason.

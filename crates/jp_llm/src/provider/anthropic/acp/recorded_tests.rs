@@ -31,7 +31,7 @@ use jp_config::{
 };
 use jp_content::Resource;
 use jp_conversation::{
-    ConversationStream,
+    ConversationStream, EventKind,
     event::{ChatRequest, ChatResponse, ConversationEvent},
     thread::ThreadBuilder,
 };
@@ -417,7 +417,7 @@ fn notes_query(
 /// its first request must read everything the first turn's request cached: the
 /// attached notes, the reply Claude Code inserted after them, and the context
 /// records JP writes after the first prompt.
-/// The first turn is a single request, so with Claude Code 2.1.354 its last
+/// The first turn is a single request, so with Claude Code 2.1.355 its last
 /// cache breakpoint sits on the `# Environment` system message sent after the
 /// first prompt.
 /// This test measures the cache read, not the request layout.
@@ -595,13 +595,13 @@ async fn listed_models() {
     );
 }
 
-fn short_query(model: &str) -> ChatQuery {
+fn short_query(model: &str, max_tokens: u32) -> ChatQuery {
     let mut config = AppConfig::new_test();
     config.assistant.model.id = format!("anthropic/{model}")
         .parse::<ModelIdOrAliasConfig>()
         .unwrap()
         .into();
-    config.assistant.model.parameters.max_tokens = Some(16);
+    config.assistant.model.parameters.max_tokens = Some(max_tokens);
     config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
     config.assistant.request.cache = CachePolicy::Off;
     let timestamp = datetime!(2026-09-11 12:00:00 Z);
@@ -626,7 +626,7 @@ async fn unknown_model_is_refused_as_unknown() {
     }
 
     let model = model_details(&"foobarbaz".parse().unwrap());
-    let prepared = PreparedRequest::new(&model, short_query("foobarbaz")).unwrap();
+    let prepared = PreparedRequest::new(&model, short_query("foobarbaz", 16)).unwrap();
     let Connection {
         artifact,
         environment,
@@ -670,5 +670,122 @@ async fn unknown_model_is_refused_as_unknown() {
 
     if recording {
         assert_no_private_paths(&fixtures_dir().join("acp"), "unknown_model");
+    }
+}
+
+/// A schema no output can match, the way Anthropic documents provoking
+/// `schema_enforcement_failed`: every object must hold another one.
+///
+/// Claude Code does not send the schema to the API as an output format.
+/// It gives the model a `StructuredOutput` tool, validates each call against
+/// the schema itself, retries, and then ends the turn as a success with no
+/// structured result.
+/// JP ends that response as a schema mismatch rather than as an answer.
+#[tokio::test]
+async fn an_unmatchable_schema_ends_as_a_schema_mismatch() {
+    let recording = cassette::recording();
+    let login = recording.then(recording_login).flatten();
+    if recording {
+        inspect_qualified(login.as_deref()).await;
+    }
+
+    let mut query = short_query("claude-sonnet-5-6", 1024);
+    let Some(ConversationEvent {
+        kind: EventKind::ChatRequest(request),
+        ..
+    }) = query.thread.events.iter_mut().next_back()
+    else {
+        panic!("expected the pending request")
+    };
+    request.schema = Some(
+        serde_json::from_value(json!({
+            "type": "object",
+            "properties": {"next": {"$ref": "#"}},
+            "required": ["next"],
+            "additionalProperties": false,
+        }))
+        .unwrap(),
+    );
+
+    let model = model_details(&"claude-sonnet-5-6".parse().unwrap());
+    let prepared = PreparedRequest::new(&model, query).unwrap();
+    let Connection {
+        artifact,
+        environment,
+        transport,
+    } = if recording {
+        live("unmatchable_schema", CachePolicy::Off, login)(&prepared)
+    } else {
+        replayed(only_connection("unmatchable_schema"), CachePolicy::Off)(&prepared)
+    };
+
+    let (sender, mut receiver) = mpsc::channel(64);
+    let driver = transport::drive(
+        prepared,
+        context(),
+        vec![],
+        environment,
+        artifact,
+        transport,
+        sender,
+    );
+    let finish = async {
+        let mut finish = None;
+        while let Some(event) = receiver.recv().await {
+            if let Ok(Event::Finished(reason)) = event {
+                finish = Some(reason);
+            }
+        }
+        finish
+    };
+
+    let (result, finish) = tokio::time::timeout(Duration::from_mins(2), async {
+        tokio::join!(driver, finish)
+    })
+    .await
+    .expect("the ACP conversation exceeded two minutes");
+
+    result.unwrap();
+    assert_eq!(finish, Some(FinishReason::SchemaMismatch));
+
+    if recording {
+        assert_no_private_paths(&fixtures_dir().join("acp"), "unmatchable_schema");
+    }
+}
+
+/// Claude Code offers the newest model of a family under the family alias,
+/// labelled with its version (`sonnet`, labelled `Sonnet 5.6`).
+/// A request for `claude-sonnet-5-6` must select that offer and be answered by
+/// that model, not by another model of the family.
+#[tokio::test]
+async fn a_family_alias_serves_its_labelled_version() {
+    let recording = cassette::recording();
+    let login = recording.then(recording_login).flatten();
+    if recording {
+        inspect_qualified(login.as_deref()).await;
+    }
+
+    // The model always thinks, and thinking counts toward the output limit.
+    let model = model_details(&"claude-sonnet-5-6".parse().unwrap());
+    let prepared = PreparedRequest::new(&model, short_query("claude-sonnet-5-6", 1024)).unwrap();
+    let connection = if recording {
+        live("family_alias", CachePolicy::Off, login)(&prepared)
+    } else {
+        replayed(only_connection("family_alias"), CachePolicy::Off)(&prepared)
+    };
+
+    let (response, usage) = exchange(prepared, connection).await;
+
+    assert_eq!(response.trim().trim_end_matches('.'), "OK");
+    let answered_by = usage["requests"]
+        .as_object()
+        .expect("the runtime reported its requests")
+        .values()
+        .map(|request| request["model"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(answered_by, [json!("claude-sonnet-5-6")]);
+
+    if recording {
+        assert_no_private_paths(&fixtures_dir().join("acp"), "family_alias");
     }
 }

@@ -141,8 +141,8 @@ const TOOL_CALL: Scenario = Scenario {
     fixture: "cut_off",
     prompt: "Make two tool calls in a single response, in this order. First call `lookup` with no \
              arguments. Then call `store`, with `text` set to the integers from 1 to 100 \
-             separated by single spaces. Once both results arrive, reply with only the value that \
-             `lookup` returned.",
+             separated by single spaces. If a call does not go through, make it again. Once both \
+             results arrive, reply with only the value that `lookup` returned.",
     reasoning: ReasoningConfig::Off,
     max_tokens: 1024,
     cut_at: CutAt::StoreCall,

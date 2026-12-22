@@ -35,6 +35,13 @@ pub struct StructuredRenderer {
     /// Boxed because the parser state is a few hundred bytes, and this renderer
     /// lives inside every turn loop's future.
     filter: Box<ContentWriter<String>>,
+
+    /// Output held back until [`flush`] releases it or [`discard`] drops it, or
+    /// `None` when output prints as it arrives.
+    ///
+    /// [`discard`]: Self::discard
+    /// [`flush`]: Self::flush
+    held: Option<String>,
 }
 
 impl StructuredRenderer {
@@ -44,7 +51,20 @@ impl StructuredRenderer {
             started: false,
             mode,
             filter: model_output_filter(mode),
+            held: None,
         }
+    }
+
+    /// Hold output back until [`flush`], so a response the provider rejects
+    /// after streaming it can be dropped with [`discard`] before it reaches the
+    /// terminal.
+    ///
+    /// [`discard`]: Self::discard
+    /// [`flush`]: Self::flush
+    #[must_use]
+    pub fn holding(mut self) -> Self {
+        self.held = Some(String::new());
+        self
     }
 
     /// Render a single structured chunk.
@@ -60,7 +80,7 @@ impl StructuredRenderer {
         };
 
         if !self.started {
-            self.printer.print("```json\n");
+            self.emit("```json\n".to_owned());
             self.started = true;
         }
 
@@ -75,40 +95,78 @@ impl StructuredRenderer {
                 // as they are.
                 let text =
                     serde_json::to_string_pretty(other).unwrap_or_else(|_| other.to_string());
-                self.printer
-                    .print(sanitize_str(&text, ContentClass::ModelOutput, self.mode));
+                self.emit(sanitize_str(&text, ContentClass::ModelOutput, self.mode));
             }
         }
     }
 
-    /// Close the fenced code block, if one was opened.
+    /// Close the fenced code block, if one was opened, and print any held
+    /// output.
     ///
     /// A sequence the last fragment left unfinished is dropped ahead of the
     /// fence, so it cannot swallow it.
     pub fn flush(&mut self) {
+        self.close();
+        self.release();
+    }
+
+    /// Close the fenced code block, if one was opened, keeping held output
+    /// held.
+    pub fn close(&mut self) {
         if self.started {
             // Writing to a `String` is infallible.
             let _ = self.filter.finish();
             self.print_filtered();
-            self.printer.print("\n```\n");
+            self.emit("\n```\n".to_owned());
             self.started = false;
         }
+    }
+
+    /// Drop the held output, as if the response it belongs to never streamed.
+    ///
+    /// Output already printed stays printed.
+    pub fn discard(&mut self) {
+        if let Some(held) = &mut self.held {
+            held.clear();
+        }
+        self.started = false;
+        self.filter = model_output_filter(self.mode);
     }
 
     /// Reset the renderer state, discarding tracking of whether a code fence is
     /// open.
     ///
-    /// A sequence the interrupted stream left unfinished is discarded with it.
+    /// Held output is printed as it stands, open fence included, the way it
+    /// would have printed without holding.
+    /// A sequence the interrupted stream left unfinished is discarded.
     pub fn reset(&mut self) {
+        self.release();
         self.started = false;
         self.filter = model_output_filter(self.mode);
+    }
+
+    /// Print the held output, if any.
+    fn release(&mut self) {
+        if let Some(held) = self.held.as_mut().map(std::mem::take)
+            && !held.is_empty()
+        {
+            self.printer.print(held);
+        }
     }
 
     /// Print what the filter has let through so far.
     fn print_filtered(&mut self) {
         let shown = std::mem::take(self.filter.get_mut());
         if !shown.is_empty() {
-            self.printer.print(shown);
+            self.emit(shown);
+        }
+    }
+
+    /// Print `text`, or hold it when this renderer holds its output.
+    fn emit(&mut self, text: String) {
+        match &mut self.held {
+            Some(held) => held.push_str(&text),
+            None => self.printer.print(text),
         }
     }
 }

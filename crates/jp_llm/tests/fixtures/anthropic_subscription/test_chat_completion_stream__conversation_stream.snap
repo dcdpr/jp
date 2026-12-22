@@ -272,7 +272,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Hello! I received your test message. I'm working in the environment described above (macOS, zsh/fish shell, working directory /private/tmp/jp-agent-recording), but I don't have tools available to run commands or read/write files in this session.\n\nHow can I help you? I can answer questions, explain code or commands, or help you draft something."
+      "message": "Hello! I received your test message. I'm working as an agent in the environment described above, but I don't currently have tools to run commands or read and write files, so I can only respond in text.\n\nIs there something you'd like me to help with? For example, I could explain a shell command, discuss code, or help plan a task that you could then run yourself."
     }
   ]
 }

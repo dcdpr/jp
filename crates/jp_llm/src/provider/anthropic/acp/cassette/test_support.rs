@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::{
     provider::anthropic::acp::{
         ADAPTER_VERSION, CLAUDE_VERSION, Error,
-        cassette::{Framed, SENSITIVE, fixture, parent_mut, recorder},
+        cassette::{Framed, SENSITIVE, fixture, for_each_parent, recorder},
         options,
         protocol::SdkNotification,
         rpc::{Handler, RpcError, Side, Tap, drive},
@@ -502,13 +502,13 @@ pub(crate) fn comparable(message: &Value) -> Value {
     message
 }
 
-/// Remove the value at `path`, if the message has one there.
+/// Remove each value at `path` that the message has.
 fn remove(message: &mut Value, path: &[&str]) {
-    if let Some((node, leaf)) = parent_mut(message, path)
-        && let Some(fields) = node.as_object_mut()
-    {
-        fields.remove(leaf);
-    }
+    for_each_parent(message, path, &mut |node, leaf| {
+        if let Some(fields) = node.as_object_mut() {
+            fields.remove(leaf);
+        }
+    });
 }
 
 /// Find the first difference between two JSON values, returning its JSON

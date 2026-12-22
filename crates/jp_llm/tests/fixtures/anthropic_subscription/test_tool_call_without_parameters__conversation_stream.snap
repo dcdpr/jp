@@ -269,14 +269,14 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01C29ABgpZkDHkafNSCShXob",
+      "id": "toolu_01TqXfU3XU4Cxp4SpYAbsU8c",
       "name": "ping",
       "arguments": {}
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01C29ABgpZkDHkafNSCShXob",
+      "id": "toolu_01TqXfU3XU4Cxp4SpYAbsU8c",
       "content": "cG9uZw==",
       "is_error": false
     },

@@ -17,7 +17,7 @@ expression: v
         ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01QHXW5Lv1BJTFyZFjUfbUWf",
+            id: "toolu_019Nw2GVRvojmwghv5PQLcBB",
             name: "run_me",
         },
         KeepAlive,
@@ -36,7 +36,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01QHXW5Lv1BJTFyZFjUfbUWf",
+                    id: "toolu_019Nw2GVRvojmwghv5PQLcBB",
                     name: "run_me",
                     decoding: None,
                 },
@@ -108,7 +108,15 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "\"`. It returned \"",
+                "\"`. It",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                " returned \"",
             ),
             metadata: {},
         },

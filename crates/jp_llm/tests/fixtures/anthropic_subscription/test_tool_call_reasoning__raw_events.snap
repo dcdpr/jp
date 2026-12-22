@@ -25,7 +25,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                "I'm com",
+                "I'm comparing 17",
             ),
             metadata: {},
         },
@@ -33,7 +33,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                "paring the",
+                "×",
             ),
             metadata: {},
         },
@@ -41,7 +41,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " two",
+                "23 (391) with 19",
             ),
             metadata: {},
         },
@@ -49,7 +49,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " products:",
+                "×21 (399), and",
             ),
             metadata: {},
         },
@@ -57,7 +57,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " 17 ",
+                " 19×21 com",
             ),
             metadata: {},
         },
@@ -65,7 +65,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                "times 23 is 391 ",
+                "es out larger. I won",
             ),
             metadata: {},
         },
@@ -73,7 +73,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                "and 19 times 21 ",
+                "'t b",
             ),
             metadata: {},
         },
@@ -81,7 +81,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                "is 399, so 19 ",
+                "ring that",
             ),
             metadata: {},
         },
@@ -89,7 +89,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                "times 21 is the",
+                " up in",
             ),
             metadata: {},
         },
@@ -97,7 +97,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " larger one. I'll",
+                " my",
             ),
             metadata: {},
         },
@@ -105,7 +105,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " hold off on mentioning",
+                " re",
             ),
             metadata: {},
         },
@@ -113,7 +113,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " that",
+                "ply. I",
             ),
             metadata: {},
         },
@@ -121,7 +121,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " comparison and make the",
+                "'ll make the tool call direct",
             ),
             metadata: {},
         },
@@ -129,7 +129,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " tool call right away,",
+                "ly, with",
             ),
             metadata: {},
         },
@@ -137,7 +137,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " with no text before it.",
+                " no text before it.",
             ),
             metadata: {},
         },
@@ -156,7 +156,7 @@ expression: v
                 "",
             ),
             metadata: {
-                "anthropic_thinking_signature": String("CAIS8gQK9wIIJBgCKkAh6zPeu+U235NYs3oeNd1e8vlMHbh7zZ5pvMX3h+OUZ5h9171MBqs+3OoBrCdWuxb7L90ketyZxd4LayArrxubMg1jbGF1ZGUtb3B1cy01OAFCCHRoaW5raW5nUhRNWUNST19NT0RFTF9IRURHRUhPR1okNzk2MTdlOWEtMmE3YS00ZDkyLWI0NGMtODkzMGEwNmY3MGZkchC3m+D057kEmz10zvrymkVqiAEBmgEPCg1jbGF1ZGUtb3B1cy01qAHd8KjZBrABAsIBQwgHEAAaFQE77QFe/QI0PQNPNwUR1BHOSAQmrSADMgQScc8lOgRe8TD8QgS8ncxrSgQEYFxdUAFaBNkF4VZgAmgBcALaAWAKFnByZWZpeF9iZWZvcmVfYmxvY2tfdjESIOwfrDCQ/bYjmvxqmKjSK87mIeBoDuUI9vl+txjyruS4IgAyIMLAE8hqnJLiL5ZvPYYXdo+LekTJAq3MCXv6HgmK+04fSAkSDMc39oAInroWe+9PahoMoJjPT2d9ltksbrnpIjBhtQyYJNgsaWo/RSef8Z6AlIseURmcQPT6WUYXh8pTArTwx4ltkdvQTg/pqmjYhvYqpwGOLm1qF+beDDCY5YNKWoPa3k3dzFSO+ArgQb9qDEO0BGbwLhdvKXeOKwE2tenPucGs8khCAVL8e6qxbhKE4sv8vHnM5+WQ15s5xjeWSITvvZQps66qY7dDvD29M5m0Qn4ggPBnkDGKpCabyNtiCWWTimmV41eHNB3b5ZoXJAoP0uiK60RThN/R03RQSQPs2NdfSKz5AZZ6yijfReLM0k5GrYDiZgPijxgB"),
+                "anthropic_thinking_signature": String("CAIS1AQK9wIIJBgCKkDTFdULc4Nl0bm4bbzq95WGwWVi3NuCbLPz8h9DQxF0ffecHQDAFjKxHo2/QpETBYjYbSxwKgy5RYdapIULhR1OMg1jbGF1ZGUtb3B1cy01OAFCCHRoaW5raW5nUhRNWUNST19NT0RFTF9IRURHRUhPR1okNzk2MTdlOWEtMmE3YS00ZDkyLWI0NGMtODkzMGEwNmY3MGZkchC3m+D057kEmz10zvrymkVqiAEBmgEPCg1jbGF1ZGUtb3B1cy01qAHs0KnZBrABAsIBQwgHEAAaFQE77QFe/QI0PQNPNwUR1BHOSAQmrSADMgQScc8lOgRe8TD8QgS8ncxrSgQEYFxdUAFaBNkF4VZgAmgBcALaAWAKFnByZWZpeF9iZWZvcmVfYmxvY2tfdjESIOwfrDCQ/bYjmvxqmKjSK87mIeBoDuUI9vl+txjyruS4IgAyIMLAE8hqnJLiL5ZvPYYXdo+LekTJAq3MCXv6HgmK+04fSAkSDIVez8pNdpastt4XihoM6onUdTglLNf5ejepIjBQ76MaHM/Q4qAeCsjKVJkmx9zrq3bRKpVOdo2c8RDX5nev+mso/HJvLZVgLLuN0+AqiQFXjyaUa4gXKValMtVJtkKZCbSz8npKumOTP3QZtYMHAr6CGPmUIfqKw3f90dZZ5eZMJse+D4po37hUk+KRk7JWraPiSxp3JRZrg4WkDZOxWO4mZmvsdLF1E+AWs0n+oE+kE2K5JtX8a8RZKx8aXJbcQ2Cza9RvZjNPPr0A3BM+elt7M/ZAgIa/yRgB"),
             },
         },
         KeepAlive,
@@ -166,7 +166,7 @@ expression: v
             metadata: {},
         },
         ToolCallPending {
-            id: "toolu_016GidYc8yJBUfx59mCNe22y",
+            id: "toolu_014kJmAP4ijSTceCun18qJDM",
             name: "run_me",
         },
         KeepAlive,
@@ -181,7 +181,7 @@ expression: v
             index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_016GidYc8yJBUfx59mCNe22y",
+                    id: "toolu_014kJmAP4ijSTceCun18qJDM",
                     name: "run_me",
                     decoding: None,
                 },

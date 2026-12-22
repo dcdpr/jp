@@ -10,12 +10,10 @@
   pinned `claude-agent-acp` release: prerequisites, usage accounting, and the
   live cache comparison.
 
-The ACP subscription flow is qualified against `claude-agent-acp` 0.119.0 with
-Claude Code 2.1.354.
+The ACP subscription flow is qualified against `claude-agent-acp` 0.119.1 with
+Claude Code 2.1.355.
 Other releases run, with a notice at the start of each turn.
-No published adapter bundles 2.1.354 yet: build it from
-agentclientprotocol/claude-agent-acp#1892, as `docs/help/claude-agent-acp.md`
-describes.
+W-0vk5y6j describes installing the runtime pair.
 Recordings must come from the qualified pair, and the cassette replay rejects
 any other.
 Model availability is decided by the runtime, not a JP allowlist.
@@ -31,8 +29,6 @@ They do not prove live cache hits or subscription allowance savings.
 A live run needs `claude-agent-acp` on `PATH` and an active Pro or Max login:
 
 ```sh
-# Build agentclientprotocol/claude-agent-acp#1892, as docs/help/claude-agent-acp.md
-# describes, until a published release bundles Claude Code 2.1.354.
 claude-agent-acp --cli auth login --claudeai
 claude-agent-acp --cli auth status --json
 ```

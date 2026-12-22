@@ -17,9 +17,14 @@ expression: v
         ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01Q9BTPAgtBvHwYZtw7n6pWE",
+            id: "toolu_016oCvZjfXmEfnUgVSgZUAms",
             name: "run_me",
         },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -31,7 +36,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01Q9BTPAgtBvHwYZtw7n6pWE",
+                    id: "toolu_016oCvZjfXmEfnUgVSgZUAms",
                     name: "run_me",
                     decoding: None,
                 },
@@ -42,7 +47,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 ArgumentChunk(
-                    "{\"bar\":\"foo\"}",
+                    "{\"bar\":[\"foo\"],\"foo\":\"foo\"}",
                 ),
             ),
             metadata: {},
@@ -71,7 +76,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "I ran the tool with",
+                "I",
             ),
             metadata: {},
         },
@@ -79,7 +84,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " `bar` set to `\"",
+                " ",
             ),
             metadata: {},
         },
@@ -87,7 +92,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "foo\"` and left",
+                "ran the tool with",
             ),
             metadata: {},
         },
@@ -95,7 +100,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " `foo` at its default.",
+                " `bar` set to `[\"",
             ),
             metadata: {},
         },
@@ -103,7 +108,23 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " It returned \"",
+                "foo\"]` and `fo",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                "o` set to `\"foo",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                "\"`. It returned \"",
             ),
             metadata: {},
         },

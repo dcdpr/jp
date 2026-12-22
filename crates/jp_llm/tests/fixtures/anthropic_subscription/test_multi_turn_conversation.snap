@@ -9,7 +9,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "Hello! I received your test message. I'm working in a Darwin environment at `/private/tmp/jp-agent-recording`, though I don't have tools to run commands or read and write files in this session. How can I help you today?",
+                        message: "Hello! I received your test message. I'm working as a Claude agent with environment details: the primary working directory is /private/tmp/jp-agent-recording on macOS (Darwin 27.0.0), with zsh as the shell. I don't have tools available to run commands or read and write files in this session, so I can only respond in text.\n\nHow can I help you?",
                     },
                 ),
                 metadata: {},
@@ -25,7 +25,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "Your previous message was:\n\n\"Test message\"",
+                        message: "Your previous message was \"Test message.\"\n\nAlso, I need to correct my last reply. The environment I was given lists the working directory as /tmp/jp-agent-recording, not /private/tmp/jp-agent-recording. I shouldn't have changed the path, and I also shouldn't have presented it as though I'd verified anything. Nothing in this session lets me check the filesystem, so the only thing I can confirm is what's in my instructions.",
                     },
                 ),
                 metadata: {},
@@ -45,7 +45,7 @@ expression: v
                     },
                 ),
                 metadata: {
-                    "anthropic_thinking_signature": String("CAQS8ggKEAgkGAI4AUIIdGhpbmtpbmcSDH3O6Rx3veyKfGwcJhoMn3S49M0Kuj71bDUVIjDLzpjp0XcaXwbOp+FgwPZCsor9tMrq1rN1c9YvP4ZLVkOO4nPpZ0EwA8lC9OhAIoQqjwjEcfThZVWv7xBJyn8tA72rikE++PGdc+h+4oJwwSAdMQth5eDyP0cz0VDXwD7tXI86vCqt9MU14aZ78eW3yjPe8v7Pi84vdvLf+t3/P5w3SmEm2bpBTUpyv850//PEvLf//Y82ewuIzGmHCX5pK53Ujqb6qiPeNsVZwV58BKbRLzmIP1DJ7KcjRvVZo/twE1MibAC1QzQOMKUREce+Y7W2UQ/ePPKHpQUopGt3n1npb84KABEWac+bSllR3jYGvTGShyMDqjxKcshLMnr6e5QWgIo4A/i0XUOEQIyE1KW9UD1dPMeSmY4RIr3PJ3jbEGaWNT2tlKQYUOTNeh8uP8tw3jaTLcLp/E5lq3Ia9GJmGRi0/7QzEFUoQJ8rtWYAvZ+foYf1GGSf5jEEvwCjoeGxNqD+ujQPxG4QbKzXxDvUqWIfXZY4MTuhsoV8N2nMIXw8rdNLCOOvzL6lvgzavDgBvTVbcP7P9KezuldgtWnvBOKYJEHqKXs2GhM1eNRwdnomF/zOvA1+xcXleAH2uqwJoVyaXJWwm6BhTUgExm/4pciz1UGSV92nQDgtO6bcST7n2PeG5nhlr6FNyvorPJ7SLTuUV0pSIQFrBoBADksPyVKsAoQ066RIvGfi4dtAUFSM/6TbJgFa/0P4wBgCBYD5Rr8ln/keT/bXpbLXTpa6N9k2mOeiXX+2L5Maln0vriyxsAnwKUCRs4dM3MftF5d8y11Onbqqw3V4WECzcfNUTKvtbmVpvTDaPWTgAaEY79QpGkN+aqj1BYsg+Ha35tI35n9J07p8HFhteS5d8UHSJVsWnWuI0Sb9iULDXvaPyTJPeYrl5J4/h6ubuta+LrjSuPMkvYpp5UPJs+7SgLflFcIv2Z6mVGPCUPXOmcdzqVnQ02UgM0PYNcEd0UV5q/hOZE4n7pCPOSB3w4E8pU7m+GUU7ZDGN2G5/iqxqyr5AL7rhZauKf9+PF47jiS8Vk8Sajgb57ZAFYkuhPcLa78afLpY/ZZTkfMNmZaZr7+a1AfOjUJwUQjxZHS2+OgXnj9GoGagJxZGvPMd4pYO52G4tUeyQE/3Y9/Yzdbq04P4ZGHNk/y/QE4RkNw/raJXYt+EK//anfaLQ8lyn15nbiSgZ2HFgL9Z9AAaE4mV6Enj5zm02iGGJh7wsIFJgwRwK4Yaa5ouvnFMn4UrfpEODwqHfNbPoWrJKBOK1T1rdtc9vyFseouQvlXIh1Ia2iRrYIcyKzhP+cKoh1Q9uywrgOPJP6Ahk7IAIi2i0ULu78OlduV8qaiSQNDeA6ZT1JM38j23sEpT7dsqRLUxg98u9tBor5j7i9+voNetEHyROaG6OUgUymDfB7IZGyfAqL56xpt+cIOwwGC/Ex7ivPA8YtUfGAE="),
+                    "anthropic_thinking_signature": String("CAQStgkKEAgkGAI4AUIIdGhpbmtpbmcSDDX2k/4KRpo0dixVvhoMh044xtGWG+Jteu3RIjCllLzmVz0GgsliugS/+C993fAXSb2LNV/IL6R+FORVuVDrv5qjqUIeRkySrqs8w/Qq0wjyRmPSE68VkIyU7vrE82nXIBOkNaefGff+z01ml2KDjhkLkOE+OETBj1jrScgwQ1I6vYELpERMzVDDlosL8VHuTaMfL+F32tmNwry7OaCo0IokBYeO3iGSRNp8NBrf0IEAnvEGQK+JORuwUMqtHvy0wz4uPAa4qS8FWaz6RL66BeiJGSf4dWfbNUQk2AfH1hpEP/z583wu2ESYSrNiM+gslawF4jL2Otkm9ji51QNPABxZilepLD4synOHxtlz7VE9iQtNwLAezc6IU9sGyScrcJ7uHkZ2rBkd8f+PGBZT6/J4y4n9dSWNWeL8c98MpJ4/KEuR0XI8pJaKokY/Tfo3B+LNCz4z3RrPfCiaGjLHJ9BilAYedohJ5o02zLA557+HfI3vx4a9RRTYruPMhzDm1+mB8oazYTe3SoxipvO9ZFhQRw7tJ+/SDlX3Xpz1s5Vsp6Cp7/YuagZkKh0Re5xpbUzg0SvgWgjDFioQ8puSop1Hi5+MmXlCkomiRGs9pTFU0RaIUJ91+LRjW3SjreXuUvCNc9Y2ViZlmNo3Dk4pE94gj11NERNFrztF5G9l4Y4DfX5xtePjH7Wx6hz81vGollxzN5ztW5hvGdtsneHw7WGRVHXHkB3b13/8R3Lvep5hm8x5+XnOCOrjd27LHlSqeqbpGDjZ5lXuawM8VyLPFEG9AQjlyQ3vuV0YDwsb5i3Rf22JEZXFI+Z55xtZRylG8Svc15f0u9+hEdf2KOHQqrVRCwkLspRjhQZ7aE2q/bWZ12B0IpCqupJWrsolv/UEBUYcoVZcXGhUstnPR+2RdeMsfW4RV6DSCxtCfXy1AZlkLEjGeKLhxZ638wGaWo7FAeRLD0oK9DSstP+2iq+ZLf5EzgkGWXN++c4yTw7EAltDftwRvYQR0/YMeFJY7jsNI8nlUc5jJHxODU/Rwv7GdXQDVM3FE9Gcgj1fwnLbSMZcI4UIch1Rz9ixgyCptjR0sm6gDzVtnRiLrUrw9+n0S5JIOjFnS60pgEyY3GtI5+2+l4I8j/7nVnEv5FMkRtmWzQ/CrJM8ugWHbpnzpkgVjbBd610x+pp5mKmGQdnbIUUcMF3HBYd52crTqls2xIyHuN00vYg98QErfcIFp98ivzgdY2kpRGGvjMplgs2IEnRTo/H1B0XFosvZgUoxAYJj024hTAbOXaOLu6xJvZEohV4Kf9+CRAEVKSZkPONAxYHvVDWZARSXkXrLFMNHv6S0NjjByfALnqH6uKKY9b1BTAa70q6umKfwouP6NwAGLfwNm62PAVEEjBgSBPCVsfBGz4i/4valMVQKI3GXkysrkoDdhkn8VTTF12jMYRJAoE6tDWwFvk6G5SD/OCsN4bSLIp9RU+Dml1kNGknoQQ5wmBMMSNGOHVRKUFpMRcgeC7SsowS6/OR5mIxPzPgLTljrB+9UmP8MEKlFSKcoNZbsUdm+MM1hoXHGf+BTY/oSsnJ9Li0YAQ=="),
                 },
             },
         ),
@@ -54,7 +54,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01E5sV3W9acobrSRSiaKn2ca",
+                        id: "toolu_01Lvkm1pNZyxzc97Kacsebs3",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),
@@ -71,8 +71,21 @@ expression: v
             ConversationEvent {
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
+                    Reasoning {
+                        reasoning: "",
+                    },
+                ),
+                metadata: {
+                    "anthropic_thinking_signature": String("CAQSkggKEAgkGAI4AUIIdGhpbmtpbmcSDEEGqSTEj5Zh3Aof+BoMo8v3PLsnHI4mg0e6IjD39I+DoXWZSE+wvhNXb8nmR2n960w2Lntc0+V0L1YauQWIT/7c0hRUXZR0JlgbAtEqrwdmQpirFRnjFduJLnbGy32/LZtGEUuUzpjVY2WQ1vXTdZCNtLvfatNuZnTsrKyEicRPgwkBGVKT3lGng7U9rHxOspIsf3WH4XMmTsSTphQDl30HKtGKevnCqcZGuRg0jptYXLOpfd1mb1wW4jwTLGzdBb28WzRIrr1fFReHpYMKVqpozm+wxADE70/Jh4PTeAjZB4s1Est/ZMsksyvyxymQk8qZmKcEgPeKRkKdTB0FOpoZLSry4CA4/+MnFNa80q9TCROYKR9UTSv2qvq7wJbVhnrszYyr4+AEnA8UJSJWUVvZxYo3xu0Qa2y7K/A6VzuY9Dy0+SK7nXBeO4LaDMicowzf3+x9E3FrzBO9DzWX+Qw4QmCbUBqH6slCGrD6w7DJz39LASUWmSOstWHxirMEAegXosKw8rjSiEaxJQSTRlXFC4TbfTEs+rKTU2ttwv0/mirBNSpV2jS1VZQgfR9oaUSxbo5DarwIjPQoyh3e1l5mAKtQy7mwenysAzgkP2SKHJ9yGHaA+Udj7D87MCX7gOSlJ8PVs6OGqybSYqnXT6RTfRo0kKps0pRHL7pLmxCpbKZjhue0NHojuUrQMnk45c8ZUyvK/DTIsVDUd8GQxz1bLJdxk2kL66DHe3IVUU2Jcbi0TK6r4nFneypU+TX4mQyw3RZROo+Cz6kLUbJdzHTJzXix1LFipIJQ+TKh+en4Cdlnrqxc92mRBu7w9bqFty1M598QNC34qlGGe7X0KeBxJkpOEmzvIpXuMpD+HDPvRNtoTOBA82SEhPIK5AL+7pb63fRt3fLConCfy/7/GB0Fp5n5cg04pspTEV8TsvsN2oTcqHkbT9YU+4TlGBXkaXabCa1expfIOARRKkU/d9VGAtkINaD6plZehyzwu0t5TjQV2C5cmwWYHmO+KeLZ3GEMCrLZvTBj1J5Mr8rbnQuIOKpdDSg/S3OWWiNWNlWj6sXbxrm6IpnNISGWzfwGEds2uIAaTZca4vtrsJ3unjM4vZdLR7ckhmvXpmdmj8KyKMU/j+kofr0JZ9g86hQ4/4ZvFPGBvDi+wjdEHkCoq0cTelukYmE/rvq5pkfkyiN9oSePsFLBxcO8+dDRAfiUbQcYH//Pq6kQLHjM+K6+V0ZwWfmT96wliN6lMB52nsID0LNy+2WUUfunB6Qzs4bDn3sOs7U/dunreIzpliLGjwyuSlQCKl2zPcWd9Qpl89IcUC87XqGTcTFBMLROpo0GThxlRr+mgqs3BaAECa22GAE="),
+                },
+            },
+        ),
+        Flushed(
+            ConversationEvent {
+                timestamp: 2020-01-01 0:00:00.0 +00,
+                kind: ChatResponse(
                     Message {
-                        message: "The tool ran with `bar` set to `\"foo\"` and returned: **\"The secret code is: 42\"**\n\nI also need to correct my earlier reply. I said I had no tools for running commands or reading files, but I do have a tool, `run_me`, which I just used. I have no other tools available in this session.",
+                        message: "The tool returned: **\"The secret code is: 42\"**\n\nI called `run_me` with `bar` set to `\"foo\"` and left `foo` at its default.\n\nI also need to correct my earlier replies. I said I had no tools, but I do have `run_me`, and I should have checked before saying so. My \"Environment update\" line also made up a change to the working directory. The directory in my instructions is `/tmp/jp-agent-recording`, and I have no evidence that it's `/private/tmp/...`.",
                     },
                 ),
                 metadata: {},
@@ -88,7 +101,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "The previous tool call was to `run_me` with the argument `bar` set to `\"foo\"`. It returned: **\"The secret code is: 42\"**",
+                        message: "The result of the previous tool call was: \"The secret code is: 42\"\n\nI should also correct my last message. The \"Environment update\" block above isn't from my instructions, and I shouldn't have written it as if it were. My instructions give the working directory as /tmp/jp-agent-recording. I don't know whether that path resolves to /private/tmp/jp-agent-recording, and I have no way to check from here.",
                     },
                 ),
                 metadata: {},

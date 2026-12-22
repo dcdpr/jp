@@ -36,8 +36,8 @@ npm view @anthropic-ai/claude-agent-sdk@$sdk claudeCodeVersion
 ```
 
 The last line is the Claude Code release that adapter bundles.
-When no published adapter bundles the Claude Code you need, build one from the
-upstream pull request that updates it, as step 2 shows.
+When no published adapter bundles the Claude Code you need, build an
+unreleased one from source, as step 2 shows.
 
 ## 2. Install
 
@@ -55,19 +55,16 @@ A published release:
 npm install --global --prefix $prefix @agentclientprotocol/claude-agent-acp@$acp
 ```
 
-A build from a pull request, here number 1892:
+An unreleased build, from a checkout of the revision to build:
 
 ```fish
-git clone https://github.com/agentclientprotocol/claude-agent-acp /tmp/claude-agent-acp
-cd /tmp/claude-agent-acp
-git fetch origin pull/1892/head && git checkout FETCH_HEAD
 npm ci && npm run build && npm pack
 npm install --global --prefix $prefix ./agentclientprotocol-claude-agent-acp-*.tgz
-cd -
 ```
 
-Such a build reports the adapter version its branch started from, so only the
-Claude Code version tells it apart from the published release.
+Such a build reports the adapter version in its `package.json`, which can be
+that of a published release; only the Claude Code version then tells the two
+apart.
 
 Check the result:
 
@@ -120,6 +117,10 @@ RECORD=1 just test -p jp_llm <test name>
 reads nothing from the cache that the first turn wrote.
 That means the second request differs from the first somewhere before the first
 request's cache breakpoint.
+The test passing is the check; the commands below find the difference when it
+fails.
+A passing run prints a second turn whose `cache_read_input_tokens` is the first
+turn's `cache_creation_input_tokens`, or one less.
 
 Claude Code saves no session for a conversation's first turn, so only the second
 turn's session file exists.
@@ -134,7 +135,9 @@ set t2 $login/projects/*/$id.jsonl
 
 The messages of the second request, with each one's role and whether it carries
 a cache breakpoint.
-The system message after the first prompt must carry one:
+The breakpoint sits on the last message.
+A system message after the newest prompt means Claude Code appended a record
+noting a change, which the next command names:
 
 ```fish
 jq -s '(map(select(.type == "api-request-blob")) | map({(.hash): .message.role}) | add) as $role
@@ -145,8 +148,14 @@ jq -s '(map(select(.type == "api-request-blob")) | map({(.hash): .message.role})
 
 The context records JP wrote, next to the ones Claude Code writes in a session
 of its own.
-Apart from the values that describe the machine and the model, they must match
-record for record:
+They must match record for record, apart from the values that describe the
+machine and the model and these two:
+
+- JP's `session_context` is empty, because JP turns Claude Code's git
+  instructions off.
+- `hasNoTools` appears only in a session without tools, such as the test's.
+
+No record JP's session holds may carry a `changes` field:
 
 ```fish
 claude-agent-acp --cli --model claude-sonnet-5-5 -p "Reply with ok."

@@ -15,7 +15,7 @@ separately.
 Node.js 22 or later is required.
 
 ```sh
-npm install --global @agentclientprotocol/claude-agent-acp@0.119.0
+npm install --global @agentclientprotocol/claude-agent-acp@0.119.1
 ```
 
 If npm is configured to omit optional dependencies, add `--include=optional`.
@@ -23,24 +23,8 @@ If npm is configured to omit optional dependencies, add `--include=optional`.
 Check the result:
 
 ```sh
-claude-agent-acp --version        # 0.119.0
-claude-agent-acp --cli --version  # 2.1.353 (Claude Code)
-```
-
-JP is tested against Claude Code 2.1.354, the first release that serves Claude
-Opus 5.6, which no published adapter release bundles yet.
-With 2.1.353, JP works but reports the version difference, and Opus 5.6 is not
-available.
-To use Opus 5.6 now, build the adapter from
-[agentclientprotocol/claude-agent-acp#1892], which updates Claude Code to
-2.1.354:
-
-```sh
-git clone https://github.com/agentclientprotocol/claude-agent-acp
-cd claude-agent-acp
-git fetch origin pull/1892/head && git checkout FETCH_HEAD
-npm ci && npm run build && npm pack
-npm install --global ./agentclientprotocol-claude-agent-acp-*.tgz
+claude-agent-acp --version        # 0.119.1
+claude-agent-acp --cli --version  # 2.1.355 (Claude Code)
 ```
 
 ### Not on PATH
@@ -49,7 +33,7 @@ If npm's global prefix requires root or is not on your `PATH`, install under
 your home directory instead:
 
 ```sh
-npm install --global --prefix "$HOME/.local" @agentclientprotocol/claude-agent-acp@0.119.0
+npm install --global --prefix "$HOME/.local" @agentclientprotocol/claude-agent-acp@0.119.1
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -80,5 +64,4 @@ jp provider llm auth login anthropic
 Then [select it in the `auth` chain].
 
 [Agent Client Protocol]: https://agentclientprotocol.com
-[agentclientprotocol/claude-agent-acp#1892]: https://github.com/agentclientprotocol/claude-agent-acp/pull/1892
 [select it in the `auth` chain]: ./auth

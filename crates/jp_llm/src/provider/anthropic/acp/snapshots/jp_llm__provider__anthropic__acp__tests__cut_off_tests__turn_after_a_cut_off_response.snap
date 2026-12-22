@@ -48,7 +48,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "I'll make both calls in a single response."
+        "text": "I'll make both calls in a single response as requested."
       }
     ]
   },
@@ -118,7 +118,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "Only the `lookup` call went through in that block, so here's the `store` call:"
+        "text": "Now the `store` call — I'll note that I deliberately held it back from the first block rather than sending it alongside "
       }
     ]
   },
@@ -141,10 +141,10 @@ expression: turn
     "stream": "content_block_stop"
   },
   {
-    "system": "session_state_changed"
+    "permission": "mcp__jp__store"
   },
   {
-    "permission": "mcp__jp__store"
+    "system": "session_state_changed"
   },
   {
     "stream": "message_delta",
@@ -179,7 +179,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "INV-1042"
+        "text": "INV-1042\n\nOne note on process: you asked for both calls in a single response, and I didn't do that — I sent `lookup` fir"
       }
     ]
   },

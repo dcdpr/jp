@@ -51,6 +51,15 @@ whatever `--quiet` does.
 Changing `jp query`'s exit status is a contract change for every script around
 it, so it wants its own decision rather than riding along.
 
+## Scope
+
+The exit status of `jp query` is in scope: this ticket decides it and changes
+it.
+That covers every turn that ends without a usable answer, not only a refusal:
+whatever is decided for `FinishReason::Refused` is decided for the other
+finishes that end the same way, and each one gets a test of the command's exit
+status, not only of the turn's phase.
+
 ## Severity
 
 Hidden, in two shapes.
@@ -63,3 +72,26 @@ saved conversation has no record of, so stdout and a later `jp conversation
 print` disagree.
 The exit status is 0 either way, and under `--quiet` or with stderr redirected
 neither shape says why.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-22T10:27:45Z
+
+PR #1509 adds `FinishReason::SchemaMismatch`, for a response that failed its
+structured output or strict tool schema (`stop_reason:
+"schema_enforcement_failed"`), and it belongs to this decision.
+
+The turn discards the failed response and sends the request once more.
+When the second attempt fails too, the turn ends as `Complete` with a chrome
+notice, and `jp query` exits 0 without an accepted result, the same as a
+refusal.
+In JSON mode the printer is a sink, so a script sees neither the notice nor a
+failing status and cannot tell exhausted recovery from success.
+(`--quiet` hides the notice the same way, see T-0ez6tx1.)
+
+This path needs the same treatment as a refusal: a failing exit status once the
+resend is exhausted, and a test that asserts on the command's result.
+Raised in review on #1509 (comment 5014435307).

@@ -17,7 +17,7 @@ expression: v
         ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01YSW5LYGgLSRKRUeMLYVHTb",
+            id: "toolu_017YJdKwXGSwxhf5w5FEdQWn",
             name: "run_me",
         },
         KeepAlive,
@@ -32,7 +32,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01YSW5LYGgLSRKRUeMLYVHTb",
+                    id: "toolu_017YJdKwXGSwxhf5w5FEdQWn",
                     name: "run_me",
                     decoding: None,
                 },
@@ -87,7 +87,15 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "foo\"`, le",
+                "foo\"` (",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                "le",
             ),
             metadata: {},
         },
@@ -103,7 +111,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " default. It",
+                " default). It",
             ),
             metadata: {},
         },
@@ -111,7 +119,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " returned `working",
+                " returned:",
             ),
             metadata: {},
         },
@@ -119,7 +127,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "!`,",
+                " \"",
             ),
             metadata: {},
         },
@@ -127,15 +135,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " so the tool is functioning",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 2,
-            part: Message(
-                ".",
+                "working!\"",
             ),
             metadata: {},
         },

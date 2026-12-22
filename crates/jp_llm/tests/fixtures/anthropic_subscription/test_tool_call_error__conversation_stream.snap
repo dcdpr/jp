@@ -268,16 +268,8 @@ expression: v
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
-      "type": "chat_response",
-      "reasoning": "",
-      "metadata": {
-        "anthropic_thinking_signature": "Q0FRU3VnWUtFQWdrR0FJNEFVSUlkR2hwYm10cGJtY1NEQ3pkelA2VW5JRlVBMFAvSkJvTThpa3JsU1VlT1UzcG5abmlJakNJeGlpMy8vVUIvMjducWZHYmJROGd2bWVyY0lpMVlaUnBmUVFmcElYN3hxdUpJdTlVU3NvWDZBYUNoZmt3cFJVcTF3WE5RbTVpQTBKaTh5c1BwbEZiNnpCbjEwcCs3ZklzTmR3cTdkcndsU09WRmZvd1pvNmRrSURVc0svU2orQnZJTXBLdXVKS1RlbERtdU1vWVhSVFJvNXVRN3U0cEJpdmpXUXRURHhPaElUTjczNGU1U2pnMGgwcWszbEtZUmhBNTRMWXkzY0VJbHEvOWpOeHdOaTJOQWR2N3lxemZGempzTkkydWl3MGF0cUtJY3NjNzkrcDJjL01QY3RMZ1o4ZDNGYWE0TjJ1QjdybEJPY3VRaGN6NW1WU3FEeEhPcmlZY3g1TDBDMmlVNGxQUTM0YUhyYmIxQUtVQUZIbFkzVkRQMm1INFpiMnk5U3EyZk54dXFHOWloNGFnYndrbzFJN2ZyTXpEVHlDU0ErbFZYNEN4YzlLM1EvZlI0Mytjd1JVakpTaWN3YndMV3ZZdTVkRDVrcFVvZFpiSWZlYkI5eHpDUnJBQWUrZHRJbGxsL0dKTXRrSDRmTGk2M2ducThzTkwyVHg4bHJrdVNEU0dhaXlUV0JoZXBMSnB2ek1YejlhVDlURmdRdUpFaXZ3ZmdITlExQms0RDBKNElOUWNnYi9sTnBqYnFTY0JzTGJuKzUxWjFnbjViTjNRcEpiZVBVTUpnVmJuYmp1TXo4eDk5eFl1L2ZLTE9kdnhxY1NjUHI5VnFkdVcreFoxWDIyc1VkMGVpcU1JeU05ZmgrUzVpTklObVl1NUdRcEJxbkRNNmxvUWlQVHEyZUkrdkhES3gxcmtRc245WllETllvZDNZOU9WMmJmTVE0WjVobWpiQzkvMjM5cSsvT2pQdmtNRzZMSWZHRndBa3NNbWJxSFVpL3FkQkdmUFF2Q2xXZmU5QkI0Q3ZyRVM4eThzVVFFS2JrVlpxdFg4OTRDV0NhanJQRy93K2ZLa2Uzcm1HdkZYOVl1dmtGV3U5Ylc2R0kwRnhvNzgyN0kxblJWSFJQTWhRQkI5WDljRCtuc21sWkFjWUhZbGtsL1I5WmxCM1lDSG5IbUNEd05PdmJ2Tmhia1p0aXllcHF6Tm5RSVFjSTVscHl1Ti9WbXlkcDBnWjlvSTlWeGVlbUthNGdiUlZTYWpMSko1SjJOWGIrRG41ZlJzSVZoUzFlU2hhQzh1YUhwOW4zTjViTjlYdnJMZ2FmM1E5c0VLMjZzL2VqSW5MT29hM1MybVBNT1k1ajU5VndFNFFtOVpYRGVwbTIvYUVjNU5oQ3pLR1JkNnA3anBRNHVRQXpiWGNtVVNMeUcrZXovRlZicERGaXV3Q1Y5OURheUdBRT0="
-      }
-    },
-    {
-      "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01AN4b7xvNTaCeUUkCp2PzdB",
+      "id": "toolu_01GZRhwS1SQ4MxaD8YMXDtnm",
       "name": "run_me",
       "arguments": {
         "bar": "Zm9v"
@@ -286,7 +278,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01AN4b7xvNTaCeUUkCp2PzdB",
+      "id": "toolu_01GZRhwS1SQ4MxaD8YMXDtnm",
       "content": "YHJ1bl9tZWAgZmFpbGVkOiB0aGUgZGlzayBpcyBmdWxsLg==",
       "is_error": true
     },
@@ -295,13 +287,13 @@ expression: v
       "type": "chat_response",
       "reasoning": "",
       "metadata": {
-        "anthropic_thinking_signature": "Q0FRU2lnY0tFQWdrR0FJNEFVSUlkR2hwYm10cGJtY1NEQktoZUU2ekJNaUhXWXhhN1JvTXpKN1dkeGFTMmdPcU41WmdJakRMNXA0QXhjUEtmRUZvTitNQ004c3IzVFgzVEoyR1pET3RSUkZYWHdSSWlhem5TYlZMVFh4dE5mWXBMaGdpWFN3cXB3WXAxdkNwNXBMQUZKV01NOUFLQTdweDQvRlBuZy9DallZMG0wTlpWNEFRZlB0YTZoa3lNVjFHMUpneEFJTldOd2xzQkUxZ3o1cmFwTDhPK2R1Mm05WTNld1RuZUd4V3owc2g3RW1SaVQzWUdpUm9mVTZuVkh2OVlxQjFkV2V2WUduNGR6ais5eFB5aGlHYWRDK3NlcEw0TTBwQThKQnJlbjZVYjZZZUhKNmxDRkZRMGhFVEMvU0VrTkVHYTFQMFJzU3NpL2tOT094eFlMbkFNQjFlN0l6Y2s4SkNHd1EwQXdOMnl2MlI0b3RoKzhrQWdiNWNpZ1NhVGxBZzY2U1p3WXd1RzZLMSsxbklraEM4cllyVkZISjFGODhXUmZIU3BWck5hMEU3L0VYbERJOTgwclBWK3V4MEVZcS9rSlZvUU9tY3ZKY0wySU5QcUZGaDZwY1BFcG9sWUdzdzRRWnZxZGlUR2R2bGE1V1FGb2FuWGVIdXhiUzhmRmltU2lBcUZGaktCVlNEaGdZUHRYOXRYSUJsd1lkN1hFS3hSZytMRTBmNWlvRWl3ZWxPTkZuVTVISThsWkkxTTBWN0szc3o0NFJQR2F4ejNBclE3d2c3N1NNdk54T0JFVml5VFMzdnMxSUVha0U0WTAyWWtPbTAvaitwTHU1cktMNnFtejQ1NTFyd3ZSK2dyWU9icDdKQ0pZT29FY2JCWXdCT2w1NWQwUTVKdHlWaGlLSkQyWDVaWjFqRjhTK1FvQmVwQzZvM3ZtRCtucVlRR21nVjJZUDhWWGJwaktYV05rUTkyNDM2TW96ZFNRUmFmcHRCOVZTb3JzZXpiWXVWQXgwaE5EWXdFeGo3L1NVRjdjRGRKcmRMSSt1OWFCRFVIUjdaZFpHSXdianc3TW56a2lmaFhDZmYyZkxjMzd6MmlWYUxvQnhGcXhDdmVWOWhJeGx1dG9GSjZOSURHaENOUHQ5Tng5b0l1TEVjNzI0aGJaTmUxNzBKbGRyNTNndnRQZTh6VERVOUVjVFBUMVMveHRwU2NRdXNvelhmWUNYT2JRU1ZnSW9iSEYzSVNxRTlsUkFabGdvMUpTVDJPWHQzeWFWNlcyNllOeUJRcHFqc0xnTnZKdURVbTVqZFM4NmFDSTE3SGFNQ0VCbWFxVmtFVWpTLzJUZjBQM2hKM044S1kzYTJ6VFhTZFR2WFdWbVZhV3NPbkRLNTlCSWFPdHduaWtvbjFWRnJqNUc0dHZvNjdLQjNqa2cwK2dPWGFyMkszcXBoK2lldmVObUtEdG1ydnJtdXp3TnpGaVlPdWxEcFdjdzV3TElYMzdwWmVVZkhOWjd3Wm9sZ0RQSTFndW0wWGMrOEdPZ2xNU083MUoxaDYybTFPVWE4WWliZUIrdVlxZVVhaHlCYm1pdU5qWXVOdFZ5OGIyRkZ0QUhtbWRnWUFRPT0="
+        "anthropic_thinking_signature": "Q0FRU3VnY0tFQWdrR0FJNEFVSUlkR2hwYm10cGJtY1NER0h3cWRUdExncmp4dERrSHhvTU9ZT212ZitjaEN1Sjd1QVRJakJwYzY4aDREZWlFZUVDMmNld0F2V1VWNEVwS3orcVJRTVJRdFRXUjhFSDVZV3lZSFp2RWw3Qmh4ZTNGNVRrTHVVcTF3YXV3QUp0L1poZmtwb0U0SXdLUSs4NzBZaVhMMU9XNzhCb0o2Wm5LdXczTVVhMW51cS84UnhvZGhvdzJnZ0ZpdnUzYnlJZHpiWXNZblNkOHV3RkJIMzhKMW85WlZPeEZnOEtNMTllemF0bllvV3VtVUZNV3FGZ0FEL1dLczBOMTVjRzZNMGpzaGV2bFFIODFUK0NsY1JWelhnNDgxa2NHNm05Um5Sc3gyR3ZrcmRHUTIxV3JtVHBWUVBUcURvUElJNlhVc3ZVNDRFOGxkM3JHcXZIMlRVZ1dFRkQ0c0lONDU1MUZrM0VMajdOcEQ5TEtia1FyeTlmc3grU1l5Y1RUNnJwV3A2aXUzZkgzY1BNT25RNnJFZDVOcUVYWVlhOWlObmg2SzFTaGE5QmZXVzBIby83cTVDZHo3amdRaC9TQkJXV0Mya3lTV1liOGkwcms1WGJIbGE3b0dCRUlrQnNSM1FqWmpsT2E3dlpxTzl3dmtXS0RvcDlXNXhHaEdhOGdsbmFmM093d2ZZUk9uY0FWa3N2TFYrMHFiaXdmTUQ2dFMwVlE4VjY5RWVGcm1WaFg1UjNLVCtmbFBmanFPUStDSU9NZjVWN3AwVkNoeTdnamd3Vkl0VU1tTHdGWndlWWdFcEZLYUVWSjYvUGtlTzh3UHRGejB1T1g0UzZiZzFsWExIRGE5Z3BKM1lQWUxSMnBRd3pna0d3akVTMXdHemxLWlFzeCtxSmNmSXpIVlVLTEtiSGZTWEtMWmM5d1hkM29vV01mMzdEcDNhMnhzQ3pyZFZEeGQyMk9WTzhhd2VvYklmZDhWWHFpbTBmOS9kTGVtTFU0dEFJczBFbmNuRHdIR05UWTdUM0c0WFlCZlRrU2x3QnUrVXpLQUR4LzFEczBtL29IOFJhcFZGTjJEQTdPL2ErbmxoODZjektkVlIydi82S3Z1ZHR3M2hRWWxKT2F1cG0ra0ROeDZzcmNIMGl5NXFFaEVjdmZJTkV1REphUmF2Z21Kd0NobVQzczFOVlBicXB3eXBZL1NUZUw1alJDaE9XaG9DVi9vcnUwdkNRUUVHcGo1dThKUThnZi9HVlIxTjd5T21ma3htOGxPVWtIdFQ3QlBST3RvdStTc0wrRklpdzFOODIyTm5xRmNibHpxU2RHSytnVUJ5VjgzN083UHNZUmJGQnFCNmhYRDNTTVdzckRJbkErc0p1aE84aE9RcEJmMGZpWktvQ2hOMVR4WFh5b1QyOElIcElYK1laS2ptRHdWdWpnMFhuNTk0ejh4Q3NWWXpLNDJHb0FjV3dVUWpiL1hQc2xMT3dLUkNGV05DOFVUVVFxMWJQMzU2a00zOGh5NTdvOHJTR3BINk45KzZpZzRlcDFvcXN4T3Q0aC9DRWJRcWZpaDhwcmxUQzVvNGxEallHVHpUMERFaVN6RVd6UlV1bWY1OC9OY1ZXU0ExWXV5OG9YcUo0Y3ZYNW8xaTBKcU9MYTBXTys4emhBYm9nRDFDa1g3dTluWm9SNjZRZjQ1VVlBUT09"
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "The tool ran, but it failed. I called `run_me` with `bar: \"foo\"` and the default `foo` value, and it returned the error: \"the disk is full.\"\n\nI can't free up disk space with the tools I have, so the call didn't complete. Once space is available on the machine, I can run it again."
+      "message": "The tool ran once, with `bar` set to `\"foo\"` and `foo` left at its default. It failed with the error: **the disk is full.** The tool didn't produce any output.\n\nThe failure seems to come from the machine's storage, not from the arguments. I didn't retry, since a retry would likely fail the same way until space is freed. If you clear some disk space, I can run it again."
     }
   ]
 }

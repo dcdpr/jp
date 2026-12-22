@@ -27,7 +27,7 @@ mod workflow_tests;
 #[test]
 fn the_qualified_runtime_pair_has_no_version_notices() {
     assert_eq!(
-        version_notices(b"0.119.0\n", b"2.1.354 (Claude Code)\n").unwrap(),
+        version_notices(b"0.119.1\n", b"2.1.355 (Claude Code)\n").unwrap(),
         [] as [String; 0]
     );
 }
@@ -37,25 +37,24 @@ fn the_qualified_runtime_pair_has_no_version_notices() {
 #[test]
 fn an_unqualified_runtime_is_reported_not_rejected() {
     assert_eq!(
-        version_notices(b"0.110.0\n", b"2.1.354 (Claude Code)\n").unwrap(),
+        version_notices(b"0.110.0\n", b"2.1.355 (Claude Code)\n").unwrap(),
         ["using unsupported claude-agent-acp version 0.110.0, see https://jp.computer/help/claude-agent-acp"]
     );
-    // Upstream's 0.119.0 release bundles a Claude Code that does not serve
-    // Opus 5.6.
+    // A build that keeps the adapter version but bundles another Claude Code.
     assert_eq!(
-        version_notices(b"0.119.0\n", b"2.1.353 (Claude Code)\n").unwrap(),
-        ["using unsupported Claude Code version 2.1.353, see https://jp.computer/help/claude-agent-acp"]
+        version_notices(b"0.119.1\n", b"2.1.354 (Claude Code)\n").unwrap(),
+        ["using unsupported Claude Code version 2.1.354, see https://jp.computer/help/claude-agent-acp"]
     );
-    assert_eq!(version_notices(b"0.120.0", b"2.1.354-extra").unwrap(), [
+    assert_eq!(version_notices(b"0.120.0", b"2.1.355-extra").unwrap(), [
         "using unsupported claude-agent-acp version 0.120.0, see https://jp.computer/help/claude-agent-acp",
-        "using unsupported Claude Code version 2.1.354-extra, see https://jp.computer/help/claude-agent-acp",
+        "using unsupported Claude Code version 2.1.355-extra, see https://jp.computer/help/claude-agent-acp",
     ]);
 }
 
 #[test]
 fn unreadable_version_output_is_an_error() {
     assert_matches!(
-        version_notices(b"\xff", b"2.1.354"),
+        version_notices(b"\xff", b"2.1.355"),
         Err(Error::Encoding {
             check: Check::AdapterVersion,
             ..
@@ -510,7 +509,7 @@ async fn missing_runtime_has_setup_guidance() {
         "required binary `claude-agent-acp` not found on PATH\n\
          \n  \
          % https://jp.computer/help/claude-agent-acp\n  \
-         $ npm install --global @agentclientprotocol/claude-agent-acp@0.119.0"
+         $ npm install --global @agentclientprotocol/claude-agent-acp@0.119.1"
     );
 }
 
