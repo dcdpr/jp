@@ -1,11 +1,11 @@
 use camino_tempfile::tempdir;
 use jp_tool::Outcome;
 use pretty_assertions::assert_eq;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::ios::{
-    Record,
+    Record, Viewport,
     appium::Method,
     load,
     tests::test_support::{Fake, reply},
@@ -40,13 +40,35 @@ fn started_record(dir: &Utf8Path, calibration: Option<Calibration>) {
     .unwrap();
 }
 
+/// A 440 by 796 viewport, the visual viewport all of it: no keyboard is up.
+const VIEWPORT: Viewport = Viewport {
+    inner_width: 440.0,
+    inner_height: 796.0,
+    width: 440.0,
+    height: 796.0,
+    left: 0.0,
+    top: 0.0,
+    scale: 1.0,
+};
+
 const CALIBRATED: Calibration = Calibration {
     offset_x: 0.0,
     offset_y: 62.0,
     ratio_x: 1.0,
     ratio_y: 1.0,
-    inner_height: 796.0,
+    viewport: VIEWPORT,
 };
+
+/// What the page answers for the element `element` at `(x, y)`, the first of
+/// `count`, in `viewport`.
+fn located(count: usize, x: f64, y: f64, viewport: Viewport, element: &str) -> Value {
+    json!({
+        "count": count, "x": x, "y": y,
+        "viewport": viewport,
+        "element": element, "cover": null,
+        "before": { "url": "u", "focus": null, "selection": "", "shown": [] },
+    })
+}
 
 #[test]
 fn what_opened_and_closed_is_named() {
@@ -95,11 +117,13 @@ async fn a_first_tap_calibrates_then_taps_the_line_box() {
         reply(
             Method::Post,
             "/session/S1/execute/sync",
-            Ok(json!({
-                "count": 1, "x": 90.0, "y": 335.0, "inner_height": 796.0,
-                "element": "span \"Definition source\"", "cover": null,
-                "before": { "url": "u", "focus": null, "selection": "", "shown": [] },
-            })),
+            Ok(located(
+                1,
+                90.0,
+                335.0,
+                VIEWPORT,
+                "span \"Definition source\"",
+            )),
         ),
         reply(
             Method::Post,
@@ -147,11 +171,7 @@ async fn a_kept_offset_is_reused_while_the_viewport_keeps_its_height() {
         reply(
             Method::Post,
             "/execute/sync",
-            Ok(json!({
-                "count": 2, "x": 10.0, "y": 20.0, "inner_height": 796.0,
-                "element": "button \"Close\"", "cover": null,
-                "before": { "url": "u", "focus": null, "selection": "", "shown": [] },
-            })),
+            Ok(located(2, 10.0, 20.0, VIEWPORT, "button \"Close\"")),
         ),
         reply(Method::Post, "/execute/sync", Ok(json!(null))),
         reply(
@@ -180,14 +200,10 @@ async fn text_after_a_touch_that_focused_nothing_is_refused() {
         reply(
             Method::Post,
             "/execute/sync",
-            Ok(json!({
-                "count": 1, "x": 10.0, "y": 20.0, "inner_height": 796.0,
-                "element": "p \"Some text\"", "cover": null,
-                "before": { "url": "u", "focus": null, "selection": "", "shown": [] },
-            })),
+            Ok(located(1, 10.0, 20.0, VIEWPORT, "p \"Some text\"")),
         ),
         reply(Method::Post, "/execute/sync", Ok(json!(null))),
-        reply(Method::Post, "/execute/sync", Ok(json!(false))),
+        reply(Method::Post, "/execute/sync", Ok(json!(null))),
     ]);
     let touch_with_text = Touch {
         text: Some("hello".to_owned()),
@@ -204,7 +220,95 @@ async fn text_after_a_touch_that_focused_nothing_is_refused() {
         "Tapped p \"Some text\", but nothing that takes text had focus after it."
     );
     let calls = appium.calls.borrow();
-    assert_eq!(calls[2].2.as_ref().unwrap()["args"], json!(["hello"]));
+    assert_eq!(calls[2].2.as_ref().unwrap()["args"], json!(["hello", "p"]));
+}
+
+/// The touch missed, and a field focused before it kept the focus: the text is
+/// refused, rather than typed into that field and reported as entered.
+#[tokio::test]
+async fn text_is_refused_when_another_field_kept_the_focus() {
+    let dir = tempdir().unwrap();
+    started_record(dir.path(), Some(CALIBRATED));
+    let appium = Fake::new(vec![
+        reply(
+            Method::Post,
+            "/execute/sync",
+            Ok(located(1, 10.0, 20.0, VIEWPORT, "textarea \"Reply\"")),
+        ),
+        reply(Method::Post, "/execute/sync", Ok(json!(null))),
+        reply(
+            Method::Post,
+            "/execute/sync",
+            Ok(json!("textarea \"Comment\"")),
+        ),
+    ]);
+    let touch_with_text = Touch {
+        text: Some("hello".to_owned()),
+        ..tap("#reply")
+    };
+
+    let outcome = touch(dir.path(), &appium, &touch_with_text).await.unwrap();
+
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(
+        message,
+        "Tapped textarea \"Reply\", but focus is on textarea \"Comment\", not on it: the text \
+         wasn't entered."
+    );
+}
+
+/// The keyboard came up and panned the visual viewport, while the layout
+/// viewport kept its height: the offset is measured again.
+#[tokio::test]
+async fn a_panned_visual_viewport_is_calibrated_again() {
+    let dir = tempdir().unwrap();
+    started_record(dir.path(), Some(CALIBRATED));
+    let panned = Viewport {
+        height: 474.0,
+        top: 120.0,
+        ..VIEWPORT
+    };
+    let appium = Fake::new(vec![
+        reply(
+            Method::Post,
+            "/execute/sync",
+            Ok(located(1, 10.0, 300.0, panned, "button \"Save\"")),
+        ),
+        reply(
+            Method::Post,
+            "/execute/sync",
+            Ok(json!({ "offsetX": 0, "offsetY": -58, "pixelRatioX": 1, "pixelRatioY": 1 })),
+        ),
+        reply(Method::Post, "/execute/sync", Ok(json!(null))),
+        reply(
+            Method::Post,
+            "/execute/sync",
+            Ok(json!({ "url": "u", "focus": null, "selection": "", "shown": [] })),
+        ),
+    ]);
+
+    touch(dir.path(), &appium, &tap("button")).await.unwrap();
+
+    let calls = appium.calls.borrow();
+    assert_eq!(
+        calls[1].2.as_ref().unwrap()["script"],
+        "mobile: calibrateWebToRealCoordinatesTranslation"
+    );
+    assert_eq!(
+        calls[2].2.as_ref().unwrap()["args"],
+        json!([{ "x": 10.0, "y": 242.0 }])
+    );
+    assert_eq!(
+        load(dir.path())
+            .unwrap()
+            .unwrap()
+            .calibration
+            .unwrap()
+            .viewport,
+        panned
+    );
 }
 
 /// A point something else covers is not touched: the touch would reach what
@@ -213,15 +317,9 @@ async fn text_after_a_touch_that_focused_nothing_is_refused() {
 async fn a_covered_element_is_not_touched() {
     let dir = tempdir().unwrap();
     started_record(dir.path(), Some(CALIBRATED));
-    let appium = Fake::new(vec![reply(
-        Method::Post,
-        "/execute/sync",
-        Ok(json!({
-            "count": 1, "x": 10.0, "y": 20.0, "inner_height": 796.0,
-            "element": "span \"Definition source\"", "cover": "region \"Comment picked\"",
-            "before": { "url": "u", "focus": null, "selection": "", "shown": [] },
-        })),
-    )]);
+    let mut covered = located(1, 10.0, 20.0, VIEWPORT, "span \"Definition source\"");
+    covered["cover"] = json!("region \"Comment picked\"");
+    let appium = Fake::new(vec![reply(Method::Post, "/execute/sync", Ok(covered))]);
 
     let outcome = touch(dir.path(), &appium, &tap("#passage")).await.unwrap();
 

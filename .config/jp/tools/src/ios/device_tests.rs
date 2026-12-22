@@ -16,7 +16,7 @@ const LISTING: &str = r#"{"devices": {
      "deviceTypeIdentifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-16"}
   ],
   "com.apple.CoreSimulator.SimRuntime.iOS-26-3": [
-    {"udid": "OWN", "name": "JP iPhone 17 Pro 0badf00d", "state": "Booted",
+    {"udid": "OWN", "name": "JP iPhone 17 Pro iOS 26.3 0badf00d", "state": "Booted",
      "deviceTypeIdentifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"},
     {"udid": "NEW-PAD", "name": "iPad Pro 13-inch", "state": "Shutdown",
      "deviceTypeIdentifier": "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13"},
@@ -48,7 +48,7 @@ fn the_listing_holds_ios_simulators_newest_runtime_first() {
     let names: Vec<String> = listed().into_iter().map(|device| device.name).collect();
 
     assert_eq!(names, [
-        "JP iPhone 17 Pro 0badf00d",
+        "JP iPhone 17 Pro iOS 26.3 0badf00d",
         "iPad Pro 13-inch",
         "iPhone 17 Pro",
         "iPhone 16",
@@ -71,10 +71,10 @@ fn without_a_name_the_newest_iphone_is_the_template_booted_or_not() {
 fn a_named_template_is_picked_by_its_exact_name() {
     assert_eq!(template(&listed(), Some("iPhone 17 Pro")), Ok(phone()));
     assert_eq!(
-        template(&listed(), Some("JP iPhone 17 Pro 0badf00d")),
+        template(&listed(), Some("JP iPhone 17 Pro iOS 26.3 0badf00d")),
         Err(
-            "No available simulator is named `JP iPhone 17 Pro 0badf00d`. Available, newest \
-             runtime first: iPad Pro 13-inch, iPhone 17 Pro, iPhone 16."
+            "No available simulator is named `JP iPhone 17 Pro iOS 26.3 0badf00d`. Available, \
+             newest runtime first: iPad Pro 13-inch, iPhone 17 Pro, iPhone 16."
                 .to_owned()
         )
     );
@@ -92,7 +92,7 @@ fn a_worktree_has_a_stable_key_and_ports_of_its_own() {
     assert_ne!(one.key, other.key);
     assert_eq!(
         one.device_name(&phone()),
-        format!("JP iPhone 17 Pro {}", one.key)
+        format!("JP iPhone 17 Pro iOS 26.3 {}", one.key)
     );
 
     let (wda, mjpeg) = one.ports();
@@ -108,14 +108,20 @@ fn a_worktree_without_a_simulator_gets_one_made_from_the_template() {
     };
     let runner = MockProcessRunner::builder()
         .expect("xcrun")
-        .args(&["simctl", "create", "JP iPhone 17 Pro 12345678", PRO, NEW])
+        .args(&[
+            "simctl",
+            "create",
+            "JP iPhone 17 Pro iOS 26.3 12345678",
+            PRO,
+            NEW,
+        ])
         .returns_success("MADE\n");
 
     assert_eq!(
         own(&runner, &listed(), &phone(), &worktree),
         Ok(Device {
             udid: "MADE".to_owned(),
-            name: "JP iPhone 17 Pro 12345678".to_owned(),
+            name: "JP iPhone 17 Pro iOS 26.3 12345678".to_owned(),
             booted: false,
             type_id: PRO.to_owned(),
             runtime: NEW.to_owned(),
@@ -138,6 +144,61 @@ fn a_worktree_with_a_simulator_keeps_it() {
     .unwrap();
 
     assert_eq!((device.udid.as_str(), device.booted), ("OWN", true));
+}
+
+/// Installing a newer runtime of the same model gives the worktree a simulator
+/// on it, rather than leaving it on the older one, whose name it would
+/// otherwise share.
+#[test]
+fn a_newer_runtime_gets_a_simulator_of_its_own() {
+    let worktree = Worktree {
+        key: "0badf00d".to_owned(),
+    };
+    let newer = Device {
+        runtime: "com.apple.CoreSimulator.SimRuntime.iOS-27-2".to_owned(),
+        ..phone()
+    };
+    let runner = MockProcessRunner::builder()
+        .expect("xcrun")
+        .args(&[
+            "simctl",
+            "create",
+            "JP iPhone 17 Pro iOS 27.2 0badf00d",
+            PRO,
+            "com.apple.CoreSimulator.SimRuntime.iOS-27-2",
+        ])
+        .returns_success("NEWER\n");
+
+    let device = own(&runner, &listed(), &newer, &worktree).unwrap();
+
+    assert_eq!(device.udid, "NEWER");
+}
+
+/// A device-specific runtime names its version first, then the devices it is
+/// for.
+#[test]
+fn a_runtime_reads_as_its_ios_version() {
+    assert_eq!(runtime_label(NEW), "iOS 26.3");
+    assert_eq!(
+        runtime_label("com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4"),
+        "iOS 27.2"
+    );
+}
+
+/// A simulator still booting is in use as much as a booted one.
+#[test]
+fn a_booting_simulator_counts_as_booted() {
+    let listing = LISTING.replace(
+        r#""NEW-PHONE", "name": "iPhone 17 Pro", "state": "Shutdown""#,
+        r#""NEW-PHONE", "name": "iPhone 17 Pro", "state": "Booting""#,
+    );
+    let phone = devices(&listing)
+        .unwrap()
+        .into_iter()
+        .find(|device| device.udid == "NEW-PHONE")
+        .unwrap();
+
+    assert!(phone.booted);
 }
 
 #[test]

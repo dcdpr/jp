@@ -12,6 +12,11 @@ const BASE: &str = "http://127.0.0.1:4723";
 /// on the simulator, which can take minutes on a first boot.
 const TIMEOUT: Duration = Duration::from_secs(300);
 
+/// How long asking whether Appium answers may take: a server that holds a
+/// connection without answering is no Appium to use, and the wait for one to
+/// start polls again.
+const STATUS_TIMEOUT: Duration = Duration::from_secs(2);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Method {
     Get,
@@ -61,6 +66,15 @@ impl Http {
 }
 
 impl Appium for Http {
+    async fn answers(&self) -> bool {
+        self.client
+            .get(format!("{BASE}/status"))
+            .timeout(STATUS_TIMEOUT)
+            .send()
+            .await
+            .is_ok_and(|response| response.status().is_success())
+    }
+
     async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, String> {
         let url = format!("{BASE}{path}");
         let request = match method {

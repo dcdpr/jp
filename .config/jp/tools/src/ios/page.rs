@@ -5,13 +5,14 @@
 //! turns into the events a finger would cause.
 //! The point is the middle of the first line box of the element, moved from the
 //! viewport to the screen by an offset Appium measures once and again whenever
-//! Safari's viewport changes height, as it does when its bars collapse.
+//! Safari's viewports change: its bars collapse, or the on-screen keyboard
+//! shrinks or pans the visual viewport.
 
 use camino::Utf8Path;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Calibration, appium::Appium, save, started};
+use super::{Calibration, Viewport, appium::Appium, save, started};
 use crate::util::{ToolResult, error};
 
 /// What a page shows that a touch can change, as a script reads it.
@@ -54,11 +55,20 @@ const x = box.left + box.width / 2;
 const y = box.top + box.height / 2;
 const hit = document.elementFromPoint(x, y);
 const before = state();
+const vv = visualViewport;
 return {
   count: all.length,
   x,
   y,
-  inner_height: innerHeight,
+  viewport: {
+    inner_width: innerWidth,
+    inner_height: innerHeight,
+    width: vv?.width ?? innerWidth,
+    height: vv?.height ?? innerHeight,
+    left: vv?.offsetLeft ?? 0,
+    top: vv?.offsetTop ?? 0,
+    scale: vv?.scale ?? 1,
+  },
   element: describe(element),
   cover: hit && (hit === element || element.contains(hit)) ? null : (hit ? describe(hit.closest('[role],[aria-label],aside,header,dialog') ?? hit) : 'nothing'),
   before,
@@ -66,17 +76,22 @@ return {
 ";
 
 /// Insert `arguments[0]` where the caret is in the field that has focus, as the
-/// keyboard's own insertion does, firing `beforeinput` and `input`; answer
-/// whether anything had focus to take it.
+/// keyboard's own insertion does, firing `beforeinput` and `input`, when that
+/// field is the element `arguments[1]` selects or is in it; answer `true`, or
+/// else what has focus instead, `null` for nothing.
 ///
 /// The touch before it focused the field and raised the on-screen keyboard, as
 /// a finger does.
+/// A field focused earlier keeps the focus when the touch missed, and the text
+/// would go there.
 /// The text itself goes in at once, not a key at a time: `XCTest` presses each
 /// key for most of a second.
 const INSERT: &str = r"
 const field = document.activeElement;
-if (!field || field === document.body) return false;
-return document.execCommand('insertText', false, arguments[0]);
+if (!field || field === document.body) return null;
+const target = document.querySelectorAll(arguments[1])[0];
+if (!target || !(field === target || target.contains(field))) return describe(field);
+return document.execCommand('insertText', false, arguments[0]) || null;
 ";
 
 /// The page a moment after the touch, once what it caused has drawn.
@@ -115,7 +130,7 @@ struct Located {
     #[serde(default)]
     y: f64,
     #[serde(default)]
-    inner_height: f64,
+    viewport: Viewport,
     #[serde(default)]
     element: String,
     cover: Option<String>,
@@ -207,9 +222,7 @@ pub(crate) async fn touch<A: Appium>(dir: &Utf8Path, appium: &A, touch: &Touch) 
     }
 
     let calibration = match record.calibration {
-        Some(calibration) if (calibration.inner_height - located.inner_height).abs() < 0.5 => {
-            calibration
-        }
+        Some(calibration) if calibration.viewport.same(&located.viewport) => calibration,
         _ => {
             let measured = appium
                 .mobile(
@@ -223,7 +236,7 @@ pub(crate) async fn touch<A: Appium>(dir: &Utf8Path, appium: &A, touch: &Touch) 
                 offset_y: measured["offsetY"].as_f64().unwrap_or(0.0),
                 ratio_x: measured["pixelRatioX"].as_f64().unwrap_or(1.0),
                 ratio_y: measured["pixelRatioY"].as_f64().unwrap_or(1.0),
-                inner_height: located.inner_height,
+                viewport: located.viewport,
             };
             record.calibration = Some(calibration);
             save(dir, &record)?;
@@ -247,16 +260,10 @@ pub(crate) async fn touch<A: Appium>(dir: &Utf8Path, appium: &A, touch: &Touch) 
             .await?;
         "Tapped"
     };
-    if let Some(text) = &touch.text {
-        let inserted = appium
-            .execute(&session, &wrap(INSERT), json!([text]))
-            .await?;
-        if inserted != Value::Bool(true) {
-            return error(format!(
-                "{verb} {}, but nothing that takes text had focus after it.",
-                located.element
-            ));
-        }
+    if let Some(text) = &touch.text
+        && let Err(why) = enter(appium, &session, &touch.selector, text).await?
+    {
+        return error(format!("{verb} {}, but {why}", located.element));
     }
 
     let after = appium
@@ -282,6 +289,31 @@ pub(crate) async fn touch<A: Appium>(dir: &Utf8Path, appium: &A, touch: &Touch) 
     }
 
     Ok(out.into())
+}
+
+/// Enter `text` into the field that has focus, when that is the element
+/// `selector` selects or is in it; else say why not, as the end of a sentence.
+async fn enter<A: Appium>(
+    appium: &A,
+    session: &str,
+    selector: &str,
+    text: &str,
+) -> Result<Result<(), String>, String> {
+    let inserted = appium
+        .execute(
+            session,
+            &wrap(&format!("{STATE}{INSERT}")),
+            json!([text, selector]),
+        )
+        .await?;
+
+    Ok(match inserted {
+        Value::Bool(true) => Ok(()),
+        Value::String(focus) => Err(format!(
+            "focus is on {focus}, not on it: the text wasn't entered."
+        )),
+        _ => Err("nothing that takes text had focus after it.".to_owned()),
+    })
 }
 
 #[cfg(test)]

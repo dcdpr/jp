@@ -7,15 +7,20 @@ command = "just serve-tools {{context}} {{tool}}"
 summary = "Open a URL in Safari on an iOS simulator, ready for `ios_run` and `ios_touch`. macOS only."
 
 description = """
-Each worktree has a simulator of its own, `JP <model> <key>`, made from the \
-configured model the first time, so worktrees testing at once never share \
+Each worktree has a simulator of its own, `JP <model> iOS <version> <key>`, \
+made from the configured model the first time, so worktrees testing at once never share \
 one. The first start in a worktree takes about a minute; later ones take \
 seconds while the simulator still runs, and under half a minute after a \
 shutdown.
 
-Starts Appium when it isn't answering, boots the worktree's simulator, shows \
-it in the Simulator app, opens Safari on the URL, and attaches a session to \
-it. A session already attached opens the URL instead.
+Boots the worktree's simulator, starts Appium when it isn't answering, opens \
+Safari on the URL, and attaches a session to it. A session already attached \
+opens the URL instead. Starting another simulator than the worktree ran last \
+shuts that one down first.
+
+The simulator runs without a window unless the tool's `headless` option is \
+`false`, when it shows in the Simulator app, or in Device Hub where Xcode ships \
+no Simulator app.
 """
 
 examples = """
@@ -29,6 +34,11 @@ examples = """
 # argument overrides it. When neither is set, the first iPhone of the newest
 # iOS runtime.
 # options.device = "iPhone 18 Pro Max"
+#
+# `headless`: whether the simulator runs without a window. Defaults to `true`;
+# set it to `false` to watch it in the Simulator app, or in Device Hub where
+# Xcode ships no Simulator app.
+# options.headless = false
 
 [conversation.tools.ios_sim_start.style]
 parameters = "function_call"

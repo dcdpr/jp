@@ -2,8 +2,10 @@
 //! the model and runtime of a simulator Xcode installed, so worktrees testing
 //! at once never share a simulator, its `WebDriverAgent` runner, or its ports.
 //!
-//! A worktree's simulator is named `JP <model> <key>`, where the key is a hash
-//! of the worktree's path, and is slimmed before its first boot.
+//! A worktree's simulator is named `JP <model> iOS <version> <key>`, where the
+//! key is a hash of the worktree's path, and is slimmed before its first boot.
+//! A newer iOS runtime installed later gets a simulator of its own, rather than
+//! the worktree's older one.
 
 use std::{cmp::Reverse, collections::BTreeSet, fs};
 
@@ -94,6 +96,8 @@ const SLIMMED: &[&str] = &[
 pub(crate) struct Device {
     pub udid: String,
     pub name: String,
+
+    /// Whether it is booted, or booting: not shut down.
     pub booted: bool,
 
     /// The model, as `simctl create` names it.
@@ -130,7 +134,7 @@ pub(crate) fn devices(listing: &str) -> Result<Vec<Device>, String> {
             Some(Device {
                 udid: device["udid"].as_str()?.to_owned(),
                 name: device["name"].as_str()?.to_owned(),
-                booted: device["state"].as_str() == Some("Booted"),
+                booted: matches!(device["state"].as_str(), Some("Booted" | "Booting")),
                 type_id: device["deviceTypeIdentifier"].as_str()?.to_owned(),
                 runtime: (*runtime).clone(),
             })
@@ -138,15 +142,23 @@ pub(crate) fn devices(listing: &str) -> Result<Vec<Device>, String> {
         .collect())
 }
 
-/// The version a runtime id names: `iOS-26-3` is `[26, 3]`.
+/// The version a runtime id names: `iOS-26-3` is `[26, 3]`, and so is the
+/// device-specific `iOS-26-3-iPhone19-4`.
 fn version(runtime: &str) -> Vec<u32> {
     runtime
         .rsplit("iOS-")
         .next()
         .unwrap_or_default()
         .split('-')
-        .filter_map(|part| part.parse().ok())
+        .map_while(|part| part.parse().ok())
         .collect()
+}
+
+/// A runtime id as a person reads it: `iOS 26.3`.
+fn runtime_label(runtime: &str) -> String {
+    let version: Vec<String> = version(runtime).iter().map(ToString::to_string).collect();
+
+    format!("iOS {}", version.join("."))
 }
 
 /// The simulator a worktree's own is made from: the one named `wanted`, or else
@@ -186,9 +198,15 @@ impl Worktree {
         Self { key }
     }
 
-    /// The name of this worktree's simulator made from `template`.
+    /// The name of this worktree's simulator made from `template`, which names
+    /// its runtime: the same model on a newer runtime is another simulator.
     pub(crate) fn device_name(&self, template: &Device) -> String {
-        format!("{OWN_PREFIX}{} {}", template.name, self.key)
+        format!(
+            "{OWN_PREFIX}{} {} {}",
+            template.name,
+            runtime_label(&template.runtime),
+            self.key
+        )
     }
 
     /// The host ports this worktree's `WebDriverAgent` runner and its screen
@@ -205,8 +223,8 @@ impl Worktree {
     }
 }
 
-/// The simulator of `worktree` made from `template`, made when `devices` has
-/// none yet.
+/// The simulator of `worktree` made from `template`, of its model and on its
+/// runtime, made when `devices` has none yet.
 pub(crate) fn own(
     runner: &dyn ProcessRunner,
     devices: &[Device],
@@ -214,7 +232,12 @@ pub(crate) fn own(
     worktree: &Worktree,
 ) -> Result<Device, String> {
     let name = worktree.device_name(template);
-    if let Some(device) = devices.iter().find(|device| device.name == name) {
+    let found = devices.iter().find(|device| {
+        device.name == name
+            && device.type_id == template.type_id
+            && device.runtime == template.runtime
+    });
+    if let Some(device) = found {
         return Ok(device.clone());
     }
 

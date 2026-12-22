@@ -21,6 +21,7 @@ use std::{fs, io::ErrorKind};
 use camino::{Utf8Path, Utf8PathBuf};
 use jp_process::{ProcessRunner, SystemProcessRunner};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     Context, Tool,
@@ -41,21 +42,56 @@ pub(crate) struct Record {
     #[serde(default)]
     pub session: Option<String>,
 
-    /// How page coordinates map to screen points, for the page height it was
-    /// measured at.
+    /// How page coordinates map to screen points, for the viewport it was
+    /// measured in.
     #[serde(default)]
     pub calibration: Option<Calibration>,
 }
 
 /// The map from a point in Safari's viewport to a point on the screen, which
-/// moves when Safari's bars do and so is kept with the viewport height.
+/// moves when Safari's bars collapse, and when the on-screen keyboard shrinks
+/// or pans the visual viewport, and so is kept with the viewport it was
+/// measured in.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Calibration {
     pub offset_x: f64,
     pub offset_y: f64,
     pub ratio_x: f64,
     pub ratio_y: f64,
+
+    /// A record without it reads as an empty viewport, which no page has, so
+    /// the offset is measured again.
+    #[serde(default)]
+    pub viewport: Viewport,
+}
+
+/// Safari's viewports, as a page reads them: the layout viewport's size, and
+/// the visual viewport's size, offset, and zoom.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Viewport {
+    pub inner_width: f64,
     pub inner_height: f64,
+    pub width: f64,
+    pub height: f64,
+    pub left: f64,
+    pub top: f64,
+    pub scale: f64,
+}
+
+impl Viewport {
+    /// Whether a calibration measured in `self` still maps points in `other`:
+    /// the same to the half pixel, and the same zoom.
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        let near = |a: f64, b: f64| (a - b).abs() < 0.5;
+
+        near(self.inner_width, other.inner_width)
+            && near(self.inner_height, other.inner_height)
+            && near(self.width, other.width)
+            && near(self.height, other.height)
+            && near(self.left, other.left)
+            && near(self.top, other.top)
+            && (self.scale - other.scale).abs() < 0.001
+    }
 }
 
 impl Calibration {
@@ -76,6 +112,11 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     let appium = appium::Http::new();
     let places = sim::Places::of_user()?;
     let worktree = device::Worktree::of(&ctx.root);
+    let headless = t
+        .options
+        .get("headless")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     let sim = sim::Sim {
         dir: &dir,
         places: &places,
@@ -83,6 +124,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         runner: &SystemProcessRunner,
         appium: &appium,
         spawn: &sim::spawn_appium,
+        headless,
     };
 
     match t.name.trim_start_matches("ios_") {

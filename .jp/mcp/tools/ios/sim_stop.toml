@@ -9,8 +9,9 @@ summary = "End the session `ios_sim_start` attached, leaving the simulator runni
 description = """
 Without `shutdown`, Appium, the simulator, and Safari keep running, so the next \
 `ios_sim_start` takes seconds rather than half a minute. With it, what \
-`ios_sim_start` opened is closed: Appium, the simulator, and the Simulator app, \
-each only if that call started it.
+`ios_sim_start` opened is closed: Appium, the simulator, and the app showing \
+it, each only if that call started it and no other worktree's simulator still \
+needs it.
 """
 
 examples = """

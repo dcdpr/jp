@@ -9,7 +9,9 @@ touches iOS handles as it does a finger's:
 another URL in the same session.
 - ios_run: Run JavaScript in the page and read what it returns.
 - ios_touch: Tap or long-press an element, optionally typing into it, and read what changed.
-- ios_sim_stop: Close what `ios_sim_start` opened, when you are done.
+- ios_sim_stop: End the session. The simulator and Appium stay running, so the next \
+`ios_sim_start` takes seconds; pass `{"shutdown": true}` once the work is done, to close \
+what `ios_sim_start` opened.
 
 Read the page with `ios_run`, and touch it with `ios_touch`: a click a script dispatches \
 reaches every listener, where a touch follows the rules iOS applies to a finger.
