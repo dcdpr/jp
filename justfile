@@ -1134,18 +1134,6 @@ prose *ARGS: _install-jp _install-tools
             PR head, or with github_pr_commits otherwise. Read the current contents of every \
             changed file instead of relying on the attached diff or git_diff, verify the PR title \
             and description, and leave already-clean prose untouched."
-
-            state=$(just _pr-checkout-state "$num")
-            case "$state" in
-                "LOCAL "*) checkout_note="\n\nThe working tree is checked out at this PR's head \
-                (${state#LOCAL }) and clean. Prefer the local fs_* and git_* tools over github_* \
-                for reading full files." ;;
-                "DIRTY "*) checkout_note="\n\nThe working tree is checked out at this PR's head \
-                (${state#DIRTY }) with uncommitted local modifications. Call git_status to see \
-                which files differ locally." ;;
-                *) checkout_note="\n\nThe working tree is not checked out at this PR's head. \
-                Read the PR's files with the github_* tools." ;;
-            esac
             ;;
         branch|-*)
             if [ "$target" = "branch" ] && [ $# -ge 1 ]; then
@@ -1192,6 +1180,21 @@ prose *ARGS: _install-jp _install-tools
         QUIT)         exit 0 ;;
         *)            echo "Unexpected from _resolve-conversation: $out" >&2; exit 1 ;;
     esac
+
+    if [ "$target" = "pr" ]; then
+        state=$(just _pr-checkout-state "$num")
+        case "$state" in
+            "LOCAL "*) checkout_note="\n\nThe working tree is checked out at this PR's head \
+            (${state#LOCAL }) and clean. Prefer the local fs_* and git_* tools over github_* \
+            for reading full files." ;;
+            "DIRTY "*) checkout_note="\n\nThe working tree is checked out at this PR's head \
+            (${state#DIRTY }) with uncommitted local modifications. Call git_status to see \
+            which files differ locally." ;;
+            *) checkout_note="\n\nLocal HEAD does not match the remote PR head (it may be ahead \
+            with unpushed commits or checked out on another branch). Check git_status and git_log \
+            before editing local files, and use github_pr_commits if the remote PR moved ahead." ;;
+        esac
+    fi
 
     if [ -n "$existing" ]; then
         printf "Continuing prose pass '%s' (%s)\n\n" "$title" "$existing" >&2
