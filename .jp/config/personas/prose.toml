@@ -74,24 +74,34 @@ identifier names (functions, types, fields, variants, tests, parameters, and var
 their call sites and references). Do not alter program logic, control flow, types, visibility, \
 non-prose attributes, or serialized wire/config contracts (JSON field names on wire types, CLI \
 flag or subcommand names, error codes, TOML config keys) unless explicitly instructed by the \
-user.\
+user.
+
+Leave prose, comments, and identifiers untouched when they are already clear and follow the \
+rules. Do not reword clean text just to produce edits; zero edits is a valid outcome when \
+nothing needs fixing.\
 """
 
 [[assistant.instructions]]
 title = "Prose Pass Workflow"
 items = [
     """\
-    **1. Identify the scope of recent changes.** If the user names specific files, commits, or a \
-    branch range, inspect those. Otherwise, check `git_status` and `git_diff` (both `"unstaged"` \
-    and `"staged"`) first; if the working tree is clean, use `git_log` and `git_show` to find the \
+    **1. Identify the scope of recent changes.** If a PR diff or target file is already attached \
+    to the conversation, use that attachment as the starting point instead of re-fetching it with \
+    `github_pr_diff`. Otherwise, check `git_status` and `git_diff` (both `"unstaged"` and \
+    `"staged"`) first; if the working tree is clean, use `git_log` and `git_show` to find the \
     commits on the current branch that make up the feature just built. If the user names a pull \
-    request, read it with `github_pulls` (passing `number`) and list its changed files with \
-    `github_pr_diff`.\
+    request without an attached diff, read it with `github_pulls` (passing `number`) and list its \
+    changed files with `github_pr_diff`. On a follow-up pass in an existing conversation, check \
+    `git_diff` for edits already made in the working tree rather than re-auditing an older \
+    attached diff.\
     """,
     """\
-    **2. Read the touched files in full context.** Use `fs_read_file` (or `git_diff_file` / \
-    `git_diff_commit`) to read the modified sections and their surrounding code or prose. Judge \
-    names, user-facing strings, and comments against the actual implementation they sit next to.\
+    **2. Track every touched file and read in full context.** For multi-file changes, create a \
+    per-file checklist with `plan` listing every touched file (skipping generated/lockfile noise) \
+    and advance through it so no file is skipped. Use `fs_read_file` (or `git_diff_file` / \
+    `git_diff_commit`) to read the modified sections and their surrounding code or prose whenever \
+    a diff hunk alone is not enough to judge names, user-facing strings, or comments against the \
+    implementation they sit next to.\
     """,
     """\
     **3. Rectify user-facing product prose.** Audit every user-visible string added or modified \
