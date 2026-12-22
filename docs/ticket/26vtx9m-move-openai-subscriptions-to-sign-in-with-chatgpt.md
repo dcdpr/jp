@@ -14,14 +14,14 @@ OAuth client, sends `originator: codex`, and posts to
 That host is undocumented, and JP finds out what it rejects one `400` at a time
 (`prompt_cache_breakpoint`, then `prompt_cache_options` on GPT-6.3 Astra).
 
-OpenAI now documents plan usage for open-source local apps: [Sign in with
+OpenAI documents plan usage for open-source local apps under [Sign in with
 ChatGPT].
-The app registers its own OAuth client and sends the access token to the public
+Apps register their own OAuth client and send the access token to the public
 `POST https://api.openai.com/v1/responses`.
-OpenAI says not to point third-party apps at `backend-api`.
+OpenAI advises against pointing third-party apps at `backend-api`.
 
-What the documented route changes, from the [preview limitations] and [errors]
-pages:
+The documented route differs from the Codex route in several areas (see [preview
+limitations] and [errors]):
 
 - **Login.** First sign-in uses `client_id=dynamic_agent_client`,
   `agent_name_hint`, and a persisted `ext_agent_host_id`, with a `127.0.0.1`
@@ -29,30 +29,30 @@ pages:
   resource.invoke chatgpt.tokens.use.direct` (identity plus plan use; a token
   without `chatgpt.tokens.use.direct` does not authorize plan usage).
   The issued `oaiapp_…` client ID is bound to one user and the workspace chosen
-  at registration, so credentials are stored per user and workspace, not per
-  email, and reused for refresh.
+  at registration and is reused for token refresh, so credentials must be stored
+  per user and workspace rather than per email.
 - **Requests.** `store: false` and `stream: true` are required.
-  Unsupported: `max_output_tokens`, `temperature`, `top_p`, `truncation`,
-  `metadata`, `user`, `prompt_cache_retention`, `previous_response_id`,
-  system-role items, audio and video input.
-  `prompt_cache_options` is not on the list.
+  Unsupported parameters and inputs include `max_output_tokens`, `temperature`,
+  `top_p`, `truncation`, `metadata`, `user`, `prompt_cache_retention`,
+  `previous_response_id`, system-role items, and audio or video input.
+  `prompt_cache_options` is not listed as unsupported.
 - **Tools.** Function tools go in namespaces or `additional_tools` input items,
   not top-level `tools`.
   The `openai_responses` fork would need both.
-- **Models.** `GET /v1/models` with the same token lists the account's models
-  (`visibility: "list"`), which replaces the hardcoded `subscription` flags in
-  the catalog.
+- **Models.** `GET /v1/models` with the same token lists the models available to
+  the account (`visibility: "list"`), which replaces the hardcoded
+  `subscription` flags in the catalog.
 - **Errors.** Plan errors carry `subscription_sharing_*` codes
   (`usage_limit_exceeded` 429, `unsupported_capability` 400 with `error.param`,
   `user_not_eligible` 403).
-  Admission failures can be a bare `{"detail": …}` body.
+  Admission failures can return a bare `{"detail": …}` body.
   OpenAI never switches billing on its own.
 - **Limits.** Usage is shared with other apps on a Plus plan.
   The `x-codex-*` headers and reset-credit redemption belong to the Codex host
   and likely do not carry over.
 
-The decision to make: whether to replace the Codex route, run both, and how
-existing stored subscription credentials migrate.
+An RFD needs to decide whether to replace the Codex route or run both alongside
+each other, and how to migrate existing stored subscription credentials.
 
 [Sign in with ChatGPT]: https://developers.openai.com/siwc/token-sharing-open-source
 [errors]: https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery

@@ -56,7 +56,7 @@ async fn subscription_body(model: &str, cache: CachePolicy) -> Value {
     serde_json::from_str(&host.await.unwrap()).unwrap()
 }
 
-/// The subscription host answers `prompt_cache_options` on GPT-6.3 Astra with
+/// The subscription host rejects `prompt_cache_options` on GPT-6.3 Astra with
 /// `400 prompt_cache_options is not supported on this model`.
 #[tokio::test]
 async fn long_cache_sends_no_cache_options() {
