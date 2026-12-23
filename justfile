@@ -1222,12 +1222,12 @@ prose *ARGS: _install-jp _install-tools
 #
 # Each comment is added one at a time, without prompting, to the pending
 # review of the authenticated user (via `JP_GITHUB_TOKEN` or `GITHUB_TOKEN`).
-# The pending review is never submitted: it stays visible only to that user,
+# The pending review is never submitted. It stays visible only to that user,
 # and `just pr-triage` reads the comments back from it.
 #
 # A new `pr-review:NNN` conversation starts with `personas/pr-reviewer`. A
-# continued one keeps its own model and display settings, and only gets
-# `skill/pr-review`.
+# continued conversation keeps its own model and display settings and applies
+# only `skill/pr-review`.
 [group('jp')]
 [positional-arguments]
 pr-review NNN *ARGS: _install-jp _install-tools
@@ -1306,8 +1306,8 @@ pr-review NNN *ARGS: _install-jp _install-tools
 # useful when the conversation has gone off the rails.
 #
 # A new conversation starts with `personas/pr-triager`. A picked or continued
-# one keeps its own model and display settings, and only gets
-# `skill/pr-triage`: the triage instructions, knowledge, and skills.
+# conversation keeps its own model and display settings and applies only
+# `skill/pr-triage` (the triage instructions, knowledge, and skills).
 [group('jp')]
 [positional-arguments]
 pr-triage NNN *ARGS: _install-jp _install-tools
@@ -1669,8 +1669,9 @@ review-file *ARGS:
 # match, prompts whether to continue without notes, edit the prompt inline,
 # or quit.
 #
-# A new conversation starts with `personas/rfd-reviewer`. A continued one keeps
-# its own model and display settings, and only gets `skill/rfd-review`.
+# A new conversation starts with `personas/rfd-reviewer`. A continued
+# conversation keeps its own model and display settings and applies only
+# `skill/rfd-review`.
 [group('rfd')]
 [positional-arguments]
 rfd-review NNN *ARGS: _install-jp _install-rfd
@@ -1758,9 +1759,10 @@ rfd-review NNN *ARGS: _install-jp _install-rfd
 # conversation, prompting to continue, archive-and-start-fresh, or quit when one
 # already exists.
 #
-# A new conversation starts with `personas/rfd-triager`. The active or a
-# continued one keeps its own model, display settings, and tool policy, and
-# only gets `skill/rfd-triage`: the triage instructions, knowledge, and skills.
+# A new conversation starts with `personas/rfd-triager`. An active or continued
+# conversation keeps its own model, display settings, and tool policy, and
+# applies only `skill/rfd-triage` (the triage instructions, knowledge, and
+# skills).
 #
 # Looks up Bear notes tagged `rfd/<id>/triage` and attaches them. If none
 # match, prompts whether to continue without notes, edit the prompt inline,

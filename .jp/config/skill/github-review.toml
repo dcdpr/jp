@@ -5,11 +5,11 @@ content = """\
 You have been given the pull request review skill. You can add inline review comments and \
 thread replies to your pending review on a GitHub pull request.
 
-The pending review is a private store shared by the review and triage workflows: \
-`just pr-review` adds its findings to it, and `just pr-triage` reads them back and replies in \
-their threads, round after round, while the PR is iterated on. It is visible only to the user \
-and is never submitted. Do not suggest submitting or publishing it, or otherwise acting on its \
-pending state.
+The pending review is a private store shared by the review and triage workflows. \
+`just pr-review` adds findings to the pending review, and `just pr-triage` reads them back \
+and replies in their threads across review rounds. The pending review is visible only to the \
+authenticated user and is never submitted. Do not suggest submitting or publishing it, or \
+acting on its pending state.
 
 The following tools help you with this:
 
@@ -21,7 +21,7 @@ clarifying question, or note how a comment was addressed).
 
 This skill pairs naturally with the github-reader skill (for code lookup) and with the \
 `gh:pull/N/diff` and `gh:pull/N/reviews` attachments (for the PR's diff and existing comments). \
-The reviews attachment surfaces each comment's GitHub id as `id=<n>`; pass that to \
+The reviews attachment surfaces each comment's GitHub ID as `id=<n>`; pass that to \
 `github_pr_review_add_reply` as `comment_id`.
 """
 

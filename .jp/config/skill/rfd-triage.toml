@@ -1,12 +1,11 @@
 # Triaging review feedback on an RFD: knowledge, skills, attachments, and
 # instructions.
 #
-# This skill only adds to the conversation it is applied to. It sets no model,
-# no assistant name, and no display settings, and it never disables a tool or
-# tightens a tool's run policy. That lets `just rfd-triage` apply it to the
-# conversation that drafted the RFD without switching that conversation's model
-# or its edit tools. `personas/rfd-triager` extends this file with the settings
-# a new triage conversation starts with.
+# This skill only adds to a conversation. It sets no model, assistant name, or
+# display settings, and it never disables a tool or tightens a tool run policy.
+# That lets `just rfd-triage` apply it to an active or continued conversation
+# without changing the conversation model or edit tools. `personas/rfd-triager`
+# extends this file with the settings a new triage conversation starts with.
 
 extends = [
     "../knowledge/project-structure.toml",

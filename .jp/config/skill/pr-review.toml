@@ -1,12 +1,11 @@
 # Reviewing a pull request: knowledge, skills, tool permissions, and
 # instructions.
 #
-# This skill only adds to the conversation it is applied to. It sets no model,
-# no assistant name, and no display settings, and it never disables a tool or
-# tightens a tool's run policy. That lets `just pr-review` apply it to a
-# conversation it continues without switching that conversation's model.
-# `personas/pr-reviewer` extends this file with the settings a new review
-# conversation starts with.
+# This skill only adds to a conversation. It sets no model, assistant name, or
+# display settings, and it never disables a tool or tightens a tool run policy.
+# That lets `just pr-review` apply it to a continued conversation without
+# changing the conversation model. `personas/pr-reviewer` extends this file
+# with the settings a new review conversation starts with.
 
 extends = [
     "../knowledge/project-structure.toml",
