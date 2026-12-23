@@ -197,8 +197,8 @@ async fn response_exceeding_byte_limit_does_not_fall_back() {
     assert_eq!(main_requests.lock().unwrap().len(), 0);
 }
 
-/// A model whose answers the provider rejects was reached, so the inquiry fails
-/// instead of moving to the fallback model.
+/// When the provider rejects the inquiry model's response, the model was
+/// reached, so the inquiry fails instead of falling back.
 #[tokio::test]
 async fn unusable_response_does_not_fall_back() {
     let kind = StreamErrorKind::UnusableResponse { retryable: true };

@@ -41,7 +41,7 @@ Acceptance criteria:
 - **From**: jp
 - **Date**: 2026-12-22T22:29:12Z
 
-Responses that are cut short belong to this ticket too.
+Truncated responses belong to this ticket too.
 When a response ends early (`FinishReason::MaxTokens`, or Anthropic's
 `model_context_window_exceeded`, reported as `FinishReason::Other`), its partial
 structured output is kept:
@@ -52,7 +52,7 @@ structured output is kept:
   generation silently produces no title.
 
 `jp query --schema` and tool inquiries already fail with an error when the
-schema's root is an object.
+schema root is an object.
 
 The Anthropic schema gate added in PR #1519
 (`crates/jp_llm/src/provider/anthropic/schema_gate.rs`) withholds structured
@@ -63,7 +63,7 @@ provider-independent fix here.
 
 The typed failure can use `StreamErrorKind::UnusableResponse`, which the same PR
 adds: the retry layer discards such a response and resends the request once.
-A response cut short by a token limit would likely be cut short again, so that
-case should set `retryable: false`.
+A response truncated by a token limit would likely hit the same limit again, so
+that case should set `retryable: false`.
 
 Raised in review on PR #1519 (comment 5024350024).

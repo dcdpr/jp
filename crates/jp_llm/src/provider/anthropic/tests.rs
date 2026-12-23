@@ -3544,8 +3544,8 @@ fn test_map_event_schema_enforcement_failed_is_an_error() {
     });
 }
 
-/// A response that fills the context window is cut short, so it must not end in
-/// the `Completed` that the following `message_stop` maps to.
+/// A response that fills the context window is truncated, so it must not end in
+/// `FinishReason::Completed` when the following `message_stop` arrives.
 #[test]
 fn test_map_message_delta_context_window_exceeded() {
     let delta: types::MessageDelta = serde_json::from_value(serde_json::json!({

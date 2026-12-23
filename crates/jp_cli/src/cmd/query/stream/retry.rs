@@ -25,7 +25,7 @@
 //!
 //! An unusable response ([`StreamErrorKind::UnusableResponse`]) takes a
 //! different path: its content is removed from the `ConversationStream` instead
-//! of committed, and the request is resent once without a backoff.
+//! of committed, and the request is resent once without backoff.
 //!
 //! [`StreamError::is_retryable`]: jp_llm::StreamError::is_retryable
 
@@ -190,11 +190,11 @@ pub struct StreamRetryState {
     /// the window was too short; a rate limit in between does not reset it.
     idle_timeouts: u32,
 
-    /// Number of unusable responses since the last accepted one.
+    /// Number of unusable responses since the last accepted response.
     ///
-    /// [`reset`] leaves this count alone: an unusable response streams content
-    /// before it fails, so clearing the count on the first event would resend
-    /// the request forever.
+    /// [`reset`] leaves this count intact because an unusable response streams
+    /// content before failing; clearing it on the first event would resend the
+    /// request forever.
     ///
     /// [`reset`]: Self::reset
     unusable_responses: u32,

@@ -477,8 +477,7 @@ If cycle 100 fails, cycles 1-99 are already persisted and unaffected.
 - Empty responses — retry with modified prompt
 - Transient network errors — retry
 - Unusable responses (the provider rejected its own response, such as one that
-  never matched its schema) — discard the response, then resend the request
-  once
+  failed schema validation): discard the response, then resend the request once
 
 **Propagates (does not retry):**
 

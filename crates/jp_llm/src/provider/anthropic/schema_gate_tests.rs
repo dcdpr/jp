@@ -17,7 +17,8 @@ use crate::{
     query::{ChatQuery, Truncation},
 };
 
-/// What a gated stream yields for `items`, with errors reduced to their kind.
+/// Run `items` through [`withhold_until_accepted`] and map errors to their
+/// [`StreamErrorKind`].
 async fn gated(items: Vec<Result<Event, StreamError>>) -> Vec<Result<Event, StreamErrorKind>> {
     withhold_until_accepted(Box::pin(stream::iter(items)))
         .map(|item| item.map_err(|error| error.kind))
@@ -113,8 +114,8 @@ async fn content_after_a_withheld_tool_call_keeps_its_place() {
     ]);
 }
 
-/// A call that finished streaming can still hold a cut-off value when the
-/// response runs out of tokens, so it stays incomplete.
+/// A call that finished streaming can still hold a truncated argument value
+/// when the response runs out of tokens, so it stays incomplete.
 /// The text after it is kept.
 #[test(tokio::test)]
 async fn a_truncated_response_drops_its_tool_calls_but_keeps_its_text() {
@@ -141,7 +142,7 @@ async fn a_truncated_response_drops_its_tool_calls_but_keeps_its_text() {
 }
 
 #[test(tokio::test)]
-async fn a_refusal_drops_what_was_withheld() {
+async fn a_refusal_drops_withheld_events() {
     let refused = FinishReason::Refused {
         category: None,
         explanation: None,
@@ -215,7 +216,7 @@ fn tool_call_sse_body(stop_reason: &str) -> String {
 }
 
 /// Request a call to `lookup`, whose arguments match `parameters`, from `model`
-/// and return what the provider yields when the response ends with
+/// and return the events yielded by the provider when the response ends with
 /// `stop_reason`.
 async fn respond(
     model: &str,
@@ -303,7 +304,7 @@ async fn a_response_that_fills_the_context_window_yields_no_tool_call_flush() {
     ]);
 }
 
-/// A model the catalog does not list may be newer than Claude 5.5.
+/// A model missing from the catalog may be newer than Claude 5.5.
 #[test(tokio::test)]
 async fn an_unlisted_model_is_gated() {
     let events = respond("claude-opus-9", closed_schema(), "tool_use").await;

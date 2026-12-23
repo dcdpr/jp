@@ -149,8 +149,8 @@ impl StreamError {
         Self::new(StreamErrorKind::OutputLimit, message)
     }
 
-    /// Create an error for an unusable response to a request that is worth
-    /// sending again.
+    /// Create a retryable error for a response the provider rejected as
+    /// unusable.
     #[must_use]
     pub fn unusable_response(message: impl Into<String>) -> Self {
         Self::new(
@@ -544,13 +544,13 @@ pub enum StreamErrorKind {
     /// This is not retryable: the request has to name a different model.
     UnknownModel,
 
-    /// The provider rejected its own response after streaming some of it, for
-    /// example because the response did not match the requested schema.
+    /// The provider rejected its own response after streaming partial content,
+    /// for example because the response did not match the requested schema.
     ///
     /// The whole response must be discarded, including content that already
     /// streamed.
     /// The request is valid, so sending it again can succeed, but each attempt
-    /// is billed: retry at most [`MAX_UNUSABLE_RESPONSE_RETRIES`] times.
+    /// is billed, so retry at most [`MAX_UNUSABLE_RESPONSE_RETRIES`] times.
     ///
     /// [`MAX_UNUSABLE_RESPONSE_RETRIES`]: crate::retry::MAX_UNUSABLE_RESPONSE_RETRIES
     UnusableResponse {

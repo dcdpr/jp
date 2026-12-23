@@ -1,4 +1,4 @@
-//! Turns whose provider rejects a response after streaming some of it.
+//! Turns where the provider rejects a response after streaming partial content.
 
 #![expect(
     clippy::unused_async_trait_impl,
@@ -103,21 +103,19 @@ fn answered(text: &str) -> Vec<Result<Event, StreamError>> {
     ]
 }
 
-/// What a turn left behind.
-struct Turn {
+struct TurnOutcome {
     result: Result<super::TurnEnding, Error>,
 
-    /// The conversation's requests, responses, and tool events, in order.
+    /// Requests, responses, and tool events in the conversation, in order.
     events: Vec<String>,
 
-    /// The events file as persisted at the end of the turn.
+    /// Persisted contents of the events file at the end of the turn.
     persisted: String,
 
-    /// How many scripted responses were never requested.
-    unused: usize,
+    unused_responses: usize,
 }
 
-async fn run(responses: Vec<Vec<Result<Event, StreamError>>>) -> Turn {
+async fn run(responses: Vec<Vec<Result<Event, StreamError>>>) -> TurnOutcome {
     let tmp = tempdir().unwrap();
     let config = AppConfig::new_test();
     let fs = Arc::new(FsStorageBackend::new(&tmp.path().join(".jp")).unwrap());
@@ -172,11 +170,11 @@ async fn run(responses: Vec<Vec<Result<Event, StreamError>>>) -> Turn {
         })
         .collect();
 
-    Turn {
+    TurnOutcome {
         result,
         events,
         persisted: fs.read_test_events_raw(&lock.id()).unwrap_or_default(),
-        unused: provider.0.lock().unwrap().len(),
+        unused_responses: provider.0.lock().unwrap().len(),
     }
 }
 
@@ -186,7 +184,7 @@ async fn a_rejected_response_is_replaced_by_the_answer_to_the_resent_request() {
 
     turn.result.unwrap();
     assert_eq!(turn.events, ["request: question", "message: Accepted."]);
-    assert_eq!(turn.unused, 0);
+    assert_eq!(turn.unused_responses, 0);
 }
 
 /// Each attempt streams content before it is rejected, which resets the
@@ -207,7 +205,7 @@ async fn a_second_rejection_fails_the_turn() {
     assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
         retryable: true
     });
-    assert_eq!(turn.unused, 1);
+    assert_eq!(turn.unused_responses, 1);
     assert_eq!(turn.events, ["request: question"]);
     assert!(!turn.persisted.contains("chat_response"));
 }
@@ -225,7 +223,7 @@ async fn every_request_in_a_turn_can_be_resent_once() {
     .await;
 
     turn.result.unwrap();
-    assert_eq!(turn.unused, 0);
+    assert_eq!(turn.unused_responses, 0);
     assert_eq!(turn.events, [
         "request: question",
         "call: call_1",

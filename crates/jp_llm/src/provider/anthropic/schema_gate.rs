@@ -1,11 +1,12 @@
 //! Withholds tool calls and structured output until Anthropic accepts them.
 //!
-//! Models later than Claude 5.5 check a response against its schemas only when
-//! the response ends: a tool call or structured block that finished streaming
-//! can still belong to a response that ends with `stop_reason:
-//! "schema_enforcement_failed"`, which must be discarded whole.
-//! A response that is cut short can also hold a tool call that looks finished
-//! but has an incomplete value in its arguments.
+//! Models later than Claude 5.5 validate a response against its schemas only
+//! when the response ends.
+//! A tool call or structured block that finished streaming can still belong to
+//! a response that ends with `stop_reason: "schema_enforcement_failed"`, which
+//! must be discarded whole.
+//! A truncated response can also hold a tool call that looks finished but has
+//! truncated argument values.
 //! Consumers act on a finished tool call as soon as its [`Event::Flush`]
 //! arrives, so [`withhold_until_accepted`] delays that event until the response
 //! completes.
@@ -30,12 +31,12 @@ use crate::{
     stream::EventStream,
 };
 
-/// Whether a response to `request` can fail its schemas after a tool call or
-/// structured block has finished streaming.
+/// Whether a response to `request` can fail schema validation after a tool call
+/// or structured block has finished streaming.
 ///
 /// Requires a structured output format or a strict tool in `request`.
-/// Assumes that the model checks late unless the model catalog says that it
-/// guarantees its schemas.
+/// Assumes that the model validates late unless the model catalog marks it as
+/// guaranteeing schemas.
 pub(super) fn checks_schemas_late(model: &ModelDetails, request: &CreateMessagesRequest) -> bool {
     let has_schema = request
         .output_config
@@ -54,15 +55,15 @@ pub(super) fn checks_schemas_late(model: &ModelDetails, request: &CreateMessages
 /// response is accepted.
 ///
 /// Reasoning, messages, and tool-call parts are forwarded as they arrive.
-/// The flush of a tool call and all structured output are withheld, and so is
-/// any content that follows them, which keeps flushes in index order.
+/// Tool-call flushes, all structured output, and any content that follows them
+/// are withheld so flushes remain in index order.
 ///
 /// How the response ends decides what happens to the withheld events:
 ///
 /// - [`FinishReason::Completed`], or the start of another response, releases
 ///   them.
 /// - [`FinishReason::Refused`], an error, or no terminal event drops them.
-/// - Any other [`FinishReason`] cut the response short.
+/// - Any other [`FinishReason`] indicates a truncated response.
 ///   Tool-call flushes are dropped, which leaves those calls incomplete for the
 ///   consumer, and all other events are released.
 ///

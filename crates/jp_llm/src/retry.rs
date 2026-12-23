@@ -14,7 +14,7 @@ use crate::{
     stream::{EventStream, with_output_limit},
 };
 
-/// How many times to resend a request whose response was unusable (see
+/// Maximum number of times to resend a request whose response was unusable (see
 /// [`StreamErrorKind::UnusableResponse`]).
 ///
 /// Every attempt is billed in full, and a second failure usually means that the
@@ -160,13 +160,14 @@ pub async fn collect_with_retry(
     }
 }
 
-/// Collect the events of one response, handing each [`Event::Notice`] to
+/// Collect the events of one response, forwarding each [`Event::Notice`] to
 /// `notices`.
 ///
 /// # Errors
 ///
-/// Returns the stream's error, or a transient one if the stream ends without
-/// [`Event::Finished`]: such a response was cut short (e.g. by a dropped
+/// Returns the stream error, or a transient `StreamError` if the stream ends
+/// without [`Event::Finished`].
+/// A stream without a terminal event was truncated (for example, by a dropped
 /// connection) and its events are incomplete.
 async fn collect_response(
     mut stream: EventStream,

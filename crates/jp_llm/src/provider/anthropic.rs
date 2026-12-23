@@ -313,8 +313,9 @@ impl Anthropic {
     ///
     /// `max_tokens` is the configured output limit; when set, a response that
     /// reaches it is not chained with another request.
-    /// If a response can still fail its schemas when it ends, its tool calls
-    /// and structured output are withheld until then (see [`schema_gate`]).
+    /// If a response can fail schema validation when it ends, its tool calls
+    /// and structured output are withheld until the response completes (see
+    /// [`schema_gate`]).
     /// When the conversation ends with an assistant message, the response
     /// stream is transformed by [`Continuation::apply`].
     fn send(
@@ -2057,9 +2058,10 @@ struct ModelOverrides {
     /// `thinking` blocks against the preceding prefix.
     preserved_thinking: bool,
 
-    /// Whether the model only generates strict tool calls and structured output
-    /// that match their schemas, as Claude 5.5 and earlier do.
-    /// Later models check a response only when it ends, and can reject it then.
+    /// Whether the model enforces strict tool and structured-output schemas
+    /// during generation, as Claude 5.5 and earlier do.
+    /// Later models validate schemas only when the response ends and can reject
+    /// it then.
     guarantees_schemas: bool,
 
     /// Snapshot of capabilities from `/v1/models/{id}`, used when the live
@@ -3069,8 +3071,8 @@ fn schema_enforcement_error() -> StreamError {
 fn map_message_delta(delta: &types::MessageDelta) -> Option<Event> {
     match delta.stop_reason.as_deref()? {
         "max_tokens" => Some(Event::Finished(FinishReason::MaxTokens)),
-        // The response filled the context window and is cut short, which
-        // raising `max_tokens` or requesting a continuation cannot fix.
+        // The response filled the context window and was truncated; raising
+        // `max_tokens` or requesting a continuation cannot fix it.
         reason @ "model_context_window_exceeded" => {
             Some(Event::Finished(FinishReason::Other(reason.into())))
         }
