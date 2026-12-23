@@ -1,9 +1,11 @@
+use std::fmt::Write as _;
+
 use futures::stream;
 use jp_config::{assistant::tool_choice::ToolChoice, providers::llm::LlmProviderConfig};
-use jp_conversation::{ConversationStream, thread::Thread};
+use jp_conversation::{ConversationStream, event::ChatRequest, thread::Thread};
 use jp_test::mock::{MockServer, POST};
 use jp_tool::{ToolDefinition, ToolDocs};
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use test_log::test;
 
 use super::{
@@ -186,42 +188,45 @@ async fn a_following_response_releases_the_previous_one() {
     ]);
 }
 
-/// SSE response body in which the `lookup` call finishes before the response
-/// ends with `stop_reason`.
-fn tool_call_sse_body(stop_reason: &str) -> String {
-    let delta = json!({
+/// SSE response body that streams the `content` events and ends with
+/// `stop_reason`.
+fn sse_body(content: Vec<Value>, stop_reason: &str) -> String {
+    let mut events = vec![json!({
+        "type": "message_start",
+        "message": {
+            "model": "claude-test",
+            "id": "msg_test",
+            "type": "message",
+            "role": "assistant",
+            "content": [],
+            "stop_reason": null,
+            "stop_sequence": null,
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+        },
+    })];
+    events.extend(content);
+    events.push(json!({
         "type": "message_delta",
         "delta": {"stop_reason": stop_reason, "stop_sequence": null},
         "usage": {"input_tokens": 1, "output_tokens": 1},
-    });
-    [
-        r"event: message_start",
-        r#"data: {"type":"message_start","message":{"model":"claude-test","id":"msg_test","type":"message","role":"assistant","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}"#,
-        "",
-        r"event: content_block_start",
-        r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"lookup","input":{}}}"#,
-        "",
-        r"event: content_block_stop",
-        r#"data: {"type":"content_block_stop","index":0}"#,
-        "",
-        r"event: message_delta",
-        &format!("data: {delta}"),
-        "",
-        r"event: message_stop",
-        r#"data: {"type":"message_stop"}"#,
-        "",
-        "",
-    ]
-    .join("\n")
+    }));
+    events.push(json!({"type": "message_stop"}));
+
+    let mut body = String::new();
+    for event in events {
+        let name = event["type"].as_str().unwrap();
+        write!(body, "event: {name}\ndata: {event}\n\n").unwrap();
+    }
+    body
 }
 
-/// Request a call to `lookup`, whose arguments match `parameters`, from `model`
-/// and return the events yielded by the provider when the response ends with
-/// `stop_reason`.
-async fn respond(
+/// Send `query` to `model` and return the events yielded by the provider when
+/// the API answers with `body`.
+async fn send(
     model: &str,
-    parameters: serde_json::Value,
-    stop_reason: &str,
+    beta_headers: Vec<String>,
+    query: ChatQuery,
+    body: String,
 ) -> Vec<Result<Event, StreamErrorKind>> {
     let server = MockServer::start_async().await;
     server
@@ -229,17 +234,45 @@ async fn respond(
             when.method(POST).path("/v1/messages");
             then.status(200)
                 .header("content-type", "text/event-stream; charset=utf-8")
-                .body(tool_call_sse_body(stop_reason));
+                .body(body);
         })
         .await;
 
     let mut config = LlmProviderConfig::default().anthropic;
     config.base_url = server.base_url();
-    config.beta_headers = vec!["structured-outputs-2025-10-27".to_owned()];
+    config.beta_headers = beta_headers;
     let provider = Anthropic::with_credential(&config, Credential::ApiKey("test-key".to_owned()));
     let mut details = table_details(&model.parse().unwrap()).unwrap();
     details.structured_output = Some(true);
 
+    provider
+        .chat_completion_stream(&details, query)
+        .await
+        .unwrap()
+        .map(|item| item.map_err(|error| error.kind))
+        .collect()
+        .await
+}
+
+/// Request a call to `lookup`, whose arguments match `parameters`, from `model`
+/// and return the events yielded by the provider when the call finishes before
+/// the response ends with `stop_reason`.
+async fn respond(
+    model: &str,
+    parameters: Value,
+    stop_reason: &str,
+) -> Vec<Result<Event, StreamErrorKind>> {
+    let body = sse_body(
+        vec![
+            json!({
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "tool_use", "id": "toolu_1", "name": "lookup", "input": {}},
+            }),
+            json!({"type": "content_block_stop", "index": 0}),
+        ],
+        stop_reason,
+    );
     let query = ChatQuery {
         thread: Thread {
             system_prompt: None,
@@ -254,18 +287,61 @@ async fn respond(
         tool_choice: ToolChoice::Auto,
         truncation: Truncation::default(),
     };
+    let beta_headers = vec!["structured-outputs-2025-10-27".to_owned()];
 
-    provider
-        .chat_completion_stream(&details, query)
-        .await
-        .unwrap()
-        .map(|item| item.map_err(|error| error.kind))
-        .collect()
-        .await
+    send(model, beta_headers, query, body).await
 }
 
-fn closed_schema() -> serde_json::Value {
+fn closed_schema() -> Value {
     json!({"type": "object", "properties": {}})
+}
+
+/// A request with an output schema is gated without any tools or beta headers.
+#[test(tokio::test)]
+async fn a_late_schema_failure_yields_no_structured_output() {
+    let body = sse_body(
+        vec![
+            json!({
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            }),
+            json!({
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": r#"{"name": "Al"#},
+            }),
+        ],
+        "schema_enforcement_failed",
+    );
+    let request = ChatRequest {
+        content: "Extract the name.".into(),
+        schema: Some(Map::from_iter([
+            ("type".into(), json!("object")),
+            ("properties".into(), json!({"name": {"type": "string"}})),
+        ])),
+        resources: vec![],
+        author: None,
+    };
+    let query = ChatQuery {
+        thread: Thread {
+            system_prompt: None,
+            sections: vec![],
+            events: ConversationStream::new_test().with_turn(request),
+        },
+        tools: vec![],
+        tool_choice: ToolChoice::Auto,
+        truncation: Truncation::default(),
+    };
+
+    let events = send("claude-opus-5-6", vec![], query, body).await;
+
+    assert_eq!(events, vec![
+        Ok(Event::ResponseStart),
+        Ok(Event::KeepAlive),
+        Ok(Event::KeepAlive),
+        Err(StreamErrorKind::UnusableResponse { retryable: true }),
+    ]);
 }
 
 #[test(tokio::test)]

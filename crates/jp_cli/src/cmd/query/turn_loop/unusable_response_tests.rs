@@ -173,7 +173,9 @@ async fn run(responses: Vec<Vec<Result<Event, StreamError>>>) -> TurnOutcome {
     TurnOutcome {
         result,
         events,
-        persisted: fs.read_test_events_raw(&lock.id()).unwrap_or_default(),
+        persisted: fs
+            .read_test_events_raw(&lock.id())
+            .expect("the events file should exist"),
         unused_responses: provider.0.lock().unwrap().len(),
     }
 }
@@ -207,6 +209,7 @@ async fn a_second_rejection_fails_the_turn() {
     });
     assert_eq!(turn.unused_responses, 1);
     assert_eq!(turn.events, ["request: question"]);
+    assert!(turn.persisted.contains("chat_request"));
     assert!(!turn.persisted.contains("chat_response"));
 }
 
