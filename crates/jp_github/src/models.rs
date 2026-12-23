@@ -174,6 +174,41 @@ pub mod pulls {
         pub outdated: bool,
     }
 
+    /// A thread of inline review comments, as returned by GitHub's GraphQL API.
+    ///
+    /// `line` and `start_line` anchor the thread in the pull request's current
+    /// diff.
+    /// GitHub clears them once the thread is outdated, while `original_line`
+    /// and `original_start_line` keep the anchor from when the thread was
+    /// created.
+    #[derive(Debug, Clone)]
+    pub struct ReviewThread {
+        pub path: String,
+
+        /// Whether the thread is about the whole file rather than a line range.
+        pub is_file_level: bool,
+
+        pub is_resolved: bool,
+        pub is_outdated: bool,
+        pub line: Option<u64>,
+        pub start_line: Option<u64>,
+        pub original_line: Option<u64>,
+        pub original_start_line: Option<u64>,
+        pub side: Option<Side>,
+        pub start_side: Option<Side>,
+
+        /// The diff hunk the thread was created on, from its `@@` header to the
+        /// commented line.
+        pub diff_hunk: Option<String>,
+
+        /// Total number of comments in the thread, including any missing from
+        /// [`Self::comments`].
+        pub comments_count: u64,
+
+        /// The thread's comments, oldest first.
+        pub comments: Vec<ReviewComment>,
+    }
+
     /// Inline comment payload for a draft review.
     ///
     /// `line` is 1-based and refers to a line in the file on the chosen `side`

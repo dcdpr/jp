@@ -13,6 +13,7 @@ mod pr_checks;
 mod pr_commits;
 mod pr_diff;
 mod pr_edit;
+mod pr_reviews;
 mod pulls;
 mod repo;
 mod review;
@@ -26,6 +27,7 @@ use pr_checks::github_pr_checks;
 use pr_commits::github_pr_commits;
 use pr_diff::github_pr_diff;
 use pr_edit::github_pr_edit;
+use pr_reviews::github_pr_reviews;
 use pulls::github_pulls;
 use repo::{github_code_search, github_list_files, github_read_file};
 use review::{github_pr_review_add_comment, github_pr_review_add_reply};
@@ -155,6 +157,14 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
             t.opt_or_empty("repository")?,
             t.req("number")?,
             t.opt_or_empty("job")?,
+        )
+        .await
+        .map(Into::into),
+
+        "pr_reviews" => github_pr_reviews(
+            t.opt_or_empty("repository")?,
+            t.req("number")?,
+            t.opt("page")?,
         )
         .await
         .map(Into::into),

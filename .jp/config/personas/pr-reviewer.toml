@@ -27,6 +27,8 @@ github_pr_review_add_reply.run = "allow"
 # and any related-PR lookups can go through `github_issues` /
 # `github_code_search`. Disabling avoids duplicate diff fetches.
 github_pulls.enable = false
+# The PR's reviews are in the attached `gh:pull/N/reviews` resource.
+github_pr_reviews.enable = false
 
 [assistant]
 name = "PR Reviewer"

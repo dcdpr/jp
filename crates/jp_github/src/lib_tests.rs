@@ -642,6 +642,146 @@ async fn pulls_fetch_review_comments_inherits_thread_side_and_outdated() {
     mock.assert();
 }
 
+fn review_thread_json(path: &str, comment_id: u64) -> Value {
+    json!({
+        "path": path,
+        "subjectType": "LINE",
+        "isResolved": false,
+        "isOutdated": false,
+        "line": 12,
+        "startLine": null,
+        "originalLine": 12,
+        "originalStartLine": null,
+        "diffSide": "RIGHT",
+        "startDiffSide": null,
+        "opener": { "nodes": [{ "diffHunk": "@@ -10,2 +10,3 @@\n a\n+b" }] },
+        "comments": {
+            "totalCount": 1,
+            "nodes": [{
+                "fullDatabaseId": comment_id.to_string(),
+                "path": path,
+                "outdated": false,
+                "line": 12,
+                "startLine": null,
+                "originalLine": 12,
+                "originalStartLine": null,
+                "body": "Why?",
+                "createdAt": "2024-01-01T00:00:00Z",
+                "author": { "login": "alice" },
+                "replyTo": null,
+                "pullRequestReview": { "fullDatabaseId": "7" }
+            }]
+        }
+    })
+}
+
+fn review_threads_page_json(threads: &[Value], next_cursor: Option<&str>) -> Value {
+    json!({
+        "data": { "repository": { "pullRequest": { "reviewThreads": {
+            "pageInfo": {
+                "hasNextPage": next_cursor.is_some(),
+                "endCursor": next_cursor.unwrap_or("last")
+            },
+            "nodes": threads
+        }}}}
+    })
+}
+
+#[tokio::test]
+async fn pulls_fetch_review_comments_reads_every_page_of_threads() {
+    let server = MockServer::start_async().await;
+    let first = server
+        .mock_async(|when, then| {
+            when.method(POST).path("/graphql").body_excludes("cursor-1");
+            then.status(200).json_body(review_threads_page_json(
+                &[review_thread_json("src/a.rs", 100)],
+                Some("cursor-1"),
+            ));
+        })
+        .await;
+    let second = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/graphql")
+                .body_includes("\"after\":\"cursor-1\"");
+            then.status(200).json_body(review_threads_page_json(
+                &[review_thread_json("src/b.rs", 200)],
+                None,
+            ));
+        })
+        .await;
+
+    let comments = test_client(&server.base_url(), None)
+        .pulls("acme", "widgets")
+        .fetch_review_comments(7)
+        .await
+        .expect("fetch review comments");
+
+    let ids: Vec<_> = comments.iter().map(|c| c.id).collect();
+    assert_eq!(ids, vec![100, 200]);
+    first.assert();
+    second.assert();
+}
+
+#[tokio::test]
+async fn pulls_fetch_review_threads_parses_thread_state_and_anchor() {
+    use crate::models::pulls::Side;
+
+    let mut file_thread = review_thread_json("src/b.rs", 200);
+    file_thread["subjectType"] = json!("FILE");
+
+    let mut thread = review_thread_json("src/a.rs", 100);
+    thread["isResolved"] = json!(true);
+    thread["isOutdated"] = json!(true);
+    thread["line"] = json!(null);
+    thread["originalLine"] = json!(30);
+    thread["originalStartLine"] = json!(25);
+    thread["diffSide"] = json!("LEFT");
+    thread["startDiffSide"] = json!("LEFT");
+    thread["comments"]["totalCount"] = json!(140);
+
+    let server = MockServer::start_async().await;
+    let mock = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/graphql")
+                .body_includes("isResolved")
+                .body_includes("diffHunk");
+            then.status(200)
+                .json_body(review_threads_page_json(&[thread, file_thread], None));
+        })
+        .await;
+
+    let threads = test_client(&server.base_url(), None)
+        .pulls("acme", "widgets")
+        .fetch_review_threads(7)
+        .await
+        .expect("fetch review threads");
+
+    assert_eq!(threads.len(), 2);
+    assert!(threads[1].is_file_level);
+
+    let thread = &threads[0];
+    assert_eq!(thread.path, "src/a.rs");
+    assert!(!thread.is_file_level);
+    assert!(thread.is_resolved);
+    assert!(thread.is_outdated);
+    assert_eq!(thread.line, None);
+    assert_eq!(thread.start_line, None);
+    assert_eq!(thread.original_line, Some(30));
+    assert_eq!(thread.original_start_line, Some(25));
+    assert_eq!(thread.side, Some(Side::Left));
+    assert_eq!(thread.start_side, Some(Side::Left));
+    assert_eq!(
+        thread.diff_hunk.as_deref(),
+        Some("@@ -10,2 +10,3 @@\n a\n+b")
+    );
+    assert_eq!(thread.comments_count, 140);
+    assert_eq!(thread.comments.len(), 1);
+    assert_eq!(thread.comments[0].id, 100);
+    mock.assert();
+}
+
 #[tokio::test]
 async fn pulls_delete_review_treats_204_as_success() {
     let server = MockServer::start_async().await;

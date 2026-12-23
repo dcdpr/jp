@@ -182,7 +182,7 @@ async fn ensure_pending_review(pull_number: u64) -> Result<String> {
     Ok(review.node_id)
 }
 
-fn format_location(
+pub(super) fn format_location(
     path: &str,
     line: u64,
     start_line: Option<u64>,

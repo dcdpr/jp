@@ -64,7 +64,7 @@ async fn get(owner: &str, repo: &str, number: u64, page: u64) -> Result<String> 
 
     // PR conversation comments share the issues endpoint — `/issues/{N}/comments`
     // returns the same thread shown in the "Conversation" tab. Inline review
-    // comments live on a different endpoint and aren't part of this scope.
+    // comments live on a different endpoint, read by `github_pr_reviews`.
     let comments = client
         .issues(owner, repo)
         .list_comments(number)
