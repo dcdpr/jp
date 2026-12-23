@@ -92,7 +92,7 @@ fn unset_of_an_absent_map_entry_is_a_no_op() {
 /// [`crate::delta::LOAD_TIME_ONLY`] keys rejected by key-value dispatch.
 ///
 /// `inherit` and `config` are also load-time-only but remain assignable.
-const UNREACHABLE: &[&str] = &["extends", "loader.reset"];
+const UNREACHABLE: &[&str] = &["extends"];
 
 /// Every field the schema names is reachable by path, or listed as not.
 ///

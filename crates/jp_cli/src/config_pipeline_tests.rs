@@ -778,8 +778,11 @@ fn a_cfg_glob_matching_nothing_is_a_missing_file() {
     assert_matches!(error, Error::MissingConfigFile { .. });
 }
 
+/// A `[loader]` section is not a field JP knows, so a file left over from when
+/// it was one is read without it: its `reset` discards nothing, and is named
+/// like any other unknown key.
 #[test]
-fn entry_loader_reset_discards_accumulated_state() {
+fn a_leftover_loader_section_is_an_unknown_key_and_resets_nothing() {
     let tmp = camino_tempfile::tempdir().unwrap();
     let entry = write_config(tmp.path(), "committer.toml", indoc::indoc! {r#"
             [loader]
@@ -788,6 +791,10 @@ fn entry_loader_reset_discards_accumulated_state() {
             [conversation]
             start_local = true
         "#});
+    let KeyValueOrPath::Path(path) = &entry else {
+        panic!("expected a path argument");
+    };
+    let path = path.clone();
 
     let mut base = PartialAppConfig::empty();
     base.conversation.title.generate.auto = Some(false);
@@ -795,18 +802,17 @@ fn entry_loader_reset_discards_accumulated_state() {
     let pipeline = ConfigPipeline::new(&[entry], None, None, |_| Ok(base)).unwrap();
     let partial = pipeline.partial_without_conversation().unwrap();
 
-    // The entry's own contribution survives the reset…
     assert_eq!(partial.conversation.start_local, Some(true));
-    // …while the accumulated base state is discarded.
-    assert_eq!(partial.conversation.title.generate.auto, None);
-
-    // The reset is reported as a reset point to program defaults, so
-    // continuing conversations persist `[Reset, Apply(post)]` ([RFD 038]).
-    assert_matches!(pipeline.config_reset(), Some(ConfigReset::Defaults));
+    assert_eq!(partial.conversation.title.generate.auto, Some(false));
+    assert_matches!(pipeline.config_reset(), None);
+    assert_eq!(pipeline.check_unknown_fields().unwrap(), [unknown_field(
+        "loader",
+        Source::File(path.into())
+    )]);
 }
 
 #[test]
-fn entry_without_loader_reset_layers_on_top() {
+fn a_cfg_entry_layers_on_top() {
     let tmp = camino_tempfile::tempdir().unwrap();
     let entry = write_config(tmp.path(), "dev.toml", "conversation.start_local = true");
 
@@ -819,109 +825,6 @@ fn entry_without_loader_reset_layers_on_top() {
     assert_eq!(partial.conversation.start_local, Some(true));
     assert_eq!(partial.conversation.title.generate.auto, Some(false));
     assert_matches!(pipeline.config_reset(), None);
-}
-
-#[test]
-fn extends_reached_loader_reset_is_ignored() {
-    // `loader.reset` is honored only on the explicit entry itself: a
-    // transitive reset would let an included fragment discard its parent
-    // entry's accumulated config ([RFD 038]).
-    let tmp = camino_tempfile::tempdir().unwrap();
-    write_config(tmp.path(), "fragment.toml", indoc::indoc! {r#"
-            [loader]
-            reset = "none"
-
-            [conversation]
-            start_local = true
-        "#});
-    let entry = write_config(tmp.path(), "entry.toml", "extends = [\"fragment.toml\"]");
-
-    let mut base = PartialAppConfig::empty();
-    base.conversation.title.generate.auto = Some(false);
-
-    let pipeline = ConfigPipeline::new(&[entry], None, None, |_| Ok(base)).unwrap();
-    let partial = pipeline.partial_without_conversation().unwrap();
-
-    // The fragment's values apply, but its reset directive does not.
-    assert_eq!(partial.conversation.start_local, Some(true));
-    assert_eq!(partial.conversation.title.generate.auto, Some(false));
-    assert_matches!(pipeline.config_reset(), None);
-
-    // The fragment's `[loader]` section does not leak into resolved state.
-    assert_eq!(partial.loader.reset, None);
-}
-
-#[test]
-fn last_reset_point_wins() {
-    let tmp = camino_tempfile::tempdir().unwrap();
-    let entry = write_config(tmp.path(), "committer.toml", indoc::indoc! {r#"
-            [loader]
-            reset = "none"
-        "#});
-
-    // Entry-local reset followed by `WORKSPACE`: the keyword is effective.
-    let pipeline = ConfigPipeline::new(
-        &[
-            entry.clone(),
-            KeyValueOrPath::Keyword(CfgKeyword::Workspace),
-        ],
-        None,
-        None,
-        |_| Ok(PartialAppConfig::empty()),
-    )
-    .unwrap();
-    assert_matches!(pipeline.config_reset(), Some(ConfigReset::Workspace(_)));
-
-    // `WORKSPACE` followed by an entry-local reset: the entry is effective.
-    let pipeline = ConfigPipeline::new(
-        &[KeyValueOrPath::Keyword(CfgKeyword::Workspace), entry],
-        None,
-        None,
-        |_| Ok(PartialAppConfig::empty()),
-    )
-    .unwrap();
-    assert_matches!(pipeline.config_reset(), Some(ConfigReset::Defaults));
-}
-
-#[test]
-fn later_root_reset_discards_earlier_entries_of_same_argument() {
-    // When one `--cfg` argument resolves to multiple entries across search
-    // roots, a `loader.reset = "none"` on a later entry resets state at that
-    // point, discarding earlier entries from the same argument ([RFD 038]).
-    let mut first = PartialAppConfig::empty();
-    first.conversation.start_local = Some(true);
-
-    let mut second = PartialAppConfig::empty();
-    second.conversation.title.generate.auto = Some(false);
-
-    let mut base = PartialAppConfig::empty();
-    base.conversation.default_id = Some(DefaultConversationId::LastActivated);
-
-    let pipeline = ConfigPipeline {
-        base,
-        cfg_args: vec![ResolvedCfgArg::Partials(vec![
-            CfgEntry {
-                reset: false,
-                partial: first,
-            },
-            CfgEntry {
-                reset: true,
-                partial: second,
-            },
-        ])],
-        unknown: vec![],
-    };
-
-    let partial = pipeline.partial_without_conversation().unwrap();
-
-    // The resetting entry's own contribution survives…
-    assert_eq!(partial.conversation.title.generate.auto, Some(false));
-    // …while the earlier entry from the same argument and the base state are
-    // discarded.
-    assert_eq!(partial.conversation.start_local, None);
-    assert_eq!(partial.conversation.default_id, None);
-
-    assert_matches!(pipeline.config_reset(), Some(ConfigReset::Defaults));
 }
 
 #[test]
@@ -957,6 +860,42 @@ fn none_keyword_gates_base_loading_inside_the_pipeline() {
     assert!(partial.is_empty());
 }
 
+/// `NONE` reads no configuration file, including the ones naming the search
+/// paths, so a named entry is not found; a file named by its path still loads.
+#[test]
+fn none_keyword_finds_a_named_entry_nowhere_and_a_path_directly() {
+    let tmp = camino_tempfile::tempdir().unwrap();
+    let file = write_config(
+        tmp.path(),
+        "minimal.toml",
+        "conversation.start_local = true",
+    );
+
+    let named = ConfigPipeline::new(
+        &[
+            KeyValueOrPath::Keyword(CfgKeyword::None),
+            "minimal".parse::<KeyValueOrPath>().unwrap(),
+        ],
+        None,
+        None,
+        |_| panic!("implicit config loading must be skipped under --cfg=NONE"),
+    );
+    assert_matches!(
+        named.err(),
+        Some(Error::MissingConfigFile { searched, .. }) if searched.is_empty()
+    );
+
+    let pipeline = ConfigPipeline::new(
+        &[KeyValueOrPath::Keyword(CfgKeyword::None), file],
+        None,
+        None,
+        |_| panic!("implicit config loading must be skipped under --cfg=NONE"),
+    )
+    .unwrap();
+    let partial = pipeline.partial_without_conversation().unwrap();
+    assert_eq!(partial.conversation.start_local, Some(true));
+}
+
 #[test]
 fn keyword_mutual_exclusion_is_rejected_before_base_loading() {
     // The `NONE`/`WORKSPACE` combination is rejected by the pre-scan, before
@@ -988,24 +927,6 @@ fn base_loader_runs_without_the_none_gate() {
     assert_eq!(partial.conversation.start_local, Some(true));
 }
 
-#[test]
-fn loader_reset_does_not_trigger_the_none_gate() {
-    // `loader.reset = "none"` is positional only: the pre-pipeline gate that
-    // skips implicit config loading responds to the `NONE` keyword alone, so
-    // broken implicit config still requires `NONE` / `--no-cfg` ([RFD 038]).
-    // The gate runs before any file is read, so a resetting entry cannot
-    // influence it.
-    let tmp = camino_tempfile::tempdir().unwrap();
-    let entry = write_config(tmp.path(), "committer.toml", indoc::indoc! {r#"
-            [loader]
-            reset = "none"
-        "#});
-
-    let keywords = scan_cfg_keywords(&[entry]).unwrap();
-    assert!(!keywords.none);
-    assert!(!keywords.workspace);
-}
-
 fn unknown_field(path: &str, source: Source) -> UnknownField {
     UnknownField {
         path: path.split('.').map(str::to_owned).collect(),
@@ -1014,32 +935,21 @@ fn unknown_field(path: &str, source: Source) -> UnknownField {
     }
 }
 
-/// `loader` and `extends` are file-only ([RFD 038]) and fail `--cfg` assignment
-/// regardless of `config.unknown_fields`.
+/// `extends` is file-only and fails `--cfg` assignment regardless of
+/// `config.unknown_fields`.
 #[test]
-fn loader_assignment_is_rejected() {
-    for (arg, expected) in [
-        (
-            "loader.reset=none",
-            "CLI Config error: loader.reset: can only be set in a config file",
-        ),
-        (
-            "extends=other.toml",
-            "CLI Config error: extends: can only be set in a config file",
-        ),
-    ] {
-        let pipeline = pipeline_with(PartialAppConfig::empty(), &[
-            "config.unknown_fields.default=ignore",
-            arg,
-        ]);
+fn extends_assignment_is_rejected() {
+    let expected = "CLI Config error: extends: can only be set in a config file";
+    let pipeline = pipeline_with(PartialAppConfig::empty(), &[
+        "config.unknown_fields.default=ignore",
+        "extends=other.toml",
+    ]);
 
-        let error = pipeline.partial_without_conversation().unwrap_err();
-        assert_eq!(error.to_string(), expected);
-        assert_matches!(pipeline.config_reset(), None);
+    let error = pipeline.partial_without_conversation().unwrap_err();
+    assert_eq!(error.to_string(), expected);
 
-        let error = pipeline.check_unknown_fields().unwrap_err();
-        assert_eq!(error.to_string(), expected);
-    }
+    let error = pipeline.check_unknown_fields().unwrap_err();
+    assert_eq!(error.to_string(), expected);
 }
 
 fn pipeline_with(base: PartialAppConfig, cfg: &[&str]) -> ConfigPipeline {

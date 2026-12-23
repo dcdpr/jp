@@ -269,8 +269,8 @@ pub enum KvAssignmentErrorKind {
         to: String,
     },
 
-    /// A file-only setting (such as `extends` or `loader`) that cannot be set
-    /// via key-value assignment.
+    /// A file-only setting (such as `extends`) that cannot be set via key-value
+    /// assignment.
     #[error("can only be set in a config file")]
     FileOnly,
 

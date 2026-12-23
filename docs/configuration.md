@@ -197,9 +197,9 @@ Run `jp config show` to list every configuration key.
 The matching variable is the key uppercased, with `.` replaced by `_`, prefixed
 with `JP_CFG_`.
 
-The exceptions are `extends` and `loader.reset`.
-Both describe the configuration file that declares them, so setting either from
-an environment variable is an error.
+The exception is `extends`.
+It describes the configuration file that declares it, so setting it from an
+environment variable is an error.
 
 You can use `=:` to set raw JSON values, and `=+` to merge into a list:
 
@@ -459,39 +459,15 @@ When you use a reset keyword on a continuing conversation, the reset is recorded
 in the conversation's event stream, so later turns see the same configuration.
 See [RFD 038] for the details.
 
-#### Resetting From A Loaded File
+#### A Clean Slate
 
-A file loaded through `--cfg` can declare its own reset, which does the same
-thing as the `NONE` keyword at that position in the directive list:
-
-```toml
-# .jp/personas/solo.toml
-[loader]
-reset = "none"
-```
+`NONE` loads no configuration file and reads no `JP_CFG_*` variable, so a named
+entry such as `--cfg solo` has no search paths to be found in.
+To run with only what one file says, name the file by its path:
 
 ```bash
-$ jp query --cfg solo "..."
+$ jp query --cfg NONE --cfg ./minimal.toml "..."
 ```
-
-Configuration accumulated up to this point is thrown away, and the file applies
-on top of program defaults.
-Anything after it on the command line still layers on top.
-
-Four rules keep this predictable:
-
-- The section can only be set in a file.
-  `--cfg loader.reset=none` and `JP_CFG_LOADER_RESET` are errors; use the `NONE`
-  keyword to reset from the command line.
-- The section is read only from files loaded through `--cfg`.
-  A `[loader]` section in `.jp/config.toml` or a `.jp.toml` file is ignored.
-- The section counts only in the file named on the command line.
-  A file reached through that file's `extends` has its `[loader]` section
-  ignored.
-- The section never becomes part of the resolved configuration, and is never
-  persisted to a conversation.
-
-See [RFD 038] for the full design.
 
 ### Command-line Arguments
 

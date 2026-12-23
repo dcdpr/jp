@@ -1731,8 +1731,8 @@ fn cfg_reset_workspace_appends_reset_then_workspace_apply() {
 }
 
 /// A `WORKSPACE` reset strips [`LOAD_TIME_ONLY`] fields (`[config]`, `extends`,
-/// `inherit`, `[loader]`) so per-user loading settings are not persisted in a
-/// committable conversation stream.
+/// `inherit`) so per-user loading settings are not persisted in a committable
+/// conversation stream.
 #[test]
 fn cfg_reset_workspace_records_no_load_time_only_fields() {
     let conversation_id = make_id(3003);

@@ -154,10 +154,10 @@ evaluated once after layers merge.
 - **`assign_strict` is for callers without `config.unknown_fields`.** It \
   fails on the first unknown key (used by `PartialAppConfig::unset` and \
   tests).
-- **`extends` and `loader` are file-only.** Both describe the file declaring \
-  them, so `PartialAppConfig::assign` rejects them with `file_only_key` \
-  instead of recording an unknown key; no override reduces \
-  `--cfg loader.reset=none` to a notice.
+- **`extends` is file-only.** It describes the file declaring it, so \
+  `PartialAppConfig::assign` rejects it with `file_only_key` instead of \
+  recording an unknown key; no override reduces `--cfg extends=...` to a \
+  notice.
 - **`[config]` is load-time-only.** It is listed in `LOAD_TIME_ONLY`, \
   omitted from deltas and from the workspace layer recorded by a \
   `--cfg WORKSPACE` reset (`PartialAppConfig::without_load_time_only`), \

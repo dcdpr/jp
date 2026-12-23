@@ -44,7 +44,6 @@ mod fixtures;
 pub mod fs;
 pub(crate) mod internal;
 pub mod interrupt;
-pub mod loader;
 pub mod meta;
 pub mod model;
 mod partial;
@@ -86,7 +85,6 @@ use crate::{
     editor::{EditorConfig, PartialEditorConfig},
     internal::merge::vec_with_strategy,
     interrupt::{InterruptConfig, PartialInterruptConfig},
-    loader::{LoaderConfig, PartialLoaderConfig},
     meta::{MetaConfig, PartialMetaConfig},
     partial::partial_opt,
     plugins::{PartialPluginsConfig, PluginsConfig},
@@ -156,16 +154,6 @@ pub struct AppConfig {
     /// `config_load_paths`, which load only when requested with `--cfg`.
     #[setting(default = vec!["config.d/**/*".into()], merge = schematic::merge::preserve)]
     pub extends: Vec<ExtendingRelativePath>,
-
-    /// Loader directives for the config file declaring them.
-    ///
-    /// Interpreted while the declaring file is loaded, never part of the
-    /// resolved runtime configuration: the section is ignored when the file is
-    /// reached through `extends`, and is never persisted ([RFD 038]).
-    ///
-    /// [RFD 038]: https://jp.computer/rfd/038
-    #[setting(nested)]
-    pub loader: LoaderConfig,
 
     /// Configuration loading settings.
     ///
@@ -276,11 +264,9 @@ impl AssignKeyValue for PartialAppConfig {
             _ if kv.p("providers") => self.providers.assign(kv, unknown)?,
             _ if kv.p("plugins") => self.plugins.assign(kv, unknown)?,
             _ if kv.p("user") => self.user.assign(kv, unknown)?,
-            // `extends` and `loader` apply to the declaring file at load time
-            // ([RFD 038]) and cannot be set via key-value assignment.
-            //
-            // [RFD 038]: https://jp.computer/rfd/038
-            _ if kv.p("extends") || kv.p("loader") => return file_only_key(&kv),
+            // `extends` applies to the declaring file at load time and cannot
+            // be set via key-value assignment.
+            _ if kv.p("extends") => return file_only_key(&kv),
             _ => return missing_key(&kv, unknown),
         }
 
@@ -294,7 +280,6 @@ impl PartialConfigDelta for PartialAppConfig {
             // See `delta::LOAD_TIME_ONLY` for why these are dropped.
             extends: None,
             inherit: None,
-            loader: PartialLoaderConfig::default(),
             config: PartialMetaConfig::default(),
 
             config_load_paths: delta_opt_mergeable_vec(
@@ -319,7 +304,6 @@ impl PartialConfigDelta for PartialAppConfig {
             // See `delta::LOAD_TIME_ONLY`.
             extends: None,
             inherit: None,
-            loader: PartialLoaderConfig::default(),
             config: PartialMetaConfig::default(),
 
             config_load_paths: delta_opt_mergeable_vec(
@@ -374,7 +358,6 @@ impl FillDefaults for PartialAppConfig {
             inherit: self.inherit.or(defaults.inherit),
             config_load_paths: self.config_load_paths.or(defaults.config_load_paths),
             extends: self.extends.or(defaults.extends),
-            loader: self.loader.fill_from(defaults.loader),
             config: self.config.fill_from(defaults.config),
             assistant: self.assistant.fill_from(defaults.assistant),
             conversation: self.conversation.fill_from(defaults.conversation),
@@ -400,7 +383,6 @@ impl ToPartial for AppConfig {
                 defaults.config_load_paths,
             ),
             extends: partial_opt(&self.extends, defaults.extends),
-            loader: self.loader.to_partial(),
             config: self.config.to_partial(),
             assistant: self.assistant.to_partial(),
             conversation: self.conversation.to_partial(),
@@ -839,7 +821,6 @@ impl PartialAppConfig {
         Self {
             extends: None,
             inherit: None,
-            loader: PartialLoaderConfig::default(),
             config: PartialMetaConfig::default(),
             ..self
         }
@@ -854,8 +835,7 @@ impl PartialAppConfig {
     /// # Errors
     ///
     /// Returns an error if a value is invalid for its field, or if the
-    /// assignment targets `extends` or `loader` (which can only be set in a
-    /// config file).
+    /// assignment targets `extends` (which can only be set in a config file).
     /// Fields assigned before the failing key retain their new values.
     pub fn assign_from(
         &mut self,
@@ -888,7 +868,7 @@ impl PartialAppConfig {
     /// # Errors
     ///
     /// Returns an error if an environment variable's value is invalid for its
-    /// field, or if a variable targets file-only keys (`extends` or `loader`).
+    /// field, or if a variable targets the file-only key `extends`.
     pub fn from_envs(unknown: &mut Vec<UnknownField>) -> Result<Self, BoxedError> {
         let mut partial = Self::empty();
 
