@@ -1210,7 +1210,9 @@ fn resolve_config_reset_skips_broken_conversation_config() {
     assert_matches::assert_matches!(
         error,
         Error::CliConfig(message)
-            if message == "Missing required value for field assistant.model.id.name."
+            if message
+                == "assistant.model.id.provider: cannot set `provider` without `name`, use `{ \
+                    provider, name }`"
     );
 
     // With `--cfg=NONE` (+ a model), the conversation layer is

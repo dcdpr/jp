@@ -140,7 +140,7 @@ fn test_build() {
 
 #[test]
 fn test_build_without_required_fields() {
-    use schematic::ConfigError::MissingRequired;
+    use schematic::ConfigError::MissingSibling;
 
     let mut partial = PartialAppConfig::default_values(&()).unwrap().unwrap();
 
@@ -150,14 +150,21 @@ fn test_build_without_required_fields() {
     assert_eq!(config.conversation.tools.defaults.run, RunMode::Ask);
     assert_eq!(config.assistant.model.id.resolved(), Err(MissingModelError));
 
-    // Half a model id is still an error.
+    // Half a model id is still an error, naming the half to add.
     partial.assistant.model.id = PartialModelIdConfig {
         provider: Some(ProviderId::Openrouter),
         name: None,
     }
     .into();
     let error = build(partial).unwrap_err();
-    assert_matches!(error, Error::Schematic(MissingRequired { fields }) if fields == vec!["assistant", "model", "id", "name"]);
+    assert_matches!(
+        error,
+        Error::Schematic(MissingSibling { fields, message })
+            if fields == vec!["assistant", "model", "id", "name"]
+                && message
+                    == "assistant.model.id.provider: cannot set `provider` without `name`, use \
+                        `{ provider, name }`"
+    );
 }
 
 #[test]
