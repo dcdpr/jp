@@ -197,12 +197,15 @@ fails at build time and names both the set field and the missing field
 
 ### File-only keys
 
-`extends` and `loader` apply to the declaring file at load time, so key-value
-assignments targeting them fail with `extends: can only be set in a config file`
-regardless of `config.unknown_fields`.
+`extends`, `inherit`, and `config_load_paths` apply to the declaring file at
+load time, so `--cfg` and `JP_CFG_*` assignments targeting them fail with
+`inherit: can only be set in a config file` regardless of
+`config.unknown_fields`.
 Using a dedicated error (`KvAssignmentErrorKind::FileOnly`) prevents them from
-being reported as unknown keys and ensures `--cfg loader.reset=none` remains an
-error.
+being reported as unknown keys, although a file may set them.
+`jp config set` writes them to a file (`PartialAppConfig::assign_to_file`).
+`[loader] reset` was removed, so a leftover `[loader]` section is an unknown key
+like any other.
 
 ### Decoupling `assignment.rs` from `AppConfig`
 

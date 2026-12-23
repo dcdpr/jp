@@ -27,7 +27,7 @@ use crate::{
         conversation_id::FlagIds,
         target::ConversationTarget,
     },
-    config_pipeline::build_partial_from_cfg_args,
+    config_pipeline::{CfgTarget, build_partial_from_cfg_args},
     ctx::Ctx,
     tests::test_support::make_id,
 };
@@ -93,7 +93,9 @@ fn setup_with_config(
 fn build_partial_applies_key_value() {
     let base = PartialAppConfig::default();
     let args = vec![kv("conversation.start_local=true")];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
+    let partial =
+        build_partial_from_cfg_args(&args, &base, None, None, CfgTarget::File, &mut vec![])
+            .unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
 }
 
@@ -104,7 +106,9 @@ fn build_partial_applies_multiple_key_values() {
         kv("conversation.start_local=true"),
         kv("conversation.default_id=last"),
     ];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
+    let partial =
+        build_partial_from_cfg_args(&args, &base, None, None, CfgTarget::File, &mut vec![])
+            .unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
     assert_eq!(
         partial.conversation.default_id,
@@ -120,7 +124,9 @@ fn build_partial_loads_toml_file() {
 
     let base = PartialAppConfig::default();
     let args = vec![KeyValueOrPath::Path(file)];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
+    let partial =
+        build_partial_from_cfg_args(&args, &base, None, None, CfgTarget::File, &mut vec![])
+            .unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
 }
 
@@ -135,7 +141,9 @@ fn build_partial_merges_file_and_kv() {
         KeyValueOrPath::Path(file),
         kv("conversation.default_id=last"),
     ];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
+    let partial =
+        build_partial_from_cfg_args(&args, &base, None, None, CfgTarget::File, &mut vec![])
+            .unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
     assert_eq!(
         partial.conversation.default_id,
@@ -147,7 +155,8 @@ fn build_partial_merges_file_and_kv() {
 fn build_partial_errors_on_missing_file() {
     let base = PartialAppConfig::default();
     let args = vec![KeyValueOrPath::Path("/nonexistent/path.toml".into())];
-    let result = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]);
+    let result =
+        build_partial_from_cfg_args(&args, &base, None, None, CfgTarget::File, &mut vec![]);
     assert!(result.is_err());
 }
 
@@ -407,6 +416,47 @@ fn set_from_toml_file_into_conversation() {
     assert!(config.conversation.start_local);
 }
 
+/// A config file can hold the keys only a file can set, so `jp config set`
+/// writes them there.
+#[test]
+fn set_in_file_writes_the_keys_only_a_file_can_set() {
+    let (mut ctx, tmp) = setup(&[]);
+    let rt = ctx.handle().clone();
+
+    let config_path = tmp.path().join(".jp/config.toml");
+    fs::write(&config_path, "").unwrap();
+
+    let set = set(vec![
+        kv("inherit=false"),
+        kv("config_load_paths=agents"),
+        kv("extends=other.toml"),
+    ]);
+    rt.block_on(set.run(&mut ctx, vec![])).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&config_path).unwrap(),
+        "inherit = false\nconfig_load_paths = [\"agents\"]\nextends = [\"other.toml\"]\n"
+    );
+}
+
+/// A conversation cannot hold the keys only a file can set.
+#[test]
+fn set_in_conversation_refuses_the_keys_only_a_file_can_set() {
+    let id = make_id(1000);
+    let (mut ctx, _tmp) = setup(&[id]);
+    let rt = ctx.handle().clone();
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let set = set(vec![kv("inherit=false")]);
+    let error = rt.block_on(set.run(&mut ctx, vec![handle])).unwrap_err();
+
+    assert_eq!(error.message.as_deref(), Some("CLI Config error"));
+    assert_eq!(error.metadata, vec![(
+        "error".to_owned(),
+        serde_json::Value::String("inherit: can only be set in a config file".to_owned())
+    )]);
+}
+
 #[test]
 fn set_in_file_preserves_existing_formatting() {
     let (mut ctx, tmp) = setup(&[]);
@@ -498,6 +548,7 @@ fn delta(assignment: &str) -> PartialAppConfig {
         &PartialAppConfig::default(),
         None,
         None,
+        CfgTarget::File,
         &mut vec![],
     )
     .unwrap()
@@ -655,6 +706,7 @@ fn values_of(args: &[&str]) -> PartialAppConfig {
         &PartialAppConfig::default(),
         None,
         None,
+        CfgTarget::File,
         &mut vec![],
     )
     .unwrap()

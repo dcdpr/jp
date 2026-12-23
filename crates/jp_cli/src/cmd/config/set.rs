@@ -24,7 +24,7 @@ use crate::{
         conversation_id::{FlagIds, Ids},
         lock::{LockOutcome, LockRequest, acquire_lock},
     },
-    config_pipeline::{self, global_fields_message},
+    config_pipeline::{self, CfgTarget, global_fields_message},
     ctx::Ctx,
 };
 
@@ -229,9 +229,20 @@ fn config_delta(
     fs: Option<&FsStorageBackend>,
     to_conversations: bool,
 ) -> Result<PartialAppConfig, Error> {
+    let target = if to_conversations {
+        CfgTarget::Config
+    } else {
+        CfgTarget::File
+    };
     let mut unknown = Vec::new();
-    let config_delta =
-        config_pipeline::build_partial_from_cfg_args(values, base, workspace, fs, &mut unknown)?;
+    let config_delta = config_pipeline::build_partial_from_cfg_args(
+        values,
+        base,
+        workspace,
+        fs,
+        target,
+        &mut unknown,
+    )?;
 
     // `config.*` controls per-run loading behavior and is never read from a
     // conversation, so refuse to write it there.

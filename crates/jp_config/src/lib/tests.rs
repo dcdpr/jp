@@ -1101,9 +1101,9 @@ fn fields_descends_into_optional_nested_configs() {
 
 #[test]
 fn test_ensure_no_missing_assignments() {
-    // `extends` describes the file declaring it, so it cannot be assigned via
-    // CLI.
-    let skip_fields = ["extends"];
+    // File-only keys describe the file declaring them, so they cannot be
+    // assigned via CLI.
+    let skip_fields = ["extends", "inherit", "config_load_paths"];
 
     for field in AppConfig::fields() {
         if skip_fields.contains(&field.as_str()) {
@@ -1137,11 +1137,31 @@ fn test_ensure_no_missing_assignments() {
     }
 }
 
-/// `extends` is file-only and fails assignment outright rather than being
-/// recorded as an unknown key.
+/// `extends`, `inherit`, and `config_load_paths` are file-only and fail
+/// assignment outright rather than being recorded as unknown keys.
 #[test]
 fn assigning_a_key_only_a_file_can_set_is_an_error() {
     for (kv, expected) in [
+        (
+            KvAssignment::try_from_cli("inherit", "false").unwrap(),
+            "inherit: can only be set in a config file",
+        ),
+        (
+            KvAssignment::try_from_env("inherit", "false").unwrap(),
+            "inherit: can only be set in a config file",
+        ),
+        (
+            KvAssignment::try_from_cli("config_load_paths", "agents").unwrap(),
+            "config_load_paths: can only be set in a config file",
+        ),
+        (
+            KvAssignment::try_from_env("config_load_paths", "agents").unwrap(),
+            "config_load_paths: can only be set in a config file",
+        ),
+        (
+            KvAssignment::root_json(serde_json::json!({ "inherit": false })),
+            "inherit: can only be set in a config file",
+        ),
         (
             KvAssignment::try_from_cli("extends", "other.toml").unwrap(),
             "extends: can only be set in a config file",
@@ -1166,20 +1186,47 @@ fn assigning_a_key_only_a_file_can_set_is_an_error() {
     }
 }
 
+/// Writing to a config file, the keys only a file can set are assigned like any
+/// other, from a key or from a root object.
 #[test]
-fn test_partial_app_config_assign() {
-    let mut p = PartialAppConfig::default();
+fn a_file_target_takes_the_keys_only_a_file_can_set() {
+    let mut p = PartialAppConfig::empty();
+    let mut unknown = vec![];
 
-    let kv = KvAssignment::try_from_cli("inherit", "true").unwrap();
-    p.assign_strict(kv).unwrap();
-    assert_eq!(p.inherit, Some(true));
+    for kv in [
+        KvAssignment::try_from_cli("inherit", "false").unwrap(),
+        KvAssignment::try_from_cli("config_load_paths", "foo,bar").unwrap(),
+        KvAssignment::try_from_cli("extends", "base.toml").unwrap(),
+        KvAssignment::try_from_cli(
+            "extends+:",
+            r#"[{"path": "late.toml", "strategy": "after"}]"#,
+        )
+        .unwrap(),
+        KvAssignment::root_json(serde_json::json!({
+            "assistant": { "name": "jp", "nmae": "typo" },
+        })),
+    ] {
+        p.assign_to_file(kv, &Source::Cfg, &mut unknown).unwrap();
+    }
 
-    let kv = KvAssignment::try_from_cli("config_load_paths", "foo,bar").unwrap();
-    p.assign_strict(kv).unwrap();
+    assert_eq!(p.inherit, Some(false));
     assert_eq!(
         p.config_load_paths,
         Some(vec![RelativePathBuf::from("foo"), "bar".into()].into())
     );
+    assert_eq!(
+        serde_json::to_value(&p.extends).unwrap(),
+        serde_json::json!(["base.toml", { "path": "late.toml", "strategy": "after" }])
+    );
+    assert_eq!(p.assistant.name.as_deref(), Some("jp"));
+
+    let paths: Vec<_> = unknown.iter().map(UnknownField::dotted_path).collect();
+    assert_eq!(paths, ["assistant.nmae"]);
+}
+
+#[test]
+fn test_partial_app_config_assign() {
+    let mut p = PartialAppConfig::default();
 
     let kv = KvAssignment::try_from_cli("assistant.name", "foo").unwrap();
     p.assign_strict(kv).unwrap();
@@ -1193,7 +1240,7 @@ fn test_partial_app_config_assign() {
 
     let kv = KvAssignment::try_from_cli("config_load_paths:", "[true]").unwrap();
     let error = p
-        .assign_strict(kv)
+        .assign_to_file(kv, &Source::Cfg, &mut vec![])
         .unwrap_err()
         .downcast::<KvAssignmentError>()
         .unwrap()

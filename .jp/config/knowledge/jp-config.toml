@@ -154,10 +154,12 @@ evaluated once after layers merge.
 - **`assign_strict` is for callers without `config.unknown_fields`.** It \
   fails on the first unknown key (used by `PartialAppConfig::unset` and \
   tests).
-- **`extends` is file-only.** It describes the file declaring it, so \
-  `PartialAppConfig::assign` rejects it with `file_only_key` instead of \
-  recording an unknown key; no override reduces `--cfg extends=...` to a \
-  notice.
+- **`extends`, `inherit`, and `config_load_paths` are file-only.** Each \
+  describes the file declaring it, so `PartialAppConfig::assign` rejects \
+  them with `file_only_key` instead of recording an unknown key; no \
+  override reduces `--cfg inherit=false` to a notice. \
+  `PartialAppConfig::assign_to_file` accepts them, for `jp config set` \
+  writing to a file (`CfgTarget::File`).
 - **`[config]` is load-time-only.** It is listed in `LOAD_TIME_ONLY`, \
   omitted from deltas and from the workspace layer recorded by a \
   `--cfg WORKSPACE` reset (`PartialAppConfig::without_load_time_only`), \
