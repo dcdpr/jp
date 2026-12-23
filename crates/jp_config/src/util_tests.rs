@@ -1390,6 +1390,29 @@ fn test_shared_extends_file_across_config_layers_applies_once() {
     );
 }
 
+/// `inherit = false` in a `.jp.toml` stops a deeper `.jp.toml` from merging
+/// over it, as it stops every later layer.
+#[test]
+fn test_load_partial_at_path_recursive_stops_at_inherit_false() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    write_config(
+        &root.join("parent/.jp.toml"),
+        "inherit = false\nassistant.name = \"parent\"\n",
+    );
+    write_config(
+        &root.join("parent/child/.jp.toml"),
+        "assistant.name = \"child\"\n",
+    );
+
+    let partial = load_partial_at_path_recursive(root.join("parent/child/.jp.toml"), Some(root))
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(partial.assistant.name.as_deref(), Some("parent"));
+    assert_eq!(partial.inherit, Some(false));
+}
+
 #[test]
 fn test_load_partial_at_path_keeps_repeats_from_a_single_file() {
     // One file, so nothing is combined and the list is stored as written.
