@@ -4,7 +4,7 @@
 //! when the response ends.
 //! A tool call or structured block that finished streaming can still belong to
 //! a response that ends with `stop_reason: "schema_enforcement_failed"`, which
-//! must be discarded whole.
+//! must be discarded in full.
 //! A truncated response can also hold a tool call that looks finished but has
 //! truncated argument values.
 //! Consumers act on a finished tool call as soon as its [`Event::Flush`]
@@ -34,9 +34,9 @@ use crate::{
 /// Whether a response to `request` can fail schema validation after a tool call
 /// or structured block has finished streaming.
 ///
-/// Requires a structured output format or a strict tool in `request`.
-/// Assumes that the model validates late unless the model catalog marks it as
-/// guaranteeing schemas.
+/// Returns `true` when `request` includes a structured output format or a
+/// strict tool and the model catalog does not mark `model` as guaranteeing
+/// schemas.
 pub(super) fn checks_schemas_late(model: &ModelDetails, request: &CreateMessagesRequest) -> bool {
     let has_schema = request
         .output_config
@@ -51,18 +51,19 @@ pub(super) fn checks_schemas_late(model: &ModelDetails, request: &CreateMessages
         && !model_overrides(&model.id.name).is_some_and(|overrides| overrides.guarantees_schemas)
 }
 
-/// Withhold the actionable events of each response in `events` until the
+/// Withhold tool-call flushes and structured output in `events` until each
 /// response is accepted.
 ///
 /// Reasoning, messages, and tool-call parts are forwarded as they arrive.
 /// Tool-call flushes, all structured output, and any content that follows them
 /// are withheld so flushes remain in index order.
 ///
-/// How the response ends decides what happens to the withheld events:
+/// The terminal event determines how withheld events are handled:
 ///
-/// - [`FinishReason::Completed`], or the start of another response, releases
-///   them.
-/// - [`FinishReason::Refused`], an error, or no terminal event drops them.
+/// - [`FinishReason::Completed`] or [`Event::ResponseStart`] releases all
+///   withheld events.
+/// - [`FinishReason::Refused`], a stream error, or stream end without a
+///   terminal event drops all withheld events.
 /// - Any other [`FinishReason`] indicates a truncated response.
 ///   Tool-call flushes are dropped, which leaves those calls incomplete for the
 ///   consumer, and all other events are released.

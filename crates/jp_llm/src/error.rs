@@ -554,9 +554,9 @@ pub enum StreamErrorKind {
     ///
     /// [`MAX_UNUSABLE_RESPONSE_RETRIES`]: crate::retry::MAX_UNUSABLE_RESPONSE_RETRIES
     UnusableResponse {
-        /// Whether to send the request again.
+        /// Whether the caller may retry the request.
         ///
-        /// `false` when the provider already made further attempts of its own.
+        /// `false` when the provider already exhausted its own retries.
         retryable: bool,
     },
 

@@ -16,7 +16,7 @@ stdout marks it as discarded, so a script cannot tell which records to keep.
 `TurnCoordinator::push_event` emits the record, and
 `TurnCoordinator::discard_response` removes the event from the conversation only
 (both in `crates/jp_cli/src/cmd/query/turn/coordinator.rs`).
-Two cases reach it:
+Two cases call `discard_response`:
 
 - **Refusal:** the provider ends the stream with `FinishReason::Refused` after a
   message or reasoning block was completed.
@@ -25,16 +25,17 @@ Two cases reach it:
   The command can then exit 0 with records from both attempts on stdout.
   JP prints a notice, but on stderr.
 
-For an unusable response, a discarded *message* needs strict tools, which are
-opt-in through the `structured-outputs-2025-10-27` beta header.
+For an unusable response, a discarded *message* only occurs when strict tools
+are enabled, which requires opting in via the `structured-outputs-2025-10-27`
+beta header.
 With an output schema, only reasoning records can be left over.
 If strict tools become the default, this becomes much easier to hit.
 
 ## Options
 
 - Emit a record on stdout that says which earlier records to discard.
-  This is a new output contract, and emitted records carry no event ID for it to
-  refer to.
+  This requires a new output contract, and emitted records carry no event ID for
+  a discard record to reference.
   RFD D34 (Versioned Machine Output Envelope) is the place to define it.
 - Hold response records until the response is accepted.
   This delays the output of every provider.

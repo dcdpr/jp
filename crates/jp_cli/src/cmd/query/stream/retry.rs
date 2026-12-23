@@ -253,8 +253,8 @@ impl StreamRetryState {
 
     /// Record that the provider completed a response without rejecting it.
     ///
-    /// Call this when a response ends with a terminal event, so that each
-    /// request in the turn gets its own allowance of unusable responses.
+    /// Call this when a response finishes without requesting a retry, so that
+    /// each request in the turn gets its own allowance of unusable responses.
     pub fn accept_response(&mut self) {
         self.unusable_responses = 0;
     }

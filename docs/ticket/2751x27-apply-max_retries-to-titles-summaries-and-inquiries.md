@@ -22,7 +22,7 @@ Two things follow:
 - `conversation.inquiry.assistant.request.max_retries` is accepted as a config
   key and has no effect.
 
-The fixed limit is deliberate (#923): nobody watches these requests, and a large
+The fixed limit is deliberate (#923): these requests run unattended, and a large
 `max_retries` would keep one alive far longer than its caller expects.
 That calls for an upper bound, not for ignoring the setting.
 
@@ -37,8 +37,8 @@ an unusable response.
 
 - [ ] Cap the configured value where `RetryConfig` is built from user config
 - [ ] Pass it through for titles, turn summaries, and compaction summaries
-- [ ] Use the inquiry's own `request.max_retries`, including per-question
-      overrides, resolved the way `max_response_bytes` is
+- [ ] Use `conversation.inquiry.assistant.request.max_retries`, including
+      per-question overrides, matching how `max_response_bytes` is resolved
 - [ ] Document the cap on `max_retries` in
       `crates/jp_config/src/assistant/request.rs`
 - [ ] Test that `0` sends a single request on each path

@@ -165,7 +165,7 @@ async fn collect_with_retry_resends_after_an_unusable_response_only_once() {
 }
 
 #[tokio::test]
-async fn collect_with_retry_does_not_resend_when_the_provider_gave_up() {
+async fn collect_with_retry_does_not_resend_when_not_retryable() {
     let kind = StreamErrorKind::UnusableResponse { retryable: false };
     let (provider, requests) =
         MockProvider::with_stream_error(kind, "no structured result").capturing_requests();

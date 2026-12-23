@@ -213,7 +213,7 @@ async fn a_second_rejection_fails_the_turn() {
     assert!(!turn.persisted.contains("chat_response"));
 }
 
-/// The allowance belongs to a request, not to the turn, and earlier tool rounds
+/// The allowance belongs to a request, not to the turn, and earlier tool calls
 /// survive a later rejection.
 #[tokio::test]
 async fn every_request_in_a_turn_can_be_resent_once() {

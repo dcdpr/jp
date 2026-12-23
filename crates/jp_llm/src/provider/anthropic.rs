@@ -363,8 +363,8 @@ impl Anthropic {
                 .with_seen(self.seen_notices.clone()),
         );
 
-        // The keep-alive reads an unflushed tool call as still streaming, so it
-        // must see the flushes before the gate withholds them.
+        // The keep-alive treats an unflushed tool call as still streaming, so
+        // it must see tool-call flushes before the gate withholds them.
         let events = with_tool_call_keepalive(events, TOOL_CALL_KEEPALIVE_INTERVAL);
         let events = if withhold {
             withhold_until_accepted(events)

@@ -17,8 +17,8 @@ use crate::{
 /// Maximum number of times to resend a request whose response was unusable (see
 /// [`StreamErrorKind::UnusableResponse`]).
 ///
-/// Every attempt is billed in full, and a second failure usually means that the
-/// prompt and the schema ask for different things.
+/// Every attempt is billed in full, and a second failure usually indicates a
+/// conflict between the prompt and the requested schema.
 pub const MAX_UNUSABLE_RESPONSE_RETRIES: u32 = 1;
 
 /// Configuration for resilient stream retries.
@@ -73,8 +73,9 @@ impl RetryConfig {
 /// `config.max_retries` times.
 /// Provider-confirmed credential changes resubmit immediately without using
 /// that budget.
-/// An unusable response is discarded and the request resent immediately, up to
-/// [`MAX_UNUSABLE_RESPONSE_RETRIES`] times, unless `config.max_retries` is `0`.
+/// An unusable response is discarded and the request is resent immediately, up
+/// to [`MAX_UNUSABLE_RESPONSE_RETRIES`] times, unless `config.max_retries` is
+/// `0`.
 ///
 /// Non-retryable errors and errors from `chat_completion_stream` itself (before
 /// streaming starts) are propagated immediately.
@@ -119,7 +120,10 @@ pub async fn collect_with_retry(
         if matches!(error.kind, StreamErrorKind::UnusableResponse { .. }) {
             let allowance = MAX_UNUSABLE_RESPONSE_RETRIES.min(config.max_retries);
             if !error.is_retryable() || unusable_responses >= allowance {
-                warn!(error = error.to_string(), "Response unusable; giving up.");
+                warn!(
+                    error = error.to_string(),
+                    "Response unusable; not sending the request again."
+                );
                 return Err(error.into());
             }
             unusable_responses += 1;

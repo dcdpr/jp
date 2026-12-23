@@ -254,9 +254,8 @@ async fn send(
         .await
 }
 
-/// Request a call to `lookup`, whose arguments match `parameters`, from `model`
-/// and return the events yielded by the provider when the call finishes before
-/// the response ends with `stop_reason`.
+/// Send a request with a `lookup` tool using `parameters` to `model`, returning
+/// the events yielded when the tool call finishes before `stop_reason`.
 async fn respond(
     model: &str,
     parameters: Value,

@@ -610,10 +610,10 @@ async fn unusable_response_is_announced_and_resent_once() {
     assert_eq!(retry_state.consecutive_failures, 0);
 }
 
-/// A provider that already made attempts of its own reports the response as not
+/// A provider that already exhausted its own retries marks the response as not
 /// retryable.
 #[tokio::test]
-async fn unusable_response_is_not_resent_when_the_provider_gave_up() {
+async fn unusable_response_is_not_resent_when_not_retryable() {
     let mut retry_state = make_retry_state(3);
 
     let (outcome, stderr) = handle_error(
