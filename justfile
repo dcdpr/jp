@@ -1224,6 +1224,10 @@ prose *ARGS: _install-jp _install-tools
 # review. The review remains PENDING (only visible to the
 # authenticating user, via `JP_GITHUB_TOKEN` or `GITHUB_TOKEN`) until you
 # submit it from the GitHub UI.
+#
+# A new `pr-review:NNN` conversation starts with `personas/pr-reviewer`. A
+# continued one keeps its own model and display settings, and only gets
+# `skill/pr-review`.
 [group('jp')]
 [positional-arguments]
 pr-review NNN *ARGS: _install-jp _install-tools
@@ -1275,7 +1279,7 @@ pr-review NNN *ARGS: _install-jp _install-tools
 
     if [ -n "$existing" ]; then
         printf "Resuming review on PR #{{NNN}} (%s)\n\n" "$existing" >&2
-        jp query --id "$existing" --cfg=personas/pr-reviewer \
+        jp query --id "$existing" --cfg=skill/pr-review \
             --attach "gh:pull/{{NNN}}/diff" \
             --attach "gh:pull/{{NNN}}/reviews?include_outdated=true" \
             $args
@@ -1301,6 +1305,10 @@ pr-review NNN *ARGS: _install-jp _install-tools
 # continue, archive-and-start-fresh, or quit. Resuming preserves the
 # triager's codebase context across review cycles; starting fresh is
 # useful when the conversation has gone off the rails.
+#
+# A new conversation starts with `personas/pr-triager`. A picked or continued
+# one keeps its own model and display settings, and only gets
+# `skill/pr-triage`: the triage instructions, knowledge, and skills.
 [group('jp')]
 [positional-arguments]
 pr-triage NNN *ARGS: _install-jp _install-tools
@@ -1355,7 +1363,7 @@ pr-triage NNN *ARGS: _install-jp _install-tools
             case "$ans" in
                 p|P|"")
                     jp conversation use '?session'
-                    jp query --cfg=personas/pr-triager \
+                    jp query --cfg=skill/pr-triage \
                         --attach "gh:pull/{{NNN}}/diff" \
                         --attach "gh:pull/{{NNN}}/reviews?include_outdated=true" \
                         $args
@@ -1380,7 +1388,7 @@ pr-triage NNN *ARGS: _install-jp _install-tools
 
     if [ -n "$existing" ]; then
         printf "Resuming triage on PR #{{NNN}} (%s)\n\n" "$existing" >&2
-        jp query --id "$existing" --cfg=personas/pr-triager \
+        jp query --id "$existing" --cfg=skill/pr-triage \
             --attach "gh:pull/{{NNN}}/diff" \
             --attach "gh:pull/{{NNN}}/reviews?include_outdated=true" \
             $args
@@ -1661,6 +1669,9 @@ review-file *ARGS:
 # Looks up Bear notes tagged `rfd/<id>/review` and attaches them. If none
 # match, prompts whether to continue without notes, edit the prompt inline,
 # or quit.
+#
+# A new conversation starts with `personas/rfd-reviewer`. A continued one keeps
+# its own model and display settings, and only gets `skill/rfd-review`.
 [group('rfd')]
 [positional-arguments]
 rfd-review NNN *ARGS: _install-jp _install-rfd
@@ -1721,7 +1732,7 @@ rfd-review NNN *ARGS: _install-jp _install-rfd
 
     if [ -n "$existing" ]; then
         printf "Resuming review on $file (%s)\n\n" "$existing" >&2
-        jp query --id "$existing" --cfg=personas/rfd-reviewer \
+        jp query --id "$existing" --cfg=skill/rfd-review \
             --attach "$file" \
             $triage_attach \
             $note_attach \
@@ -1747,6 +1758,10 @@ rfd-review NNN *ARGS: _install-jp _install-rfd
 # that accumulated context. Declining falls back to a titled `rfd-triage:<id>`
 # conversation, prompting to continue, archive-and-start-fresh, or quit when one
 # already exists.
+#
+# A new conversation starts with `personas/rfd-triager`. The active or a
+# continued one keeps its own model, display settings, and tool policy, and
+# only gets `skill/rfd-triage`: the triage instructions, knowledge, and skills.
 #
 # Looks up Bear notes tagged `rfd/<id>/triage` and attaches them. If none
 # match, prompts whether to continue without notes, edit the prompt inline,
@@ -1832,8 +1847,13 @@ rfd-triage NNN *ARGS: _install-jp _install-rfd
 
     args=$(just _shape-args "$msg" "$@")
 
+    case "$target" in
+        --new*) cfg="personas/rfd-triager" ;;
+        *)      cfg="skill/rfd-triage" ;;
+    esac
+
     printf "Triaging feedback on $file\n\n" >&2
-    jp query $target --cfg=personas/rfd-triager \
+    jp query $target --cfg="$cfg" \
         --attach "file:$file" \
         --attach "jp://${review_id}?select=u,a:-1" \
         $note_attach \
