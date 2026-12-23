@@ -321,8 +321,8 @@ impl AssignKeyValue for PartialLabelConfig {
                     return object.assign(kv, unknown);
                 }
 
-                // A field of the full form replaces the shorthand with the full
-                // form, as a table written over it in a later file does.
+                // Assigning a full-form field replaces the shorthand with the
+                // full form, matching config-file layering.
                 let promoted = PartialLabelObject::default();
                 if let Some(object) = assign_switching_form(&promoted, kv, unknown)? {
                     *self = Self::Object(object);
@@ -453,8 +453,8 @@ impl AssignKeyValue for PartialLabelValue {
             "" => *self = Self::List(assign_values(self.values(), kv)?),
             _ => match self {
                 Self::Command(command) => command.assign(kv, unknown)?,
-                // A command replaces the values, as a table written over them in
-                // a later file does.
+                // Assigning a command field replaces literal values with the
+                // command form, matching config-file layering.
                 Self::Static(_) | Self::List(_) => {
                     let promoted = PartialLabelCommand::default();
                     if let Some(command) = assign_switching_form(&promoted, kv, unknown)? {

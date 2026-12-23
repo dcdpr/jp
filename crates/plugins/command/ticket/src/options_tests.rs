@@ -105,7 +105,6 @@ fn a_broken_vocabulary_is_named_by_where_it_is_configured() {
     );
 }
 
-/// A board whose vocabulary misspells `ordered` on one key.
 fn board_with_an_unknown_field() -> Map<String, Value> {
     let Value::Object(options) = json!({
         "labels": {
@@ -118,7 +117,6 @@ fn board_with_an_unknown_field() -> Map<String, Value> {
     options
 }
 
-/// A host that says nothing about unknown fields ignores one with a warning.
 #[test]
 fn a_vocabulary_field_this_plugin_does_not_read_is_ignored_with_a_warning() {
     let options = Options::from_init(&board_with_an_unknown_field(), &json!({})).unwrap();
@@ -183,8 +181,8 @@ fn a_vocabulary_of_known_fields_has_no_warning() {
     assert_eq!(options.vocabulary_warnings().unwrap(), Vec::<String>::new());
 }
 
-/// A vocabulary that doesn't parse is reported by the commands that read it,
-/// not as a refusal of every command.
+/// Parse errors in the vocabulary are deferred to commands that read it rather
+/// than failing `vocabulary_warnings`.
 #[test]
 fn a_vocabulary_that_does_not_parse_has_no_warning() {
     let options = Options::from_init(

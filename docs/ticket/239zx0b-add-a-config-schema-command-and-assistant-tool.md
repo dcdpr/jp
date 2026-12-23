@@ -9,9 +9,9 @@
 - **Label**: relevant-rfd=060
 - **Label**: type=feature
 
-Answering questions about the config's shape (which fields exist below a path,
-what a field accepts, which fields take more than one form) means reading many
-`jp_config` modules.
+Answering questions about the configuration schema (which fields exist below a
+path, what a field accepts, which fields take more than one form) means reading
+many `jp_config` modules.
 A schema query would answer them directly, for users and assistants.
 
 ## Proposal

@@ -159,19 +159,20 @@ evaluated once after layers merge.
   instead of recording an unknown key; no override reduces \
   `--cfg loader.reset=none` to a notice.
 - **`[config]` is load-time-only.** It is listed in `LOAD_TIME_ONLY`, \
-  omitted from deltas and from the workspace layer a `--cfg WORKSPACE` \
-  reset records (`PartialAppConfig::without_load_time_only`), stripped by \
-  `override_to_record`, rejected by `jp config set --id`, and taken from \
-  the current run (not the conversation) in `partial_with_conversation`. \
-  A query a plugin host starts reads it from the config files, the \
-  environment, and the request's own `cfg`; the host's own invocation \
-  `--cfg` does not apply to those queries.
+  omitted from deltas and from the workspace layer recorded by a \
+  `--cfg WORKSPACE` reset (`PartialAppConfig::without_load_time_only`), \
+  stripped by `override_to_record`, rejected by `jp config set --id`, and \
+  taken from the current run (not the conversation) in \
+  `partial_with_conversation`. A query started by a plugin host reads it \
+  from the config files, the environment, and the request's own `cfg`. The \
+  host's invocation `--cfg` does not apply to those queries.
 - **Dotted assignments match table semantics.** Whether a key is known \
-  depends on the schema, not the shorthand shape a lower layer used: \
-  assigning a full-form field onto a shorthand replaces the shorthand with \
+  depends on the schema, not the shorthand shape used in a lower layer. \
+  Assigning a full-form field onto a shorthand replaces the shorthand with \
   the full form (`assign_switching_form`), just like a table in a later \
-  file. Half a model ID replacing an alias fails at build time unless a \
-  later layer completes it. Unrecognized keys never promote a shorthand.
+  file. A partial model ID replacing an alias fails at build time unless a \
+  later layer supplies the missing field. Unrecognized keys never promote a \
+  shorthand.
 - **Stored data is not governed by `config.unknown_fields`.** \
   `jp_conversation::compat` strips unknown keys from stored configs using \
   the same schema walk, and stored compactions reject unknown policy table \

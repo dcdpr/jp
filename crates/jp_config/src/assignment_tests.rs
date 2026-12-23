@@ -14,8 +14,8 @@ use crate::{
     },
 };
 
-/// Assign `key` with `value` as `--cfg` writes it, returning the path of each
-/// key no field accepted.
+/// Assign `key=value` as a `--cfg` argument and return any unrecognized key
+/// paths.
 fn assign_recording(
     target: &mut PartialAppConfig,
     key: &str,
@@ -30,8 +30,7 @@ fn assign_recording(
     Ok(unknown.into_iter().map(|key| key.path.join(".")).collect())
 }
 
-/// Assign `key` with `value` as the variable `JP_CFG_<KEY>` writes it,
-/// returning the keys no field accepted.
+/// Assign `key=value` as `JP_CFG_<KEY>` and return any unrecognized keys.
 fn assign_recording_env(key: &str, value: &str) -> Vec<UnknownKey> {
     let mut unknown = UnknownKeys::default();
     PartialAppConfig::empty()
@@ -61,9 +60,8 @@ fn assign_records_an_assignment_whose_own_key_is_unknown() {
     assert_eq!(partial, PartialAppConfig::empty());
 }
 
-/// A key no field accepts sets nothing, so it leaves an absent block absent:
-/// creating it would hand the build an empty block, and report what that block
-/// is missing instead of the typo.
+/// Unrecognized keys do not create an absent nested block, avoiding unrelated
+/// missing-field errors at build time.
 #[test]
 fn an_unknown_key_leaves_an_absent_block_absent() {
     let mut partial = PartialAppConfig::empty();
@@ -75,7 +73,6 @@ fn an_unknown_key_leaves_an_absent_block_absent() {
     assert_eq!(partial.conversation.title.generate.model, None);
 }
 
-/// A key a field does accept still creates the absent block holding it.
 #[test]
 fn a_known_key_creates_the_absent_block_holding_it() {
     let mut partial = PartialAppConfig::empty();
@@ -91,8 +88,8 @@ fn a_known_key_creates_the_absent_block_holding_it() {
     assert!(partial.conversation.title.generate.model.is_some());
 }
 
-/// The first segment no field accepts is the unknown key: what follows it names
-/// keys inside it, the way a table under an unknown key does in a file.
+/// Reporting stops at the first unrecognized segment, matching how a table
+/// under an unknown key is reported in a config file.
 #[test]
 fn assign_records_a_key_up_to_its_first_unknown_segment() {
     let mut partial = PartialAppConfig::empty();
@@ -112,8 +109,8 @@ fn assign_records_nothing_for_a_known_key() {
     assert_eq!(partial.assistant.name.as_deref(), Some("kept"));
 }
 
-/// Every unknown key in an object is recorded, at whatever depth, and the keys
-/// around them are assigned.
+/// Records unrecognized keys at every depth in a JSON object while applying
+/// sibling fields.
 #[test]
 fn assign_records_each_unknown_key_of_a_json_object() {
     let mut partial = PartialAppConfig::empty();
@@ -129,8 +126,8 @@ fn assign_records_each_unknown_key_of_a_json_object() {
     assert_eq!(partial.assistant.name.as_deref(), Some("kept"));
 }
 
-/// A table deserialized whole never reaches a key-value arm, so its unknown key
-/// is found by walking the table against the schema of its type.
+/// Tables deserialized whole bypass per-field dispatch, so unrecognized keys
+/// are detected via schema traversal.
 #[test]
 fn assign_records_an_unknown_key_of_a_table_deserialized_whole() {
     let mut partial = PartialAppConfig::empty();
@@ -149,8 +146,8 @@ fn assign_records_an_unknown_key_of_a_table_deserialized_whole() {
     );
 }
 
-/// A list item's index is a segment of the path, as it is for a key found in a
-/// file.
+/// Includes the list index in the reported path, matching config-file
+/// reporting.
 #[test]
 fn assign_records_an_unknown_key_of_a_list_item_with_its_index() {
     let mut partial = PartialAppConfig::empty();
@@ -183,7 +180,8 @@ fn assign_records_an_unknown_key_of_a_list_item_with_its_index() {
     );
 }
 
-/// The keys beside an unknown one are assigned once.
+/// Applies recognized fields from a merge object even when it contains an
+/// unrecognized key.
 #[test]
 fn assign_applies_the_rest_of_a_merge_beside_an_unknown_key() {
     let mut partial = PartialAppConfig::empty();
@@ -203,8 +201,8 @@ fn assign_applies_the_rest_of_a_merge_beside_an_unknown_key() {
     );
 }
 
-/// A key no field accepts is skipped where it sits, so the table holding it
-/// still comes to exist, exactly as it does when a file writes the same key.
+/// Skipping an unrecognized key inside a map entry still creates the empty
+/// entry, matching config-file loading.
 #[test]
 fn assign_creates_the_table_holding_an_unknown_key_as_a_file_does() {
     let mut assigned = PartialAppConfig::empty();
@@ -224,9 +222,8 @@ fn assign_creates_the_table_holding_an_unknown_key_as_a_file_does() {
     );
 }
 
-/// A tool's settings, its access rules, and a compaction policy table record an
-/// unknown key like any other type: what becomes of it is the caller's to
-/// decide.
+/// Tool settings, access rules, and compaction policy tables record
+/// unrecognized keys instead of failing during assignment.
 #[test]
 fn assign_records_an_unknown_key_in_tool_settings_and_policy_tables() {
     for (key, value, expected) in [
@@ -264,8 +261,8 @@ fn assign_records_an_unknown_key_in_tool_settings_and_policy_tables() {
     }
 }
 
-/// An access rule beside a misspelled one is still assigned, and so is the rest
-/// of the misspelled rule.
+/// Applies recognized fields of an access rule (and sibling rules) when one
+/// rule contains an unrecognized key.
 #[test]
 fn assign_keeps_the_known_keys_of_an_access_rule_with_an_unknown_one() {
     let mut partial = PartialAppConfig::empty();
@@ -303,9 +300,8 @@ fn assign_fails_on_an_invalid_value() {
     );
 }
 
-/// An environment variable's key splits where a field name ends a segment.
-/// Past the last one that does, the rest of the key is one segment, marked as
-/// possibly spanning several.
+/// Environment keys split at recognized field boundaries; any unrecognized
+/// remainder stays as one segment with `unsplit_tail` set when it contains `_`.
 #[test]
 fn assign_records_the_unsplit_tail_of_an_environment_key() {
     assert_eq!(assign_recording_env("assistant_nmae", "typo"), [
@@ -320,8 +316,8 @@ fn assign_records_the_unsplit_tail_of_an_environment_key() {
     ]);
 }
 
-/// A map entry's name is a segment the assignment consumed, so a key inside the
-/// entry is recorded below it.
+/// Map entry names are consumed as path segments, so unrecognized keys beneath
+/// them include the entry name.
 #[test]
 fn assign_records_an_environment_key_inside_a_map_entry() {
     assert_eq!(assign_recording_env("plugins_command_serve_rnu", "deny"), [
@@ -329,8 +325,8 @@ fn assign_records_an_environment_key_inside_a_map_entry() {
     ]);
 }
 
-/// A key inside a JSON value is spelled out in full, so it is never an unsplit
-/// tail.
+/// Keys inside a JSON environment value are explicit object keys, so
+/// `unsplit_tail` is `false`.
 #[test]
 fn assign_records_an_unknown_key_of_an_environment_json_value() {
     assert_eq!(

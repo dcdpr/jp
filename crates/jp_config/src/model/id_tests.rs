@@ -3,8 +3,8 @@ use serde_json::{Value, json};
 use super::*;
 use crate::assignment::KvAssignment;
 
-/// Half an id replaces an alias, as a table written over it in a later file
-/// does, so the other half can come from the next `--cfg`.
+/// Assigning `provider` replaces an alias with a `ModelIdConfig` so a
+/// subsequent `--cfg` can supply `name`.
 #[test]
 fn an_id_assigned_half_at_a_time_replaces_an_alias() {
     let mut p = PartialModelIdOrAliasConfig::Alias("fast".to_owned());
@@ -23,9 +23,8 @@ fn an_id_assigned_half_at_a_time_replaces_an_alias() {
     );
 }
 
-/// Half an id that nothing completes fails when the configuration is built, as
-/// the same half written in a file does, naming the half that was set and the
-/// one to add.
+/// A partial model ID left incomplete fails at build time, naming the set field
+/// and the missing field.
 #[test]
 fn half_an_id_fails_when_the_configuration_is_built() {
     let mut partial = crate::PartialAppConfig::new_test();
@@ -47,7 +46,8 @@ fn half_an_id_fails_when_the_configuration_is_built() {
     );
 }
 
-/// With neither half set, the id is reported as missing.
+/// When neither `provider` nor `name` is set, build fails with
+/// `MissingRequired`.
 #[test]
 fn an_unset_id_fails_naming_its_first_field() {
     let mut partial = crate::PartialAppConfig::new_test();

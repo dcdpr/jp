@@ -67,9 +67,8 @@ fn a_policy_without_a_threshold_serializes_back_as_a_bare_string() {
     assert_eq!(json["tool_calls"], serde_json::json!("strip"));
 }
 
-/// A misspelled option is read like any other unknown key: the table loads
-/// without it, and the schema walk a loader runs over the same value reports
-/// it, so `config.unknown_fields` decides what becomes of it.
+/// Unrecognized policy options are ignored during deserialization and detected
+/// by the schema walk so `config.unknown_fields` controls them.
 #[test]
 fn a_misspelled_option_key_is_ignored_and_the_schema_walk_reports_it() {
     let rule = rule_from_toml(r#"tool_calls = { policy = "strip-responses", oer = "1MB" }"#);
@@ -329,8 +328,8 @@ fn assigning_a_policy_table_matches_the_config_file() {
     );
 }
 
-/// A misspelled option is recorded as an unknown key, as it is reported for a
-/// config file, and the table is assigned without it.
+/// Unrecognized policy options are recorded in `unknown` and skipped while
+/// applying the valid fields.
 #[test]
 fn assigning_a_policy_table_records_an_unknown_option() {
     let mut rule = PartialCompactionRuleConfig::default();

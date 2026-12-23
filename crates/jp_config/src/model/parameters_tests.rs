@@ -3,8 +3,7 @@ use serde_json::json;
 use super::*;
 use crate::types::json_value::JsonValue;
 
-/// The paths of the keys `assignment` names that no field accepts, assigned to
-/// `parameters`.
+/// Assign `assignment` to `parameters` and return any unrecognized key paths.
 fn assign_recording(parameters: &mut PartialParametersConfig, assignment: &str) -> Vec<String> {
     let mut unknown = UnknownKeys::default();
     parameters
@@ -14,8 +13,8 @@ fn assign_recording(parameters: &mut PartialParametersConfig, assignment: &str) 
     unknown.into_iter().map(|key| key.path.join(".")).collect()
 }
 
-/// A key no field accepts sets nothing, so it leaves `off` and `auto` as they
-/// were rather than switching to the custom form.
+/// Unrecognized reasoning fields leave `off` and `auto` unchanged instead of
+/// switching to `Custom`.
 #[test]
 fn an_unknown_reasoning_field_leaves_the_mode_as_it_was() {
     for mode in ["off", "auto"] {
@@ -50,7 +49,6 @@ fn a_reasoning_field_switches_off_to_the_custom_form() {
     );
 }
 
-/// A field set on the custom form keeps the ones set before it.
 #[test]
 fn a_reasoning_field_keeps_the_other_custom_fields() {
     let mut p = PartialParametersConfig::default();

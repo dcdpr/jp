@@ -477,9 +477,10 @@ enum ConfigBlock {
 /// A block that is not valid TOML is kept as it is, with its stored seed: its
 /// fields cannot be read, and the parse error it produces reopens the editor on
 /// it.
-/// So is a block holding a key no field accepts: rendering it again from the
-/// fields that were read would delete the key the user wrote.
-/// [`edit_query`] refreshes either one when it reads the block back.
+/// Blocks containing unrecognized keys are also kept untouched, because
+/// re-rendering from the deserialized partial would silently delete those keys
+/// from the draft.
+/// [`edit_query`] refreshes either block once it parses cleanly.
 fn reconcile_config_block(
     block: &str,
     stored_seed: Option<&str>,

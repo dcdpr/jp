@@ -109,8 +109,8 @@ fn cli_definition_is_valid() {
     Args::command().debug_assert();
 }
 
-/// Run `args` against a wiki whose vocabulary misspells `ordered`, under the
-/// host configuration `config`, returning the chrome output and the exit.
+/// Run `args` against a wiki whose vocabulary contains an unrecognized field,
+/// returning `(chrome_output, exit_code, exit_reason)`.
 fn run_with_an_unknown_vocabulary_field(
     root: &Utf8Path,
     args: &[&str],
@@ -143,8 +143,6 @@ fn run_with_an_unknown_vocabulary_field(
     (chrome, code, reason)
 }
 
-/// A command ignores a vocabulary field this plugin doesn't read, and says so
-/// on the chrome channel.
 #[test]
 fn a_command_warns_about_a_vocabulary_field_this_plugin_does_not_read() {
     let root = workspace();
@@ -160,8 +158,8 @@ fn a_command_warns_about_a_vocabulary_field_this_plugin_does_not_read() {
     assert_eq!((code, reason), (0, None));
 }
 
-/// The host's setting holds every command but `check`, also one that never
-/// reads the vocabulary, as `list` doesn't.
+/// `config.unknown_fields` applies to every command except `check`, including
+/// commands like `list` that do not read the vocabulary.
 #[test]
 fn a_command_that_reads_no_vocabulary_is_refused_when_the_host_says_error() {
     let root = workspace();
@@ -187,12 +185,8 @@ fn a_command_that_reads_no_vocabulary_is_refused_when_the_host_says_error() {
     );
 }
 
-/// A tool call's outcome goes to the assistant, and a configuration problem is
-/// the user's to act on, so a call reads the vocabulary as declared whatever
-/// the host's setting: no refusal, and no warning in the outcome.
-///
-/// `create` with a label reads the vocabulary, so the call exercises the read a
-/// command is refused on.
+/// Tool calls ignore `config.unknown_fields` and return neither warnings nor
+/// errors for unrecognized vocabulary fields.
 #[test]
 fn a_tool_call_is_not_held_to_the_hosts_unknown_fields_setting() {
     for config in [
@@ -255,8 +249,8 @@ fn a_tool_call_is_not_held_to_the_hosts_unknown_fields_setting() {
     }
 }
 
-/// With the host set to refuse unknown fields, a command that labels a page
-/// fails before it writes one, naming the field.
+/// When `config.unknown_fields` rejects an unrecognized vocabulary field, `add`
+/// fails before writing any page.
 #[test]
 fn a_write_refuses_a_vocabulary_field_when_the_host_says_error() {
     let root = workspace();

@@ -294,8 +294,8 @@ fn a_value_outside_the_accepted_ones_is_rejected() {
     assert!(!accepts("strong.fg", "not-a-color"));
 }
 
-/// An attribute an element does not take is not a field of that element, so a
-/// file writing one is read without it and the schema walk reports the key.
+/// An unsupported attribute on an element is ignored during deserialization and
+/// reported by the schema walk.
 #[test]
 fn an_attribute_an_element_does_not_take_is_unknown_in_a_file() {
     let toml = r#"

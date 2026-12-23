@@ -4,12 +4,11 @@ use syn::{GenericParam, Generics, Lifetime, parse_quote};
 
 use crate::common::{Container, Field};
 
-/// The statements `from_partial` starts with for a struct with required fields.
+/// Generate the `from_partial` prelude for a struct with required fields.
 ///
-/// They declare `__required_together`, the path segments of every required
-/// field, and `__required_set`, those of the required fields the partial sets.
-/// The error for an unset required field names a set sibling from them, since
-/// required fields of one struct are written together.
+/// Declares `__required_together` (all required field segments) and
+/// `__required_set` (the required fields present in the partial) so that a
+/// missing required field can report which sibling fields were set.
 fn generate_required_prelude(settings: &[Field<'_>]) -> TokenStream {
     let together: Vec<_> = settings
         .iter()

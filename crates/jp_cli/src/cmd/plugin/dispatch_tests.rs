@@ -1370,8 +1370,8 @@ fn a_reload_reads_a_config_file_changed_since_startup() {
     assert_eq!(second["assistant"]["name"], json!("after"));
 }
 
-/// A key mistyped while the host runs is ignored, and handed back for the host
-/// to name on stderr.
+/// Unrecognized keys added while the host runs are ignored and returned for
+/// stderr notification.
 #[test]
 #[serial(env_vars)]
 fn a_reload_returns_the_unknown_keys_to_notify_about() {
@@ -1395,9 +1395,9 @@ fn a_reload_returns_the_unknown_keys_to_notify_about() {
     }]);
 }
 
-/// A plugin continuing a conversation is held to `config.unknown_fields` as the
-/// host reads it from its config files, not to the copy the conversation stored
-/// when it was created.
+/// Request `cfg` on a continuing conversation is evaluated against
+/// `config.unknown_fields` from the host's config files, not the conversation's
+/// stored config.
 #[test]
 #[serial(env_vars)]
 fn continuing_a_conversation_checks_request_cfg_against_the_host_settings() {
@@ -1440,8 +1440,8 @@ fn continuing_a_conversation_checks_request_cfg_against_the_host_settings() {
     );
 }
 
-/// A key the settings reject fails the reload, so the host keeps the last
-/// configuration it read.
+/// A rejected unknown key fails the reload so the host keeps its previous
+/// configuration.
 #[test]
 #[serial(env_vars)]
 fn a_reload_fails_on_an_unknown_key_the_settings_reject() {

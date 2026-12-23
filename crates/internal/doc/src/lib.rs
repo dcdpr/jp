@@ -17,8 +17,8 @@
 //! - [`repository`] resolves the repository web URL for document links.
 //! - [`format`] formats Markdown documents on write when enabled in workspace
 //!   configuration.
-//! - [`unknown`] reads the host's `config.unknown_fields` settings, for a
-//!   plugin to hold the options it does not read to.
+//! - [`unknown`] evaluates unrecognized plugin options against the host's
+//!   `config.unknown_fields` settings.
 //!
 //! See `docs/rfd/127-in-repo-project-wiki.md`.
 //!

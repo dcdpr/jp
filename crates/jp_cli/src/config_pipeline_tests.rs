@@ -83,9 +83,8 @@ fn an_override_matching_the_current_scalar_records_nothing() {
     assert_eq!(override_to_record(&current, overrides).unwrap(), None);
 }
 
-/// `[config]` belongs to each run, so an override is recorded without it, and
-/// an override setting only `[config]` records nothing.
-/// This is what keeps a query draft's config block from storing it.
+/// `[config]` is load-time-only, so `override_to_record` omits it and returns
+/// `None` when only `[config]` fields are set.
 #[test]
 fn an_override_is_recorded_without_the_config_section() {
     let current = base_partial();
@@ -1007,7 +1006,6 @@ fn loader_reset_does_not_trigger_the_none_gate() {
     assert!(!keywords.workspace);
 }
 
-/// The unknown key at the dot-delimited `path`, written in `source`.
 fn unknown_field(path: &str, source: Source) -> UnknownField {
     UnknownField {
         path: path.split('.').map(str::to_owned).collect(),
@@ -1016,12 +1014,8 @@ fn unknown_field(path: &str, source: Source) -> UnknownField {
     }
 }
 
-/// `loader` and `extends` are load-time settings of the file that declares
-/// them, not application config: only a file's own `[loader]` section and
-/// `extends` list are honored, while that file loads ([RFD 038]).
-/// A `--cfg` assignment naming one fails instead of leaking the value into the
-/// resolved partial, whatever `config.unknown_fields` says about a key JP does
-/// not know.
+/// `loader` and `extends` are file-only ([RFD 038]) and fail `--cfg` assignment
+/// regardless of `config.unknown_fields`.
 #[test]
 fn loader_assignment_is_rejected() {
     for (arg, expected) in [
@@ -1048,7 +1042,6 @@ fn loader_assignment_is_rejected() {
     }
 }
 
-/// A pipeline over `base`, with each of `cfg` parsed as a `--cfg` argument.
 fn pipeline_with(base: PartialAppConfig, cfg: &[&str]) -> ConfigPipeline {
     let overrides: Vec<_> = cfg
         .iter()
@@ -1058,7 +1051,6 @@ fn pipeline_with(base: PartialAppConfig, cfg: &[&str]) -> ConfigPipeline {
     ConfigPipeline::new(&overrides, None, None, |_| Ok(base)).unwrap()
 }
 
-/// The paths of the unknown fields `pipeline` says to notify the user about.
 fn notified(pipeline: &ConfigPipeline) -> Vec<String> {
     pipeline
         .check_unknown_fields()
@@ -1084,8 +1076,6 @@ fn an_unknown_key_in_a_cfg_assignment_is_skipped_and_reported() {
     )]);
 }
 
-/// A JSON object loses only the keys no field accepts: its other keys are
-/// applied.
 #[test]
 fn an_unknown_key_inside_a_cfg_json_object_is_skipped_and_the_rest_applied() {
     let pipeline = pipeline_with(PartialAppConfig::empty(), &[
@@ -1123,8 +1113,8 @@ fn an_unknown_key_in_a_cfg_file_is_reported_with_the_file() {
     )]);
 }
 
-/// What `load_base` found in the config files and the environment is held to
-/// the settings together with what `--cfg` adds.
+/// Unknown keys reported by `load_base` are checked alongside those from
+/// `--cfg`.
 #[test]
 fn unknown_keys_from_the_base_layer_are_checked_with_those_from_cfg() {
     let from_base = unknown_field("style.gone", Source::Env("JP_CFG_STYLE_GONE".to_owned()));
@@ -1171,8 +1161,8 @@ fn default_ignore_notifies_about_nothing() {
     assert_eq!(notified(&pipeline), Vec::<String>::new());
 }
 
-/// The settings follow normal precedence, so a `--cfg` argument relaxes what a
-/// config file made an error, and the reverse.
+/// `config.unknown_fields` follows normal layer precedence so `--cfg` can relax
+/// or tighten a config file's default action.
 #[test]
 fn a_cfg_argument_overrides_the_default_action_of_the_base_layer() {
     let mut strict = PartialAppConfig::empty();
@@ -1191,8 +1181,6 @@ fn a_cfg_argument_overrides_the_default_action_of_the_base_layer() {
     assert!(tightened.check_unknown_fields().is_err());
 }
 
-/// An override decides for the keys it covers, whatever `default` says: here
-/// one key passes unnamed while another fails the load.
 #[test]
 fn an_override_decides_for_the_keys_it_covers() {
     let ignored = pipeline_with(PartialAppConfig::empty(), &[
@@ -1214,8 +1202,8 @@ fn an_override_decides_for_the_keys_it_covers() {
     );
 }
 
-/// A tool's settings and its access rules take the default action like any
-/// other key: the assignment succeeds, and the key is named.
+/// Unknown keys in tool settings and access rules follow `default` rather than
+/// failing during assignment.
 #[test]
 fn an_unknown_key_in_a_tool_is_skipped_and_reported() {
     let pipeline = pipeline_with(PartialAppConfig::empty(), &[
@@ -1235,9 +1223,8 @@ fn an_unknown_key_in_a_tool_is_skipped_and_reported() {
     ]);
 }
 
-/// A misspelled `run` or `checksum` on a command plugin or an MCP server runs a
-/// binary the configuration meant to refuse or to verify, so those keys fail
-/// the load whatever `default` says.
+/// Unknown keys under command plugin or MCP server settings fail regardless of
+/// `default`.
 #[test]
 fn an_unknown_key_in_a_plugin_or_an_mcp_server_is_rejected_by_default() {
     for arg in [
@@ -1254,8 +1241,6 @@ fn an_unknown_key_in_a_plugin_or_an_mcp_server_is_rejected_by_default() {
     }
 }
 
-/// An override at least as specific as the plugin's own path relaxes it; a
-/// shorter one does not.
 #[test]
 fn an_override_relaxes_a_plugin_key_only_when_it_is_specific_enough() {
     let relaxed = pipeline_with(PartialAppConfig::empty(), &[
@@ -1271,11 +1256,9 @@ fn an_override_relaxes_a_plugin_key_only_when_it_is_specific_enough() {
     assert!(too_short.check_unknown_fields().is_err());
 }
 
-/// Whether a `--cfg` key is known does not depend on the shape a layer gives
-/// the value it lands on: a label the conversation pins as a list takes `run`
-/// as one the workspace writes as a table does, so the check and the effective
-/// configuration agree.
-/// The table replaces the list, as it would written in a file.
+/// Dotted `--cfg` keys are checked against the schema regardless of whether a
+/// conversation pins a shorthand form, and replace the shorthand with the full
+/// table just as a later config file would.
 #[test]
 fn a_cfg_key_reads_the_same_on_a_conversation_pinning_another_shape() {
     let base: PartialAppConfig = toml::from_str(indoc::indoc! {r#"
@@ -1301,8 +1284,8 @@ fn a_cfg_key_reads_the_same_on_a_conversation_pinning_another_shape() {
     );
 }
 
-/// `[config]` describes how one invocation reads its own layers, so the copy a
-/// conversation stored is replaced by what the files say now.
+/// `[config]` is taken from the current run's files rather than the
+/// conversation's stored copy.
 #[test]
 fn a_conversation_does_not_supply_the_config_section() {
     let mut base = PartialAppConfig::empty();

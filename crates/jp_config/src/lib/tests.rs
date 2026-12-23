@@ -1140,10 +1140,8 @@ fn test_ensure_no_missing_assignments() {
     }
 }
 
-/// `extends` and `[loader]` describe the file that declares them, and are acted
-/// on while that file loads.
-/// An assignment has no file, so it fails outright: recording the key as
-/// unknown would let `config.unknown_fields` reduce the mistake to a notice.
+/// `extends` and `loader` are file-only and fail assignment outright rather
+/// than being recorded as unknown keys.
 #[test]
 fn assigning_a_key_only_a_file_can_set_is_an_error() {
     for (kv, expected) in [
@@ -1427,8 +1425,8 @@ fn metadata_only_system_prompt_keeps_the_default_prompt() {
     );
 }
 
-/// A key no field accepts sets nothing, so a plain string prompt stays plain
-/// rather than being promoted to the form that carries merge metadata.
+/// Unrecognized fields on `assistant.system_prompt` leave a plain string prompt
+/// unchanged instead of promoting it to the merge-metadata form.
 #[test]
 fn an_unknown_system_prompt_field_leaves_a_plain_prompt_plain() {
     let mut p = PartialAppConfig::empty();

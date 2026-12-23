@@ -43,8 +43,7 @@ fn notify_prints_one_line_per_field_on_stderr() {
     assert_eq!(*out.lock(), "");
 }
 
-/// A plugin host reads the configuration again for every request, and the
-/// second read finds the same key the first one named.
+/// Repeated calls with the same field and source print the notice once.
 #[test]
 fn notify_names_a_field_once_across_calls() {
     let (printer, _out, err) = Printer::memory(OutputFormat::Text);
@@ -65,8 +64,8 @@ fn notify_names_a_field_once_across_calls() {
     );
 }
 
-/// An `error` override naming nothing this JP knows is named once, however
-/// often the configuration is read.
+/// An `error` override matching no known key is reported once across repeated
+/// calls.
 #[test]
 fn notify_overrides_names_an_error_entry_covering_no_field_once() {
     let (printer, _out, err) = Printer::memory(OutputFormat::Text);
@@ -89,7 +88,7 @@ fn notify_overrides_names_an_error_entry_covering_no_field_once() {
     );
 }
 
-/// The same key written somewhere else is a different mistake to fix.
+/// The same path from a different source is reported separately.
 #[test]
 fn notify_names_the_same_path_again_for_another_source() {
     let (printer, _out, err) = Printer::memory(OutputFormat::Text);

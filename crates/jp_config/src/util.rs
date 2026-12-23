@@ -115,7 +115,7 @@ pub fn load_partials_with_inheritance(
 
 /// Load environment variables into a partial configuration.
 ///
-/// A variable naming a key no field accepts is skipped and appended to
+/// Unrecognized environment variable keys are skipped and appended to
 /// `unknown`.
 ///
 /// # Errors
@@ -504,9 +504,9 @@ fn load_partial_at_path_with_max_depth<P: Into<PathBuf>>(
         Err(error) => return Err(error),
     }
 
-    // Each file is parsed from the contents the walk read, so the `extends` it
-    // followed, the unknown keys reported, and the values loaded all come from
-    // the same revision of the file, even when it is saved during the load.
+    // Parse each file from the content read during the `extends` walk so that
+    // `extends` resolution, unknown-key detection, and typed loading all see
+    // the same file revision even if the file is modified concurrently.
     let mut loader = ConfigLoader::<AppConfig>::new();
     for entry in dedup_keep_last(entries) {
         unknown.extend(unknown_fields_in(&entry.path, &entry.content)?);
@@ -550,8 +550,8 @@ fn parse_untyped(path: &Path, content: &str) -> Result<Option<Value>, Error> {
 
 /// Read the config file at `path`.
 ///
-/// A file that went missing since it was found is a
-/// [`ConfigError::MissingFile`], as one that was never there is.
+/// Maps `NotFound` to [`ConfigError::MissingFile`] to match files absent before
+/// discovery.
 fn read_config(path: &Path) -> Result<String, Error> {
     fs::read_to_string(path).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
@@ -593,8 +593,7 @@ pub fn load_loader_directives<P: AsRef<Path>>(path: P) -> Result<PartialLoaderCo
 /// All found configs are merged together, with deeper (more specific) paths
 /// taking precedence over shallower ones.
 ///
-/// Keys no field accepts are appended to `unknown`, as [`load_partial_at_path`]
-/// does for a single file.
+/// Unrecognized keys are appended to `unknown`, as in [`load_partial_at_path`].
 ///
 /// # Errors
 ///
@@ -714,7 +713,7 @@ struct ExtendsEntry {
     /// than one `extends` branch.
     canonical: PathBuf,
 
-    /// The file's contents, read once when the walk reached it.
+    /// File contents read when the walk visited `path`.
     content: String,
 }
 
@@ -764,7 +763,7 @@ fn resolve_extends_graph<P: Into<PathBuf>>(
 /// Resolve the `extends` declarations of the file at `path`, then record the
 /// file itself between its `before` and `after` extensions.
 ///
-/// The file is read once here, and the entry carries what was read.
+/// Reads the file once and stores its contents on the recorded entry.
 fn resolve_extends_of(
     path: &Path,
     canonical: PathBuf,
@@ -827,8 +826,8 @@ fn resolve_extended_paths(
         }
 
         for path in glob_files(path_str)? {
-            // An extended file deleted between finding it and reading it is
-            // skipped, as one that was never there is.
+            // Skip extended files removed between globbing and reading,
+            // matching files that did not exist initially.
             match resolve_extends_graph(&path, stack, entries) {
                 Err(Error::Schematic(ConfigError::MissingFile(_))) => {
                     warn!(path = %path.display(), "Unable to extend with non-existing file");

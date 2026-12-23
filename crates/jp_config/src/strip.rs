@@ -13,19 +13,17 @@ use schematic::{
 };
 use serde_json::{Map, Value};
 
-/// Recursively strip JSON object keys that don't exist in the schema.
+/// Recursively strip JSON object keys that are not present in `schema`.
 ///
-/// Walks structs, arrays, and maps, removing object keys that the matching
-/// [`SchemaType::Struct`] has no field for.
-/// A [`SchemaType::Reference`] is followed to the type it names, so a
-/// self-referential type is walked to whatever depth the value goes.
-/// Values the schema describes as none of those (leaves, enums, and anything
-/// typed [`SchemaType::Unknown`], such as a tool's free-form `options`) are
-/// left untouched.
+/// Walks structs, arrays, and maps, removing object keys absent from the
+/// matching [`SchemaType::Struct`].
+/// Follows [`SchemaType::Reference`] to its enclosing named schema so
+/// self-referential types are walked to any depth.
+/// Skips scalar leaves, enums, and [`SchemaType::Unknown`] values (such as
+/// free-form tool `options`).
 ///
-/// A union is walked as the one variant that could hold the value in hand.
-/// When two variants could, the union is left alone: the value could belong to
-/// either, and stripping it against the wrong one deletes valid data.
+/// Unions are walked only when a single variant unambiguously matches the
+/// value; ambiguous unions are left untouched to avoid stripping valid data.
 ///
 /// Returns the removed keys.
 pub fn strip_unknown_fields(value: &mut Value, schema: &Schema) -> Stripped {
@@ -100,15 +98,15 @@ impl Stripped {
     }
 }
 
-/// The named schemas enclosing the current position, innermost last.
+/// Enclosing named schemas on the current traversal stack, innermost last.
 ///
-/// A schema builder that meets a type it is already describing emits a
-/// [`SchemaType::Reference`] to that type's name instead of expanding it again,
-/// so a reference always names one of these.
+/// When a schema builder encounters a recursive type, it emits a
+/// [`SchemaType::Reference`] naming an enclosing schema instead of expanding it
+/// again.
 type Enclosing<'a> = Vec<(&'a str, &'a Schema)>;
 
-/// Walk a value against a schema, recording the schema's name for any reference
-/// below it to resolve against.
+/// Walk `value` against `schema`, pushing named schemas onto `enclosing` for
+/// reference resolution.
 fn strip_schema<'a>(
     value: &mut Value,
     schema: &'a Schema,
@@ -127,7 +125,7 @@ fn strip_schema<'a>(
     }
 }
 
-/// Walk a value against a schema's shape.
+/// Walk `value` against `ty`.
 fn strip_schema_type<'a>(
     value: &mut Value,
     ty: &'a SchemaType,
@@ -151,13 +149,10 @@ fn strip_schema_type<'a>(
                 strip_schema(value, inner, enclosing, stripped);
             }
         }
-        // A recursive type (`conversation.tools.<name>.parameters.<name>` is
-        // the one that reaches disk, through `items` and `properties`) is
-        // described once and referred to by name below that.
-        //
-        // Resolving to the named schema's shape rather than back through
-        // [`strip_schema`] keeps a reference from resolving to another
-        // reference, so this cannot cycle without descending into the value.
+        // Recursive types (such as `conversation.tools.<name>.parameters.<name>`
+        // via `items` and `properties`) are described once and referenced by
+        // name. Dispatching directly to `strip_schema_type` avoids re-resolving
+        // the same reference and guarantees termination on finite JSON values.
         SchemaType::Reference(reference) => {
             if let Some(target) = resolve(reference, enclosing) {
                 strip_schema_type(value, target, enclosing, stripped);
@@ -167,10 +162,9 @@ fn strip_schema_type<'a>(
     }
 }
 
-/// The shape of the innermost enclosing schema a reference names.
+/// Resolve `reference` against the innermost matching schema in `enclosing`.
 ///
-/// `None` for a name that is not enclosing, which no schema this walks should
-/// produce; the value is left untouched rather than guessed at.
+/// Returns `None` if no enclosing schema matches, leaving the value untouched.
 fn resolve<'a>(reference: &ReferenceType, enclosing: &Enclosing<'a>) -> Option<&'a SchemaType> {
     enclosing
         .iter()
@@ -229,33 +223,29 @@ fn matches_struct_tag(ty: &SchemaType, value: &Value) -> bool {
         && tags.all(|(name, tag)| obj.get(name).and_then(Value::as_str) == Some(tag.as_str()))
 }
 
-/// The collection of a union that pairs a map or a list with the wrapper
-/// stating how it merges, if `union_type` is one.
-///
-/// The collection is where the wrapper's entries sit: a path through the
-/// wrapper is the path through the plain collection.
+/// Return the underlying collection schema if `union_type` pairs a map or array
+/// with a `{ value, strategy }` wrapper.
 #[must_use]
 pub(crate) fn strategy_collection(union_type: &UnionType) -> Option<&Schema> {
     StrategyPair::of(union_type).map(|pair| pair.collection)
 }
 
-/// A union of a collection and the wrapper that holds it under `value`, beside
-/// the strategy it merges by: a `MergeableMap` or a `MergeableVec`.
+/// A union pairing a plain map or array with its `{ value, strategy }` wrapper
+/// (`MergeableMap` or `MergeableVec`).
 ///
-/// The pair is recognised by one side being a map or a list rather than by the
-/// wrapper's own fields: the wrapper type is described once and referred to by
-/// name wherever it appears again, so most of its uses are a reference with no
-/// fields to inspect.
+/// Identified by having one collection variant and one struct or reference
+/// variant, because repeated wrapper types appear as schema references without
+/// inline fields.
 struct StrategyPair<'a> {
-    /// The plain map or list.
+    /// Plain map or array schema.
     collection: &'a Schema,
 
-    /// The struct holding the collection under `value`.
+    /// `{ value, strategy }` wrapper struct or reference schema.
     wrapper: &'a Schema,
 }
 
 impl<'a> StrategyPair<'a> {
-    /// The pair `union_type` is, if it is one.
+    /// Match `union_type` as a collection/wrapper pair, if applicable.
     fn of(union_type: &'a UnionType) -> Option<Self> {
         let variants = || {
             union_type
@@ -290,17 +280,17 @@ impl<'a> StrategyPair<'a> {
         }
     }
 
-    /// Walk `value` as the collection, or as the wrapper holding it.
+    /// Strip unknown keys from `value`, handling both the plain collection and
+    /// the `{ value, strategy }` wrapper.
     fn strip(&self, value: &mut Value, enclosing: &mut Enclosing<'a>, stripped: &mut Stripped) {
         if !self.wraps(value) {
             strip_schema(value, self.collection, enclosing, stripped);
             return;
         }
 
-        // The wrapper's own keys are walked against the wrapper, and the
-        // collection under `value` against the collection, at the wrapper's
-        // path: `value` is how the strategy is written, not a part of the path
-        // a key inside it is named by.
+        // Validate the wrapper's own fields against `self.wrapper`, then walk
+        // the inner collection under `value` against `self.collection` at the
+        // same path (omitting the `value` segment from reported paths).
         let entries = value.as_object_mut().and_then(|obj| obj.remove("value"));
         strip_schema(value, self.wrapper, enclosing, stripped);
 
@@ -331,20 +321,11 @@ fn single<'a>(mut variants: impl Iterator<Item = &'a Schema>) -> Option<&'a Sche
     }
 }
 
-/// Whether a schema could describe a JSON value of this shape.
+/// Return `true` if `ty` can match the JSON shape of `value`.
 ///
-/// Only consulted for a union with more than one variant that isn't null, so a
-/// value whose shape matches nothing leaves that union alone rather than
-/// selecting badly.
-///
-/// Shape only: a string schema accepts every string, whatever its constraints.
-/// A union and an unknown could hold anything, so they accept everything, which
-/// makes them count as candidates and pushes the enclosing union towards being
-/// left alone.
-///
-/// A reference counts for the same reason without being resolved: the shape it
-/// names matters only once a variant has been chosen, and resolving one here
-/// would need the enclosing schemas that [`strip_schema_type`] carries.
+/// Checks JSON shape only, ignoring string or numeric constraints.
+/// `Union`, `Reference`, and `Unknown` match any value so they remain
+/// candidates and prevent ambiguous unions from stripping valid data.
 const fn accepts(ty: &SchemaType, value: &Value) -> bool {
     matches!(
         (ty, value),
@@ -370,13 +351,11 @@ const fn accepts(ty: &SchemaType, value: &Value) -> bool {
     )
 }
 
-/// Remove the keys of an object that a struct schema has no field for, then
-/// recurse into the rest.
+/// Remove keys absent from `struct_type` and recurse into remaining fields.
 ///
-/// A struct with a [`flatten`]ed map field absorbs every key its explicit field
-/// map doesn't claim (per-tool overrides in `ToolsConfig` are the case in
-/// point), so at that level nothing is unknown and the leftover keys are walked
-/// against the map's value schema instead.
+/// Structs with a [`flatten`]ed map field absorb keys not claimed by explicit
+/// fields (such as per-tool entries in `ToolsConfig`) and validate those
+/// entries against the map's value schema.
 ///
 /// [`flatten`]: schematic::schema::SchemaField::flatten
 fn strip_struct_fields<'a>(
@@ -403,10 +382,9 @@ fn strip_struct_fields<'a>(
         });
     }
 
-    // A flattened map stating a strategy puts the wrapper's own keys where
-    // entries otherwise sit: `value` holds the map, and the metadata beside it
-    // says how it merges rather than naming an entry. Walking those keys as
-    // entries would take the map for a single one and delete every key in it.
+    // When a flattened map uses a `{ value, strategy }` wrapper, `value` holds
+    // the map entries and sibling wrapper keys (`strategy`, `dedup`, etc.) are
+    // metadata rather than map entries.
     if has_flatten && is_strategy_wrapper(obj) {
         let wrapper = flattened.and_then(|schema| wrapper_struct(schema, enclosing));
         strip_flattened_wrapper(obj, struct_type, wrapper, entry_schema, enclosing, stripped);
@@ -414,9 +392,8 @@ fn strip_struct_fields<'a>(
     }
 
     for (key, child) in obj.iter_mut() {
-        // The flattened field's own name is not a key in the serialized form,
-        // so a key matching it is an entry of the map it flattens, not that
-        // field.
+        // A flattened field's Rust name is not a key in the serialized form, so
+        // a JSON key matching that name is a map entry rather than the field.
         let schema = own_field_schema(struct_type, key).or(entry_schema);
         let Some(schema) = schema else {
             continue;
@@ -428,14 +405,13 @@ fn strip_struct_fields<'a>(
     }
 }
 
-/// Walk a struct whose flattened map is written as a `{ value, strategy }`
-/// wrapper, holding the map's entries under `value`.
+/// Walk a struct whose flattened map uses a `{ value, strategy }` wrapper.
 ///
-/// The entries are walked at the struct's own path: `value` is how the strategy
-/// is written, not a part of the path.
-/// Beside the wrapper's keys sit the struct's own fields, such as the `"*"`
-/// defaults; any other key is checked against `wrapper`, the wrapper's struct,
-/// and removed when it names none of its fields.
+/// Entries under `value` are walked at the struct's path (omitting `value` from
+/// reported paths).
+/// Other keys are matched against the struct's own non-flattened fields (such
+/// as `"*"` defaults) and then against `wrapper`; any remaining keys are
+/// removed and recorded.
 fn strip_flattened_wrapper<'a>(
     obj: &mut Map<String, Value>,
     struct_type: &'a StructType,
@@ -476,8 +452,7 @@ fn strip_flattened_wrapper<'a>(
     }
 }
 
-/// The schema of the field `key` names on `struct_type`, unless that field is
-/// flattened: a flattened field's own name is not a key in the serialized form.
+/// Return the schema for non-flattened field `key` on `struct_type`.
 fn own_field_schema<'a>(struct_type: &'a StructType, key: &str) -> Option<&'a Schema> {
     struct_type
         .fields
@@ -486,11 +461,8 @@ fn own_field_schema<'a>(struct_type: &'a StructType, key: &str) -> Option<&'a Sc
         .map(|field| &field.schema)
 }
 
-/// The struct a flattened map's `{ value, strategy }` wrapper is, if `schema`
-/// is a map that can state its strategy.
-///
-/// The wrapper is often a reference to a type described further up, so it is
-/// resolved against the schemas enclosing the walk.
+/// Return the resolved [`StructType`] of the `{ value, strategy }` wrapper for
+/// a mergeable map schema, resolving schema references via `enclosing`.
 fn wrapper_struct<'a>(schema: &'a Schema, enclosing: &Enclosing<'a>) -> Option<&'a StructType> {
     let SchemaType::Union(union_type) = &schema.ty else {
         return None;
@@ -508,12 +480,10 @@ fn wrapper_struct<'a>(schema: &'a Schema, enclosing: &Enclosing<'a>) -> Option<&
     }
 }
 
-/// The value schema of a struct's single flattened map field, if it has one.
+/// Return the schema of a struct's sole flattened field, if it has exactly one.
 ///
-/// `None` for a struct that flattens nothing, flattens more than one field, or
-/// flattens something other than a map.
-/// In each of those cases the shape of a leftover key is not knowable, and
-/// walking it against the wrong schema would delete valid data.
+/// Returns `None` when a struct flattens zero or multiple fields, because
+/// leftover keys cannot be unambiguously attributed to one schema.
 fn flattened_field_schema(struct_type: &StructType) -> Option<&Schema> {
     let mut flattened = struct_type
         .fields
@@ -527,14 +497,10 @@ fn flattened_field_schema(struct_type: &StructType) -> Option<&Schema> {
     }
 }
 
-/// The schema of a map's values, for a map written either plainly or with a
-/// stated merge strategy.
+/// Return the value schema of a plain or mergeable map.
 ///
-/// A map that can state one is a union of the plain map and the wrapper holding
-/// it under `value`.
-/// Flattened, its entries are sibling keys of the struct around it, which is
-/// the plain map's shape, so that is the variant their values are walked
-/// against.
+/// For a union pairing a plain map with a strategy wrapper, selects the plain
+/// map variant's value schema.
 fn map_value_schema(schema: &Schema) -> Option<&Schema> {
     /// The value schema of a map type.
     fn value_type(ty: &SchemaType) -> Option<&Schema> {

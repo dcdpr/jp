@@ -512,10 +512,9 @@ fn answer_tool_call(
     call: &ToolCall,
     stdout: &mut impl Write,
 ) -> Result<(), String> {
-    // The plugin's own options only, without the host's
-    // `config.unknown_fields`: all a call can say is its outcome, which the
-    // assistant reads, and a vocabulary field this plugin doesn't read is the
-    // user's to act on. The commands hold the vocabulary to those settings.
+    // Read plugin options without applying `config.unknown_fields`: tool calls
+    // return their outcome to the assistant rather than the user, while CLI
+    // commands enforce `config.unknown_fields` on the label vocabulary.
     let options = match Options::read(&init.options) {
         Ok(options) => options,
         Err(message) => return send_exit(stdout, 1, Some(&message)),
@@ -610,17 +609,15 @@ fn handle_command(
     }
 }
 
-/// The warnings `command` prints about the vocabulary fields this plugin
-/// doesn't read.
+/// Return warnings for unrecognized fields in the label vocabulary.
 ///
-/// None for `check`, whose report lists each of those fields as an error.
+/// Returns an empty list for `check`, which reports unrecognized vocabulary
+/// fields as errors in its output.
 ///
 /// # Errors
 ///
-/// Returns a message naming every field the host's `config.unknown_fields`
-/// settings reject.
-/// Every other command is held to those settings, whether or not it reads the
-/// vocabulary.
+/// Returns an error listing every unrecognized vocabulary field rejected by
+/// `config.unknown_fields`.
 fn vocabulary_warnings(options: &Options, command: &Command) -> Result<Vec<String>, String> {
     if matches!(command, Command::Check { .. }) {
         return Ok(vec![]);

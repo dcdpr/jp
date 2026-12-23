@@ -912,7 +912,6 @@ fn check_reports_a_board_meeting_every_rule_and_exits_zero() {
     assert_eq!(output.code, 0);
 }
 
-/// A board whose vocabulary misspells `ordered` on one key.
 fn board_with_an_unknown_field() -> Value {
     json!({
         "labels": {
@@ -921,8 +920,8 @@ fn board_with_an_unknown_field() -> Value {
     })
 }
 
-/// `check` lists a field the vocabulary doesn't read as a problem, also when
-/// the host would have refused the vocabulary to any other command.
+/// `check` always reports unrecognized vocabulary fields as problems regardless
+/// of `config.unknown_fields`.
 #[test]
 fn check_reports_a_vocabulary_field_this_plugin_does_not_read() {
     let dir = Utf8TempDir::new().unwrap();
@@ -946,8 +945,8 @@ fn check_reports_a_vocabulary_field_this_plugin_does_not_read() {
     }
 }
 
-/// Any other command ignores the field, and says so on the chrome channel ahead
-/// of its own output.
+/// Non-`check` commands ignore unrecognized vocabulary fields by default and
+/// print a warning on the chrome channel.
 #[test]
 fn a_command_warns_about_a_vocabulary_field_this_plugin_does_not_read() {
     let root = Utf8TempDir::new().unwrap();
@@ -979,8 +978,6 @@ fn a_command_warns_about_a_vocabulary_field_this_plugin_does_not_read() {
     );
 }
 
-/// With the host set to refuse unknown fields, a command that needs the
-/// vocabulary fails, naming the field.
 #[test]
 fn a_command_refuses_a_vocabulary_field_when_the_host_says_error() {
     let root = Utf8TempDir::new().unwrap();
@@ -1006,8 +1003,8 @@ fn a_command_refuses_a_vocabulary_field_when_the_host_says_error() {
     })]);
 }
 
-/// The host's setting holds every command but `check`, also one that never
-/// reads the vocabulary, as `list` in its default order doesn't.
+/// `config.unknown_fields` applies to every command except `check`, including
+/// commands like `list` that do not read the vocabulary in their default mode.
 #[test]
 fn a_command_that_reads_no_vocabulary_is_refused_when_the_host_says_error() {
     let root = Utf8TempDir::new().unwrap();
@@ -1033,12 +1030,8 @@ fn a_command_that_reads_no_vocabulary_is_refused_when_the_host_says_error() {
     })]);
 }
 
-/// A tool call's outcome goes to the assistant, and a configuration problem is
-/// the user's to act on, so a call reads the vocabulary as declared whatever
-/// the host's setting: no refusal, and no warning in the outcome.
-///
-/// `list` with an `order` reads the vocabulary, so the call exercises the read
-/// a command is refused on.
+/// Tool calls ignore `config.unknown_fields` and return neither warnings nor
+/// errors for unrecognized vocabulary fields.
 #[test]
 fn a_tool_call_is_not_held_to_the_hosts_unknown_fields_setting() {
     for config in [

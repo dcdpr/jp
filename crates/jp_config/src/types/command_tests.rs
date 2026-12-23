@@ -245,7 +245,7 @@ fn assigning_args_keeps_the_shorthand_program() {
     });
 }
 
-/// A key no field accepts sets nothing, so the shorthand stays as written.
+/// Unrecognized fields leave the command string shorthand unchanged.
 #[test]
 fn an_unknown_field_leaves_the_shorthand_as_written() {
     let mut p = PartialCommandConfigOrString::String("code --wait".to_owned());

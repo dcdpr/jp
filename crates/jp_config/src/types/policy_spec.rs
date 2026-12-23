@@ -113,7 +113,7 @@ enum UnknownOption {
 }
 
 impl<P: DeserializeOwned> PolicySpec<P> {
-    /// Read a spec from its bare or table form.
+    /// Parse a [`PolicySpec`] from its bare string or table form.
     fn from_value(mut value: Value, unknown: UnknownOption) -> Result<Self, String> {
         let over = match value.as_object_mut().and_then(|map| map.remove("over")) {
             Some(raw) => Some(serde_json::from_value(raw).map_err(|error| error.to_string())?),
@@ -246,11 +246,8 @@ impl<P: fmt::Display> fmt::Display for PolicySpec<P> {
 
 impl<P: Schematic> Schematic for PolicySpec<P> {
     fn build_schema(mut schema: SchemaBuilder) -> Schema {
-        // Either the bare policy, or a table carrying it alongside the options
-        // that qualify it. The table is described field by field so a schema
-        // consumer still validates `policy` against `P`, and a walk of a value
-        // against it finds a key that is not an option, rather than falling
-        // back to "any value here".
+        // Describe the table field by field so schema consumers validate
+        // `policy` against `P` and schema walks detect unknown option keys.
         let table = schema.nest().structure(schematic::schema::StructType {
             required: Some(vec!["policy".to_owned()]),
             ..schematic::schema::StructType::new([

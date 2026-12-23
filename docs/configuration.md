@@ -505,7 +505,7 @@ configuration specified in other sources.
 
 Unknown configuration keys are ignored and reported on stderr with their source:
 
-```
+```text
 Ignoring unknown configuration field `assistant.nmae` in /home/you/project/.jp/config.toml.
 ```
 
@@ -570,7 +570,7 @@ Both spellings produce the same path.
 If an `error` override path does not match any known configuration key, it is
 almost certainly a typo, so JP warns on stderr:
 
-```
+```text
 Unknown override: config.unknown_fields.overrides."conversation.tols"
 ```
 
@@ -597,9 +597,9 @@ single key.
 
 The `[config]` section follows the normal configuration load order, so `--cfg
 config.unknown_fields.default=notify` relaxes it for a single run.
-The one exception is a conversation's stored configuration, which never supplies
-`[config]`: each run reads it from the files, environment variables, and `--cfg`
-arguments it was started with.
+A conversation's stored configuration never supplies `[config]`.
+Each run reads `[config]` from the files, environment variables, and `--cfg`
+arguments passed to it.
 For the same reason, `jp config set --id` refuses to write `config.*` to a
 conversation.
 

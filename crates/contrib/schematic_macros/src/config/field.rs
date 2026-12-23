@@ -242,11 +242,13 @@ impl Field<'_> {
             .get_merge_statement(&self.get_field_key(), &self.args)
     }
 
-    /// The value of a required field, or the error for it being unset.
+    /// Generate the expression that unwraps a required field or returns a
+    /// missing-field error.
     ///
-    /// Refers to the `__required_set` and `__required_together` the struct's
-    /// `from_partial` declares (see [`Self::generate_required_set_statement`]),
-    /// so the error can name a required sibling the partial did set.
+    /// References `__required_set` and `__required_together` declared by the
+    /// struct's `from_partial` prelude (see
+    /// [`Self::generate_required_set_statement`]) so the error can name any
+    /// sibling required fields present in the partial.
     fn generate_required_value(key: &TokenStream, key_quoted: &str) -> TokenStream {
         quote! {
             partial.#key.ok_or_else(|| schematic::ConfigError::missing_required(
@@ -258,11 +260,11 @@ impl Field<'_> {
         }
     }
 
-    /// The path segment of this field, if `from_partial` fails when it is
+    /// Return this field's path segment if `from_partial` fails when it is
     /// unset.
     pub fn required_segment(&self) -> Option<String> {
-        // An outer-boxed field without `partial_via` holds its value in the
-        // partial as is, and is never checked for being unset.
+        // An outer-boxed field without `partial_via` stores its value directly
+        // in the partial and is not checked for absence.
         let unchecked = self.value_type.is_outer_boxed() && self.args.partial_via.is_none();
         let required = matches!(self.value_type, FieldValue::Value { .. })
             && !self.is_nullable()
@@ -272,8 +274,8 @@ impl Field<'_> {
         required.then(|| self.get_path_segment())
     }
 
-    /// A statement noting this field in `__required_set`, if it is a required
-    /// field and the partial sets it.
+    /// Generate a statement that records this field in `__required_set` when it
+    /// is required and present in the partial.
     pub fn generate_required_set_statement(&self) -> Option<TokenStream> {
         let segment = self.required_segment()?;
         let key = self.get_field_key();

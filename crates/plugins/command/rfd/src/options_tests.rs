@@ -220,8 +220,8 @@ fn the_ticket_vocabulary_comes_from_the_ticket_plugins_options() {
     );
 }
 
-/// A ticket filed from here is a write to the board, so a field of its
-/// vocabulary this version doesn't read is held to the host's setting.
+/// Unrecognized fields in the ticket label vocabulary follow the host's
+/// `config.unknown_fields` settings.
 #[test]
 fn a_ticket_vocabulary_field_this_version_does_not_read_follows_the_host_setting() {
     let ticket = json!({ "options": {

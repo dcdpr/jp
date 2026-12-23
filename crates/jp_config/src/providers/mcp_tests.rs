@@ -312,9 +312,8 @@ fn http_server_parses_from_toml() {
     );
 }
 
-/// A stdio field on an HTTP server is an unknown key: reading the entry ignores
-/// it, and the load refuses it, since an MCP server's unknown keys are an error
-/// by default.
+/// A stdio field on an HTTP server is ignored during deserialization and
+/// rejected by `unknown::check` under MCP's default `error` rule.
 #[test]
 fn http_server_rejects_stdio_fields() {
     let partial = toml::from_str::<PartialMcpProviderConfig>(

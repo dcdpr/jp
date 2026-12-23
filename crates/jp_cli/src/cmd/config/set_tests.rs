@@ -201,9 +201,8 @@ fn set_in_conversation_skips_a_value_already_in_effect() {
     );
 }
 
-/// `config.*` says how each run reads its own configuration, and a conversation
-/// never supplies it, so writing it to one is refused instead of reporting a
-/// value as set that nothing reads.
+/// `config.*` controls per-run loading behavior and is never read from a
+/// conversation, so `jp config set --id` rejects it.
 #[test]
 fn set_in_conversation_refuses_the_config_section() {
     let id = make_id(1000);

@@ -17,10 +17,10 @@ pub struct StructType {
     )]
     pub required: Option<Vec<String>>,
 
-    /// Whether the type rejects a key it has no field for.
+    /// Whether this struct rejects unrecognized keys.
     ///
-    /// This describes the type, and deserializing it may still ignore such a
-    /// key: enforcing the rejection is up to whoever reads the schema.
+    /// Deserialization may still ignore unrecognized keys; schema consumers
+    /// decide whether to enforce this flag.
     #[cfg_attr(
         feature = "serde",
         serde(default, skip_serializing_if = "std::ops::Not::not")

@@ -23,11 +23,11 @@ places, and they disagree:
 | A new conversation (`new_conversation_config`)    | yes           | no                        | yes             |
 | A continuing conversation (`conversation_config`) | yes           | no                        | yes             |
 
-So a plugin that reads the configuration back sees the host's flags, and the
-queries it then starts don't.
-For `config.unknown_fields` this means a host started with `--cfg
-config.unknown_fields.default=error` names an unknown key in a request's `cfg`
-in a notice instead of refusing it (PR #1462 review).
+So a plugin that reads the configuration back sees the host's flags, while the
+queries it starts do not.
+For `config.unknown_fields`, this means a host started with `--cfg
+config.unknown_fields.default=error` reports an unknown key in a request's `cfg`
+as a notice instead of rejecting it (PR #1462 review).
 
 ## Options
 
@@ -41,7 +41,7 @@ in a notice instead of refusing it (PR #1462 review).
 - **Apply only the host's `[config]` section.** The policy then holds without
   changing which model or other values a query runs with.
   It makes `[config]` behave differently from every other setting on this path.
-- **Keep the current behaviour, and document it.** A plugin chooses the
+- **Keep the current behavior, and document it.** A plugin chooses the
   configuration of the queries it starts; the host's flags configure only the
   host.
   `reload_config` would then arguably drop the invocation flags too, so a plugin

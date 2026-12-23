@@ -44,15 +44,14 @@ pub trait PartialConfigDelta: PartialConfig {
     }
 }
 
-/// Fields a delta never stores.
+/// Fields omitted from stored config deltas.
 ///
-/// Each is read while the configuration is loaded, and only its effect outlives
-/// that: `extends` has already been merged in by the time a partial exists,
-/// `inherit` has already stopped the merge chain, `loader` steered how its own
-/// entry was loaded ([RFD 038]), and `config` controlled how unknown keys were
-/// handled.
-/// Carrying any of them into a conversation would re-apply a decision that was
-/// made once, so [`PartialConfigDelta::delta`] zeroes all four.
+/// Each field applies only while configuration layers are loaded: `extends` is
+/// resolved into the merged partial, `inherit` stops parent-directory merging,
+/// `loader` controls how its declaring entry loads ([RFD 038]), and `config`
+/// controls unknown-key handling for the current run.
+/// [`PartialConfigDelta::delta`] zeroes all four so they are never persisted in
+/// conversation streams.
 ///
 /// [RFD 038]: https://jp.computer/rfd/038
 pub const LOAD_TIME_ONLY: &[&str] = &["extends", "inherit", "loader", "config"];

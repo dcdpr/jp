@@ -5,8 +5,8 @@
 //!
 //! - A page's title and required fields, its status and date, and `Summary`
 //!   last in the block.
-//! - Labels the vocabulary refuses, or that it lets one page carry and several
-//!   do, and a field of the vocabulary itself that this plugin doesn't read.
+//! - Labels the vocabulary rejects, duplicate unique labels, and unrecognized
+//!   fields in the label vocabulary.
 //! - A `Parent`, or an `.order.json` entry, naming no active page, and parents
 //!   that loop.
 //! - Links and mentions to documents that don't exist, `#fragment`s naming no
@@ -158,8 +158,8 @@ impl<'a> Checker<'a> {
     fn new(context: &'a Context<'a>) -> Self {
         Self {
             context,
-            // As declared: the check reports a field the vocabulary doesn't
-            // read itself, whatever the host's `config.unknown_fields` says.
+            // Read the declared vocabulary directly so `check` always reports
+            // unrecognized fields regardless of `config.unknown_fields`.
             vocabulary: context.options.declared_vocabulary(),
             anchors: HashMap::new(),
             report: Report::default(),

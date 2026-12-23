@@ -117,12 +117,12 @@ pub enum UnknownFieldAction {
 pub struct UnknownFieldOverrides(IndexMap<String, UnknownFieldAction>);
 
 impl UnknownFieldOverrides {
-    /// The entries, in the order they were set.
+    /// Iterate over override entries in insertion order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, UnknownFieldAction)> {
         self.0.iter().map(|(path, action)| (path.as_str(), *action))
     }
 
-    /// Set the action for `path`, as the entry set last.
+    /// Set the action for `path`, moving it to the end of the map.
     fn set(&mut self, path: String, action: UnknownFieldAction) {
         set_last(&mut self.0, path, action);
     }
@@ -184,8 +184,8 @@ impl<'de> Deserialize<'de> for UnknownFieldOverrides {
     }
 }
 
-/// Collect the entries of an override table into `entries`, joining the keys of
-/// nested tables into one path.
+/// Collect entries from an override table into `entries`, joining nested table
+/// keys with `.`.
 fn collect_overrides(
     path: &mut Vec<String>,
     value: Value,
@@ -222,7 +222,7 @@ fn collect_overrides(
     Ok(())
 }
 
-/// Reject a path with an empty segment, which no key can match.
+/// Reject paths containing an empty segment (such as `providers..llm`).
 fn validate_path(path: &str) -> Result<(), String> {
     if path.split('.').any(str::is_empty) {
         return Err(format!("`{path}`: path cannot contain an empty segment"));
@@ -236,8 +236,7 @@ impl Schematic for UnknownFieldOverrides {
         Some("UnknownFieldOverrides".to_owned())
     }
 
-    /// A table from a path to an action, or to the table holding the rest of
-    /// the path.
+    /// Map from path segments to either an action or a nested override table.
     fn build_schema(mut schema: SchemaBuilder) -> Schema {
         let value = schema.nest().union(UnionType::new_any([
             schema.infer::<UnknownFieldAction>(),
@@ -275,7 +274,7 @@ impl AssignKeyValue for PartialUnknownFieldsConfig {
 
 impl AssignKeyValue for UnknownFieldOverrides {
     fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
-        // Past `overrides`, the rest of the key is the path of one entry.
+        // Everything after `overrides.` is the override path for one entry.
         let path = kv.key_string();
 
         if path.is_empty() {

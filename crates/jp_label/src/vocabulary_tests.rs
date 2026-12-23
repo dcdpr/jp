@@ -818,10 +818,10 @@ fn a_required_key_unique_as_a_whole_is_an_error() {
     );
 }
 
-/// A field an entry sets that the vocabulary gives no meaning is ignored: the
-/// key behaves as it does without the field, and the field is named.
+/// Unrecognized entry fields are ignored during validation and returned by
+/// `unknown_fields`.
 #[test]
-fn a_field_the_vocabulary_does_not_read_is_ignored_and_reported() {
+fn unrecognized_vocabulary_fields_are_ignored_and_reported() {
     let declared = r#"{
         "package": { "values": ["jp_cli"], "colour": "blue", "aliases": ["pkg"] },
         "client": { "values": ["cli"], "ordred": true }
@@ -855,12 +855,10 @@ fn a_declaration_of_known_fields_reports_no_unknown_field() {
     assert_eq!(vocabulary().unknown_fields(), []);
 }
 
-/// An entry mapping each value to a description is another shape someone
-/// reaches for.
-/// It reads as a key that takes no value, and every value it meant to declare
-/// is named as a field nothing reads.
+/// An entry written as `{ "cli": "The CLI." }` parses as a bare key and reports
+/// each unrecognized key via `unknown_fields`.
 #[test]
-fn an_entry_in_another_shape_names_what_it_wrote() {
+fn an_entry_with_unrecognized_keys_reports_them_as_unknown() {
     let vocabulary =
         Vocabulary::parse(r#"{"client": {"cli": "The CLI.", "web": "The site."}}"#).unwrap();
 

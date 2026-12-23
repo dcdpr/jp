@@ -150,8 +150,8 @@ impl<T: Config> ConfigLoader<T> {
 
     fn get_location<'l>(&'l self, source: &'l Source) -> &'l str {
         match source {
-            // A snippet carries the path of the file it was read from, so a
-            // parse error names that file as it does for a file source.
+            // A code source carries its origin file path so parse errors name
+            // the file just like a file source.
             Source::Code { path, .. } | Source::File { path, .. } => {
                 let rel_path = if let Some(root) = &self.root {
                     path.strip_prefix(root).unwrap_or(path)

@@ -5,9 +5,8 @@ use test_log::test;
 use super::*;
 use crate::AppConfig;
 
-/// An MCP server's transport is chosen by its `type` tag, so its keys are
-/// walked against that transport: a field only the other transport has is
-/// unknown.
+/// Internally tagged MCP server configs are walked against the variant selected
+/// by `type`, so fields from the other transport are unknown.
 #[test]
 fn a_tagged_variant_is_walked_against_the_transport_its_tag_names() {
     let mut value = json!({
@@ -75,8 +74,8 @@ fn strip_leaves_a_catch_all_map_alone() {
     assert_eq!(value, original);
 }
 
-/// A map that states its merge strategy keeps the struct's own fields beside
-/// the wrapper, such as the `"*"` defaults of the command plugins.
+/// Non-flattened sibling fields (such as `"*"` defaults) next to a flattened
+/// strategy wrapper are still validated.
 #[test]
 fn fields_beside_a_flattened_strategy_wrapper_are_walked() {
     let mut value = json!({
@@ -96,8 +95,8 @@ fn fields_beside_a_flattened_strategy_wrapper_are_walked() {
     ]);
 }
 
-/// A misspelled key of the wrapper itself is reported where the wrapper sits,
-/// while its known keys and the struct's own fields beside it are not.
+/// Misspelled keys on a flattened strategy wrapper are reported at the
+/// wrapper's path while valid wrapper keys and sibling fields are kept.
 #[test]
 fn a_typo_in_a_flattened_strategy_wrapper_is_reported() {
     let mut value = json!({
@@ -115,9 +114,8 @@ fn a_typo_in_a_flattened_strategy_wrapper_is_reported() {
     assert_eq!(paths, ["conversation.tools.discard_when_mergd"]);
 }
 
-/// The wrapper stating a collection's merge strategy is not part of the path: a
-/// key inside it is reported where the plain form puts it, for a flattened map,
-/// a map, and a list.
+/// Keys inside a `{ value, strategy }` wrapper are reported without the `value`
+/// segment for flattened maps, plain maps, and lists.
 #[test]
 fn a_key_inside_a_strategy_wrapper_is_reported_at_its_plain_path() {
     let mut value = json!({

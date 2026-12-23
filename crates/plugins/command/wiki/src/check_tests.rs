@@ -164,8 +164,8 @@ const CHILD: &str = indoc! {"
     ![Turn](0000001-glossary.md#turn)
 "};
 
-/// A field of the vocabulary this plugin doesn't read is an error of the check,
-/// also when the host would only have warned about it.
+/// `check` always reports unrecognized vocabulary fields as errors regardless
+/// of `config.unknown_fields`.
 #[test]
 fn a_vocabulary_field_nothing_reads_is_an_error() {
     let root = workspace(&[("0000001-glossary.md", ROOT), ("0000002-child.md", CHILD)]);

@@ -193,8 +193,8 @@ fn write_labelled(
         return;
     }
 
-    // A struct that rejects the keys it has no field for says so, since that
-    // is part of what the schema tells a consumer it accepts.
+    // Annotate structs that reject unrecognized keys so schema snapshots track
+    // changes to the default-rejection set.
     let strict = match &schema.ty {
         SchemaType::Struct(struct_type) if struct_type.deny_unknown_fields => {
             " (rejects unknown keys)"

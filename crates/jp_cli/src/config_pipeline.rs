@@ -84,7 +84,7 @@ use crate::error::{Error, Result};
 /// `[config]` is excluded because it controls per-run loading behavior and is
 /// never stored on a conversation (see
 /// [`ConfigPipeline::partial_with_conversation`]).
-/// An override setting only `[config]` therefore returns `None`.
+/// An override setting only `[config]` returns `None`.
 ///
 /// The paths returned alongside are the ones merging the override removes.
 /// Merging only ever adds, with one exception: a map the override stamps
@@ -288,7 +288,7 @@ struct CfgEntry {
 /// Combines the fully-resolved partial (including the `extends` tree) with the
 /// loader directives read shallowly from the entry file's own `[loader]`
 /// section.
-/// Keys no field accepts are appended to `unknown`.
+/// Unrecognized keys are appended to `unknown`.
 fn load_cfg_entry<P: AsRef<Path>>(
     path: P,
     unknown: &mut Vec<UnknownField>,
@@ -338,11 +338,12 @@ pub(crate) struct ConfigPipeline {
     /// `--cfg` args resolved from disk (files loaded, paths searched).
     cfg_args: Vec<ResolvedCfgArg>,
 
-    /// Keys no field accepts, as the config files, the environment, and the
-    /// files `--cfg` names wrote them.
+    /// Unrecognized keys collected from config files, environment variables,
+    /// and `--cfg` file entries.
     ///
-    /// A `--cfg KEY=VALUE` assignment is not in here: its key is only found
-    /// when the assignment is applied (see [`Self::check_unknown_fields`]).
+    /// `--cfg KEY=VALUE` assignments are not included here because their keys
+    /// are discovered when assignments are applied in
+    /// [`Self::check_unknown_fields`].
     unknown: Vec<UnknownField>,
 }
 
@@ -358,8 +359,9 @@ impl ConfigPipeline {
     /// The gate is decided before any config file I/O, which is what keeps
     /// `NONE` usable as an escape hatch when implicit config is broken.
     ///
-    /// `load_base` appends the keys no field accepts to the list it is handed;
-    /// [`Self::check_unknown_fields`] decides what becomes of them.
+    /// `load_base` appends any unrecognized keys to the vector it receives;
+    /// [`Self::check_unknown_fields`] evaluates them against
+    /// `config.unknown_fields`.
     ///
     /// [RFD 038]: https://jp.computer/rfd/038
     pub fn new(
@@ -466,8 +468,8 @@ impl ConfigPipeline {
             }
         }
 
-        // `[config]` says how this invocation's own layers are read. The copy a
-        // conversation stored described the invocation that created it.
+        // `[config]` controls loading for the current invocation, so keep the
+        // current run's settings instead of the conversation's stored copy.
         partial.config = self.base.config.clone();
 
         apply_cfg_args(partial, &self.cfg_args, &mut Vec::new())
@@ -540,8 +542,8 @@ pub(crate) fn config_search_roots(
 /// root when JP operates on a workspace other than the launch cwd's own (RFD
 /// 087).
 ///
-/// Keys no field accepts are ignored and appended to `unknown`, for the caller
-/// to hold to `config.unknown_fields`.
+/// Unrecognized keys are ignored and appended to `unknown` for evaluation
+/// against `config.unknown_fields`.
 ///
 /// See: <https://jp.computer/configuration>
 ///
@@ -604,13 +606,13 @@ fn load_partial_configs_from_files(
     Ok(partials)
 }
 
-/// Apply the `config.unknown_fields` settings `partial` carries to `unknown`.
+/// Evaluate `unknown` against `partial.config.unknown_fields`.
 ///
-/// Returns the fields to notify the user about.
+/// Returns the fields that should be reported to the user on stderr.
 ///
 /// # Errors
 ///
-/// Returns an error naming the rejected fields.
+/// Returns an error listing all rejected fields.
 pub(crate) fn check_unknown_fields(
     partial: &PartialAppConfig,
     unknown: Vec<UnknownField>,
@@ -622,7 +624,7 @@ pub(crate) fn check_unknown_fields(
 ///
 /// File paths are searched and loaded from disk here, exactly once.
 /// Key-value assignments are stored as-is.
-/// Keys no field accepts in a loaded file are appended to `unknown`.
+/// Unrecognized keys in loaded files are appended to `unknown`.
 fn resolve_cfg_args(
     overrides: &[KeyValueOrPath],
     base: &PartialAppConfig,
@@ -779,8 +781,8 @@ fn load_paths_in_root(base: &PartialAppConfig, root: &Utf8Path) -> Vec<Utf8PathB
 /// Apply pre-resolved `--cfg` args onto a partial config.
 /// Pure in-memory merge.
 ///
-/// A key-value assignment naming a key no field accepts is skipped, and the key
-/// appended to `unknown`.
+/// Key-value assignments targeting unrecognized keys are skipped and appended
+/// to `unknown`.
 fn apply_cfg_args(
     mut partial: PartialAppConfig,
     args: &[ResolvedCfgArg],
@@ -833,7 +835,7 @@ fn apply_cfg_args(
 ///
 /// File paths in `args` are resolved against `base.config_load_paths`.
 /// Used by `config set` to persist its values to a file or conversation.
-/// Keys no field accepts are left out of the result and appended to `unknown`.
+/// Unrecognized keys are omitted from the result and appended to `unknown`.
 pub(crate) fn build_partial_from_cfg_args(
     args: &[KeyValueOrPath],
     base: &PartialAppConfig,

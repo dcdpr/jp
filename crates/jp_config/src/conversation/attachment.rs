@@ -47,8 +47,8 @@ impl AssignKeyValue for PartialAttachmentConfig {
                     let unchanged = object.clone();
                     object.assign(kv, unknown)?;
 
-                    // A key no field accepts sets nothing, so the URL stays as
-                    // written rather than being rebuilt from its parts.
+                    // An unrecognized key modifies no fields, so keep the
+                    // original URL instead of rebuilding it.
                     if object == unchanged {
                         return Ok(());
                     }

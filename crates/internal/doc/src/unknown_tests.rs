@@ -6,7 +6,6 @@ fn paths(paths: &[&str]) -> Vec<String> {
     paths.iter().map(|path| (*path).to_owned()).collect()
 }
 
-/// The settings as the host serializes them.
 fn settings(default: &str, overrides: &Value) -> UnknownFields {
     UnknownFields::from_config(&json!({
         "config": { "unknown_fields": { "default": default, "overrides": overrides } }
@@ -80,8 +79,8 @@ fn an_override_does_not_cover_a_sibling_or_a_parent() {
     );
 }
 
-/// The longest path decides, and a named segment counts for more than a `*`,
-/// whichever entry was written first.
+/// The longest path wins, and named segments outrank `*`, regardless of
+/// declaration order.
 #[test]
 fn the_most_specific_override_covering_a_path_decides() {
     for overrides in [
@@ -119,8 +118,8 @@ fn warnings_word_each_notified_path_and_refuse_a_rejected_one() {
     );
 }
 
-/// A value in a shape JP does not write, such as a bare string for the section,
-/// reads as the default instead of failing the plugin.
+/// Malformed settings (such as a bare string for the section) fall back to
+/// defaults instead of failing.
 #[test]
 fn a_setting_in_another_shape_reads_as_the_default() {
     for config in [

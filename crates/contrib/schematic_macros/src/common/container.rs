@@ -91,9 +91,8 @@ impl Container<'_> {
 
     /// Generate the body of `Schematic::build_schema`.
     ///
-    /// `deny_unknown_fields` is recorded on a named struct's schema, so a
-    /// consumer walking a value against it knows the type rejects keys it has
-    /// no field for.
+    /// Records `deny_unknown_fields` on named struct schemas so schema
+    /// consumers know the type rejects unrecognized keys.
     #[cfg(feature = "schema")]
     pub fn generate_schema(
         &self,

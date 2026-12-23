@@ -372,9 +372,9 @@ fn config_value(config: &AppConfig) -> Result<Value, String> {
 /// `overrides` is the invocation's `--cfg` list.
 /// No conversation layer: a plugin run has no conversation to take one from.
 ///
-/// Returns the configuration, and the keys it ignored that the user is to be
-/// notified about.
-/// A key that `config.unknown_fields` rejects fails the read.
+/// Returns the serialized configuration and any unknown fields to report on
+/// stderr.
+/// Fails if `config.unknown_fields` rejects an unknown field.
 fn reload_config(
     overrides: &[KeyValueOrPath],
     workspace: &Workspace,

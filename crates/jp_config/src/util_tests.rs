@@ -23,7 +23,6 @@ fn write_config(path: &Utf8Path, content: &str) {
     fs::write(path, content).unwrap();
 }
 
-/// The unknown key at the dot-delimited `path`, written in `source`.
 fn unknown_field(path: &str, source: Source) -> UnknownField {
     UnknownField {
         path: path.split('.').map(str::to_owned).collect(),
@@ -1411,9 +1410,8 @@ fn test_shared_extends_file_across_config_layers_applies_once() {
     );
 }
 
-/// A key no field accepts does not fail the load: it is ignored, and reported
-/// with the file that wrote it, whether that is the file asked for or one it
-/// extends.
+/// Unrecognized keys are ignored and reported with their source file, whether
+/// from the root file or an extended file.
 #[test]
 fn test_load_partial_at_path_reports_unknown_keys_with_their_file() {
     let tmp = tempdir().unwrap();
@@ -1517,9 +1515,8 @@ fn test_load_partial_at_path_reports_no_unknown_keys_for_a_known_config() {
     assert_eq!(unknown, []);
 }
 
-/// A tool's access rules, and the wrapper stating how a rule list merges, read
-/// a key they do not know like any other type: the load succeeds, and the key
-/// is reported.
+/// Unrecognized keys in tool access rules and their strategy wrappers are
+/// ignored during loading and reported in `unknown`.
 #[test]
 fn test_load_partial_at_path_reports_unknown_keys_in_access_rules() {
     let tmp = tempdir().unwrap();

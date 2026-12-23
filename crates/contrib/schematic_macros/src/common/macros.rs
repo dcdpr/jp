@@ -59,10 +59,9 @@ pub struct MacroArgs {
     // are still described alongside the extra shapes.
     pub schema_union_with: Option<ExprPath>,
 
-    // Say in the schema that the struct rejects input keys it has no field
-    // for. The derived `Deserialize` still ignores them: the schema is what
-    // tells a loader which keys were unknown, and this tells it the struct
-    // wants them refused.
+    // Mark the struct's schema as rejecting unrecognized keys while keeping the
+    // derived `Deserialize` lenient so loaders can detect and enforce rejection
+    // via the schema.
     pub schema_deny_unknown_fields: bool,
 
     // Quick hack to avoid `is_untagged` to generate a custom Deserialize impl,
@@ -165,13 +164,12 @@ impl<'l> Macro<'l> {
         }
     }
 
-    /// Whether the type's schema says it rejects input keys it has no field
-    /// for.
+    /// Return `true` if the type's schema marks unrecognized keys as rejected.
     ///
-    /// `#[config(schema_deny_unknown_fields)]` says so in the schema alone, for
-    /// a loader that reads the schema to act on.
-    /// `#[serde(deny_unknown_fields)]` also makes the derived `Deserialize`
-    /// reject them.
+    /// `#[config(schema_deny_unknown_fields)]` sets this flag in the schema
+    /// only so loaders enforce it via schema validation.
+    /// `#[serde(deny_unknown_fields)]` also rejects unrecognized keys in the
+    /// derived `Deserialize` impl.
     pub fn schema_denies_unknown_fields(&self) -> bool {
         self.args.schema_deny_unknown_fields || self.serde_args.deny_unknown_fields
     }

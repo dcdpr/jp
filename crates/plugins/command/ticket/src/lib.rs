@@ -679,10 +679,9 @@ fn answer_tool_call(
     call: &ToolCall,
     stdout: &mut impl Write,
 ) -> Result<(), String> {
-    // The plugin's own options only, without the host's
-    // `config.unknown_fields`: all a call can say is its outcome, which the
-    // assistant reads, and a vocabulary field this plugin doesn't read is the
-    // user's to act on. The commands hold the vocabulary to those settings.
+    // Read plugin options without applying `config.unknown_fields`: tool calls
+    // return their outcome to the assistant rather than the user, while CLI
+    // commands enforce `config.unknown_fields` on the label vocabulary.
     let options = match Options::read(&init.options) {
         Ok(options) => options,
         Err(message) => return send_exit(stdout, 1, Some(&message)),
@@ -803,17 +802,15 @@ fn handle_command(
     }
 }
 
-/// The warnings `command` prints about the vocabulary fields this plugin
-/// doesn't read.
+/// Return warnings for unrecognized fields in the label vocabulary.
 ///
-/// None for `check`, whose report lists each of those fields as a problem.
+/// Returns an empty list for `check`, which reports unrecognized vocabulary
+/// fields as problems in its output.
 ///
 /// # Errors
 ///
-/// Returns a message naming every field the host's `config.unknown_fields`
-/// settings reject.
-/// Every other command is held to those settings, whether or not it reads the
-/// vocabulary.
+/// Returns an error listing every unrecognized vocabulary field rejected by
+/// `config.unknown_fields`.
 fn vocabulary_warnings(options: &Options, command: &Command) -> Result<Vec<String>, String> {
     if matches!(command, Command::Check) {
         return Ok(vec![]);
@@ -2232,8 +2229,8 @@ struct Finding<'a> {
     /// The tickets the problem is on.
     ids: Vec<TicketId>,
 
-    /// The files the problem is in; empty for a label several tickets share,
-    /// and for a field of the label vocabulary.
+    /// Files affected by the problem; empty for shared-label and
+    /// vocabulary-field problems.
     paths: Vec<&'a Utf8Path>,
 
     /// The problem in words, as the text output prints it.
@@ -2272,8 +2269,8 @@ impl<'a> From<&'a Problem> for Finding<'a> {
 /// Check every ticket in `dir` against the board's rules, exiting 1 when one
 /// breaks any.
 fn check(dir: &Utf8Path, options: &Options, json: bool) -> Result<Output, String> {
-    // As declared: the report lists a field the vocabulary doesn't read as a
-    // problem, whatever the host's `config.unknown_fields` says.
+    // Read the declared vocabulary directly so `check` always reports
+    // unrecognized fields regardless of `config.unknown_fields`.
     let report =
         store::check(dir, &options.declared_vocabulary()?).map_err(|error| error.to_string())?;
     let code = u8::from(!report.problems.is_empty());

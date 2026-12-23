@@ -424,9 +424,8 @@ impl AssignKeyValue for PartialReasoningConfig {
                     return custom.assign(kv, unknown);
                 }
 
-                // A field of the custom form switches to it, unless the
-                // assignment set nothing: a key no field accepts leaves `off`
-                // or `auto` as it was.
+                // Assigning a custom reasoning field switches to `Custom`; an
+                // unrecognized key leaves `off` or `auto` unchanged.
                 let promoted = PartialCustomReasoningConfig::default();
                 if let Some(custom) = assign_switching_form(&promoted, kv, unknown)? {
                     *self = Self::Custom(custom);

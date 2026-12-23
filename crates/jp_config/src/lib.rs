@@ -263,8 +263,9 @@ impl AssignKeyValue for PartialAppConfig {
                     unknown,
                 )?;
             }
-            // After `config_load_paths`: an environment variable delimits its
-            // key with `_`, so `config` is a prefix of that name too.
+            // Checked after `config_load_paths` because environment keys use
+            // `_` as a delimiter, so `config` is also a prefix of
+            // `config_load_paths`.
             _ if kv.p("config") => self.config.assign(kv, unknown)?,
             _ if kv.p("assistant") => self.assistant.assign(kv, unknown)?,
             _ if kv.p("conversation") => self.conversation.assign(kv, unknown)?,
@@ -275,9 +276,8 @@ impl AssignKeyValue for PartialAppConfig {
             _ if kv.p("providers") => self.providers.assign(kv, unknown)?,
             _ if kv.p("plugins") => self.plugins.assign(kv, unknown)?,
             _ if kv.p("user") => self.user.assign(kv, unknown)?,
-            // Both describe the file that declares them, and are acted on
-            // while that file loads ([RFD 038]). An assignment has no file, so
-            // the value would be set where nothing reads it.
+            // `extends` and `loader` apply to the declaring file at load time
+            // ([RFD 038]) and cannot be set via key-value assignment.
             //
             // [RFD 038]: https://jp.computer/rfd/038
             _ if kv.p("extends") || kv.p("loader") => return file_only_key(&kv),
@@ -829,11 +829,11 @@ impl PartialAppConfig {
         self.assign_strict(KvAssignment::unset(path))
     }
 
-    /// This partial without the fields a conversation never stores, listed in
-    /// [`LOAD_TIME_ONLY`].
+    /// Return a copy of this partial with all [`LOAD_TIME_ONLY`] fields
+    /// cleared.
     ///
-    /// Each describes how one run reads its own config files, so a partial
-    /// recorded in a conversation stream carries config values only.
+    /// Used when persisting a workspace layer to a conversation stream so
+    /// per-run loading settings are not stored on the conversation.
     #[must_use]
     pub fn without_load_time_only(self) -> Self {
         Self {
@@ -882,14 +882,13 @@ impl PartialAppConfig {
     /// `JP_CFG_STYLE_MARKDOWN_THEME`), so more specific keys override broader
     /// table assignments.
     ///
-    /// A variable naming a key no field accepts is skipped and appended to
-    /// `unknown`; see [`Self::assign_from`].
+    /// Unrecognized keys are skipped and appended to `unknown`; see
+    /// [`Self::assign_from`].
     ///
     /// # Errors
     ///
-    /// Returns an error if the value of an environment variable is not valid
-    /// for the given field, or if a variable names `extends` or `loader`, which
-    /// only a config file can set.
+    /// Returns an error if an environment variable's value is invalid for its
+    /// field, or if a variable targets file-only keys (`extends` or `loader`).
     pub fn from_envs(unknown: &mut Vec<UnknownField>) -> Result<Self, BoxedError> {
         let mut partial = Self::empty();
 

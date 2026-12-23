@@ -624,9 +624,8 @@ fn assign_values_onto_an_object_rule_keeps_its_policy() {
     }
 }
 
-/// A field of the full form, named on a rule written as a shorthand, replaces
-/// the shorthand with the full form, as a table written over it in a later file
-/// does.
+/// Assigning a full-form field onto a shorthand label rule replaces the
+/// shorthand with the full form, matching config-file layering.
 #[test]
 fn assign_a_full_form_field_onto_a_shorthand_rule() {
     use schematic::PartialConfig as _;
@@ -662,8 +661,8 @@ fn assign_a_full_form_field_onto_a_shorthand_rule() {
     }
 }
 
-/// A command replaces the values a rule names, as a table written over them in
-/// a later file does.
+/// Assigning a command field replaces literal label values with the command
+/// form, matching config-file layering.
 #[test]
 fn assign_a_command_onto_a_rule_naming_values_replaces_them() {
     use crate::{

@@ -45,8 +45,8 @@ impl AssignKeyValue for PartialSectionConfigOrString {
         match kv.key_string().as_str() {
             "" => *self = kv.try_object_or_from_str(unknown)?,
             _ => match self {
-                // A field of the full form replaces the string with the full
-                // form, as a table written over it in a later file does.
+                // Assigning a section field replaces the string shorthand with
+                // the full form, matching config-file layering.
                 Self::String(_) => {
                     let promoted = PartialSectionConfig::default();
                     if let Some(config) = assign_switching_form(&promoted, kv, unknown)? {

@@ -10,7 +10,6 @@ fn overrides(entries: &[(&str, UnknownFieldAction)]) -> UnknownFieldOverrides {
     entries.iter().copied().collect()
 }
 
-/// Assign `assignment` as `--cfg` writes it.
 fn assign(partial: &mut PartialAppConfig, assignment: &str) {
     partial.assign_strict(assignment.parse().unwrap()).unwrap();
 }
@@ -51,8 +50,8 @@ fn the_section_deserializes_both_settings() {
     );
 }
 
-/// TOML reads an unquoted `providers.llm` as a table inside a table, which
-/// names the same path as the quoted key.
+/// TOML parses unquoted dotted keys (`providers.llm`) as nested tables; both
+/// forms produce the same path.
 #[test]
 fn an_override_path_written_as_nested_tables_reads_as_one_path() {
     let partial: PartialMetaConfig = toml::from_str(indoc::indoc! {r#"
@@ -130,8 +129,8 @@ fn both_settings_are_assignable_by_key() {
     );
 }
 
-/// `:=` written on the table replaces it, `:+=` adds to it, and `null` removes
-/// one entry or all of them.
+/// `:=` replaces the table, `:+=` merges into it, and `null` removes an entry
+/// or clears the table.
 #[test]
 fn the_overrides_table_is_assignable_whole() {
     let mut partial = PartialAppConfig::empty();
@@ -169,8 +168,8 @@ fn the_overrides_table_is_assignable_whole() {
     assert_eq!(partial.config.unknown_fields.overrides, None);
 }
 
-/// An environment key separates its parts with `_`, so `config` is also how
-/// `config_load_paths` starts, and the section must not take that key.
+/// Because environment keys use `_` as a separator, `config` must not capture
+/// `config_load_paths`.
 #[test]
 fn the_settings_are_assignable_from_an_environment_key() {
     let mut partial = PartialAppConfig::empty();
@@ -202,8 +201,8 @@ fn the_settings_are_assignable_from_an_environment_key() {
     );
 }
 
-/// A `_` in a variable's name is a separator or part of a segment, so a path
-/// spelled there would be stored as an entry that covers nothing.
+/// Underscores in environment variable names are ambiguous between segment
+/// separators and underscores within segment names.
 #[test]
 fn an_environment_key_cannot_name_an_override_path() {
     let mut partial = PartialAppConfig::empty();
@@ -224,8 +223,7 @@ fn an_environment_key_cannot_name_an_override_path() {
     assert_eq!(partial.config.unknown_fields.overrides, None);
 }
 
-/// A later layer adds its entries to an earlier one's, and replaces the entry
-/// for a path both name.
+/// Later layers append new override paths and replace existing ones.
 #[test]
 fn a_later_layer_merges_its_overrides_by_path() {
     let mut base = PartialAppConfig::empty();
@@ -252,8 +250,8 @@ fn a_later_layer_merges_its_overrides_by_path() {
     );
 }
 
-/// A plugin reads the section out of the configuration the host serializes for
-/// it, so the spelling on the wire is what `doc::unknown` has to read.
+/// Wire format must stay in sync with
+/// `doc::unknown::UnknownFields::from_config`.
 #[test]
 fn the_section_serializes_the_way_a_plugin_reads_it() {
     let mut partial = PartialAppConfig::new_test();
@@ -274,8 +272,7 @@ fn the_section_serializes_the_way_a_plugin_reads_it() {
     );
 }
 
-/// The section decides how one load treats its unknown keys, so a config delta
-/// stored in a conversation never carries it.
+/// `[config]` is load-time-only and omitted from conversation config deltas.
 #[test]
 fn an_app_config_delta_drops_the_section() {
     let prev = PartialAppConfig::empty();

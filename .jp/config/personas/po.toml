@@ -74,9 +74,9 @@ items = [
 typewriter.code_delay = "0"
 typewriter.text_delay = "0"
 
-# The research tools come from the skills above, and run without asking. Filing
-# an issue writes to GitHub, so each one is confirmed first, and what was filed
-# is shown in full.
+# The research tools come from the skills above and run without confirmation.
+# Filing an issue writes to GitHub, so each call requires confirmation and shows
+# the created issue in full.
 [conversation.tools]
 github_create_issue_bug = { enable = true, run = "ask", style.inline_results = "full", style.results_file_link = "osc8" }
 github_create_issue_enhancement = { enable = true, run = "ask", style.inline_results = "full", style.results_file_link = "osc8" }

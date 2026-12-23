@@ -39,7 +39,7 @@ enum Action {
 }
 
 impl Action {
-    /// Read an action as the host writes it.
+    /// Parse an action string (`error`, `notify`, or `ignore`).
     fn parse(value: &Value) -> Option<Self> {
         match value.as_str()? {
             "error" => Some(Self::Reject),
@@ -51,11 +51,10 @@ impl Action {
 }
 
 impl UnknownFields {
-    /// Read the settings from `config`, the whole configuration the host passed
-    /// in `init`.
+    /// Parse `config.unknown_fields` from the full host configuration passed in
+    /// `init`.
     ///
-    /// A setting that is absent, or not in the shape JP writes it in, reads as
-    /// its default.
+    /// Missing or malformed settings fall back to their defaults.
     #[must_use]
     pub fn from_config(config: &Value) -> Self {
         let default = config
@@ -129,7 +128,7 @@ impl UnknownFields {
             .collect())
     }
 
-    /// The action for the option at `path`.
+    /// Return the configured action for the option at `path`.
     fn action_for(&self, path: &str) -> Action {
         let path: Vec<_> = path.split('.').collect();
 
@@ -145,7 +144,7 @@ impl UnknownFields {
     }
 }
 
-/// Whether `pattern` names `path` or a path above it.
+/// Return `true` if `pattern` matches `path` or an ancestor of `path`.
 fn covers(pattern: &[String], path: &[&str]) -> bool {
     pattern.len() <= path.len()
         && pattern

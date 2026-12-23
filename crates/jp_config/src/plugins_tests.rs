@@ -4,8 +4,8 @@ use serde_json::json;
 use super::*;
 use crate::PartialAppConfig;
 
-/// A file is not refused for the key: it is ignored like any other the config
-/// does not define, and the schema walk reports it to the loader.
+/// Deserialization ignores the moved key in files, and the schema walk reports
+/// it as unknown.
 #[test]
 fn a_shutdown_timeout_outside_the_command_section_is_unknown_in_a_file() {
     let partial =

@@ -45,35 +45,34 @@ What follows was traced by reading the code, and has not been reproduced:
 - `ToolCoordinator::record_lost_call` logs the error and records the "may have
   run" response.
 
-`record_lost_call` documents the intent: the reason is JP's, so the user gets
-the detail and the model gets only what it needs to decide what to do next.
-That split is the wanted one.
-The user's half goes to a log a default run does not show, and the model's half
-describes a different failure.
+`record_lost_call` documents the intended split: JP shows the detailed reason to
+the user and gives the model only what it needs to decide its next step.
+However, the user's detail currently goes to a `warn` log hidden without `-v`,
+and the model's message describes a lost call rather than a failed tool.
 
 ## Scope
 
-Every `ToolError` an execution returns takes this path, not only a plugin's
+Every `ToolError` returned during execution takes this path, not only a plugin's
 failing `exit`: a plugin that breaks the protocol or exits without an outcome,
-and probably a local tool whose command can't be started.
-The other variants have not been checked one by one.
+and likely a local tool whose command cannot start.
+The other variants have not been checked individually.
 
-A call that was lost for real, because the service task died or the connection
-dropped, is unaffected and keeps the "may have run" response.
+A genuinely lost call (because the service task died or the connection dropped)
+is unaffected and keeps the "may have run" response.
 
 ## Fix
 
-- Carry a tool failure the service knows about to the Host as what it is, apart
-  from a request that failed in transport.
-- Print the reason on stderr, where the user sees it without `-v`.
-- Give the assistant a response that says the tool failed to run and does not
-  claim the call was lost.
-  Whether it may say the tool was not executed depends on the failure: a command
-  that never started did not run, and a plugin that exited with an error may
-  have.
-- Keep the reason out of the assistant's response.
-  A plugin ends its run this way for a failure the assistant can't act on, and
-  reports one it can act on as a `tool_outcome`.
+- Propagate known tool execution failures from the service to the Host
+  separately from transport errors.
+- Print the failure reason on stderr so the user sees it without `-v`.
+- Return an assistant response stating that the tool failed to run rather than
+  claiming the call was lost.
+  Whether it can state that the tool did not execute depends on the failure: a
+  command that never started did not run, whereas a plugin that exited with an
+  error may have.
+- Keep the internal failure reason out of the assistant's response.
+  A plugin exits with a failure code for errors the assistant cannot resolve,
+  and reports actionable errors via `tool_outcome`.
 
 ## Verifying
 

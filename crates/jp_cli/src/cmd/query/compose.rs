@@ -241,8 +241,8 @@ impl Query {
         )?;
         request.content = edited.query;
 
-        // The editor opens once per run, and no other source reports a key of
-        // the draft's config block, so nothing here was named before.
+        // The editor opens once per run and is the only source for draft config
+        // keys, so a fresh deduplicator is sufficient.
         UnknownFieldNotices::default().notify(printer, &edited.unknown_fields);
 
         Ok((QuerySource::Editor, edited.config))

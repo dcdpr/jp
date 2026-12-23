@@ -42,8 +42,8 @@ pub struct Report {
     /// How many ticket files were read.
     pub tickets: usize,
 
-    /// Every problem, the vocabulary's and the file-wide ones first, then each
-    /// ticket's in id order, then labels shared across tickets, then broken
+    /// Problems ordered by scope: vocabulary and file-wide problems first, then
+    /// per-ticket problems in ID order, shared-label problems, and broken
     /// parent relations.
     pub problems: Vec<Problem>,
 }
@@ -156,8 +156,8 @@ impl fmt::Display for Problem {
 
 /// Check every ticket in `directory` against `vocabulary`.
 ///
-/// A field `vocabulary` was declared with and does not read is a problem of its
-/// own, whatever the tickets hold.
+/// Unrecognized fields in `vocabulary` are reported as problems regardless of
+/// the tickets in `directory`.
 ///
 /// A ticket's labels are read as written, whether or not the rest of the file
 /// parses, so one with a broken header still reports what its labels break.

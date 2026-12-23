@@ -52,9 +52,10 @@ impl AssignKeyValue for PartialModelIdOrAliasConfig {
             "" => *self = kv.try_object_or_from_str(unknown)?,
             "provider" | "name" => match self {
                 Self::Id(id) => id.assign(kv, unknown)?,
-                // A field of an id replaces the alias, as a table written over
-                // it in a later file does. An id missing its other half fails
-                // when the configuration is built, unless a later layer adds it.
+                // Assigning `provider` or `name` replaces the alias with a
+                // `ModelIdConfig`, matching config-file layering. An incomplete
+                // pair fails at build time unless a later layer supplies the
+                // missing field.
                 Self::Alias(_) => {
                     let promoted = PartialModelIdConfig::default();
                     if let Some(id) = assign_switching_form(&promoted, kv, unknown)? {

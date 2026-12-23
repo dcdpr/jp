@@ -59,10 +59,10 @@ fn a_board_meeting_every_rule_has_no_problems() {
     assert_eq!(messages(&report), Vec::<String>::new());
 }
 
-/// A field the vocabulary does not read is reported once, ahead of the tickets,
-/// and whether or not any ticket carries the key.
+/// Unrecognized vocabulary fields are reported once, before ticket problems,
+/// even if no ticket uses the key.
 #[test]
-fn a_vocabulary_field_nothing_reads_is_reported() {
+fn unrecognized_vocabulary_fields_are_reported() {
     let vocabulary = Vocabulary::parse(
         r#"{
             "type": { "values": ["bug"], "requierd": true },

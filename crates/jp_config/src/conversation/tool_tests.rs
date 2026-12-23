@@ -2165,8 +2165,8 @@ fn fan_out_concurrency_of_zero_reads_as_unbounded() {
     );
 }
 
-/// A key the table has no field for is ignored when it is deserialized, and
-/// found by the schema walk a loader runs over the same value.
+/// Unrecognized fields are ignored during deserialization and reported by the
+/// schema walk.
 #[test]
 fn fan_out_ignores_an_unknown_field_and_the_schema_walk_reports_it() {
     let partial: PartialFanOutConfig =

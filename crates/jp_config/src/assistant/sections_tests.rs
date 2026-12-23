@@ -1,9 +1,8 @@
 use super::*;
 use crate::assignment::UnknownKeys;
 
-/// A field of the full form, named on a section written as a string, replaces
-/// it with the full form, as a table written over it in a later file does; a
-/// key no field accepts leaves the string as written.
+/// Assigning a section field replaces a string shorthand with the full form; an
+/// unrecognized key leaves the string unchanged.
 #[test]
 fn a_field_on_a_string_section_switches_to_the_full_form() {
     let mut p = PartialSectionConfigOrString::String("Be brief.".to_owned());

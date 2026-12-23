@@ -66,7 +66,7 @@ impl UnknownField {
         }
     }
 
-    /// The key's path, with its segments joined by `.`.
+    /// Return the key's path segments joined by `.`.
     #[must_use]
     pub fn dotted_path(&self) -> String {
         self.path.join(".")
@@ -100,7 +100,7 @@ impl fmt::Display for Rejected {
     }
 }
 
-/// Where an unknown config key was written.
+/// Where an unknown configuration key originated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     /// A configuration file.
@@ -109,10 +109,10 @@ pub enum Source {
     /// A `--cfg` argument.
     Cfg,
 
-    /// A `JP_CFG_*` environment variable, by name.
+    /// A `JP_CFG_*` environment variable name.
     Env(String),
 
-    /// The configuration block of a query written in the editor.
+    /// The configuration block of a query draft in the editor.
     QueryDraft,
 }
 
@@ -170,24 +170,24 @@ pub fn check(
     Err(Error::UnknownFields(Rejected(rejected)))
 }
 
-/// A path and the action for the unknown keys at or below it.
+/// A path pattern and action for unknown keys at or beneath that path.
 struct Override<'a> {
-    /// The segments of the path, in which `*` stands for any one segment.
+    /// Path segments, where `*` matches any single segment.
     path: Vec<&'a str>,
 
-    /// What to do with a key the path covers.
+    /// Action applied to matching unknown keys.
     action: UnknownFieldAction,
 
-    /// Whether the entry comes from `config.unknown_fields.overrides`, as
-    /// opposed to a type that rejects unknown keys.
+    /// `true` for entries from `config.unknown_fields.overrides`; `false` for
+    /// implicit schema-derived entries.
     configured: bool,
 }
 
 impl Override<'_> {
-    /// How this entry ranks among the ones covering the same key.
+    /// Specificity rank for tie-breaking among matching overrides.
     ///
-    /// A longer path ranks higher, then a path with more named segments, then
-    /// an entry the user configured.
+    /// Longer paths rank higher, then paths with more named (non-`*`) segments,
+    /// then user-configured overrides over implicit schema entries.
     fn rank(&self) -> (usize, usize, bool) {
         let named = self.path.iter().filter(|segment| **segment != "*").count();
 
@@ -257,8 +257,8 @@ fn covers(path: &[&str], field: &UnknownField) -> bool {
     })
 }
 
-/// Whether `path` covers `parts` under some grouping of consecutive parts into
-/// segments, each group joined by `_`.
+/// Return `true` if `path` matches `parts` under some grouping of consecutive
+/// `_`-delimited parts into path segments.
 fn covers_some_split(path: &[&str], parts: &[&str]) -> bool {
     let Some((expected, rest)) = path.split_first() else {
         return true;
@@ -270,10 +270,11 @@ fn covers_some_split(path: &[&str], parts: &[&str]) -> bool {
     })
 }
 
-/// The paths in `schema` at which a struct that rejects unknown keys sits.
+/// Collect all paths in `schema` where a struct has `deny_unknown_fields` set.
 ///
-/// A map key and a list index are written as `*`.
-/// The walk stops at such a struct: a path covers everything below it.
+/// Map keys and array indices are represented as `*`.
+/// Traversal stops at each marked struct because its path covers all keys
+/// beneath it.
 fn rejecting_paths(schema: &Schema) -> Vec<Vec<String>> {
     let mut paths = vec![];
     collect_rejecting_paths(schema, &mut vec![], &mut paths);
@@ -283,8 +284,7 @@ fn rejecting_paths(schema: &Schema) -> Vec<Vec<String>> {
     paths
 }
 
-/// Append to `paths` the path of each struct in `schema` that rejects unknown
-/// keys, with `path` leading to `schema`.
+/// Recursively collect paths to structs with `deny_unknown_fields` set.
 fn collect_rejecting_paths(schema: &Schema, path: &mut Vec<String>, paths: &mut Vec<Vec<String>>) {
     match &schema.ty {
         SchemaType::Struct(struct_type) if struct_type.deny_unknown_fields => {
@@ -292,7 +292,7 @@ fn collect_rejecting_paths(schema: &Schema, path: &mut Vec<String>, paths: &mut 
         }
         SchemaType::Struct(struct_type) => {
             for (name, field) in &struct_type.fields {
-                // A flattened field's keys sit beside the struct's own.
+                // Flattened fields share the enclosing struct's path.
                 if field.flatten {
                     collect_rejecting_paths(&field.schema, path, paths);
                 } else {
@@ -306,9 +306,8 @@ fn collect_rejecting_paths(schema: &Schema, path: &mut Vec<String>, paths: &mut 
         SchemaType::Object(object) => {
             collect_rejecting_paths_below("*", &object.value_type, path, paths);
         }
-        // A collection that can state its merge strategy is named by the plain
-        // collection's paths, which is how a key inside its wrapper is
-        // reported too.
+        // Mergeable collections use their plain collection paths, matching how
+        // keys inside a strategy wrapper are reported.
         SchemaType::Union(union) => match strategy_collection(union) {
             Some(collection) => collect_rejecting_paths(collection, path, paths),
             None => {
@@ -317,12 +316,12 @@ fn collect_rejecting_paths(schema: &Schema, path: &mut Vec<String>, paths: &mut 
                 }
             }
         },
-        // A reference names a type that is already being walked.
+        // Schema references point to an enclosing type already being traversed.
         _ => {}
     }
 }
 
-/// [`collect_rejecting_paths`] for the schema found under `segment` of `path`.
+/// Push `segment` onto `path`, recurse into `schema`, and pop `segment`.
 fn collect_rejecting_paths_below(
     segment: &str,
     schema: &Schema,
@@ -334,21 +333,17 @@ fn collect_rejecting_paths_below(
     path.pop();
 }
 
-/// The path of each key in `value` that [`AppConfig`] has no field for.
+/// Return the paths of all keys in `value` that do not exist in [`AppConfig`].
 ///
-/// `value` is one config layer as written: a parsed file, or the configuration
-/// block of a query.
-/// A path holds the keys and list indices leading from the root to the unknown
-/// key, ending in the key itself.
+/// Each path lists the keys and array indices from the root to the unrecognized
+/// key.
 #[must_use]
 pub fn unknown_keys(value: &Value) -> Vec<Vec<String>> {
     strip_unknown_fields(&mut value.clone(), &SCHEMA).into_paths()
 }
 
-/// The keys in `value` that [`AppConfig`] has no field for, as written in
-/// `source`.
-///
-/// See [`unknown_keys`].
+/// Return an [`UnknownField`] for each key in `value` absent from
+/// [`AppConfig`], tagged with `source`.
 #[must_use]
 pub fn unknown_fields(value: &Value, source: &Source) -> Vec<UnknownField> {
     unknown_keys(value)
@@ -405,7 +400,7 @@ fn path_exists_in_schema<'a>(
 
     let found = match &schema.ty {
         SchemaType::Struct(struct_type) => struct_type.fields.iter().any(|(name, field)| {
-            // A flattened field's keys sit beside the struct's own.
+            // Flattened fields share the enclosing struct's path.
             if field.flatten {
                 return path_exists_in_schema(&field.schema, path, enclosing);
             }
@@ -415,8 +410,7 @@ fn path_exists_in_schema<'a>(
         }),
         SchemaType::Object(object) => path_exists_in_schema(&object.value_type, rest, enclosing),
         SchemaType::Array(array) => path_exists_in_schema(&array.items_type, rest, enclosing),
-        // A collection stating its merge strategy is named by the plain
-        // collection's paths.
+        // Mergeable collections use their plain collection paths.
         SchemaType::Union(union) => match strategy_collection(union) {
             Some(collection) => path_exists_in_schema(collection, path, enclosing),
             None => union
@@ -431,8 +425,9 @@ fn path_exists_in_schema<'a>(
                 .find(|(name, _)| *name == reference.name)
                 .map(|&(_, schema)| schema);
 
-            // The target is enclosing, and walking it again names its own
-            // fields: only a path into one of them goes any deeper.
+            // Resolve the reference against the enclosing schema and match the
+            // current segment against its fields so traversal always consumes a
+            // segment and terminates.
             target.is_some_and(|target| match &target.ty {
                 SchemaType::Struct(struct_type) => {
                     struct_type.fields.iter().any(|(name, field)| {

@@ -49,7 +49,7 @@ impl UnknownFieldNotices {
         let mut printed = self.printed.lock().unwrap_or_else(PoisonError::into_inner);
 
         for path in unknown_overrides(overrides) {
-            warn!(%path, "An `error` override names no known configuration field.");
+            warn!(%path, "An `error` override does not match any known configuration field.");
 
             let notice = format!("Unknown override: config.unknown_fields.overrides.\"{path}\"");
             if printed.insert(notice.clone()) {

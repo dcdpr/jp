@@ -46,9 +46,8 @@ fn test_instructions_assign() {
     ]);
 }
 
-/// `good` on a string example replaces it with a contrast, as a table written
-/// over it in a later file does; a key no field accepts leaves the example as
-/// written.
+/// Assigning a contrast field replaces a string example with a contrast; an
+/// unrecognized key leaves the string unchanged.
 #[test]
 fn a_contrast_field_on_a_string_example() {
     let mut p = PartialExampleConfig::Generic("use `?`".to_owned());

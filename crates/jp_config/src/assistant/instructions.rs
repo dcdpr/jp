@@ -199,8 +199,8 @@ impl AssignKeyValue for PartialExampleConfig {
             "" => *self = kv.try_object_or_from_str(unknown)?,
             _ => match self {
                 Self::Contrast(contrast) => contrast.assign(kv, unknown)?,
-                // A field of a contrast replaces the generic example, as a
-                // table written over it in a later file does.
+                // Assigning a contrast field replaces the generic example with
+                // the contrast form, matching config-file layering.
                 Self::Generic(_) => {
                     let promoted = PartialContrastConfig::default();
                     if let Some(contrast) = assign_switching_form(&promoted, kv, unknown)? {

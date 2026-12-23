@@ -373,14 +373,10 @@ fn an_added_draft_setting_keeps_its_merge_strategy() {
     assert_eq!(applied(&current, output).assistant.instructions, vec![]);
 }
 
-/// An editor that applies one textual edit per time it is opened, in order, and
-/// saves.
+/// Test editor backend that applies one `(from, to)` string replacement per
+/// invocation and records each file state shown to the user.
 struct SequencedEditor {
-    /// `(from, to)` for each time the editor opens: replace `from` with `to`
-    /// before saving.
     edits: Mutex<VecDeque<(&'static str, &'static str)>>,
-
-    /// The file content as it was each time the editor opened it.
     shown: Mutex<Vec<String>>,
 }
 
@@ -418,9 +414,8 @@ impl EditorBackend for SequencedEditor {
     }
 }
 
-/// The config block as the user wrote it holds a key no field accepts.
-/// By default the query is still sent, the rest of the block applies, and the
-/// key comes back for the caller to name on stderr.
+/// Unrecognized keys in the draft config block are ignored by default and
+/// returned for stderr notification while the rest of the block applies.
 #[test]
 fn an_unknown_key_in_the_draft_block_is_returned_for_a_notice() {
     let dir = Utf8TempDir::new().unwrap();
@@ -443,8 +438,8 @@ fn an_unknown_key_in_the_draft_block_is_returned_for_a_notice() {
     assert_eq!(editor.shown.lock().unwrap().len(), 1);
 }
 
-/// With `config.unknown_fields` rejecting the key, the editor reopens on the
-/// block as the user wrote it, with the reason above it, until the key is gone.
+/// When `config.unknown_fields` rejects a key in the draft block, the editor
+/// reopens with the error banner until the key is removed.
 #[test]
 fn a_rejected_key_in_the_draft_block_reopens_the_editor_with_the_reason() {
     let dir = Utf8TempDir::new().unwrap();
@@ -492,8 +487,8 @@ fn a_rejected_key_in_the_draft_block_reopens_the_editor_with_the_reason() {
     assert_eq!(edited.unknown_fields, []);
 }
 
-/// `[config]` is global, and the block configures one conversation, so the
-/// editor reopens with the reason until the section is gone.
+/// `[config]` is global and rejected in a query draft block, reopening the
+/// editor with an error banner.
 #[test]
 fn the_config_section_in_the_draft_block_reopens_the_editor() {
     let dir = Utf8TempDir::new().unwrap();
@@ -525,9 +520,8 @@ fn the_config_section_in_the_draft_block_reopens_the_editor() {
     assert_eq!(edited.config.config, PartialAppConfig::empty().config);
 }
 
-/// A draft kept from an earlier run with a key no field accepts is shown as
-/// written: rendering the block again from the fields JP read would delete the
-/// key from the user's draft.
+/// A saved draft containing an unrecognized key is preserved verbatim on reopen
+/// instead of being re-rendered without that key.
 #[test]
 fn a_kept_draft_block_with_an_unknown_key_is_shown_as_written() {
     let dir = Utf8TempDir::new().unwrap();

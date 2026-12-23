@@ -145,8 +145,8 @@ fn reports_the_policy_error_for_an_unreadable_value() {
     assert_eq!(err, "Unknown enum variant nonsense.");
 }
 
-/// A key that is neither the policy nor an option is ignored on a plain read: a
-/// config loader finds it by walking the value against the schema.
+/// Plain deserialization ignores unrecognized table keys; config loaders detect
+/// them via schema traversal.
 #[test]
 fn ignores_an_unknown_key_of_the_table_form() {
     let spec: PolicySpec<ToolCallsMode> = serde_json::from_value(serde_json::json!({
@@ -158,7 +158,6 @@ fn ignores_an_unknown_key_of_the_table_form() {
     assert_eq!(spec, PolicySpec::new(ToolCallsMode::StripResponses));
 }
 
-/// A value no config loader inspects, read through the rejecting deserializer.
 #[derive(Debug, PartialEq, Deserialize)]
 struct Stored {
     #[serde(default, deserialize_with = "deserialize_rejecting_unknown_options")]
@@ -188,8 +187,8 @@ fn the_rejecting_deserializer_reads_every_form_a_plain_read_does() {
     }
 }
 
-/// Dropping a misspelled `over` would apply the policy to every item instead of
-/// the large ones, and nothing else would report the key.
+/// Rejects unrecognized table keys so a misspelled `over` cannot silently
+/// broaden the policy.
 #[test]
 fn the_rejecting_deserializer_fails_on_an_unknown_key_of_the_table_form() {
     let error = serde_json::from_value::<Stored>(serde_json::json!({

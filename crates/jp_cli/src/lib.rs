@@ -879,8 +879,8 @@ pub(crate) fn resolve_config(
     session: Option<&Session>,
     interactive: bool,
 ) -> Result<Resolved> {
-    // Before anything is resolved from the configuration, so a key that
-    // `config.unknown_fields` rejects fails the run at the top.
+    // Check unknown keys before resolving command configuration so rejected
+    // keys fail the invocation immediately.
     let unknown_fields = pipeline.check_unknown_fields()?;
 
     // The effective reset point of this invocation, if any ([RFD 038]).

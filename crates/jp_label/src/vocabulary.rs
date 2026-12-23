@@ -139,11 +139,10 @@ struct Entry {
     #[serde(default)]
     ordered: bool,
 
-    /// Every field the entry sets that none of the above reads.
+    /// Unrecognized fields present on the entry.
     ///
-    /// Kept rather than rejected, so that a declaration in some other shape is
-    /// reported by name instead of parsing as a facet that silently refuses
-    /// every value.
+    /// Captured instead of rejected so callers can report them by name rather
+    /// than silently treating a malformed entry as an empty facet.
     #[serde(flatten)]
     unknown: BTreeMap<String, Value>,
 }
@@ -208,7 +207,7 @@ pub struct Facet {
     /// Active values followed by retired values in declaration order, when
     /// `ordered` is set.
     ranked: Option<Vec<String>>,
-    /// The fields the entry set that the vocabulary gives no meaning, in order.
+    /// Unrecognized field names declared on this entry, in alphabetical order.
     unknown: Vec<String>,
 }
 

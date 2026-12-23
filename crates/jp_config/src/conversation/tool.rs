@@ -2399,8 +2399,8 @@ impl<'de> Deserialize<'de> for PartialFanOutConfig {
                             }
                             on_error = Some(map.next_value()?);
                         }
-                        // Ignored like any other key the config does not
-                        // define; the schema walk reports it to the loader.
+                        // Ignored during deserialization; the schema walk
+                        // reports unrecognized keys to the loader.
                         _ => {
                             map.next_value::<serde::de::IgnoredAny>()?;
                         }
@@ -2471,8 +2471,8 @@ impl<'de> Deserialize<'de> for PartialEnableConfig {
                             }
                             allow_toggle = Some(map.next_value()?);
                         }
-                        // Ignored like any other key the config does not
-                        // define; the schema walk reports it to the loader.
+                        // Ignored during deserialization; the schema walk
+                        // reports unrecognized keys to the loader.
                         _ => {
                             map.next_value::<serde::de::IgnoredAny>()?;
                         }

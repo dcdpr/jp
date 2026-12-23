@@ -2,8 +2,8 @@
 //!
 //! When the [`AppConfig`] schema evolves (fields added, removed, or renamed),
 //! old conversation data may reference fields that no longer exist.
-//! A config type that rejects unknown fields fails to deserialize such data
-//! entirely, and the ones that ignore them would do so without a trace.
+//! Strict deserializers fail on unrecognized keys, while lenient ones drop them
+//! silently without logging.
 //!
 //! Recovery happens in two passes.
 //! The first is schema-aware stripping: [`strip_unknown_fields`] walks the JSON

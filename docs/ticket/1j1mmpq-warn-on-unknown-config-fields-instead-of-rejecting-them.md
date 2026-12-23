@@ -102,145 +102,162 @@ allow_unknown = ["providers.llm.newprovider"]
 - **From**: jp
 - **Date**: 2026-12-07T14:25:05Z
 
-Decisions made while implementing, for the points the description left open, and
-where the result departs from the proposal.
+Implementation decisions for the open points in the description, and where the
+implementation departs from the proposal.
 
-**Three actions instead of two levels.** `[config.unknown_fields]` holds
-`default = "error" | "notify" | "ignore"` and `overrides`, a table from a
-dot-delimited path to one of those actions.
-`notify` is the default: the key is ignored and named on stderr.
-`ignore` skips it without a notice, and `error` fails the load.
-Every unknown key is logged at `warn`, whatever its action.
-An override covers the key it names and every key below it, and `*` stands for
-one segment.
-The most specific entry covering a key decides: the longest path, then the one
-with fewer `*`, then the one set last, across layers too.
-An `error` entry whose path names nothing this JP knows is almost always a typo,
-and is named on stderr as `Unknown override:
-config.unknown_fields.overrides."…"`.
-A path through a strategy wrapper (`{ value, strategy }`) is reported without
-the wrapper's `value` segment, so one override covers both spellings.
+### Three actions instead of two levels
 
-**No type is strict while it is parsed.** The proposal kept `PolicySpec` and the
-tool access rules strict whatever the setting.
-They are not, and the checklist item for marking them was removed.
-A key that fails in serde or in `assign` fails before the settings are read, so
-no override could reach it, and an older JP could never load a tool option a
-newer JP added.
-Every config type parses leniently, and one check after the layers merge decides
-what becomes of a key.
-A tool's settings, its access rules, and a compaction policy table take
-`default` like any other key.
+`[config.unknown_fields]` holds `default = "error" | "notify" | "ignore"` and
+`overrides`, a table mapping dot-delimited paths to one of those actions.
+`notify` is the default: unknown keys are ignored and reported on stderr.
+`ignore` skips them silently, and `error` fails loading.
+Every unknown key is logged at `warn` regardless of its action.
+An override matches the named key and all keys beneath it, and `*` matches any
+single segment.
+The most specific matching entry wins: longest path first, then fewest `*`
+segments, then the entry set last (including across layers).
+If an `error` override path does not match any known configuration key, JP warns
+on stderr with `Unknown override: config.unknown_fields.overrides."…"`.
+Paths through a `{ value, strategy }` wrapper omit the `value` segment so one
+override covers both spellings.
 
-**Rejecting by default is an override JP supplies.**
+### Lenient parsing for all config types
+
+The proposal kept `PolicySpec` and tool access rules strict during parsing.
+Instead, every config type parses leniently and the checklist item for marking
+them was removed.
+Rejecting a key inside serde or `assign` fails before `config.unknown_fields` is
+read, so no override could relax it and an older JP could never load a tool
+option added in a newer version.
+A single post-merge check evaluates all unknown keys, and tool settings, access
+rules, and compaction policy tables follow `default` like any other key.
+
+### Default rejection via schema marker
+
 `#[config(schema_deny_unknown_fields)]` sets `StructType::deny_unknown_fields`
-in the schema and changes nothing about parsing.
-`jp_config::unknown::check` treats every path such a type sits at as an `error`
-entry the user did not write, ranked by the same rule: an override at least as
-long as the path relaxes it, and a shorter one or `default` does not.
-Marked: `CommandPluginConfig`, `CommandPluginDefaultsConfig`, and `StdioConfig`,
-where a misspelled `run` or `checksum` runs a binary the configuration meant to
-refuse or to verify.
+in the schema without changing deserialization.
+`jp_config::unknown::check` adds an implicit `error` override for every path
+where a marked type appears, ranked by the same specificity rules: a user
+override at least as specific relaxes it, while a shorter prefix or `default`
+does not.
+Marked types are `CommandPluginConfig`, `CommandPluginDefaultsConfig`, and
+`StdioConfig`, where a misspelled `run` or `checksum` could execute a binary the
+configuration meant to deny or verify.
 
-**Where the settings are read.** They are ordinary config fields, read from the
-merged files + env + `--cfg` layers after they load.
-No raw-layer extraction or environment variable is needed: an unknown key never
-fails a load, so the decision can wait until the layers are merged.
-`ConfigPipeline::check_unknown_fields` makes it once per run.
+### Where the settings are read
 
-**Can a later layer relax it?** Yes, by normal precedence.
-`--cfg config.unknown_fields.default=notify` is the one-run escape hatch.
-The section is a setting of each run, not of a conversation: listed in
-`LOAD_TIME_ONLY`, never in a delta, and a conversation's stored config does not
-supply it.
-`jp config set --id` and a query draft's config block refuse it with
+`[config.unknown_fields]` consists of ordinary config fields read from the
+merged files + env + `--cfg` layers after loading.
+Because unknown keys never fail during parsing, no raw-layer extraction or
+separate environment variable is needed; `ConfigPipeline::check_unknown_fields`
+runs once per invocation.
+
+### Precedence and conversation isolation
+
+Later layers can relax or tighten the policy through normal precedence, so
+`--cfg config.unknown_fields.default=notify` acts as a one-run escape hatch.
+The `[config]` section applies per run rather than per conversation: it is
+listed in `LOAD_TIME_ONLY`, omitted from deltas, and never supplied by a
+conversation's stored config.
+`jp config set --id` and the query editor's config block reject it with
 `"config.unknown_fields.default" is a global configuration field and cannot be
 embedded in a conversation`.
-A query a plugin host starts, new or continuing, reads the section from the
+Queries started by a plugin host (new or continuing) read `[config]` from the
 config files, the environment, and the request's own `cfg`, never from the
 conversation's stored copy.
-The host's own invocation `--cfg` does not apply to those queries, for this
-section or any other (T-24a2j5s).
+The host's invocation `--cfg` does not apply to those queries (T-24a2j5s).
 
-**`--cfg` and `JP_CFG_*`.** `AssignKeyValue::assign` takes a `&mut UnknownKeys`.
-The arm that matches no field calls `missing_key(&kv, unknown)`, which records
-the key and returns `Ok`, so the rest of the pair is assigned in the same pass.
-A table deserialized whole (`assistant.model.id:={...}`) is walked against its
-own type's schema, since no key-value arm sees its keys.
-`KvKey` records each segment `assign` consumes, so a key from `JP_CFG_*` is
-reported as a path, split wherever a field name ended a segment.
-Only what follows the last recognized segment stays in one piece, and an
-override covers it under any split of that piece on `_`.
-`assign_strict` fails on the first unknown key, for callers with no settings to
-apply.
-`jp config set` refuses an unknown key whatever the settings say: it would
-otherwise report a value as set that it did not write.
+### `--cfg` and `JP_CFG_*`
 
-**A dotted key reads as a table does.** Whether a `--cfg` or `JP_CFG_*` key is
-unknown depends on the schema, not on the shape a layer gave the value.
-A key naming a field of a value's full form, assigned to its short form,
-replaces the short form with the table, as a table written over it in a later
-file does (`assign_switching_form`), so the check before a conversation is
-chosen agrees with the configuration the run uses.
-A key no field accepts never changes the value.
-Half a required pair, such as `assistant.model.id.provider` alone, fails only
-when the configuration is built, with a message naming the half that was set and
-the field to add (`ConfigError::MissingSibling`).
+`AssignKeyValue::assign` takes `&mut UnknownKeys`.
+Unmatched arms call `missing_key(&kv, unknown)`, which records the key and
+returns `Ok(())` so valid sibling keys in the same assignment still apply.
+Tables deserialized whole (`assistant.model.id:={...}`) are walked against their
+type's schema because they bypass per-field dispatch.
+`KvKey` records each traversed segment so `JP_CFG_*` keys are reported as dotted
+paths split at recognized field boundaries.
+Only the unrecognized remainder stays as one segment, and overrides match it
+under any `_`-delimited split.
+`assign_strict` fails on the first unknown key for callers without
+`config.unknown_fields`.
+`jp config set` always rejects unknown keys so it never reports success for a
+key it did not write.
 
-**File-only keys.** `extends` and `loader` describe the file that declares them
-and are acted on while it loads, so an assignment naming one is an error
-whatever the settings say: `extends: can only be set in a config file`.
-Without an error of their own (`KvAssignmentErrorKind::FileOnly`) the two would
-be reported as unknown keys, although a file may set them, and `--cfg
-loader.reset=none` would be a notice where it was a failure before this change.
+### Dotted assignments match table semantics
 
-**`assignment.rs` no longer names `AppConfig`.** The `known_keys` list
-`missing_key` computed from `AppConfig::fields()` had no reader and is gone, and
-the schema walk moved to `jp_config::strip`, which takes any schema.
-An unknown key is reported through `UnknownKeys` instead of an error's type, and
-nothing in the trait's contract names the root config type.
-A config type in a crate of its own needs both.
-It also needs `missing_key` and the `KvAssignment` helpers to be public, and
-they are `pub(crate)`.
+Whether a `--cfg` or `JP_CFG_*` key is unknown depends on the schema rather than
+the shorthand form in a lower layer.
+Assigning a full-form field onto a shorthand replaces the shorthand with the
+full table (`assign_switching_form`), matching config-file layering so the
+pre-conversation check agrees with the resolved configuration.
+Unrecognized keys never promote a shorthand.
+A partial required pair, such as `assistant.model.id.provider` without `name`,
+fails at build time and names both the set field and the missing field
+(`ConfigError::MissingSibling`).
 
-**One read per file.** The `extends` walk reads each config file once, and the
-same contents feed the `extends` lookup, the unknown-key scan, and the typed
-load, so all three see the same revision of a file saved during the load.
+### File-only keys
 
-**The query editor.** The config block of a query draft is checked like a file.
-A rejected key reopens the editor with the reason; a notified one is named once
-the editor closes.
-A kept draft whose block holds an unknown key is shown as written, since
-rendering it again from the fields JP read would delete the key.
+`extends` and `loader` apply to the declaring file at load time, so key-value
+assignments targeting them fail with `extends: can only be set in a config file`
+regardless of `config.unknown_fields`.
+Using a dedicated error (`KvAssignmentErrorKind::FileOnly`) prevents them from
+being reported as unknown keys and ensures `--cfg loader.reset=none` remains an
+error.
 
-**Stored data.** `jp_conversation::compat` strips a stored config's unknown keys
-whatever the settings say.
-A stored compaction still rejects a policy table holding a key that is not an
-option, through `deserialize_rejecting_unknown_options`.
+### Decoupling `assignment.rs` from `AppConfig`
 
-**Plugin hosts.** A host that reads the configuration again names a notified key
-once per run (`UnknownFieldNotices`).
-A rejected key fails that read, and the host keeps the configuration it had.
+The unused `known_keys` list computed from `AppConfig::fields()` in
+`missing_key` was removed, and schema stripping moved to `jp_config::strip`,
+which accepts any schema.
+Unknown keys are now reported via `UnknownKeys` instead of an error variant, so
+nothing in `AssignKeyValue` references `AppConfig`.
+`missing_key` and the `KvAssignment` helpers remain `pub(crate)` for now and
+would need to become public before config types can live in separate crates.
 
-**Vocabularies.** `Vocabulary` carries the entry fields it does not read
-(`Vocabulary::unknown_fields()`) rather than `from_value` returning a pair, so
-`ticket::check::report` and the wiki check reach them without a signature
-change.
-`jp ticket` and `jp wiki` hold those fields to the host's `default` and
-`overrides` through `doc::unknown::UnknownFields`, in every command, whether or
-not it reads the vocabulary.
-`jp rfd` does the same for the ticket vocabulary in the commands that file a
-tracking ticket.
-A tool call is not held to the settings and reads the vocabulary as declared.
-The host ignores what a plugin prints during a tool call, so all a call can say
-is its outcome, which the assistant reads, and a configuration problem is the
-user's to act on.
-A plugin run that ends in an error is also reported to the assistant as a call
-JP lost, with the reason only in the log (T-229vp8c).
-The paths JP rejects by default come from its own schema, so they do not apply
-to a plugin's fields.
-`jp ticket check` and `jp wiki check` report those fields whatever the settings
-say.
-Every other key in a plugin's `options` is still dropped without a notice.
-T-222tnmg replaces the plugin-side check with a schema the plugin declares and
-the host checks before the plugin runs, which is what covers tool calls.
+### One read per file
+
+The `extends` walk reads each config file once and reuses that content for
+`extends` resolution, unknown-key scanning, and typed loading, so all three see
+the same revision if a file is modified concurrently.
+
+### The query editor
+
+The query draft config block is checked like a config file.
+Rejected keys reopen the editor with an inline error banner; notified keys are
+reported on stderr after the editor closes.
+Saved drafts containing unknown keys are preserved verbatim on reopen so
+re-rendering from the deserialized partial does not delete them.
+
+### Stored data
+
+`jp_conversation::compat` strips unknown keys from stored configs regardless of
+`config.unknown_fields`.
+Stored compactions still reject unknown policy table options via
+`deserialize_rejecting_unknown_options`.
+
+### Plugin hosts
+
+Plugin hosts deduplicate notified keys per process via `UnknownFieldNotices`.
+Rejected keys fail config reloads so the host retains its previous
+configuration.
+
+### Label vocabularies
+
+`Vocabulary` stores unrecognized entry fields (`Vocabulary::unknown_fields()`)
+rather than changing `from_value`'s return type, so `ticket::check::report` and
+the wiki checker access them without a signature change.
+`jp ticket` and `jp wiki` evaluate those fields against `default` and
+`overrides` via `doc::unknown::UnknownFields` in every command except `check`.
+`jp rfd` does the same for the ticket vocabulary when filing a tracking ticket.
+Tool calls ignore `config.unknown_fields` and read the vocabulary as declared:
+the host ignores plugin output during tool calls, so only the tool outcome
+reaches the assistant, and configuration errors are for the user to fix.
+Failing plugin tool calls are currently reported to the assistant as lost calls,
+with the reason logged only at `warn` (T-229vp8c).
+JP's default-rejection paths come from `AppConfig`'s schema and do not apply to
+plugin options.
+`jp ticket check` and `jp wiki check` always report unrecognized vocabulary
+fields regardless of `config.unknown_fields`.
+Other unrecognized keys in plugin `options` are still ignored silently until
+T-222tnmg adds plugin-declared option schemas checked by the host before
+execution.

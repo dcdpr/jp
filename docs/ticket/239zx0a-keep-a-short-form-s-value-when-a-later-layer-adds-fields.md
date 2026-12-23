@@ -8,7 +8,7 @@
 
 Many settings take a short form (a string or list) or a table with fields.
 When a later layer (a config file, or a dotted `--cfg` or `JP_CFG_*` key) writes
-fields over a short form, most types drop what the short form said:
+fields over a short form, most types discard the short form's value:
 
 ```toml
 # workspace
@@ -58,8 +58,8 @@ The plain prompt string already does this for files, in its merge
 - Remove the ad-hoc conversions in the command shorthand, plain string, and URL
   attachment `assign` arms once the shared one covers them.
 
-The command row is a behaviour change for files: `[editor.cmd] args = [...]`
-over `cmd = "code --wait"` keeps `code` instead of dropping it.
+The command row is a behavior change for files: `[editor.cmd] args = [...]` over
+`cmd = "code --wait"` keeps `code` instead of dropping it.
 
 ## Checklist
 

@@ -57,9 +57,9 @@ const FLEX_STREAM_IDLE_TIMEOUT_SECS: u32 = 900;
 /// Layers carrying nothing are skipped by
 /// [`ConversationStream::add_config_reset`].
 ///
-/// The workspace partial is recorded without the fields a conversation never
-/// stores ([`LOAD_TIME_ONLY`]): it is read from the config files, the user's
-/// own among them, and a stream can be committed.
+/// Load-time-only fields ([`LOAD_TIME_ONLY`]) are stripped from the workspace
+/// partial before persistence so per-user loading settings are not written to a
+/// committable conversation stream.
 ///
 /// [RFD 038]: https://jp.computer/rfd/038
 /// [`LOAD_TIME_ONLY`]: jp_config::LOAD_TIME_ONLY

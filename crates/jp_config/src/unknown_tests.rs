@@ -22,8 +22,7 @@ fn file(path: &str) -> UnknownField {
     }
 }
 
-/// A key from `JP_CFG_UNKNOWN`: `path` split on `.`, its last segment being the
-/// part of the variable's name that no field name split.
+/// Build an `UnknownField` from `JP_CFG_UNKNOWN` with `unsplit_tail` set.
 fn env(path: &str) -> UnknownField {
     UnknownField {
         path: path.split('.').map(str::to_owned).collect(),
@@ -61,9 +60,8 @@ fn unknown_keys_reports_the_full_path_of_each_key() {
     ]);
 }
 
-/// A key in a tool, in its access rules, in the wrapper stating how a rule list
-/// merges, and in a compaction policy table is reported like any other: the
-/// types holding them read leniently.
+/// Unrecognized keys in tool settings, access rules, strategy wrappers, and
+/// compaction policy tables are reported via the schema walk.
 #[test]
 fn unknown_keys_reports_keys_in_tool_settings_and_policy_tables() {
     let value = json!({
@@ -94,10 +92,7 @@ fn unknown_keys_reports_keys_in_tool_settings_and_policy_tables() {
     ]);
 }
 
-/// The types marked as rejecting unknown keys, by where they sit.
-///
-/// Pinned in full: marking another type changes which keys fail a load by
-/// default.
+/// Pins the complete list of schema paths that reject unknown keys by default.
 #[test]
 fn the_rejecting_paths_are_plugin_and_mcp_server_settings() {
     assert_eq!(paths(&rejecting_paths(&AppConfig::schema())), [
@@ -143,8 +138,8 @@ fn check_with_default_error_accepts_a_load_without_unknown_fields() {
     assert_eq!(check(vec![], &settings(Action::Reject, &[])).unwrap(), []);
 }
 
-/// A rejected load reports only the rejected fields: the ones it would have
-/// notified about are beside the point once the run stops.
+/// When loading fails, the error lists only rejected fields and omits notified
+/// ones.
 #[test]
 fn check_reports_only_the_rejected_fields_of_a_rejected_load() {
     let fields = vec![file("assistant.nmae"), file("style.gone")];
@@ -234,8 +229,8 @@ fn a_named_segment_outranks_a_wildcard_of_the_same_length() {
     }
 }
 
-/// Of two equally specific entries, the one set last decides, also when a later
-/// layer sets an entry an earlier layer declared first.
+/// Among equally specific overrides, the entry set last wins, including when a
+/// later layer re-sets a path declared in an earlier layer.
 #[test]
 fn of_two_equally_specific_overrides_the_one_set_last_decides_across_layers() {
     let field = file("conversation.tools.bash.style");
@@ -275,10 +270,8 @@ fn of_two_equally_specific_overrides_the_one_set_last_decides_across_layers() {
     );
 }
 
-/// An `error` entry exists to protect the keys below its path, so one whose
-/// path names nothing this JP knows is almost always a typo.
-/// `notify` and `ignore` entries name keys this JP does not know on purpose, so
-/// they are left alone.
+/// Reports `error` overrides whose paths match no known schema field, while
+/// skipping `notify` and `ignore` overrides.
 #[test]
 fn unknown_overrides_names_error_entries_that_cover_no_field() {
     let overrides: UnknownFieldOverrides = [
@@ -308,9 +301,8 @@ fn unknown_overrides_names_error_entries_that_cover_no_field() {
     ]);
 }
 
-/// A misspelled `run` or `checksum` on a plugin or an MCP server runs a binary
-/// the configuration meant to refuse or verify, so those keys fail the load
-/// unless an override names them.
+/// Unknown keys under command plugin and MCP server settings fail by default
+/// regardless of `default`.
 #[test]
 fn plugin_and_mcp_server_settings_are_rejected_by_default() {
     for path in [
@@ -329,7 +321,6 @@ fn plugin_and_mcp_server_settings_are_rejected_by_default() {
     }
 }
 
-/// The default for every other key, a tool's included, is `default`.
 #[test]
 fn tool_settings_take_the_default_action() {
     for path in [
@@ -357,8 +348,7 @@ fn an_override_shorter_than_a_rejecting_path_does_not_relax_it() {
     }
 }
 
-/// An override as long as the rejecting path wins the tie, so a user can lower
-/// every plugin's unknown keys at once, or one key of one plugin.
+/// User overrides at least as specific as a schema-rejecting path win ties.
 #[test]
 fn an_override_at_least_as_long_as_a_rejecting_path_relaxes_it() {
     let field = file("plugins.command.serve-web.rnu");
@@ -375,8 +365,8 @@ fn an_override_at_least_as_long_as_a_rejecting_path_relaxes_it() {
     }
 }
 
-/// An environment variable's unknown tail is covered when any way of splitting
-/// it on `_` is.
+/// An unsplit environment variable tail matches an override if any
+/// `_`-delimited grouping of its parts matches.
 #[test]
 fn an_override_covers_an_unsplit_tail_under_some_split_of_it() {
     let field = env("style.gone_deeper");
@@ -404,8 +394,8 @@ fn an_override_covers_an_unsplit_tail_under_some_split_of_it() {
     }
 }
 
-/// The segments an assignment recognized match one to one, so a rejecting path
-/// applies to an environment variable as it does to a file.
+/// Recognized leading segments match one-to-one, so schema-rejecting paths
+/// apply to environment variables as well as config files.
 #[test]
 fn a_rejecting_path_covers_a_key_from_an_environment_variable() {
     let field = env("plugins.command.serve-web.rnu");

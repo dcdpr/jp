@@ -885,20 +885,15 @@ fn track_reads_the_plan_through_the_host() {
     );
 }
 
-/// A board whose ticket vocabulary takes the tracking link, and misspells
-/// `required` on it.
 fn labels_with_an_unknown_field() -> Value {
     json!({ "tracking-rfd": { "description": "The RFD", "values": [], "requierd": true } })
 }
 
-/// What a command prints about the field [`labels_with_an_unknown_field`]
-/// misspells.
 const UNKNOWN_FIELD_WARNING: &str = "Warning: Ignoring unknown configuration field \
                                      `plugins.command.ticket.options.labels.tracking-rfd.\
                                      requierd`.\n";
 
-/// `track` files against the ticket board's vocabulary, so it names a field of
-/// that vocabulary this version doesn't read.
+/// `track` warns about unrecognized fields in the ticket label vocabulary.
 #[test]
 fn track_warns_about_a_ticket_vocabulary_field_this_version_does_not_read() {
     let root = trackable();
@@ -941,8 +936,8 @@ fn start_warns_about_a_ticket_vocabulary_field_this_version_does_not_read() {
     assert_eq!(chrome[1..], [UNKNOWN_FIELD_WARNING]);
 }
 
-/// Acceptance reads the vocabulary to decide whether to offer the ticket, and
-/// again to file it, and names the field once.
+/// `promote` reads the vocabulary when offering and when filing the tracking
+/// ticket, and prints the warning once.
 #[test]
 fn promoting_warns_once_about_a_ticket_vocabulary_field_this_version_does_not_read() {
     let root = trackable();

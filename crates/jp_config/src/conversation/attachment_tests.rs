@@ -243,8 +243,7 @@ fn an_object_assigned_to_a_url_attachment_keeps_the_fields_it_does_not_name() {
     )]);
 }
 
-/// A key no field accepts sets nothing, so the URL stays as written rather than
-/// being rebuilt from its parts.
+/// Unrecognized keys leave a URL attachment unchanged instead of rebuilding it.
 #[test]
 fn an_unknown_field_leaves_a_url_attachment_as_written() {
     let url = "file://docs/guide.md?lines=1-5#setup";

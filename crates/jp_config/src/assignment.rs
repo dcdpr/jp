@@ -96,8 +96,8 @@ where
             return value.assign(kv, unknown);
         }
 
-        // A key no field accepts sets nothing, so it must not create the block
-        // either: an empty block fails the build for what it lacks, which hides
+        // An unrecognized key sets no fields, so avoid creating an empty block
+        // that would later fail validation for missing required fields and hide
         // the typo behind an unrelated error.
         if let Some(value) = assign_switching_form(&T::default(), kv, unknown)? {
             *self = Some(value);
@@ -258,7 +258,7 @@ pub enum KvAssignmentErrorKind {
         error: BoxedError,
     },
 
-    /// A key no field accepts, met by [`AssignKeyValue::assign_strict`].
+    /// An unrecognized key rejected by [`AssignKeyValue::assign_strict`].
     #[error("unknown key")]
     UnknownKey,
 
@@ -269,8 +269,8 @@ pub enum KvAssignmentErrorKind {
         to: String,
     },
 
-    /// A key whose setting describes the config file that declares it, which an
-    /// assignment cannot supply.
+    /// A file-only setting (such as `extends` or `loader`) that cannot be set
+    /// via key-value assignment.
     #[error("can only be set in a config file")]
     FileOnly,
 
@@ -403,11 +403,11 @@ impl KvAssignment {
         self.trim_prefix(segment)
     }
 
-    /// Whether the key separates its segments with `_`, as an environment
-    /// variable's does.
+    /// Return `true` if the key delimits segments with `_` (as `JP_CFG_*`
+    /// environment variables do).
     ///
-    /// Such a key cannot name a map entry whose own name is a path, because
-    /// where one segment of that name ends is not recoverable.
+    /// Underscore-delimited keys cannot encode dotted map keys because segment
+    /// boundaries cannot be distinguished from underscores within a segment.
     pub(crate) const fn is_underscore_delimited(&self) -> bool {
         matches!(self.key.delim, KeyDelim::Underscore)
     }
@@ -745,7 +745,7 @@ impl KvAssignment {
     /// A `null` clears the field, which also means a field assigned this way
     /// cannot be set to JSON `null`.
     ///
-    /// A key in the value that `T` has no field for is recorded in `unknown`.
+    /// Unrecognized keys in the value are recorded in `unknown`.
     pub(crate) fn try_some_value<T: DeserializeOwned + Schematic>(
         self,
         unknown: &mut UnknownKeys,
@@ -765,7 +765,7 @@ impl KvAssignment {
 
     /// Try to parse the value as a JSON object.
     ///
-    /// A key in the object that `T` has no field for is recorded in `unknown`.
+    /// Unrecognized keys in the object are recorded in `unknown`.
     pub(crate) fn try_object<T: DeserializeOwned + Schematic>(
         self,
         unknown: &mut UnknownKeys,
@@ -844,7 +844,7 @@ impl KvAssignment {
 
     /// Try to parse the value as a JSON object or use [`FromStr`].
     ///
-    /// A key in the object that `T` has no field for is recorded in `unknown`.
+    /// Unrecognized keys in the object are recorded in `unknown`.
     pub(crate) fn try_object_or_from_str<T, E>(
         self,
         unknown: &mut UnknownKeys,
@@ -887,7 +887,7 @@ impl KvAssignment {
     /// Used for fields like `enable` that accept a bool shorthand, a string, or
     /// a `{ ... }` table.
     ///
-    /// A key in the table that `T` has no field for is recorded in `unknown`.
+    /// Unrecognized keys in the table are recorded in `unknown`.
     pub(crate) fn try_object_bool_or_from_str<T, E>(
         self,
         unknown: &mut UnknownKeys,
@@ -1367,8 +1367,8 @@ impl KvAssignment {
     /// Appending to an unset list records `strategy = "append"`, so it appends
     /// to the list in lower layers when merged.
     ///
-    /// A key of the `{ value, strategy }` object that the wrapper has no field
-    /// for is recorded in `unknown`.
+    /// Unrecognized keys in the `{ value, strategy }` wrapper object are
+    /// recorded in `unknown`.
     pub(crate) fn try_some_mergeable_vec<T>(
         self,
         vec: &mut Option<MergeableVec<T>>,
@@ -1485,8 +1485,7 @@ impl KvAssignment {
     /// value whole: a nested config gets its block as one object, and so does a
     /// field that takes a table as its value.
     ///
-    /// A key of an element that the element's type has no field for is recorded
-    /// in `unknown`.
+    /// Unrecognized keys in an element are recorded in `unknown`.
     pub(crate) fn try_vec_of_nested<T>(
         mut self,
         vec: &mut Vec<T>,
@@ -1640,8 +1639,8 @@ fn kv_error(key: &KvKey, err: serde_json::Error) -> KvAssignmentError {
     KvAssignmentError::new(key.full_path.clone(), KvAssignmentErrorKind::Json(err))
 }
 
-/// Deserialize a JSON object assigned whole, recording each key `T` has no
-/// field for.
+/// Deserialize a JSON object into `T`, recording any unrecognized keys in
+/// `unknown`.
 fn object_from_value<T: DeserializeOwned + Schematic>(
     key: &KvKey,
     value: Value,
@@ -1651,12 +1650,11 @@ fn object_from_value<T: DeserializeOwned + Schematic>(
     serde_json::from_value(value).map_err(|err| kv_error(key, err))
 }
 
-/// Record each key in `value` that `T` has no field for.
+/// Record unrecognized keys in `value` against `T`'s schema.
 ///
-/// A value deserialized whole never reaches a key-value arm that could report
-/// the key, and `T`'s `Deserialize` ignores it.
-/// Walking the value against `T`'s schema finds the keys an arm would have
-/// reported.
+/// Values deserialized whole bypass per-field key-value dispatch, and `T`'s
+/// `Deserialize` impl ignores unrecognized keys.
+/// Walking `value` against `T`'s schema catches those keys instead.
 fn record_unknown_keys<T: Schematic>(key: &KvKey, value: &Value, unknown: &mut UnknownKeys) {
     if !matches!(value, Value::Object(_) | Value::Array(_)) {
         return;
@@ -1762,9 +1760,8 @@ pub(crate) struct KvKey {
     /// even if `path` is mutated through e.g. [`KvKey::trim_prefix`].
     full_path: String,
 
-    /// The segments leading from the config the pair was assigned to down to
-    /// `path`: every segment trimmed off `path` so far, and for a key expanded
-    /// from a JSON value, the keys and list indices leading to that value.
+    /// Segments already traversed from the root config down to `path` (trimmed
+    /// path segments plus enclosing JSON object keys and array indices).
     consumed: Vec<String>,
 }
 
@@ -1780,11 +1777,10 @@ impl KvKey {
         self.path.is_empty()
     }
 
-    /// The segments leading to the value this key names.
+    /// Return the path segments leading to the target value.
     ///
-    /// What is left of the path counts as one segment: an arm that reads a
-    /// value without trimming the key has matched the whole of it as a field
-    /// name.
+    /// Any remaining `path` counts as one segment, since a leaf match consumes
+    /// it as a single field name.
     fn location(&self) -> Vec<String> {
         let mut location = self.consumed.clone();
         if !self.path.is_empty() {
@@ -1794,17 +1790,14 @@ impl KvKey {
         location
     }
 
-    /// The [`location`] of the value under `key` in the JSON object this key
-    /// names.
-    ///
-    /// [`location`]: Self::location
+    /// Return [`Self::location`] with `key` appended.
     fn location_of(&self, key: &str) -> Vec<String> {
         let mut location = self.location();
         location.push(key.to_owned());
         location
     }
 
-    /// This key, as one no field accepts.
+    /// Build an [`UnknownKey`] from the consumed segments and remaining `path`.
     fn unknown_key(&self) -> UnknownKey {
         let mut path = self.consumed.clone();
 
@@ -1938,13 +1931,10 @@ impl KvValue {
     }
 }
 
-/// Record the key of `kv` as one no field accepts.
+/// Record the unrecognized key from `kv` in `unknown`.
 ///
-/// What is left of the key is the unknown part: the segments before it were
-/// each accepted by a field on the way down.
-///
-/// Always `Ok`, so an [`AssignKeyValue::assign`] can return it from the arm
-/// that matches no field.
+/// Always returns `Ok(())` so [`AssignKeyValue::assign`] can return it directly
+/// from its catch-all arm.
 #[expect(clippy::unnecessary_wraps)]
 pub(crate) fn missing_key(kv: &KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
     unknown.0.push(kv.key.unknown_key());
@@ -1962,8 +1952,7 @@ pub(crate) fn moved_key<T>(kv: &KvAssignment, to: &str) -> Result<T, BoxedError>
     )
 }
 
-/// Convenience method to create an error for a key that only a config file can
-/// set.
+/// Create an error for a key that can only be set in a configuration file.
 pub(crate) fn file_only_key<T>(kv: &KvAssignment) -> Result<T, BoxedError> {
     Err(KvAssignmentError::new(kv.key.full_path.clone(), KvAssignmentErrorKind::FileOnly).into())
 }
