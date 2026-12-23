@@ -50,7 +50,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     assignment::{
-        AssignKeyValue, AssignResult, KvAssignment, KvAssignmentError as AssignError, missing_key,
+        AssignKeyValue, AssignResult, KvAssignment, KvAssignmentError as AssignError, UnknownKeys,
+        assign_switching_form, missing_key,
     },
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
@@ -299,26 +300,34 @@ pub enum LabelRunMode {
 }
 
 impl AssignKeyValue for PartialLabelConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
             // An object is the full form; anything else names values, read the
             // way every list-shaped setting reads an assignment: a comma
             // separates, a JSON array is taken element-wise, and `:+=` adds to
             // what the key already names.
-            "" if kv.is_json_object() => *self = kv.try_object_or_from_str()?,
+            "" if kv.is_json_object() => *self = kv.try_object_or_from_str(unknown)?,
             // Naming values on a rule that already has a full form lands on its
             // `value`, so `apply_on` and `run` survive the assignment.
             "" if matches!(self, Self::Object(_)) => {
                 let Self::Object(object) = self else {
                     unreachable!("matched above")
                 };
-                object.value.assign(kv)?;
+                object.value.assign(kv, unknown)?;
             }
             "" => *self = Self::List(assign_values(self.values(), kv)?),
-            _ => match self {
-                Self::Static(_) | Self::List(_) => return missing_key(&kv),
-                Self::Object(object) => object.assign(kv)?,
-            },
+            _ => {
+                if let Self::Object(object) = self {
+                    return object.assign(kv, unknown);
+                }
+
+                // Assigning a full-form field replaces the shorthand with the
+                // full form, matching config-file layering.
+                let promoted = PartialLabelObject::default();
+                if let Some(object) = assign_switching_form(&promoted, kv, unknown)? {
+                    *self = Self::Object(object);
+                }
+            }
         }
 
         Ok(())
@@ -388,14 +397,14 @@ impl std::str::FromStr for PartialLabelConfig {
 }
 
 impl AssignKeyValue for PartialLabelObject {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("value") => self.value.assign(kv)?,
-            _ if kv.p("apply_on") => self.apply_on.assign(kv)?,
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("value") => self.value.assign(kv, unknown)?,
+            _ if kv.p("apply_on") => self.apply_on.assign(kv, unknown)?,
             "run" => self.run = kv.try_some_from_str()?,
             "optional" => self.optional = kv.try_some_bool()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -438,13 +447,20 @@ impl ToPartial for LabelObject {
 }
 
 impl AssignKeyValue for PartialLabelValue {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" if kv.is_json_object() => *self = kv.try_object_or_from_str()?,
+            "" if kv.is_json_object() => *self = kv.try_object_or_from_str(unknown)?,
             "" => *self = Self::List(assign_values(self.values(), kv)?),
             _ => match self {
-                Self::Static(_) | Self::List(_) => return missing_key(&kv),
-                Self::Command(command) => command.assign(kv)?,
+                Self::Command(command) => command.assign(kv, unknown)?,
+                // Assigning a command field replaces literal values with the
+                // command form, matching config-file layering.
+                Self::Static(_) | Self::List(_) => {
+                    let promoted = PartialLabelCommand::default();
+                    if let Some(command) = assign_switching_form(&promoted, kv, unknown)? {
+                        *self = Self::Command(command);
+                    }
+                }
             },
         }
 
@@ -480,11 +496,11 @@ impl std::str::FromStr for PartialLabelValue {
 }
 
 impl AssignKeyValue for PartialLabelCommand {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("cmd") => self.cmd.assign(kv)?,
-            _ => return missing_key(&kv),
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("cmd") => self.cmd.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -508,12 +524,12 @@ impl ToPartial for LabelCommand {
 }
 
 impl AssignKeyValue for PartialApplyOn {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "new" => self.new = kv.try_some_bool()?,
             "fork" => self.fork = kv.try_some_bool()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

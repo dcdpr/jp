@@ -19,14 +19,14 @@ fn assign_fields_via_cli() {
     let mut p = PartialMcpStartupConfig::default();
 
     let kv = KvAssignment::try_from_cli("show", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.show, Some(false));
 
     let kv = KvAssignment::try_from_cli("delay_secs", "0").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.delay_secs, Some(0));
 
     let kv = KvAssignment::try_from_cli("interval_ms", "250").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.interval_ms, Some(250));
 }

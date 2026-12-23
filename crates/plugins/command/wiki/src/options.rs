@@ -20,6 +20,11 @@
 //! Keys this plugin doesn't read are ignored, so a configuration written for a
 //! newer `jp-wiki` still loads.
 //!
+//! Unrecognized fields on `labels` entries are evaluated against the host's
+//! `config.unknown_fields` settings (reject, notify, or ignore) for every
+//! command except `jp wiki check`, which always reports them as errors.
+//! Tool calls read the vocabulary as declared without emitting warnings.
+//!
 //! The RFD and ticket directories belong to `jp rfd` and `jp ticket`, and the
 //! repository address to `jp vite`; [`Paths::new`] and [`repository`] read them
 //! from the whole configuration.
@@ -30,6 +35,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use doc::{
     format::Formatting,
     repository::{is_web_address, web_address},
+    unknown::UnknownFields,
 };
 use jp_label::{Vocabulary, validate_key};
 use serde::Deserialize;
@@ -69,6 +75,12 @@ pub(crate) struct Options {
     /// The label vocabulary, as configured, read by [`Options::vocabulary`] so
     /// a vocabulary that doesn't parse fails only the commands that label.
     pub labels: Option<Value>,
+
+    /// Host `config.unknown_fields` settings applied to unrecognized label
+    /// vocabulary fields.
+    ///
+    /// Populated from the host configuration by [`Options::from_init`].
+    pub unknown_fields: UnknownFields,
 }
 
 impl Default for Options {
@@ -78,6 +90,7 @@ impl Default for Options {
             assistant: DEFAULT_ASSISTANT.to_owned(),
             relevant_key: DEFAULT_RELEVANT_KEY.to_owned(),
             labels: None,
+            unknown_fields: UnknownFields::default(),
         }
     }
 }
@@ -120,7 +133,19 @@ impl Default for RawRelevant {
 }
 
 impl Options {
-    /// Read the options the host passed in `init`.
+    /// Parse plugin options and extract `config.unknown_fields` from the host
+    /// configuration passed in `init`.
+    ///
+    /// Errors name the offending setting so the user can fix it in their
+    /// configuration.
+    pub(crate) fn from_init(options: &Map<String, Value>, config: &Value) -> Result<Self, String> {
+        Ok(Self {
+            unknown_fields: UnknownFields::from_config(config),
+            ..Self::read(options)?
+        })
+    }
+
+    /// Read the plugin's own options.
     ///
     /// The error names the setting and says what is wrong with it, for the user
     /// to fix in their configuration.
@@ -148,19 +173,64 @@ impl Options {
             assistant: assistant.to_owned(),
             relevant_key: read.relevant.key,
             labels: read.labels,
+            unknown_fields: UnknownFields::default(),
         })
     }
 
     /// The labels a page can carry.
     ///
     /// A wiki that configures none takes any well-formed label.
+    ///
+    /// Unrecognized vocabulary fields fail when rejected by the host's
+    /// `config.unknown_fields` settings; otherwise they are ignored and
+    /// reported by [`Options::vocabulary_warnings`] when configured to notify.
     pub(crate) fn vocabulary(&self) -> Result<Vocabulary, String> {
+        let vocabulary = self.declared_vocabulary()?;
+        self.unknown_fields.check(unknown_paths(&vocabulary))?;
+
+        Ok(vocabulary)
+    }
+
+    /// Parse the configured label vocabulary without applying
+    /// `config.unknown_fields`.
+    ///
+    /// Used by callers (such as `check`) that report unrecognized vocabulary
+    /// fields themselves.
+    pub(crate) fn declared_vocabulary(&self) -> Result<Vocabulary, String> {
         match &self.labels {
             None | Some(Value::Null) => Ok(Vocabulary::default()),
             Some(labels) => Vocabulary::from_value(labels.clone())
                 .map_err(|error| format!("`{LABELS_KEY}`: {error}")),
         }
     }
+
+    /// Format warnings for unrecognized label vocabulary fields marked `notify`
+    /// by the host's `config.unknown_fields` settings.
+    ///
+    /// Returns an empty list if the vocabulary fails to parse (commands that
+    /// read the vocabulary report parse errors via [`Options::vocabulary`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error listing every unrecognized vocabulary field rejected by
+    /// `config.unknown_fields`.
+    pub(crate) fn vocabulary_warnings(&self) -> Result<Vec<String>, String> {
+        let Ok(vocabulary) = self.declared_vocabulary() else {
+            return Ok(vec![]);
+        };
+
+        self.unknown_fields.warnings(unknown_paths(&vocabulary))
+    }
+}
+
+/// Format each unrecognized field in `vocabulary` as its full config path under
+/// `LABELS_KEY`.
+fn unknown_paths(vocabulary: &Vocabulary) -> Vec<String> {
+    vocabulary
+        .unknown_fields()
+        .iter()
+        .map(|field| format!("{LABELS_KEY}.{field}"))
+        .collect()
 }
 
 /// The directories a command reads and writes, each an absolute path.

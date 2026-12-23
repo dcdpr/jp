@@ -4,12 +4,13 @@ use camino::Utf8Path;
 use camino_tempfile::Utf8TempDir;
 use indexmap::IndexMap;
 use jp_config::{
-    ToPartial,
+    LOAD_TIME_ONLY, ToPartial,
     assistant::sections::PartialSectionConfig,
     conversation::{
         attachment::PartialAttachmentConfig,
         tool::{AllowToggle, PartialCommandConfigOrString, ResultMode, RunMode, ToolSource},
     },
+    meta::UnknownFieldAction,
     model::id::{MissingModelError, ModelIdConfig, PartialModelIdConfig},
     plugins::command::RunPolicy,
     types::vec::MergeableVec,
@@ -120,7 +121,7 @@ fn build_query_config(
     query: &Query,
     handle: Option<&ConversationHandle>,
 ) -> AppConfig {
-    let pipeline = ConfigPipeline::new(cfg_args, Some(workspace), None, || Ok(base)).unwrap();
+    let pipeline = ConfigPipeline::new(cfg_args, Some(workspace), None, |_| Ok(base)).unwrap();
 
     let conversation_partial = handle
         .map(|handle| conversation_config(workspace, PartialAppConfig::default(), handle).unwrap());
@@ -1125,7 +1126,7 @@ fn resolve_config_keeps_a_cleared_conversation_field_across_invocations() {
         ..
     } = resolve_config(
         cli.command,
-        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || {
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, |_| {
             Ok(base.to_partial())
         })
         .unwrap(),
@@ -1151,7 +1152,7 @@ fn resolve_config_keeps_a_cleared_conversation_field_across_invocations() {
         ..
     } = resolve_config(
         cli.command,
-        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || {
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, |_| {
             Ok(base.to_partial())
         })
         .unwrap(),
@@ -1201,7 +1202,7 @@ fn second_plain_query_delta(base: &PartialAppConfig) -> Option<ApplyDelta> {
             ..
         } = resolve_config(
             cli.command,
-            &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || {
+            &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, |_| {
                 Ok(base.clone())
             })
             .unwrap(),
@@ -1727,6 +1728,47 @@ fn cfg_reset_workspace_appends_reset_then_workspace_apply() {
     );
     assert_eq!(deltas[0].get("op").and_then(Value::as_str), Some("reset"));
     assert!(deltas[1].get("op").is_none());
+}
+
+/// A `WORKSPACE` reset strips [`LOAD_TIME_ONLY`] fields (`[config]`, `extends`,
+/// `inherit`, `[loader]`) so per-user loading settings are not persisted in a
+/// committable conversation stream.
+#[test]
+fn cfg_reset_workspace_records_no_load_time_only_fields() {
+    let conversation_id = make_id(3003);
+    let mut workspace = Workspace::in_memory("/tmp/test");
+    workspace.create_conversation_with_id(
+        conversation_id,
+        Conversation::default(),
+        Arc::new(config_with_model(ProviderId::Anthropic, "base-model")),
+    );
+    let handle = workspace.acquire_conversation(&conversation_id).unwrap();
+    let lock = workspace.test_lock(handle);
+
+    let mut workspace_partial = config_with_model(ProviderId::Openai, "ws-model").to_partial();
+    workspace_partial.config.unknown_fields.default = Some(UnknownFieldAction::Reject);
+    workspace_partial.inherit = Some(false);
+    let reset = ConfigResetEvents {
+        reset: ConfigReset::Workspace(Box::new(workspace_partial)),
+        post: Box::new(PartialAppConfig::default()),
+    };
+
+    lock.as_mut()
+        .update_events(|events| persist_config_reset(events, reset, DateTime::<Utc>::UNIX_EPOCH));
+
+    let deltas = serialized_config_deltas(&lock.events().clone());
+    let workspace_layer = &deltas[1];
+    for field in LOAD_TIME_ONLY {
+        assert_eq!(
+            workspace_layer.pointer(&format!("/delta/{field}")),
+            None,
+            "`{field}` recorded in the workspace layer: {workspace_layer}"
+        );
+    }
+    assert_eq!(
+        workspace_layer.pointer("/delta/assistant/model/id/name"),
+        Some(&Value::String("ws-model".to_owned()))
+    );
 }
 
 #[test]

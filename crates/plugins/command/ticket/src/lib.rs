@@ -679,6 +679,9 @@ fn answer_tool_call(
     call: &ToolCall,
     stdout: &mut impl Write,
 ) -> Result<(), String> {
+    // Read plugin options without applying `config.unknown_fields`: tool calls
+    // return their outcome to the assistant rather than the user, while CLI
+    // commands enforce `config.unknown_fields` on the label vocabulary.
     let options = match Options::read(&init.options) {
         Ok(options) => options,
         Err(message) => return send_exit(stdout, 1, Some(&message)),
@@ -733,8 +736,12 @@ fn handle_command(
         Err(error) => return send_exit(stdout, 1, Some(&error.to_string())),
     };
 
-    let options = match Options::read(&init.options) {
+    let options = match Options::from_init(&init.options, &init.config) {
         Ok(options) => options,
+        Err(message) => return send_exit(stdout, 1, Some(&message)),
+    };
+    let vocabulary_warnings = match vocabulary_warnings(&options, &args.command) {
+        Ok(warnings) => warnings,
         Err(message) => return send_exit(stdout, 1, Some(&message)),
     };
     let dir = resolve_dir(
@@ -780,7 +787,7 @@ fn handle_command(
         Ok(output) => {
             // On stderr, which `--quiet` silences, rather than in the log,
             // which only `-v` shows: a warning names something to check now.
-            for warning in &output.warnings {
+            for warning in vocabulary_warnings.iter().chain(&output.warnings) {
                 print_to(stdout, &format!("Warning: {warning}\n"), "chrome")?;
             }
             if output.json {
@@ -793,6 +800,23 @@ fn handle_command(
         }
         Err(message) => send_exit(stdout, 1, Some(&message)),
     }
+}
+
+/// Return warnings for unrecognized fields in the label vocabulary.
+///
+/// Returns an empty list for `check`, which reports unrecognized vocabulary
+/// fields as problems in its output.
+///
+/// # Errors
+///
+/// Returns an error listing every unrecognized vocabulary field rejected by
+/// `config.unknown_fields`.
+fn vocabulary_warnings(options: &Options, command: &Command) -> Result<Vec<String>, String> {
+    if matches!(command, Command::Check) {
+        return Ok(vec![]);
+    }
+
+    options.vocabulary_warnings()
 }
 
 /// How composed text divides into a title and a body.
@@ -2198,14 +2222,15 @@ struct CheckReport<'a> {
 /// One problem in `jp -F json ticket check` output.
 #[derive(Serialize)]
 struct Finding<'a> {
-    /// `legacy_name`, `missing_epoch`, `malformed_epoch`, `duplicate`,
-    /// `malformed`, `labels`, `shared`, or `parent`.
+    /// `vocabulary_field`, `legacy_name`, `missing_epoch`, `malformed_epoch`,
+    /// `duplicate`, `malformed`, `labels`, `shared`, or `parent`.
     kind: &'static str,
 
     /// The tickets the problem is on.
     ids: Vec<TicketId>,
 
-    /// The files the problem is in; empty for a label several tickets share.
+    /// Files affected by the problem; empty for shared-label and
+    /// vocabulary-field problems.
     paths: Vec<&'a Utf8Path>,
 
     /// The problem in words, as the text output prints it.
@@ -2215,6 +2240,7 @@ struct Finding<'a> {
 impl<'a> From<&'a Problem> for Finding<'a> {
     fn from(problem: &'a Problem) -> Self {
         let (kind, ids, paths) = match problem {
+            Problem::VocabularyField(_) => ("vocabulary_field", vec![], vec![]),
             Problem::LegacyName(path) => ("legacy_name", vec![], vec![path.as_path()]),
             Problem::MissingEpoch(path) => ("missing_epoch", vec![], vec![path.as_path()]),
             Problem::MalformedEpoch { path, .. } => {
@@ -2243,7 +2269,10 @@ impl<'a> From<&'a Problem> for Finding<'a> {
 /// Check every ticket in `dir` against the board's rules, exiting 1 when one
 /// breaks any.
 fn check(dir: &Utf8Path, options: &Options, json: bool) -> Result<Output, String> {
-    let report = store::check(dir, &options.vocabulary()?).map_err(|error| error.to_string())?;
+    // Read the declared vocabulary directly so `check` always reports
+    // unrecognized fields regardless of `config.unknown_fields`.
+    let report =
+        store::check(dir, &options.declared_vocabulary()?).map_err(|error| error.to_string())?;
     let code = u8::from(!report.problems.is_empty());
 
     if json {

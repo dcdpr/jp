@@ -6,7 +6,7 @@ pub mod parameters;
 use schematic::Config;
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, path},
     fill::FillDefaults,
     model::{
@@ -20,7 +20,7 @@ use crate::{
 
 /// Assistant-specific configuration.
 #[derive(Debug, Clone, PartialEq, Config)]
-#[config(rename_all = "snake_case", allow_unknown_fields)]
+#[config(rename_all = "snake_case")]
 pub struct ModelConfig {
     /// The model ID.
     ///
@@ -44,12 +44,12 @@ pub struct ModelConfig {
 }
 
 impl AssignKeyValue for PartialModelConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("id") => self.id.assign(kv)?,
-            _ if kv.p("parameters") => self.parameters.assign(kv)?,
-            _ => return missing_key(&kv),
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("id") => self.id.assign(kv, unknown)?,
+            _ if kv.p("parameters") => self.parameters.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

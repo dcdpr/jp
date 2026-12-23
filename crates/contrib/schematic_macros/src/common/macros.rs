@@ -36,7 +36,6 @@ pub struct ContainerSerdeArgs {
 )]
 pub struct MacroArgs {
     // config
-    pub allow_unknown_fields: bool,
     pub context: Option<ExprPath>,
     pub partial: PartialAttr,
     #[cfg(feature = "env")]
@@ -59,6 +58,11 @@ pub struct MacroArgs {
     // is unioned with the returned variants, so field names and doc comments
     // are still described alongside the extra shapes.
     pub schema_union_with: Option<ExprPath>,
+
+    // Mark the struct's schema as rejecting unrecognized keys while keeping the
+    // derived `Deserialize` lenient so loaders can detect and enforce rejection
+    // via the schema.
+    pub schema_deny_unknown_fields: bool,
 
     // Quick hack to avoid `is_untagged` to generate a custom Deserialize impl,
     // which ignores any custom serde tags on an enum.
@@ -160,6 +164,16 @@ impl<'l> Macro<'l> {
         }
     }
 
+    /// Return `true` if the type's schema marks unrecognized keys as rejected.
+    ///
+    /// `#[config(schema_deny_unknown_fields)]` sets this flag in the schema
+    /// only so loaders enforce it via schema validation.
+    /// `#[serde(deny_unknown_fields)]` also rejects unrecognized keys in the
+    /// derived `Deserialize` impl.
+    pub fn schema_denies_unknown_fields(&self) -> bool {
+        self.args.schema_deny_unknown_fields || self.serde_args.deny_unknown_fields
+    }
+
     pub fn get_serde_meta(&self) -> TokenStream {
         let mut meta = vec![];
 
@@ -167,7 +181,7 @@ impl<'l> Macro<'l> {
             Container::NamedStruct { .. } => {
                 meta.push(quote! { default });
 
-                if self.serde_args.deny_unknown_fields || !self.args.allow_unknown_fields {
+                if self.serde_args.deny_unknown_fields {
                     meta.push(quote! { deny_unknown_fields });
                 }
             }

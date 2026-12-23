@@ -3,11 +3,77 @@ use serde_json::json;
 use super::*;
 use crate::types::json_value::JsonValue;
 
+/// Assign `assignment` to `parameters` and return any unrecognized key paths.
+fn assign_recording(parameters: &mut PartialParametersConfig, assignment: &str) -> Vec<String> {
+    let mut unknown = UnknownKeys::default();
+    parameters
+        .assign(assignment.parse().unwrap(), &mut unknown)
+        .unwrap();
+
+    unknown.into_iter().map(|key| key.path.join(".")).collect()
+}
+
+/// Unrecognized reasoning fields leave `off` and `auto` unchanged instead of
+/// switching to `Custom`.
+#[test]
+fn an_unknown_reasoning_field_leaves_the_mode_as_it_was() {
+    for mode in ["off", "auto"] {
+        let mut p = PartialParametersConfig::default();
+        p.assign_strict(format!("reasoning={mode}").parse().unwrap())
+            .unwrap();
+        let before = p.reasoning.clone();
+
+        let unknown = assign_recording(&mut p, "reasoning.exlcude=true");
+
+        assert_eq!(unknown, ["reasoning.exlcude"], "{mode}");
+        assert_eq!(p.reasoning, before, "{mode}");
+    }
+}
+
+#[test]
+fn a_reasoning_field_switches_off_to_the_custom_form() {
+    let mut p = PartialParametersConfig::default();
+    p.assign_strict("reasoning=off".parse().unwrap()).unwrap();
+
+    p.assign_strict("reasoning.exclude=true".parse().unwrap())
+        .unwrap();
+
+    assert_eq!(
+        p.reasoning,
+        Some(PartialReasoningConfig::Custom(
+            PartialCustomReasoningConfig {
+                effort: None,
+                exclude: Some(true),
+            }
+        ))
+    );
+}
+
+#[test]
+fn a_reasoning_field_keeps_the_other_custom_fields() {
+    let mut p = PartialParametersConfig::default();
+
+    p.assign_strict("reasoning.effort=low".parse().unwrap())
+        .unwrap();
+    p.assign_strict("reasoning.exclude=true".parse().unwrap())
+        .unwrap();
+
+    assert_eq!(
+        p.reasoning,
+        Some(PartialReasoningConfig::Custom(
+            PartialCustomReasoningConfig {
+                effort: Some(ReasoningEffort::Low),
+                exclude: Some(true),
+            }
+        ))
+    );
+}
+
 #[test]
 fn assign_unknown_key_delegates_to_other() {
     let mut p = PartialParametersConfig::default();
     let kv = KvAssignment::try_from_cli("seed", "42").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let other = p.other.as_ref().unwrap();
     assert_eq!(other["seed"], JsonValue(json!("42")));
@@ -17,7 +83,7 @@ fn assign_unknown_key_delegates_to_other() {
 fn assign_unknown_nested_key_delegates_to_other() {
     let mut p = PartialParametersConfig::default();
     let kv = KvAssignment::try_from_cli("custom.depth", "3").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let other = p.other.as_ref().unwrap();
     assert_eq!(other["custom"], JsonValue(json!({"depth": "3"})));
@@ -28,9 +94,9 @@ fn assign_unknown_nested_key_delegates_to_other() {
 #[test]
 fn assign_clears_a_collected_parameter() {
     let mut p = PartialParametersConfig::default();
-    p.assign(KvAssignment::try_from_cli("seed", "42").unwrap())
+    p.assign_strict(KvAssignment::try_from_cli("seed", "42").unwrap())
         .unwrap();
-    p.assign(KvAssignment::unset("seed")).unwrap();
+    p.assign_strict(KvAssignment::unset("seed")).unwrap();
 
     assert!(
         p.other.as_ref().is_none_or(IndexMap::is_empty),
@@ -44,7 +110,7 @@ fn assign_clears_a_collected_parameter() {
 #[test]
 fn other_is_flattened_on_the_wire() {
     let mut p = PartialParametersConfig::default();
-    p.assign(KvAssignment::try_from_cli("seed", "42").unwrap())
+    p.assign_strict(KvAssignment::try_from_cli("seed", "42").unwrap())
         .unwrap();
 
     let json = serde_json::to_value(&p).unwrap();
@@ -259,7 +325,7 @@ fn deserialize_hoists_an_empty_legacy_other_table() {
 #[test]
 fn a_parameter_named_other_is_not_a_wrapper() {
     let mut p = PartialParametersConfig::default();
-    p.assign(KvAssignment::try_from_cli("other", "5").unwrap())
+    p.assign_strict(KvAssignment::try_from_cli("other", "5").unwrap())
         .unwrap();
 
     assert_eq!(p.other.as_ref().unwrap()["other"], JsonValue(json!("5")));
@@ -306,9 +372,9 @@ fn a_parameter_cleared_in_a_file_or_by_assignment_reads_as_unset() {
 
     let lower = || {
         let mut p = PartialParametersConfig::default();
-        p.assign(KvAssignment::try_from_cli("verbosity", "low").unwrap())
+        p.assign_strict(KvAssignment::try_from_cli("verbosity", "low").unwrap())
             .unwrap();
-        p.assign(KvAssignment::try_from_cli("seed", "42").unwrap())
+        p.assign_strict(KvAssignment::try_from_cli("seed", "42").unwrap())
             .unwrap();
         p
     };
@@ -320,7 +386,7 @@ fn a_parameter_cleared_in_a_file_or_by_assignment_reads_as_unset() {
 
     let mut from_cfg = lower();
     from_cfg
-        .assign(KvAssignment::try_from_cli("verbosity:", "null").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("verbosity:", "null").unwrap())
         .unwrap();
 
     for partial in [from_file, from_cfg] {
@@ -346,11 +412,11 @@ fn assign_known_keys_not_routed_to_other() {
     let mut p = PartialParametersConfig::default();
 
     let kv = KvAssignment::try_from_cli("temperature", "0.7").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert!(p.other.is_none());
 
     let kv = KvAssignment::try_from_cli("max_tokens", "1024").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert!(p.other.is_none());
 }
 
@@ -365,7 +431,7 @@ fn assign_service_tier_parses_every_rung() {
         ("priority", ServiceTier::Priority),
     ] {
         let kv = KvAssignment::try_from_cli("service_tier", input).unwrap();
-        p.assign(kv).unwrap();
+        p.assign_strict(kv).unwrap();
         assert_eq!(p.service_tier, Some(expected));
     }
 
@@ -382,7 +448,7 @@ fn assign_rejects_an_unknown_service_tier() {
     // model; accepting either would hand an unmappable value to the rest.
     for input in ["auto", "scale"] {
         let kv = KvAssignment::try_from_cli("service_tier", input).unwrap();
-        assert!(p.assign(kv).is_err(), "`{input}` must not parse");
+        assert!(p.assign_strict(kv).is_err(), "`{input}` must not parse");
     }
 }
 
@@ -417,7 +483,7 @@ fn assign_reasoning_effort_accepts_minimal_as_xlow() {
     let mut p = PartialParametersConfig::default();
 
     let kv = KvAssignment::try_from_cli("reasoning.effort", "minimal").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     assert_eq!(
         p.reasoning,

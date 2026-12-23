@@ -8,7 +8,7 @@ fn assigned(pairs: &[(&str, &str)]) -> PartialElementsConfig {
     for (key, value) in pairs {
         let key = format!("style.markdown.elements.{key}");
         let kv = KvAssignment::try_from_cli(&key, value).unwrap();
-        partial.assign(kv).unwrap();
+        partial.assign_strict(kv).unwrap();
     }
 
     partial.style.markdown.elements
@@ -19,7 +19,7 @@ fn accepts(key: &str, value: &str) -> bool {
     let key = format!("style.markdown.elements.{key}");
     let kv = KvAssignment::try_from_cli(&key, value).unwrap();
 
-    PartialAppConfig::default().assign(kv).is_ok()
+    PartialAppConfig::default().assign_strict(kv).is_ok()
 }
 
 #[test]
@@ -292,12 +292,27 @@ fn a_value_outside_the_accepted_ones_is_rejected() {
     assert!(!accepts("strong.display", "pretty"));
     assert!(!accepts("strong.italic", "sometimes"));
     assert!(!accepts("strong.fg", "not-a-color"));
+}
 
+/// An unsupported attribute on an element is ignored during deserialization and
+/// reported by the schema walk.
+#[test]
+fn an_attribute_an_element_does_not_take_is_unknown_in_a_file() {
     let toml = r#"
         [style.markdown.elements.strong]
         text = "x"
     "#;
-    assert!(toml::from_str::<PartialAppConfig>(toml).is_err());
+
+    let partial = toml::from_str::<PartialAppConfig>(toml).unwrap();
+    assert_eq!(
+        partial.style.markdown.elements,
+        PartialElementsConfig::default()
+    );
+
+    let unknown = crate::unknown::unknown_keys(&toml::from_str(toml).unwrap());
+    let paths: Vec<_> = unknown.iter().map(|key| key.join(".")).collect();
+
+    assert_eq!(paths, ["style.markdown.elements.strong.text"]);
 }
 
 #[test]
@@ -308,7 +323,7 @@ fn a_whole_element_is_assigned_from_a_json_object() {
         r#"{"text": "-", "intensity": "bold"}"#,
     )
     .unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     let marker = partial.style.markdown.elements.bullet_marker;
     assert_eq!(marker.text.as_deref(), Some("-"));

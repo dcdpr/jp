@@ -173,9 +173,7 @@ impl Field<'_> {
                     let inner = if !via {
                         quote! { partial.#key }
                     } else if self.is_required() {
-                        convert(
-                            quote! { partial.#key.ok_or(schematic::ConfigError::MissingRequired{ fields: { let mut fields = fields.clone(); fields.push(#key_quoted.to_owned()); fields } })? },
-                        )
+                        convert(Self::generate_required_value(&key, &key_quoted))
                     } else {
                         convert(quote! { partial.#key.unwrap_or_default() })
                     };
@@ -191,9 +189,7 @@ impl Field<'_> {
                     }
                 } else if self.is_required() {
                     // Trigger a validation error if the value is missing
-                    convert(
-                        quote! { partial.#key.ok_or(schematic::ConfigError::MissingRequired{ fields: { let mut fields = fields.clone(); fields.push(#key_quoted.to_owned()); fields } })? },
-                    )
+                    convert(Self::generate_required_value(&key, &key_quoted))
                 } else {
                     // Otherwise unwrap the resolved value or use the type default
                     convert(quote! { partial.#key.unwrap_or_default() })
@@ -244,6 +240,51 @@ impl Field<'_> {
     pub fn generate_merge_statement(&self) -> TokenStream {
         self.value_type
             .get_merge_statement(&self.get_field_key(), &self.args)
+    }
+
+    /// Generate the expression that unwraps a required field or returns a
+    /// missing-field error.
+    ///
+    /// References `__required_set` and `__required_together` declared by the
+    /// struct's `from_partial` prelude (see
+    /// [`Self::generate_required_set_statement`]) so the error can name any
+    /// sibling required fields present in the partial.
+    fn generate_required_value(key: &TokenStream, key_quoted: &str) -> TokenStream {
+        quote! {
+            partial.#key.ok_or_else(|| schematic::ConfigError::missing_required(
+                &fields,
+                #key_quoted,
+                &__required_set,
+                __required_together,
+            ))?
+        }
+    }
+
+    /// Return this field's path segment if `from_partial` fails when it is
+    /// unset.
+    pub fn required_segment(&self) -> Option<String> {
+        // An outer-boxed field without `partial_via` stores its value directly
+        // in the partial and is not checked for absence.
+        let unchecked = self.value_type.is_outer_boxed() && self.args.partial_via.is_none();
+        let required = matches!(self.value_type, FieldValue::Value { .. })
+            && !self.is_nullable()
+            && !unchecked
+            && self.is_required();
+
+        required.then(|| self.get_path_segment())
+    }
+
+    /// Generate a statement that records this field in `__required_set` when it
+    /// is required and present in the partial.
+    pub fn generate_required_set_statement(&self) -> Option<TokenStream> {
+        let segment = self.required_segment()?;
+        let key = self.get_field_key();
+
+        Some(quote! {
+            if partial.#key.is_some() {
+                __required_set.push(#segment);
+            }
+        })
     }
 
     fn get_field_key(&self) -> TokenStream {

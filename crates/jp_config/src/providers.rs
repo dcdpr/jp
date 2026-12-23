@@ -6,7 +6,7 @@ pub mod mcp;
 use schematic::{Config, ConfigError};
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_mergeable_map, delta_mergeable_map_at, path},
     fill::{FillDefaults, fill_map},
     internal::merge::map_with_strategy,
@@ -65,13 +65,13 @@ impl Validator for ProviderConfig {
 }
 
 impl AssignKeyValue for PartialProviderConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("llm") => self.llm.assign(kv)?,
-            _ if kv.p("mcp") => kv.assign_to_mergeable_entry(&mut self.mcp)?,
-            // _ if kv.p("tts") => self.tts.assign(kv)?,
-            _ => return missing_key(&kv),
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("llm") => self.llm.assign(kv, unknown)?,
+            _ if kv.p("mcp") => kv.assign_to_mergeable_entry(&mut self.mcp, unknown)?,
+            // _ if kv.p("tts") => self.tts.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

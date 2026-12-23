@@ -1059,7 +1059,7 @@ fn test_dedup_assignment_accepts_every_documented_value() {
             ..Default::default()
         };
         let kv = KvAssignment::try_from_cli("dedup", input).unwrap();
-        partial.assign(kv).unwrap();
+        partial.assign_strict(kv).unwrap();
 
         assert_eq!(partial.dedup, want, "input: {input}");
     }
@@ -1067,7 +1067,7 @@ fn test_dedup_assignment_accepts_every_documented_value() {
     let mut partial = PartialMergedString::default();
     let kv = KvAssignment::try_from_cli("dedup", "maybe").unwrap();
     assert!(
-        partial.assign(kv).is_err(),
+        partial.assign_strict(kv).is_err(),
         "an undocumented value should be rejected"
     );
 }
@@ -1083,7 +1083,7 @@ fn test_inherited_dedup_opt_out_still_duplicates_on_append() {
         ..Default::default()
     };
     let kv = KvAssignment::try_from_cli("dedup", "inherit").unwrap();
-    opted_out.assign(kv).unwrap();
+    opted_out.assign_strict(kv).unwrap();
 
     let result = string_with_strategy(
         PartialMergeableString::Merged(PartialMergedString {

@@ -885,6 +885,90 @@ fn track_reads_the_plan_through_the_host() {
     );
 }
 
+fn labels_with_an_unknown_field() -> Value {
+    json!({ "tracking-rfd": { "description": "The RFD", "values": [], "requierd": true } })
+}
+
+const UNKNOWN_FIELD_WARNING: &str = "Warning: Ignoring unknown configuration field \
+                                     `plugins.command.ticket.options.labels.tracking-rfd.\
+                                     requierd`.\n";
+
+/// `track` warns about unrecognized fields in the ticket label vocabulary.
+#[test]
+fn track_warns_about_a_ticket_vocabulary_field_this_version_does_not_read() {
+    let root = trackable();
+    let [created, complete] = plan_answered(one_phase());
+
+    let messages = exchange_all(&[
+        init_with_labels(
+            root.path(),
+            &["track", "43"],
+            &labels_with_an_unknown_field(),
+        ),
+        created,
+        complete,
+    ]);
+
+    assert_eq!(printed(&messages).1, 0);
+    let chrome = chrome(&messages);
+    assert!(chrome[0].starts_with("Filed docs/ticket/"), "{chrome:?}");
+    assert_eq!(chrome[1..], [UNKNOWN_FIELD_WARNING]);
+}
+
+#[test]
+fn start_warns_about_a_ticket_vocabulary_field_this_version_does_not_read() {
+    let root = trackable();
+    let [created, complete] = plan_answered(one_phase());
+
+    let messages = exchange_all(&[
+        init_with_labels(
+            root.path(),
+            &["start", "43"],
+            &labels_with_an_unknown_field(),
+        ),
+        created,
+        complete,
+    ]);
+
+    assert_eq!(printed(&messages).1, 0);
+    let chrome = chrome(&messages);
+    assert!(chrome[0].starts_with("Filed docs/ticket/"), "{chrome:?}");
+    assert_eq!(chrome[1..], [UNKNOWN_FIELD_WARNING]);
+}
+
+/// `promote` reads the vocabulary when offering and when filing the tracking
+/// ticket, and prints the warning once.
+#[test]
+fn promoting_warns_once_about_a_ticket_vocabulary_field_this_version_does_not_read() {
+    let root = trackable();
+    fs::write(
+        root.path().join("docs/rfd/043-more-order.md"),
+        "# RFD 043: More Order\n\n- **Status**: Discussion\n",
+    )
+    .unwrap();
+    let [created, complete] = plan_answered(one_phase());
+
+    let messages = exchange_all(&[
+        init_with_labels(
+            root.path(),
+            &["promote", "43"],
+            &labels_with_an_unknown_field(),
+        ),
+        HostToPlugin::Composed(ComposeResponse {
+            id: None,
+            text: Some("file".to_owned()),
+            values: vec![],
+        }),
+        created,
+        complete,
+    ]);
+
+    assert_eq!(printed(&messages).1, 0);
+    let chrome = chrome(&messages);
+    assert!(chrome[0].starts_with("Filed docs/ticket/"), "{chrome:?}");
+    assert_eq!(chrome[1..], [UNKNOWN_FIELD_WARNING]);
+}
+
 #[test]
 fn a_query_the_host_refuses_leaves_the_plan_pending() {
     let root = trackable();

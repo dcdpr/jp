@@ -36,6 +36,51 @@ fn the_assistant_is_a_name_on_one_line() {
     assert!(read(json!({ "assistant": "  " })).is_err());
 }
 
+fn wiki_with_an_unknown_field() -> Map<String, Value> {
+    let Value::Object(options) = json!({
+        "labels": { "domain": { "values": ["llm", "storage"], "max": 1, "ordred": true } }
+    }) else {
+        unreachable!("options are a table");
+    };
+
+    options
+}
+
+#[test]
+fn a_vocabulary_field_this_plugin_does_not_read_is_ignored_with_a_warning() {
+    let options = Options::from_init(&wiki_with_an_unknown_field(), &json!({})).unwrap();
+
+    assert_eq!(options.vocabulary().unwrap().tokens(), [
+        "domain=llm",
+        "domain=storage"
+    ]);
+    assert_eq!(options.vocabulary_warnings().unwrap(), [
+        "Ignoring unknown configuration field `plugins.command.wiki.options.labels.domain.ordred`."
+    ]);
+}
+
+#[test]
+fn a_vocabulary_field_this_plugin_does_not_read_is_refused_when_the_host_says_error() {
+    let options = Options::from_init(
+        &wiki_with_an_unknown_field(),
+        &json!({ "config": { "unknown_fields": { "default": "error" } } }),
+    )
+    .unwrap();
+
+    let refusal = "Unknown configuration fields: \
+                   `plugins.command.wiki.options.labels.domain.ordred`. Fix or remove them. To \
+                   load a configuration that needs them, give each one an entry in \
+                   `config.unknown_fields.overrides` set to `notify` or `ignore`.";
+    assert_eq!(options.vocabulary().unwrap_err(), refusal);
+    assert_eq!(options.vocabulary_warnings().unwrap_err(), refusal);
+
+    // A caller that reports the field itself still reads the vocabulary.
+    assert_eq!(options.declared_vocabulary().unwrap().tokens(), [
+        "domain=llm",
+        "domain=storage"
+    ]);
+}
+
 #[test]
 fn the_document_directories_come_from_their_plugins() {
     let config = json!({

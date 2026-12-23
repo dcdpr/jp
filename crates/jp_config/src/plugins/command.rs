@@ -18,7 +18,7 @@ use std::time::Duration;
 use schematic::Config;
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{
         PartialConfigDelta, delta_mergeable_map, delta_mergeable_map_at, delta_mergeable_value_map,
         delta_mergeable_value_map_at, delta_opt, delta_opt_at, delta_opt_partial, path,
@@ -36,7 +36,7 @@ use crate::{
 
 /// Command plugins configuration.
 #[derive(Debug, Clone, PartialEq, Config)]
-#[config(rename_all = "snake_case", allow_unknown_fields)]
+#[config(rename_all = "snake_case")]
 pub struct CommandPluginsConfig {
     /// Defaults for every command plugin.
     ///
@@ -87,16 +87,18 @@ impl CommandPluginsConfig {
 }
 
 impl AssignKeyValue for PartialCommandPluginsConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
             // Because `plugins` is flattened, a `{ value, strategy }` map
             // wrapper arrives at the empty key alongside plain per-plugin
             // objects. Route it directly to `self.plugins` so `value` and
             // `strategy` are not treated as plugin names.
-            "" if kv.states_map_strategy() => kv.assign_to_mergeable_entry(&mut self.plugins)?,
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("*") => self.defaults.assign(kv)?,
-            _ => kv.assign_to_mergeable_entry(&mut self.plugins)?,
+            "" if kv.states_map_strategy() => {
+                kv.assign_to_mergeable_entry(&mut self.plugins, unknown)?;
+            }
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("*") => self.defaults.assign(kv, unknown)?,
+            _ => kv.assign_to_mergeable_entry(&mut self.plugins, unknown)?,
         }
 
         Ok(())
@@ -148,7 +150,7 @@ impl ToPartial for CommandPluginsConfig {
 
 /// Defaults for every command plugin.
 #[derive(Debug, Clone, PartialEq, Config)]
-#[config(rename_all = "snake_case")]
+#[config(rename_all = "snake_case", schema_deny_unknown_fields)]
 pub struct CommandPluginDefaultsConfig {
     /// Whether command plugins may run.
     ///
@@ -194,14 +196,14 @@ pub struct CommandPluginDefaultsConfig {
 }
 
 impl AssignKeyValue for PartialCommandPluginDefaultsConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "run" => self.run = kv.try_some_from_str()?,
             "shutdown_timeout_secs" => {
                 self.shutdown_timeout_secs = kv.try_some_duration(DurationUnit::Seconds)?;
             }
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -277,7 +279,7 @@ pub enum RunPolicy {
 /// port = 2000
 /// ```
 #[derive(Debug, Clone, PartialEq, Config)]
-#[config(rename_all = "snake_case")]
+#[config(rename_all = "snake_case", schema_deny_unknown_fields)]
 pub struct CommandPluginConfig {
     /// Execution policy for this plugin.
     ///
@@ -333,16 +335,16 @@ pub struct CommandPluginConfig {
 }
 
 impl AssignKeyValue for PartialCommandPluginConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "run" => self.run = kv.try_some_from_str()?,
             "shutdown_timeout_secs" => {
                 self.shutdown_timeout_secs = kv.try_some_duration(DurationUnit::Seconds)?;
             }
-            _ if kv.p("checksum") => self.checksum.assign(kv)?,
-            _ if kv.p("options") => kv.assign_to_mergeable_entry(&mut self.options)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("checksum") => self.checksum.assign(kv, unknown)?,
+            _ if kv.p("options") => kv.assign_to_mergeable_entry(&mut self.options, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

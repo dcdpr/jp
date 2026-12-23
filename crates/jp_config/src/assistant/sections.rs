@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{
+        AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, assign_switching_form, missing_key,
+    },
     delta::{PartialConfigDelta, delta_opt},
     internal::merge::CanonicalItem,
     partial::{ToPartial, partial_opt, partial_opts},
@@ -39,12 +41,19 @@ pub enum SectionConfigOrString {
 }
 
 impl AssignKeyValue for PartialSectionConfigOrString {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => *self = kv.try_object_or_from_str()?,
+            "" => *self = kv.try_object_or_from_str(unknown)?,
             _ => match self {
-                Self::String(_) => return missing_key(&kv),
-                Self::Config(config) => config.assign(kv)?,
+                // Assigning a section field replaces the string shorthand with
+                // the full form, matching config-file layering.
+                Self::String(_) => {
+                    let promoted = PartialSectionConfig::default();
+                    if let Some(config) = assign_switching_form(&promoted, kv, unknown)? {
+                        *self = Self::Config(config);
+                    }
+                }
+                Self::Config(config) => config.assign(kv, unknown)?,
             },
         }
 
@@ -164,14 +173,14 @@ impl SectionConfig {
 }
 
 impl AssignKeyValue for PartialSectionConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => *self = kv.try_object_or_from_str()?,
+            "" => *self = kv.try_object_or_from_str(unknown)?,
             "tag" => self.tag = kv.try_some_string()?,
             "title" => self.title = kv.try_some_string()?,
             "content" => self.content = kv.try_some_string()?,
             "position" => self.position = kv.try_some_i32()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

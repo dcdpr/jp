@@ -5,8 +5,8 @@
 //!
 //! - A page's title and required fields, its status and date, and `Summary`
 //!   last in the block.
-//! - Labels the vocabulary refuses, or that it lets one page carry and several
-//!   do.
+//! - Labels the vocabulary rejects, duplicate unique labels, and unrecognized
+//!   fields in the label vocabulary.
 //! - A `Parent`, or an `.order.json` entry, naming no active page, and parents
 //!   that loop.
 //! - Links and mentions to documents that don't exist, `#fragment`s naming no
@@ -158,7 +158,9 @@ impl<'a> Checker<'a> {
     fn new(context: &'a Context<'a>) -> Self {
         Self {
             context,
-            vocabulary: context.options.vocabulary(),
+            // Read the declared vocabulary directly so `check` always reports
+            // unrecognized fields regardless of `config.unknown_fields`.
+            vocabulary: context.options.declared_vocabulary(),
             anchors: HashMap::new(),
             report: Report::default(),
         }
@@ -726,9 +728,20 @@ impl<'a> Checker<'a> {
             ),
             Err(error) => self.error(dir, None, error.to_string()),
         }
-        if let Err(error) = &self.vocabulary {
-            let error = error.clone();
-            self.error(dir, None, error);
+        match self.vocabulary.clone() {
+            Ok(vocabulary) => {
+                for field in vocabulary.unknown_fields() {
+                    self.error(
+                        dir,
+                        None,
+                        format!(
+                            "`{field}` in the label vocabulary is not a recognized field and is \
+                             ignored. Fix or remove it, or upgrade to a version that supports it."
+                        ),
+                    );
+                }
+            }
+            Err(error) => self.error(dir, None, error),
         }
 
         self.duplicates();

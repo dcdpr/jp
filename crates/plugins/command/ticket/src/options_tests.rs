@@ -19,6 +19,7 @@ fn every_option_has_a_default() {
             assistant: "assistant".to_owned(),
             board: BoardOptions { done_limit: 8 },
             labels: None,
+            unknown_fields: UnknownFields::default(),
         })
     );
 }
@@ -37,6 +38,7 @@ fn configured_options_replace_the_defaults() {
         assistant: "jp".to_owned(),
         board: BoardOptions { done_limit: 3 },
         labels: None,
+        unknown_fields: UnknownFields::default(),
     });
 }
 
@@ -101,6 +103,96 @@ fn a_broken_vocabulary_is_named_by_where_it_is_configured() {
         ),
         "{error}"
     );
+}
+
+fn board_with_an_unknown_field() -> Map<String, Value> {
+    let Value::Object(options) = json!({
+        "labels": {
+            "priority": { "values": ["high", "low"], "max": 1, "ordred": true }
+        }
+    }) else {
+        unreachable!("options are an object");
+    };
+
+    options
+}
+
+#[test]
+fn a_vocabulary_field_this_plugin_does_not_read_is_ignored_with_a_warning() {
+    let options = Options::from_init(&board_with_an_unknown_field(), &json!({})).unwrap();
+
+    let vocabulary = options.vocabulary().unwrap();
+
+    assert_eq!(vocabulary.tokens(), ["priority=high", "priority=low"]);
+    assert_eq!(options.vocabulary_warnings().unwrap(), [
+        "Ignoring unknown configuration field \
+         `plugins.command.ticket.options.labels.priority.ordred`."
+    ]);
+}
+
+#[test]
+fn a_vocabulary_field_this_plugin_does_not_read_is_refused_when_the_host_says_error() {
+    let options = Options::from_init(
+        &board_with_an_unknown_field(),
+        &json!({ "config": { "unknown_fields": { "default": "error" } } }),
+    )
+    .unwrap();
+
+    let refusal = "Unknown configuration fields: \
+                   `plugins.command.ticket.options.labels.priority.ordred`. Fix or remove them. \
+                   To load a configuration that needs them, give each one an entry in \
+                   `config.unknown_fields.overrides` set to `notify` or `ignore`.";
+    assert_eq!(options.vocabulary().unwrap_err(), refusal);
+    assert_eq!(options.vocabulary_warnings().unwrap_err(), refusal);
+
+    // A caller that reports the field itself still reads the vocabulary.
+    assert_eq!(options.declared_vocabulary().unwrap().tokens(), [
+        "priority=high",
+        "priority=low"
+    ]);
+}
+
+#[test]
+fn a_vocabulary_field_the_host_allows_is_ignored_without_a_warning() {
+    let options = Options::from_init(
+        &board_with_an_unknown_field(),
+        &json!({
+            "config": {
+                "unknown_fields": {
+                    "default": "error",
+                    "overrides": { "plugins.command.ticket.options.labels.*.ordred": "ignore" }
+                }
+            }
+        }),
+    )
+    .unwrap();
+
+    assert!(options.vocabulary().is_ok());
+    assert_eq!(options.vocabulary_warnings().unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn a_vocabulary_of_known_fields_has_no_warning() {
+    let options = read(json!({
+        "labels": { "type": { "description": "The type of ticket", "values": ["bug"] } }
+    }))
+    .unwrap();
+
+    assert_eq!(options.vocabulary_warnings().unwrap(), Vec::<String>::new());
+}
+
+/// Parse errors in the vocabulary are deferred to commands that read it rather
+/// than failing `vocabulary_warnings`.
+#[test]
+fn a_vocabulary_that_does_not_parse_has_no_warning() {
+    let options = Options::from_init(
+        &Map::from_iter([("labels".to_owned(), json!({ "type": "x" }))]),
+        &json!({ "config": { "unknown_fields": { "default": "error" } } }),
+    )
+    .unwrap();
+
+    assert!(options.vocabulary().is_err());
+    assert_eq!(options.vocabulary_warnings().unwrap(), Vec::<String>::new());
 }
 
 /// The assistant's name is written on a metadata line, so a blank one or one

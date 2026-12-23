@@ -24,7 +24,7 @@ fn test_assistant_config_instructions() {
     );
 
     let kv = KvAssignment::try_from_cli("instructions:", r#"[{"title":"foo"}]"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.instructions,
         MergeableVec::Merged(MergedVec {
@@ -50,7 +50,7 @@ fn test_assistant_config_instructions() {
         r#"[{"title":"bar", "description":"hello"}]"#,
     )
     .unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.instructions,
         MergeableVec::Merged(MergedVec {
@@ -72,7 +72,7 @@ fn test_assistant_config_instructions() {
     );
 
     let kv = KvAssignment::try_from_cli("instructions+", "baz").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.instructions,
         MergeableVec::Merged(MergedVec {
@@ -98,7 +98,7 @@ fn test_assistant_config_instructions() {
     );
 
     let kv = KvAssignment::try_from_cli("instructions", "qux").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.instructions,
         MergeableVec::Merged(MergedVec {
@@ -113,7 +113,7 @@ fn test_assistant_config_instructions() {
     );
 
     let kv = KvAssignment::try_from_cli("instructions.0.title", "boop").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.instructions,
         MergeableVec::Merged(MergedVec {
@@ -130,7 +130,7 @@ fn test_assistant_config_instructions() {
     let kv = KvAssignment::try_from_cli("instructions.0:", r#"{"title":"quux","items":["one"]}"#)
         .unwrap();
 
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.instructions,
         MergeableVec::Merged(MergedVec {
@@ -146,7 +146,7 @@ fn test_assistant_config_instructions() {
     );
 
     let kv = KvAssignment::try_from_cli("instructions.0.items.0", "two").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.instructions,
         MergeableVec::Merged(MergedVec {
@@ -168,14 +168,14 @@ fn test_assistant_config_instructions() {
     );
 
     let kv = KvAssignment::try_from_cli("system_prompt", "foo").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.system_prompt,
         Some(PartialMergeableString::String("foo".into()))
     );
 
     let kv = KvAssignment::try_from_cli("system_prompt:", r#"{"value":"foo"}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.system_prompt,
         Some(PartialMergeableString::Merged(PartialMergedString {
@@ -190,7 +190,7 @@ fn test_assistant_config_instructions() {
     let kv =
         KvAssignment::try_from_cli("system_prompt:", r#"{"value":"foo", "strategy":"append"}"#)
             .unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.system_prompt,
         Some(PartialMergeableString::Merged(PartialMergedString {
@@ -207,7 +207,7 @@ fn test_assistant_config_instructions() {
         r#"{"value":"foo", "strategy":"append", "separator":"space"}"#,
     )
     .unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.system_prompt,
         Some(PartialMergeableString::Merged(PartialMergedString {
@@ -231,7 +231,7 @@ fn test_assistant_config_model() {
     let kv =
         KvAssignment::try_from_cli("model:", r#"{"id":{"provider":"anthropic","name":"foo"}}"#)
             .unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.model, PartialModelConfig {
         id: PartialModelIdOrAliasConfig::Id(PartialModelIdConfig {
             provider: Some(ProviderId::Anthropic),

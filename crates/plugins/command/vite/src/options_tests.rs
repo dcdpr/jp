@@ -312,7 +312,7 @@ fn the_dev_server_pins_directories_where_the_plugins_read_them() {
         "plugins.command.wiki.options.dir=site/knowledge",
     ] {
         let assignment: KvAssignment = arg.parse().unwrap();
-        partial.assign(assignment).unwrap();
+        partial.assign_strict(assignment).unwrap();
     }
     let config = serde_json::to_value(&partial).unwrap();
 

@@ -102,7 +102,7 @@ fn populate(partial: &PartialAppConfig, path: &str) -> Option<PartialAppConfig> 
         };
 
         let mut candidate = partial.clone();
-        if candidate.assign(kv).is_ok() {
+        if candidate.assign_strict(kv).is_ok() {
             return Some(candidate);
         }
     }
@@ -258,7 +258,7 @@ fn plugin_overrides() -> PartialAppConfig {
         "plugins.command.serve-chat.shutdown_timeout_secs=90",
     ] {
         partial
-            .assign(assignment.parse::<KvAssignment>().unwrap())
+            .assign_strict(assignment.parse::<KvAssignment>().unwrap())
             .unwrap();
     }
 
@@ -275,7 +275,7 @@ fn clear_and_fold(
     assignment: &str,
 ) -> (crate::AppConfig, crate::AppConfig) {
     let mut next = prev.clone();
-    next.assign(assignment.parse::<KvAssignment>().unwrap())
+    next.assign_strict(assignment.parse::<KvAssignment>().unwrap())
         .unwrap();
     let cleared = crate::util::build(next).unwrap();
 

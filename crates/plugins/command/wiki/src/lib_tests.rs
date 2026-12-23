@@ -109,6 +109,187 @@ fn cli_definition_is_valid() {
     Args::command().debug_assert();
 }
 
+/// Run `args` against a wiki whose vocabulary contains an unrecognized field,
+/// returning `(chrome_output, exit_code, exit_reason)`.
+fn run_with_an_unknown_vocabulary_field(
+    root: &Utf8Path,
+    args: &[&str],
+    config: Value,
+) -> (String, u8, Option<String>) {
+    let HostToPlugin::Init(mut init) = init_message(root, args, OutputFormat::default()) else {
+        unreachable!("an init message");
+    };
+    init.config = config;
+    init.options = Map::from_iter([(
+        "labels".to_owned(),
+        json!({ "domain": { "values": ["llm"], "ordred": true } }),
+    )]);
+
+    let input = serde_json::to_string(&HostToPlugin::Init(init)).unwrap() + "\n";
+    let mut output = vec![];
+    run(input.as_bytes(), &mut output).unwrap();
+
+    let mut chrome = String::new();
+    let mut exit = None;
+    for line in String::from_utf8(output).unwrap().lines() {
+        match serde_json::from_str::<PluginToHost>(line).unwrap() {
+            PluginToHost::Print(print) if print.channel == "chrome" => chrome.push_str(&print.text),
+            PluginToHost::Exit(done) => exit = Some((done.code, done.reason)),
+            _ => {}
+        }
+    }
+    let (code, reason) = exit.expect("the plugin exits");
+
+    (chrome, code, reason)
+}
+
+#[test]
+fn a_command_warns_about_a_vocabulary_field_this_plugin_does_not_read() {
+    let root = workspace();
+
+    let (chrome, code, reason) =
+        run_with_an_unknown_vocabulary_field(root.path(), &["list"], json!({}));
+
+    assert_eq!(
+        chrome,
+        "Warning: Ignoring unknown configuration field \
+         `plugins.command.wiki.options.labels.domain.ordred`.\n"
+    );
+    assert_eq!((code, reason), (0, None));
+}
+
+/// `config.unknown_fields` applies to every command except `check`, including
+/// commands like `list` that do not read the vocabulary.
+#[test]
+fn a_command_that_reads_no_vocabulary_is_refused_when_the_host_says_error() {
+    let root = workspace();
+
+    let (chrome, code, reason) = run_with_an_unknown_vocabulary_field(
+        root.path(),
+        &["list"],
+        json!({ "config": { "unknown_fields": { "default": "error" } } }),
+    );
+
+    assert_eq!(chrome, "");
+    assert_eq!(
+        (code, reason.as_deref()),
+        (
+            1,
+            Some(
+                "Unknown configuration fields: \
+                 `plugins.command.wiki.options.labels.domain.ordred`. Fix or remove them. To load \
+                 a configuration that needs them, give each one an entry in \
+                 `config.unknown_fields.overrides` set to `notify` or `ignore`."
+            )
+        )
+    );
+}
+
+/// Tool calls ignore `config.unknown_fields` and return neither warnings nor
+/// errors for unrecognized vocabulary fields.
+#[test]
+fn a_tool_call_is_not_held_to_the_hosts_unknown_fields_setting() {
+    for config in [
+        json!({}),
+        json!({ "config": { "unknown_fields": { "default": "error" } } }),
+    ] {
+        let root = workspace();
+        let HostToPlugin::Init(mut init) = init_message(root.path(), &[], OutputFormat::default())
+        else {
+            unreachable!("an init message");
+        };
+        init.config = config.clone();
+        init.options = Map::from_iter([(
+            "labels".to_owned(),
+            json!({ "domain": { "values": ["llm"], "ordred": true } }),
+        )]);
+        init.tool = Some(ToolCall {
+            action: ToolAction::Run,
+            name: "create".to_owned(),
+            arguments: Map::from_iter([
+                ("title".to_owned(), json!("Runbook")),
+                ("summary".to_owned(), json!("How to release.")),
+                ("labels".to_owned(), json!(["domain=llm"])),
+            ]),
+            answers: Map::new(),
+            options: Map::new(),
+            access: None,
+            conversation: "test".to_owned(),
+        });
+
+        let input = serde_json::to_string(&HostToPlugin::Init(init)).unwrap() + "\n";
+        let mut output = vec![];
+        run(input.as_bytes(), &mut output).unwrap();
+
+        let mut outcome = None;
+        let mut exit = None;
+        for line in String::from_utf8(output).unwrap().lines() {
+            match serde_json::from_str::<PluginToHost>(line).unwrap() {
+                PluginToHost::ToolOutcome(message) => {
+                    outcome = Some(serde_json::from_value::<Outcome>(message.outcome).unwrap());
+                }
+                PluginToHost::Exit(done) => exit = Some((done.code, done.reason)),
+                _ => {}
+            }
+        }
+
+        assert_eq!(exit, Some((0, None)), "{config}");
+        let file = page_file(root.path(), "runbook");
+        assert_eq!(
+            outcome,
+            Some(Outcome::Success {
+                content: format!(
+                    "Created docs/wiki/{} ({})\n",
+                    file.file_name().unwrap(),
+                    id_of(&file)
+                )
+            }),
+            "{config}"
+        );
+    }
+}
+
+/// When `config.unknown_fields` rejects an unrecognized vocabulary field, `add`
+/// fails before writing any page.
+#[test]
+fn a_write_refuses_a_vocabulary_field_when_the_host_says_error() {
+    let root = workspace();
+
+    let (chrome, code, reason) = run_with_an_unknown_vocabulary_field(
+        root.path(),
+        &[
+            "add",
+            "A page",
+            "--summary",
+            "A page.",
+            "--label",
+            "domain=llm",
+        ],
+        json!({ "config": { "unknown_fields": { "default": "error" } } }),
+    );
+
+    let pages: Vec<_> = fs::read_dir(root.path().join("docs/wiki"))
+        .unwrap()
+        .map(|entry| Utf8PathBuf::try_from(entry.unwrap().path()).unwrap())
+        .filter(|path| path.extension() == Some("md"))
+        .collect();
+    assert_eq!(pages, Vec::<Utf8PathBuf>::new());
+
+    assert_eq!(chrome, "");
+    assert_eq!(
+        (code, reason.as_deref()),
+        (
+            1,
+            Some(
+                "Unknown configuration fields: \
+                 `plugins.command.wiki.options.labels.domain.ordred`. Fix or remove them. To load \
+                 a configuration that needs them, give each one an entry in \
+                 `config.unknown_fields.overrides` set to `notify` or `ignore`."
+            )
+        )
+    );
+}
+
 /// `jp vite serve` reads the revision of the site files this plugin was built
 /// alongside out of the parentheses.
 #[test]

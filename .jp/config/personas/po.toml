@@ -1,3 +1,9 @@
+extends = [
+    "../skill/read-files.toml",
+    "../skill/web.toml",
+    "../skill/github-reader.toml",
+]
+
 [assistant]
 name = "Product Owner"
 
@@ -68,19 +74,9 @@ items = [
 typewriter.code_delay = "0"
 typewriter.text_delay = "0"
 
-[mcp.servers.'*'.tools.'*']
-run = "allow"
-result = "allow"
-style.inline_results = "off"
-
-[mcp.servers.'*'.tools.github_create_issue_bug]
-run = "ask"
-style.inline_results = "full"
-style.results_file_link = "osc8"
-
-[mcp.servers.'*'.tools.github_create_issue_enhancement]
-run = "ask"
-style.inline_results = "full"
-# FIXME: This has to be set otherwise a "required value is missing" error is
-# returned, but only if `inline_results` above is set as well.
-style.results_file_link = "osc8"
+# The research tools come from the skills above and run without confirmation.
+# Filing an issue writes to GitHub, so each call requires confirmation and shows
+# the created issue in full.
+[conversation.tools]
+github_create_issue_bug = { enable = true, run = "ask", style.inline_results = "full", style.results_file_link = "osc8" }
+github_create_issue_enhancement = { enable = true, run = "ask", style.inline_results = "full", style.results_file_link = "osc8" }

@@ -164,6 +164,45 @@ const CHILD: &str = indoc! {"
     ![Turn](0000001-glossary.md#turn)
 "};
 
+/// `check` always reports unrecognized vocabulary fields as errors regardless
+/// of `config.unknown_fields`.
+#[test]
+fn a_vocabulary_field_nothing_reads_is_an_error() {
+    let root = workspace(&[("0000001-glossary.md", ROOT), ("0000002-child.md", CHILD)]);
+    let Value::Object(declared) = json!({
+        "labels": { "domain": { "values": ["llm"], "ordred": true } }
+    }) else {
+        unreachable!("options are a table");
+    };
+
+    for config in [
+        json!({}),
+        json!({ "config": { "unknown_fields": { "default": "error" } } }),
+    ] {
+        let options = Options::from_init(&declared, &config).unwrap();
+        let paths = Paths::new(root.path(), &config, &options).unwrap();
+        let access = Access::Unrestricted;
+        let wiki = Wiki::load(&paths.wiki, &access).unwrap();
+        let library = Library::load(&paths, &access);
+
+        let report = check(&Context {
+            paths: &paths,
+            options: &options,
+            wiki: &wiki,
+            library: &library,
+            repository: None,
+            access: &access,
+        });
+
+        assert_eq!(messages(&report.errors), ["docs/wiki: `domain.ordred` in \
+                                               the label vocabulary is not a \
+                                               recognized field and is \
+                                               ignored. Fix or remove it, or \
+                                               upgrade to a version that \
+                                               supports it."]);
+    }
+}
+
 #[test]
 fn a_well_formed_wiki_has_no_problems() {
     let root = workspace(&[("0000001-glossary.md", ROOT), ("0000002-child.md", CHILD)]);

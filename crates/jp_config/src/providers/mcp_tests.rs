@@ -57,7 +57,7 @@ fn assign_startup_timeout_via_cli() {
     assert_eq!(p.startup_timeout_secs, None);
 
     let kv = KvAssignment::try_from_cli("startup_timeout_secs", "300").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.startup_timeout_secs, Some(300));
 }
 
@@ -312,20 +312,36 @@ fn http_server_parses_from_toml() {
     );
 }
 
+/// A stdio field on an HTTP server is ignored during deserialization and
+/// rejected by `unknown::check` under MCP's default `error` rule.
 #[test]
 fn http_server_rejects_stdio_fields() {
-    let error = toml::from_str::<PartialMcpProviderConfig>(
+    let partial = toml::from_str::<PartialMcpProviderConfig>(
         r#"
             type = "http"
             url = "https://example.com/mcp"
             command = "npx"
         "#,
     )
-    .unwrap_err();
+    .unwrap();
+    assert!(matches!(partial, PartialMcpProviderConfig::Http(_)));
 
-    assert!(
-        error.to_string().contains("unknown field `command`"),
-        "unexpected error: {error}"
+    let written = serde_json::json!({
+        "providers": { "mcp": { "moneybird": {
+            "type": "http",
+            "url": "https://example.com/mcp",
+            "command": "npx"
+        } } }
+    });
+    let fields = crate::unknown::unknown_fields(&written, &crate::unknown::Source::Cfg);
+    let settings = crate::meta::PartialUnknownFieldsConfig::default();
+    let error = crate::unknown::check(fields, &settings).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "unknown configuration fields:\n- `providers.mcp.moneybird.command` in a `--cfg` \
+         argument\nFix or remove them. To load a configuration that needs them, give each one an \
+         entry in `config.unknown_fields.overrides` set to `notify` or `ignore`."
     );
 }
 
@@ -400,9 +416,9 @@ fn dropping_the_bearer_token_env_is_recorded_as_an_unset() {
 fn assign_http_fields_via_cli() {
     let mut p = PartialHttpConfig::default();
 
-    p.assign(KvAssignment::try_from_cli("url", "https://example.com/mcp").unwrap())
+    p.assign_strict(KvAssignment::try_from_cli("url", "https://example.com/mcp").unwrap())
         .unwrap();
-    p.assign(KvAssignment::try_from_cli("bearer_token_env", "TOKEN").unwrap())
+    p.assign_strict(KvAssignment::try_from_cli("bearer_token_env", "TOKEN").unwrap())
         .unwrap();
 
     assert_eq!(p.url.as_deref(), Some("https://example.com/mcp"));
@@ -415,7 +431,7 @@ fn assign_entry(assignments: &[(&str, &str)]) -> PartialMcpProviderConfig {
     let mut partial = PartialAppConfig::empty();
     for (key, value) in assignments {
         partial
-            .assign(KvAssignment::try_from_cli(key, value).unwrap())
+            .assign_strict(KvAssignment::try_from_cli(key, value).unwrap())
             .unwrap();
     }
 
@@ -483,7 +499,7 @@ fn the_type_key_switches_the_transport() {
 fn an_unknown_type_is_rejected() {
     let mut partial = PartialAppConfig::empty();
     let error = partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("providers.mcp.moneybird:", r#"{"type":"sse"}"#).unwrap(),
         )
         .unwrap_err();
@@ -506,10 +522,10 @@ fn assign_optional_flag_via_cli() {
     assert_eq!(p.optional, None);
 
     let kv = KvAssignment::try_from_cli("optional", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.optional, Some(true));
 
     let kv = KvAssignment::try_from_cli("optional", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.optional, Some(false));
 }

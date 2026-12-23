@@ -10,23 +10,38 @@
 //! Command-specific CLI overrides (`apply_cli_config`) are applied by the
 //! caller after each build — they're not part of the pipeline because they
 //! depend on the specific command struct.
+//!
+//! Unrecognized configuration keys are ignored during loading and collected as
+//! [`UnknownField`] values.
+//! [`ConfigPipeline::check_unknown_fields`] evaluates them against
+//! `config.unknown_fields`: rejected keys fail loading, and notified keys are
+//! returned for [`UnknownFieldNotices`].
+//!
+//! [`UnknownFieldNotices`]: crate::unknown_fields::UnknownFieldNotices
 
-use std::path::{Path, PathBuf};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use jp_config::{
     FillDefaults as _, PartialAppConfig, PartialConfig as _, PartialConfigDelta as _,
-    assignment::{AssignKeyValue as _, KvAssignment},
+    assignment::KvAssignment,
     fs::{load_partial, user_global_config_dir},
     loader::PartialLoaderConfig,
+    meta::PartialMetaConfig,
+    unknown::{self, Source, UnknownField},
     util::{
-        build, expand_braces, find_files_in_load_path, glob_files, is_glob_pattern,
-        load_loader_directives, load_partial_at_path,
+        build, expand_braces, find_files_in_load_path, glob_files, is_glob_pattern, load_envs,
+        load_loader_directives, load_partial_at_path, load_partial_at_path_recursive,
+        load_partials_with_inheritance,
     },
 };
 use jp_storage::backend::FsStorageBackend;
-use jp_workspace::Workspace;
+use jp_workspace::{DEFAULT_STORAGE_DIR, Workspace};
 use relative_path::RelativePath;
+use serde_json::Value;
 use tracing::{debug, error, warn};
 
 use super::{CfgKeyword, KeyValueOrPath};
@@ -66,6 +81,11 @@ use crate::error::{Error, Result};
 /// two partials can be compared for — merging is not shape-preserving, so
 /// equal metadata can sit in unequal shapes.
 ///
+/// `[config]` is excluded because it controls per-run loading behavior and is
+/// never stored on a conversation (see
+/// [`ConfigPipeline::partial_with_conversation`]).
+/// An override setting only `[config]` returns `None`.
+///
 /// The paths returned alongside are the ones merging the override removes.
 /// Merging only ever adds, with one exception: a map the override stamps
 /// `replace` keeps the keys it carries and drops the rest, and a key that is
@@ -75,8 +95,10 @@ use crate::error::{Error, Result};
 /// from the config files knows not to put the dropped key back.
 pub(crate) fn override_to_record(
     current: &PartialAppConfig,
-    overrides: PartialAppConfig,
+    mut overrides: PartialAppConfig,
 ) -> Result<Option<(PartialAppConfig, Vec<String>)>> {
+    overrides.config = PartialMetaConfig::default();
+
     let mut merged = current.clone();
     merged
         .merge(&(), overrides.clone())
@@ -92,6 +114,42 @@ pub(crate) fn override_to_record(
     };
 
     Ok((before != after).then_some((overrides, unsets)))
+}
+
+/// Format the error message for `config.*` fields passed to a
+/// conversation-scoped target, naming each field by its dotted key path.
+///
+/// `[config]` controls per-run loading behavior and cannot be stored on a
+/// conversation.
+pub(crate) fn global_fields_message(config: &PartialMetaConfig) -> String {
+    let mut paths = Vec::new();
+    let value = serde_json::to_value(config).unwrap_or_default();
+    leaf_paths("config", &value, &mut paths);
+
+    let quoted: Vec<_> = paths.iter().map(|path| format!("\"{path}\"")).collect();
+    if let [path] = quoted.as_slice() {
+        return format!(
+            "{path} is a global configuration field and cannot be embedded in a conversation"
+        );
+    }
+
+    format!(
+        "{} are global configuration fields and cannot be embedded in a conversation",
+        quoted.join(", ")
+    )
+}
+
+/// Push the dotted path of each value set in `value` onto `paths`.
+fn leaf_paths(prefix: &str, value: &Value, paths: &mut Vec<String>) {
+    match value {
+        Value::Null => {}
+        Value::Object(map) => {
+            for (key, value) in map {
+                leaf_paths(&format!("{prefix}.{key}"), value, paths);
+            }
+        }
+        _ => paths.push(prefix.to_owned()),
+    }
 }
 
 /// A config reset point encountered in the `--cfg` directive stream.
@@ -230,9 +288,13 @@ struct CfgEntry {
 /// Combines the fully-resolved partial (including the `extends` tree) with the
 /// loader directives read shallowly from the entry file's own `[loader]`
 /// section.
-fn load_cfg_entry<P: AsRef<Path>>(path: P) -> Result<Option<CfgEntry>> {
+/// Unrecognized keys are appended to `unknown`.
+fn load_cfg_entry<P: AsRef<Path>>(
+    path: P,
+    unknown: &mut Vec<UnknownField>,
+) -> Result<Option<CfgEntry>> {
     let path = path.as_ref();
-    let Some(mut partial) = load_partial_at_path(path)? else {
+    let Some(mut partial) = load_partial_at_path(path, unknown)? else {
         return Ok(None);
     };
 
@@ -275,6 +337,14 @@ pub(crate) struct ConfigPipeline {
 
     /// `--cfg` args resolved from disk (files loaded, paths searched).
     cfg_args: Vec<ResolvedCfgArg>,
+
+    /// Unrecognized keys collected from config files, environment variables,
+    /// and `--cfg` file entries.
+    ///
+    /// `--cfg KEY=VALUE` assignments are not included here because their keys
+    /// are discovered when assignments are applied in
+    /// [`Self::check_unknown_fields`].
+    unknown: Vec<UnknownField>,
 }
 
 impl ConfigPipeline {
@@ -289,14 +359,19 @@ impl ConfigPipeline {
     /// The gate is decided before any config file I/O, which is what keeps
     /// `NONE` usable as an escape hatch when implicit config is broken.
     ///
+    /// `load_base` appends any unrecognized keys to the vector it receives;
+    /// [`Self::check_unknown_fields`] evaluates them against
+    /// `config.unknown_fields`.
+    ///
     /// [RFD 038]: https://jp.computer/rfd/038
     pub fn new(
         overrides: &[KeyValueOrPath],
         workspace: Option<&Workspace>,
         fs: Option<&FsStorageBackend>,
-        load_base: impl FnOnce() -> Result<PartialAppConfig>,
+        load_base: impl FnOnce(&mut Vec<UnknownField>) -> Result<PartialAppConfig>,
     ) -> Result<Self> {
         let keywords = scan_cfg_keywords(overrides)?;
+        let mut unknown = Vec::new();
 
         // `NONE` gate: skip implicit loading entirely and start from program
         // defaults (the empty partial; defaults are injected when the partial
@@ -304,7 +379,7 @@ impl ConfigPipeline {
         let mut base = if keywords.none {
             PartialAppConfig::default()
         } else {
-            load_base()?
+            load_base(&mut unknown)?
         };
 
         // `[loader]` steers how an explicit `--cfg` entry is loaded; in
@@ -313,8 +388,32 @@ impl ConfigPipeline {
         // conversations persist ([RFD 038]).
         base.loader = PartialLoaderConfig::default();
 
-        let cfg_args = resolve_cfg_args(overrides, &base, workspace, fs)?;
-        Ok(Self { base, cfg_args })
+        let cfg_args = resolve_cfg_args(overrides, &base, workspace, fs, &mut unknown)?;
+        Ok(Self {
+            base,
+            cfg_args,
+            unknown,
+        })
+    }
+
+    /// Evaluate unknown keys collected from config files, `JP_CFG_*`
+    /// environment variables, and `--cfg` arguments against
+    /// `config.unknown_fields`.
+    ///
+    /// Settings are read from those same layers, so a conversation's stored
+    /// config neither supplies them nor is checked against them.
+    ///
+    /// Returns the fields that should be reported to the user on stderr.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error listing rejected fields, or any error from applying
+    /// `--cfg` arguments.
+    pub fn check_unknown_fields(&self) -> Result<Vec<UnknownField>> {
+        let mut unknown = self.unknown.clone();
+        let partial = apply_cfg_args(self.base.clone(), &self.cfg_args, &mut unknown)?;
+
+        check_unknown_fields(&partial, unknown)
     }
 
     /// The files + inheritance + env layer, without `--cfg` or any
@@ -332,7 +431,7 @@ impl ConfigPipeline {
     /// No per-conversation layer.
     /// Used for pre-resolution reads like `conversation.default_id`.
     pub fn partial_without_conversation(&self) -> Result<PartialAppConfig> {
-        apply_cfg_args(self.base.clone(), &self.cfg_args)
+        apply_cfg_args(self.base.clone(), &self.cfg_args, &mut Vec::new())
     }
 
     /// Build a partial with the per-conversation layer sandwiched between the
@@ -368,7 +467,12 @@ impl ConfigPipeline {
                 warn!(%path, %error, "Ignoring a config delta unset for an unknown field.");
             }
         }
-        apply_cfg_args(partial, &self.cfg_args)
+
+        // `[config]` controls loading for the current invocation, so keep the
+        // current run's settings instead of the conversation's stored copy.
+        partial.config = self.base.config.clone();
+
+        apply_cfg_args(partial, &self.cfg_args, &mut Vec::new())
     }
 
     /// The effective reset point of this invocation, if any.
@@ -427,15 +531,106 @@ pub(crate) fn config_search_roots(
     roots
 }
 
+/// Load the base partial config from files and environment variables.
+///
+/// This produces the `files + inheritance + env` layer that serves as input to
+/// [`ConfigPipeline`].
+/// No `--cfg` args or per-conversation config.
+///
+/// `cwd` is the bootstrap-resolved invocation directory for the `.jp.toml`
+/// chain ([`ExecutionContext::config_cwd`]): the launch cwd, or the workspace
+/// root when JP operates on a workspace other than the launch cwd's own (RFD
+/// 087).
+///
+/// Unrecognized keys are ignored and appended to `unknown` for evaluation
+/// against `config.unknown_fields`.
+///
+/// See: <https://jp.computer/configuration>
+///
+/// [`ExecutionContext::config_cwd`]: crate::bootstrap::ExecutionContext::config_cwd
+pub(crate) fn load_base_partial(
+    fs: Option<&FsStorageBackend>,
+    cwd: &Utf8Path,
+    unknown: &mut Vec<UnknownField>,
+) -> Result<PartialAppConfig> {
+    let partials = load_partial_configs_from_files(fs, cwd, unknown)?;
+    let partial = load_partials_with_inheritance(partials)?;
+
+    load_envs(partial, unknown).map_err(|error| Error::CliConfig(error.to_string()))
+}
+
+fn load_partial_configs_from_files(
+    fs: Option<&FsStorageBackend>,
+    cwd: &Utf8Path,
+    unknown: &mut Vec<UnknownField>,
+) -> Result<Vec<PartialAppConfig>> {
+    let config_path = RelativePath::new("config.toml");
+    let mut partials = vec![];
+
+    // Load the user-global config file (see RFD D20).
+    let home = env::home_dir().and_then(|p| Utf8PathBuf::from_path_buf(p).ok());
+    if let Some(user_global_config) = user_global_config_dir(home.as_deref())
+        .and_then(|p| load_partial_at_path(p.join("config.toml"), unknown).transpose())
+        .transpose()?
+    {
+        partials.push(user_global_config);
+    }
+
+    // Load `$WORKSPACE_ROOT/.jp/config.{toml,json,yaml}`.
+    if let Some(workspace_config) = fs
+        .map(|f| f.root_with_path(config_path))
+        .and_then(|p| load_partial_at_path(p, unknown).transpose())
+        .transpose()?
+    {
+        partials.push(workspace_config);
+    }
+
+    // Load `$CWD/.jp.{toml,json,yaml}`, recursing up the directory tree until
+    // either the root of the workspace, or filesystem is reached.
+    let stop_at = Workspace::find_root(cwd.to_owned(), DEFAULT_STORAGE_DIR);
+    if let Some(cwd_config) =
+        load_partial_at_path_recursive(cwd.join(".jp.toml"), stop_at.as_deref(), unknown)?
+    {
+        partials.push(cwd_config);
+    }
+
+    // Load `$XDG_DATA_HOME/jp/workspace/<name>-<id>/config.{toml,json,yaml}`.
+    if let Some(user_workspace_config) = fs
+        .and_then(|f| f.user_storage_with_path(config_path))
+        .and_then(|p| load_partial_at_path(p, unknown).transpose())
+        .transpose()?
+    {
+        partials.push(user_workspace_config);
+    }
+
+    Ok(partials)
+}
+
+/// Evaluate `unknown` against `partial.config.unknown_fields`.
+///
+/// Returns the fields that should be reported to the user on stderr.
+///
+/// # Errors
+///
+/// Returns an error listing all rejected fields.
+pub(crate) fn check_unknown_fields(
+    partial: &PartialAppConfig,
+    unknown: Vec<UnknownField>,
+) -> Result<Vec<UnknownField>> {
+    Ok(unknown::check(unknown, &partial.config.unknown_fields)?)
+}
+
 /// Resolve `--cfg` arguments into their in-memory representations.
 ///
 /// File paths are searched and loaded from disk here, exactly once.
 /// Key-value assignments are stored as-is.
+/// Unrecognized keys in loaded files are appended to `unknown`.
 fn resolve_cfg_args(
     overrides: &[KeyValueOrPath],
     base: &PartialAppConfig,
     workspace: Option<&Workspace>,
     fs: Option<&FsStorageBackend>,
+    unknown: &mut Vec<UnknownField>,
 ) -> Result<Vec<ResolvedCfgArg>> {
     let mut resolved = Vec::with_capacity(overrides.len());
 
@@ -459,7 +654,7 @@ fn resolve_cfg_args(
         match field {
             KeyValueOrPath::Path(path) => {
                 for path in expand_cfg_path_braces(path) {
-                    resolved.extend(resolve_cfg_path(&path, base, workspace, fs)?);
+                    resolved.extend(resolve_cfg_path(&path, base, workspace, fs, unknown)?);
                 }
             }
             KeyValueOrPath::KeyValue(kv) => {
@@ -514,12 +709,13 @@ fn resolve_cfg_path(
     base: &PartialAppConfig,
     workspace: Option<&Workspace>,
     fs: Option<&FsStorageBackend>,
+    unknown: &mut Vec<UnknownField>,
 ) -> Result<Option<ResolvedCfgArg>> {
     let direct = resolve_direct_cfg_files(path)?;
     if !direct.is_empty() {
         let mut entries = Vec::new();
         for file in direct {
-            entries.extend(load_cfg_entry(file)?);
+            entries.extend(load_cfg_entry(file, unknown)?);
         }
         return Ok((!entries.is_empty()).then_some(ResolvedCfgArg::Partials(entries)));
     }
@@ -544,7 +740,7 @@ fn resolve_cfg_path(
             }
 
             for file in files {
-                matches.extend(load_cfg_entry(file)?);
+                matches.extend(load_cfg_entry(file, unknown)?);
             }
 
             break; // first match within this root
@@ -584,9 +780,13 @@ fn load_paths_in_root(base: &PartialAppConfig, root: &Utf8Path) -> Vec<Utf8PathB
 
 /// Apply pre-resolved `--cfg` args onto a partial config.
 /// Pure in-memory merge.
+///
+/// Key-value assignments targeting unrecognized keys are skipped and appended
+/// to `unknown`.
 fn apply_cfg_args(
     mut partial: PartialAppConfig,
     args: &[ResolvedCfgArg],
+    unknown: &mut Vec<UnknownField>,
 ) -> Result<PartialAppConfig> {
     for arg in args {
         match arg {
@@ -595,7 +795,7 @@ fn apply_cfg_args(
                 // in their source chain; the outermost error is only a
                 // category (`parse error`).
                 partial
-                    .assign(kv.clone())
+                    .assign_from(kv.clone(), &Source::Cfg, unknown)
                     .map_err(|e| Error::CliConfig(crate::error::error_chain(e.as_ref())))?;
             }
             ResolvedCfgArg::Partials(entries) => {
@@ -621,7 +821,7 @@ fn apply_cfg_args(
 
     // Defensive cleanup: loader metadata must not leak into resolved or
     // persisted state ([RFD 038]). No route writes it here today —
-    // assignments reject `loader.*` as an unknown key (see
+    // a `loader.*` assignment is refused (see
     // `loader_assignment_is_rejected`), and file entries strip their own
     // `[loader]` section at load time in `load_cfg_entry` — so this strip
     // only guards future routes that forget to.
@@ -635,14 +835,16 @@ fn apply_cfg_args(
 ///
 /// File paths in `args` are resolved against `base.config_load_paths`.
 /// Used by `config set` to persist its values to a file or conversation.
+/// Unrecognized keys are omitted from the result and appended to `unknown`.
 pub(crate) fn build_partial_from_cfg_args(
     args: &[KeyValueOrPath],
     base: &PartialAppConfig,
     workspace: Option<&Workspace>,
     fs: Option<&FsStorageBackend>,
+    unknown: &mut Vec<UnknownField>,
 ) -> Result<PartialAppConfig> {
-    let resolved = resolve_cfg_args(args, base, workspace, fs)?;
-    apply_cfg_args(PartialAppConfig::empty(), &resolved)
+    let resolved = resolve_cfg_args(args, base, workspace, fs, unknown)?;
+    apply_cfg_args(PartialAppConfig::empty(), &resolved, unknown)
 }
 
 #[cfg(test)]

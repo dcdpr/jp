@@ -171,7 +171,7 @@ fn duration_settings_accept_duration_strings_in_an_assignment() {
     ] {
         let kv = KvAssignment::try_from_cli(key, value).unwrap();
         partial
-            .assign(kv)
+            .assign_strict(kv)
             .unwrap_or_else(|error| panic!("{key}={value}: {error}"));
     }
 
@@ -195,9 +195,9 @@ fn a_bare_integer_assignment_keeps_the_setting_unit() {
     let mut partial = PartialAppConfig::empty();
 
     let kv = KvAssignment::try_from_cli("style.lock_wait.interval_ms", "250").unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
     let kv = KvAssignment::try_from_cli("style.lock_wait.timeout_secs:", "30").unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(partial.style.lock_wait.interval_ms, Some(250));
     assert_eq!(partial.style.lock_wait.timeout_secs, Some(30));
@@ -208,7 +208,7 @@ fn a_fractional_duration_is_rejected_in_an_assignment() {
     let mut partial = PartialAppConfig::empty();
 
     let kv = KvAssignment::try_from_cli("style.lock_wait.delay_secs", "1500ms").unwrap();
-    let error = partial.assign(kv).unwrap_err();
+    let error = partial.assign_strict(kv).unwrap_err();
 
     assert_eq!(error.to_string(), "style.lock_wait.delay_secs: parse error");
     assert_eq!(

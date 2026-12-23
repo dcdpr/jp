@@ -57,7 +57,12 @@ const FLEX_STREAM_IDLE_TIMEOUT_SECS: u32 = 900;
 /// Layers carrying nothing are skipped by
 /// [`ConversationStream::add_config_reset`].
 ///
+/// Load-time-only fields ([`LOAD_TIME_ONLY`]) are stripped from the workspace
+/// partial before persistence so per-user loading settings are not written to a
+/// committable conversation stream.
+///
 /// [RFD 038]: https://jp.computer/rfd/038
+/// [`LOAD_TIME_ONLY`]: jp_config::LOAD_TIME_ONLY
 pub(super) fn persist_config_reset(
     events: &mut ConversationStream,
     reset: ConfigResetEvents,
@@ -66,7 +71,7 @@ pub(super) fn persist_config_reset(
     let mut layers = Vec::with_capacity(2);
 
     if let ConfigReset::Workspace(delta) = reset.reset {
-        layers.push(ApplyDelta::new(timestamp, delta));
+        layers.push(ApplyDelta::new(timestamp, delta.without_load_time_only()));
     }
 
     layers.push(ApplyDelta::new(timestamp, reset.post));
@@ -159,7 +164,7 @@ impl IntoPartialAppConfig for Query {
         apply_service_tier(&mut partial, *service_tier, *no_service_tier);
 
         for kv in parameters.clone() {
-            partial.assistant.model.parameters.assign(kv)?;
+            partial.assistant.model.parameters.assign_strict(kv)?;
         }
 
         if *hide_reasoning {

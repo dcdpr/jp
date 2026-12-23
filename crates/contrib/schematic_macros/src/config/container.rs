@@ -2,7 +2,33 @@ use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
 use syn::{GenericParam, Generics, Lifetime, parse_quote};
 
-use crate::common::Container;
+use crate::common::{Container, Field};
+
+/// Generate the `from_partial` prelude for a struct with required fields.
+///
+/// Declares `__required_together` (all required field segments) and
+/// `__required_set` (the required fields present in the partial) so that a
+/// missing required field can report which sibling fields were set.
+fn generate_required_prelude(settings: &[Field<'_>]) -> TokenStream {
+    let together: Vec<_> = settings
+        .iter()
+        .filter_map(Field::required_segment)
+        .collect();
+    if together.is_empty() {
+        return quote! {};
+    }
+
+    let set: Vec<_> = settings
+        .iter()
+        .filter_map(Field::generate_required_set_statement)
+        .collect();
+
+    quote! {
+        let __required_together: &[&str] = &[#(#together),*];
+        let mut __required_set: Vec<&str> = Vec::new();
+        #(#set)*
+    }
+}
 
 impl Container<'_> {
     pub fn generate_empty_values(&self) -> TokenStream {
@@ -313,7 +339,11 @@ impl Container<'_> {
                     from_partial_values.push(setting.generate_from_partial_value());
                 }
 
+                let required = generate_required_prelude(settings);
+
                 quote! {
+                    #required
+
                     Ok(Self {
                         #(#setting_names: #from_partial_values),*
                     })
@@ -328,7 +358,11 @@ impl Container<'_> {
                     from_partial_values.push(setting.generate_from_partial_value());
                 }
 
+                let required = generate_required_prelude(settings);
+
                 quote! {
+                    #required
+
                     Ok(Self(
                         #(#from_partial_values),*
                     ))

@@ -9,7 +9,7 @@ use crate::{AppConfig, assignment::KvAssignment, util::build};
 fn acp_config_dirs_assignment_round_trip() {
     let mut partial = PartialAnthropicConfig::default();
     partial
-        .assign(
+        .assign_strict(
             r#"acp_config_dirs:={"sub":"/accounts/sub","sub2":"/accounts/sub2"}"#
                 .parse()
                 .unwrap(),
@@ -20,17 +20,17 @@ fn acp_config_dirs_assignment_round_trip() {
         json!({"sub": "/accounts/sub", "sub2": "/accounts/sub2"})
     );
     partial
-        .assign("acp_config_dirs.sub=/accounts/first".parse().unwrap())
+        .assign_strict("acp_config_dirs.sub=/accounts/first".parse().unwrap())
         .unwrap();
     partial
-        .assign("acp_config_dirs.sub2:=null".parse().unwrap())
+        .assign_strict("acp_config_dirs.sub2:=null".parse().unwrap())
         .unwrap();
     assert_eq!(
         to_value(&partial).unwrap()["acp_config_dirs"],
         json!({"sub": "/accounts/first"})
     );
     partial
-        .assign("acp_config_dirs:=null".parse().unwrap())
+        .assign_strict("acp_config_dirs:=null".parse().unwrap())
         .unwrap();
     assert_eq!(to_value(&partial).unwrap().get("acp_config_dirs"), None);
 }
@@ -39,7 +39,7 @@ fn acp_config_dirs_assignment_round_trip() {
 fn acp_config_dirs_layering_and_delta() {
     let mut before = PartialAnthropicConfig::default();
     before
-        .assign(
+        .assign_strict(
             r#"acp_config_dirs:={"sub":"/accounts/sub","sub2":"/accounts/sub2"}"#
                 .parse()
                 .unwrap(),
@@ -47,7 +47,7 @@ fn acp_config_dirs_layering_and_delta() {
         .unwrap();
     let mut after = PartialAnthropicConfig::default();
     after
-        .assign(r#"acp_config_dirs:={"sub2":"/accounts/second"}"#.parse().unwrap())
+        .assign_strict(r#"acp_config_dirs:={"sub2":"/accounts/second"}"#.parse().unwrap())
         .unwrap();
     let mut layered = before.clone();
     layered.merge(&(), after.clone()).unwrap();
@@ -72,7 +72,7 @@ fn acp_config_dirs_resolved_round_trip() {
     // Building the root also requires a model, supplied by the test config.
     let mut partial = AppConfig::new_test().to_partial();
     partial
-        .assign(
+        .assign_strict(
             r#"providers.llm.anthropic.acp_config_dirs:={"sub":"/accounts/sub"}"#
                 .parse()
                 .unwrap(),
@@ -95,21 +95,22 @@ fn acp_config_dirs_resolved_round_trip() {
 /// `--cfg`.
 #[test]
 fn subscription_flow_is_not_a_setting() {
-    let error = serde_json::from_value::<PartialAnthropicConfig>(json!({
+    let partial = serde_json::from_value::<PartialAnthropicConfig>(json!({
         "subscription_flow": "direct"
     }))
-    .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .starts_with("unknown field `subscription_flow`"),
-        "{error}"
-    );
+    .unwrap();
+    assert_eq!(partial, PartialAnthropicConfig::default());
+
+    let unknown = crate::unknown::unknown_keys(&json!({
+        "providers": { "llm": { "anthropic": { "subscription_flow": "direct" } } }
+    }));
+    let paths: Vec<_> = unknown.iter().map(|key| key.join(".")).collect();
+    assert_eq!(paths, ["providers.llm.anthropic.subscription_flow"]);
 
     let mut config = PartialAnthropicConfig::default();
     assert!(
         config
-            .assign("subscription_flow=direct".parse().unwrap())
+            .assign_strict("subscription_flow=direct".parse().unwrap())
             .is_err()
     );
 }
@@ -271,7 +272,7 @@ fn test_validate_rejects_duplicate_auth_entries() {
 fn test_assign_auth_chain() {
     let mut partial = PartialAnthropicConfig::default();
     let kv: KvAssignment = r#"auth:=["subscription:personal","api_key"]"#.parse().unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(
         partial.auth,
@@ -288,7 +289,7 @@ fn test_assign_auth_chain_from_comma_separated_string() {
     // plain `--cfg key=value` assignments.
     let mut partial = PartialAnthropicConfig::default();
     let kv: KvAssignment = "auth=subscription:personal,api_key".parse().unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(
         partial.auth,
@@ -304,7 +305,7 @@ fn test_assign_auth_chain_null_clears_to_none() {
     let mut partial = partial_with_auth(&[AuthEntry::ApiKey(None)]);
 
     let kv: KvAssignment = "auth:=null".parse().unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     // `None` and `Some([])` merge differently: `None` lets a later layer's
     // chain land verbatim, `Some([])` replaces it with an empty chain that
@@ -389,7 +390,7 @@ fn test_assign_auth_chain_rejects_unrecognized_kind() {
     let mut partial = PartialAnthropicConfig::default();
     let kv: KvAssignment = r#"auth:=["bogus:x"]"#.parse().unwrap();
 
-    assert!(partial.assign(kv).is_err());
+    assert!(partial.assign_strict(kv).is_err());
 }
 
 /// A bare word is a name, so the chain accepts it and resolution decides.
@@ -399,7 +400,7 @@ fn test_assign_auth_chain_accepts_a_bare_name() {
     let mut partial = PartialAnthropicConfig::default();
     let kv: KvAssignment = r#"auth:=["personal"]"#.parse().unwrap();
 
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
     assert_eq!(
         partial.auth,
         Some(vec![AuthEntry::Named("personal".to_owned())])
@@ -410,7 +411,7 @@ fn test_assign_auth_chain_accepts_a_bare_name() {
 fn test_assign_beta_headers() {
     let mut partial = PartialAnthropicConfig::default();
     let kv: KvAssignment = r#"beta_headers:=["context-editing-2025-06-27"]"#.parse().unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(
         partial.beta_headers,

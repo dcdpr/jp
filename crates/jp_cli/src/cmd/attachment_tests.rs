@@ -272,7 +272,7 @@ fn rm_of_the_last_attachment_is_not_refilled_from_the_file_layer() {
     // The next invocation's pipeline: the file layer still declares the
     // attachment, and the conversation's layer sits on top of it.
     let base = config.to_partial();
-    let pipeline = ConfigPipeline::new(&[], None, None, || Ok(base)).unwrap();
+    let pipeline = ConfigPipeline::new(&[], None, None, |_| Ok(base)).unwrap();
     let handle = ctx.workspace.acquire_conversation(&id).unwrap();
     let (conversation, unsets) =
         conversation_config(&ctx.workspace, PartialAppConfig::default(), &handle).unwrap();

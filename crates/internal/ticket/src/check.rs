@@ -7,7 +7,7 @@
 use std::fmt;
 
 use camino::Utf8PathBuf;
-use jp_label::{Clash, Rejected};
+use jp_label::{Clash, Rejected, UnknownEntryField};
 
 use crate::{
     Labels, ParseError, TicketId, Vocabulary,
@@ -42,14 +42,22 @@ pub struct Report {
     /// How many ticket files were read.
     pub tickets: usize,
 
-    /// Every problem, file-wide ones first, then each ticket's in id order,
-    /// then labels shared across tickets, then broken parent relations.
+    /// Problems ordered by scope: vocabulary and file-wide problems first, then
+    /// per-ticket problems in ID order, shared-label problems, and broken
+    /// parent relations.
     pub problems: Vec<Problem>,
 }
 
 /// Something in a ticket directory that a command would refuse to write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Problem {
+    /// An unrecognized field in a label vocabulary entry (either a typo or a
+    /// field from a newer version).
+    ///
+    /// Because the field is ignored, the rule it was intended to express is not
+    /// enforced during checking.
+    VocabularyField(UnknownEntryField),
+
     /// A file in the four-digit form ids had before they carried a time bucket;
     /// no command reads it.
     LegacyName(Utf8PathBuf),
@@ -103,6 +111,11 @@ pub enum Problem {
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::VocabularyField(field) => write!(
+                f,
+                "`{field}` in the label vocabulary is not a recognized field and is ignored. Fix \
+                 or remove it, or upgrade to a version that supports it."
+            ),
             Self::LegacyName(path) => write!(
                 f,
                 "{path} is named in the four-digit `NNNN-slug.md` form, which no command reads. \
@@ -143,18 +156,21 @@ impl fmt::Display for Problem {
 
 /// Check every ticket in `directory` against `vocabulary`.
 ///
+/// Unrecognized fields in `vocabulary` are reported as problems regardless of
+/// the tickets in `directory`.
+///
 /// A ticket's labels are read as written, whether or not the rest of the file
 /// parses, so one with a broken header still reports what its labels break.
 /// Retired values a ticket carries are accepted: retiring a value keeps the
 /// tickets that have it valid.
 #[must_use]
 pub fn report(directory: &Directory, vocabulary: &Vocabulary) -> Report {
-    let mut problems: Vec<Problem> = directory
-        .legacy
-        .iter()
-        .cloned()
-        .map(Problem::LegacyName)
+    let mut problems: Vec<Problem> = vocabulary
+        .unknown_fields()
+        .into_iter()
+        .map(Problem::VocabularyField)
         .collect();
+    problems.extend(directory.legacy.iter().cloned().map(Problem::LegacyName));
     problems.extend(duplicates(&directory.tickets));
 
     let mut labelled = vec![];

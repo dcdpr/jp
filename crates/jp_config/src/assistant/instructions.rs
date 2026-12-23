@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, KvAssignment, UnknownKeys, assign_switching_form, missing_key},
     assistant::sections::SectionConfig,
     internal::merge::CanonicalItem,
     partial::{ToPartial, partial_opt, partial_opts},
@@ -55,15 +55,19 @@ pub struct InstructionsConfig {
 }
 
 impl AssignKeyValue for PartialInstructionsConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> Result<(), BoxedError> {
+    fn assign(
+        &mut self,
+        mut kv: KvAssignment,
+        unknown: &mut UnknownKeys,
+    ) -> Result<(), BoxedError> {
         match kv.key_string().as_str() {
-            "" => *self = kv.try_object_or_from_str()?,
+            "" => *self = kv.try_object_or_from_str(unknown)?,
             "title" => self.title = kv.try_some_string()?,
             "description" => self.description = kv.try_some_string()?,
             "position" => self.position = kv.try_some_number_or_from_str()?,
             _ if kv.p("items") => kv.try_some_vec_of_strings(&mut self.items)?,
-            _ if kv.p("examples") => kv.try_vec_of_nested(&mut self.examples)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("examples") => kv.try_vec_of_nested(&mut self.examples, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -190,12 +194,19 @@ pub enum ExampleConfig {
 }
 
 impl AssignKeyValue for PartialExampleConfig {
-    fn assign(&mut self, kv: KvAssignment) -> Result<(), BoxedError> {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> Result<(), BoxedError> {
         match kv.key_string().as_str() {
-            "" => *self = kv.try_object_or_from_str()?,
+            "" => *self = kv.try_object_or_from_str(unknown)?,
             _ => match self {
-                Self::Contrast(contrast) => contrast.assign(kv)?,
-                Self::Generic(_) => return missing_key(&kv),
+                Self::Contrast(contrast) => contrast.assign(kv, unknown)?,
+                // Assigning a contrast field replaces the generic example with
+                // the contrast form, matching config-file layering.
+                Self::Generic(_) => {
+                    let promoted = PartialContrastConfig::default();
+                    if let Some(contrast) = assign_switching_form(&promoted, kv, unknown)? {
+                        *self = Self::Contrast(contrast);
+                    }
+                }
             },
         }
 
@@ -241,13 +252,13 @@ pub struct ContrastConfig {
 }
 
 impl AssignKeyValue for PartialContrastConfig {
-    fn assign(&mut self, kv: KvAssignment) -> Result<(), BoxedError> {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> Result<(), BoxedError> {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "good" => self.good = kv.try_some_string()?,
             "bad" => self.bad = kv.try_some_string()?,
             "reason" => self.reason = kv.try_some_string()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

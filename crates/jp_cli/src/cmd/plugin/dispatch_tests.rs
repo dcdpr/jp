@@ -21,8 +21,10 @@ use jp_config::model::id::{ModelIdConfig, Name, ProviderId};
 use jp_config::{
     PartialAppConfig,
     assignment::{AssignKeyValue as _, KvAssignment},
+    meta::UnknownFieldAction,
     plugins::command::{CommandPluginConfig, RunPolicy},
     types::map::MergeableMap,
+    unknown::Source,
 };
 use jp_conversation::{Conversation, ConversationId, event::ChatResponse};
 use jp_editor::MockEditorBackend;
@@ -1270,7 +1272,14 @@ fn join_within_joins_a_thread_that_finishes() {
 
 #[test]
 fn handle_read_config_full() {
-    let config = json!({"assistant": {"name": "JP"}, "style": {"code": {}}});
+    let config = json!({
+      "assistant": {
+        "name": "JP"
+      },
+      "style": {
+        "code": {}
+      }
+    });
     let resp = handle_read_config(&config, None, None);
 
     if let HostToPlugin::Config(cfg) = resp {
@@ -1283,7 +1292,14 @@ fn handle_read_config_full() {
 
 #[test]
 fn handle_read_config_path() {
-    let config = json!({"assistant": {"name": "JP", "model": {"id": "test"}}});
+    let config = json!({
+      "assistant": {
+        "name": "JP",
+        "model": {
+          "id": "test"
+        }
+      }
+    });
     let resp = handle_read_config(
         &config,
         Some("assistant.model".to_owned()),
@@ -1301,7 +1317,11 @@ fn handle_read_config_path() {
 
 #[test]
 fn handle_read_config_invalid_path() {
-    let config = json!({"assistant": {"name": "JP"}});
+    let config = json!({
+      "assistant": {
+        "name": "JP"
+      }
+    });
     let resp = handle_read_config(&config, Some("nonexistent.path".to_owned()), None);
 
     assert!(matches!(resp, HostToPlugin::Error(_)));
@@ -1341,13 +1361,106 @@ fn write_workspace_config(tmp: &Utf8TempDir, name: &str) {
 fn a_reload_reads_a_config_file_changed_since_startup() {
     let (workspace, fs, tmp, _env) = workspace_with_config("before");
 
-    let first = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+    let (first, _) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
     assert_eq!(first["assistant"]["name"], json!("before"));
 
     write_workspace_config(&tmp, "after");
 
-    let second = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+    let (second, _) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
     assert_eq!(second["assistant"]["name"], json!("after"));
+}
+
+/// Unrecognized keys added while the host runs are ignored and returned for
+/// stderr notification.
+#[test]
+#[serial(env_vars)]
+fn a_reload_returns_the_unknown_keys_to_notify_about() {
+    let (workspace, fs, tmp, _env) = workspace_with_config("jp");
+    let path = tmp.path().join(".jp/config.toml");
+
+    let (_, unknown) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+    assert_eq!(unknown, []);
+
+    let mut toml = fs::read_to_string(&path).unwrap();
+    toml.push_str("\n[style.code]\ngone = 1\n");
+    fs::write(&path, toml).unwrap();
+
+    let (config, unknown) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+
+    assert_eq!(config["assistant"]["name"], json!("jp"));
+    assert_eq!(unknown, [UnknownField {
+        path: vec!["style".to_owned(), "code".to_owned(), "gone".to_owned()],
+        unsplit_tail: false,
+        source: Source::File(path.into()),
+    }]);
+}
+
+/// Request `cfg` on a continuing conversation is evaluated against
+/// `config.unknown_fields` from the host's config files, not the conversation's
+/// stored config.
+#[test]
+#[serial(env_vars)]
+fn continuing_a_conversation_checks_request_cfg_against_the_host_settings() {
+    let (mut workspace, fs, tmp, _env) = workspace_with_config("jp");
+    let path = tmp.path().join(".jp/config.toml");
+    let mut toml = fs::read_to_string(&path).unwrap();
+    toml.push_str("\n[config.unknown_fields]\ndefault = \"error\"\n");
+    fs::write(&path, toml).unwrap();
+    workspace.load_conversation_index();
+
+    let id = make_id(1000);
+    let mut stored = AppConfig::new_test();
+    stored.config.unknown_fields.default = UnknownFieldAction::Ignore;
+    workspace.create_conversation_with_id(id, Conversation::default(), stored.into());
+
+    let ctx = Ctx::new(
+        crate::bootstrap::ExecutionContext::for_workspace(&workspace),
+        workspace,
+        Some(fs),
+        tokio::runtime::Runtime::new().unwrap(),
+        Globals::default(),
+        AppConfig::new_test(),
+        None,
+        Printer::sink(),
+        Arc::new(ManualClock::default()),
+    );
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let LockResult::Acquired(lock) = ctx.workspace.lock_conversation(handle, None).unwrap() else {
+        panic!("the conversation starts unlocked");
+    };
+
+    let error = conversation_config(&ctx, &lock, &["assistant.nmae=typo".to_owned()]).unwrap_err();
+
+    assert_eq!(
+        error,
+        "Configuration error: unknown configuration fields:\n- `assistant.nmae` in a `--cfg` \
+         argument\nFix or remove them. To load a configuration that needs them, give each one an \
+         entry in `config.unknown_fields.overrides` set to `notify` or `ignore`."
+    );
+}
+
+/// A rejected unknown key fails the reload so the host keeps its previous
+/// configuration.
+#[test]
+#[serial(env_vars)]
+fn a_reload_fails_on_an_unknown_key_the_settings_reject() {
+    let (workspace, fs, tmp, _env) = workspace_with_config("jp");
+    let path = tmp.path().join(".jp").join("config.toml");
+    let mut toml = fs::read_to_string(&path).unwrap();
+    toml.push_str("\n[plugins.command.serve]\nrnu = \"deny\"\n");
+    fs::write(&path, toml).unwrap();
+
+    let error = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap_err();
+
+    assert_eq!(
+        error,
+        format!(
+            "Configuration error: unknown configuration fields:\n- `plugins.command.serve.rnu` in \
+             {path}\nFix or remove them. To load a configuration that needs them, give each one \
+             an entry in `config.unknown_fields.overrides` set to `notify` or `ignore`."
+        )
+    );
 }
 
 /// The invocation's `--cfg` arguments still win over the files they are layered
@@ -1358,7 +1471,7 @@ fn a_reload_layers_the_invocation_cfg_arguments_over_the_files() {
     let (workspace, fs, tmp, _env) = workspace_with_config("from-file");
     let overrides = vec!["assistant.name=from-cfg".parse::<KeyValueOrPath>().unwrap()];
 
-    let config = reload_config(&overrides, &workspace, Some(&fs), tmp.path()).unwrap();
+    let (config, _) = reload_config(&overrides, &workspace, Some(&fs), tmp.path()).unwrap();
 
     assert_eq!(config["assistant"]["name"], json!("from-cfg"));
 }
@@ -1393,7 +1506,7 @@ fn read_config_returns_plugin_options_in_the_shape_init_sends() {
     toml.push_str("\n[plugins.command.ticket.options]\ndir = \"docs/ticket\"\n");
     fs::write(&path, toml).unwrap();
 
-    let config = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+    let (config, _) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
 
     assert_eq!(
         config["plugins"]["command"]["ticket"]["options"],
@@ -1416,7 +1529,7 @@ fn read_config_returns_plugin_options_without_their_merge_strategy() {
     );
     fs::write(&path, toml).unwrap();
 
-    let config = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+    let (config, _) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
 
     assert_eq!(
         config["plugins"]["command"]["ticket"]["options"],
@@ -1628,8 +1741,10 @@ fn a_reply_request_without_content_is_refused() {
 /// stop it meant then.
 #[test]
 fn an_interrupt_without_an_action_stops_the_turn() {
-    let request: InterruptRequest =
-        serde_json::from_value(json!({ "conversation": "jp-c17000000000" })).unwrap();
+    let request: InterruptRequest = serde_json::from_value(json!({
+      "conversation": "jp-c17000000000"
+    }))
+    .unwrap();
 
     assert_eq!(requested_action(&request).unwrap(), InterruptAction::Stop);
 }
@@ -2044,7 +2159,12 @@ fn object_schema() -> Map<String, Value> {
 fn a_structured_query_replies_with_the_last_turns_data() {
     let mut events = stream_of(vec![ChatResponse::structured(json!({"turn": 1}))]);
     let before = last_request_id(&events);
-    add_turn(&mut events, ChatResponse::structured(json!({"turn": 2})));
+    add_turn(
+        &mut events,
+        ChatResponse::structured(json!({
+          "turn": 2
+        })),
+    );
 
     assert_eq!(
         completed(
@@ -2900,7 +3020,7 @@ fn a_plugin_ignoring_shutdown_is_killed_after_its_own_grace() {
         "plugins.command.patient.shutdown_timeout_secs=3600",
     ] {
         partial
-            .assign(assignment.parse::<KvAssignment>().unwrap())
+            .assign_strict(assignment.parse::<KvAssignment>().unwrap())
             .unwrap();
     }
     let config = build(partial).unwrap();

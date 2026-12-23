@@ -38,33 +38,33 @@ fn test_request_config_assign() {
     let mut p = PartialRequestConfig::default();
 
     let kv = KvAssignment::try_from_cli("max_retries", "10").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.max_retries, Some(10));
 
     let kv = KvAssignment::try_from_cli("base_backoff_ms", "2000").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.base_backoff_ms, Some(2000));
 
     let kv = KvAssignment::try_from_cli("max_backoff_secs", "120").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.max_backoff_secs, Some(120));
 
     let kv = KvAssignment::try_from_cli("stream_idle_timeout_secs", "20").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.stream_idle_timeout_secs, Some(20));
 
     let kv = KvAssignment::try_from_cli("max_response_bytes", "4096").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.max_response_bytes, Some(MaxResponseBytes::Bytes(4096)));
 
     let kv = KvAssignment::try_from_cli("max_response_bytes", "disabled").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.max_response_bytes, Some(MaxResponseBytes::Disabled));
 
     // `0` disables the ceiling, matching the sibling settings that spell "off"
     // that way.
     let kv = KvAssignment::try_from_cli("max_response_bytes", "0").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.max_response_bytes, Some(MaxResponseBytes::Disabled));
 }
 
@@ -79,20 +79,20 @@ fn max_response_bytes_accepts_a_json_bool() {
     let mut p = PartialRequestConfig::default();
 
     let kv = KvAssignment::try_from_cli("max_response_bytes:", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.max_response_bytes, Some(MaxResponseBytes::Disabled));
 
     let kv = KvAssignment::try_from_cli("max_response_bytes:", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.max_response_bytes, Some(MaxResponseBytes::default()));
 
     // The number and string arms still work through the same helper.
     let kv = KvAssignment::try_from_cli("max_response_bytes:", "4096").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.max_response_bytes, Some(MaxResponseBytes::Bytes(4096)));
 
     let kv = KvAssignment::try_from_cli("max_response_bytes:", "\"disabled\"").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.max_response_bytes, Some(MaxResponseBytes::Disabled));
 }
 
@@ -153,7 +153,7 @@ fn test_request_config_assign_object() {
         r#"{"max_retries":3,"base_backoff_ms":500,"max_backoff_secs":20}"#,
     )
     .unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     assert_eq!(p.max_retries, Some(3));
     assert_eq!(p.base_backoff_ms, Some(500));
@@ -230,26 +230,26 @@ fn test_cache_policy_assign_kv() {
 
     // Assign via string "off"
     let kv = KvAssignment::try_from_cli("cache", "off").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.cache, Some(CachePolicy::Off));
 
     // Assign via string "long"
     let kv = KvAssignment::try_from_cli("cache", "long").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.cache, Some(CachePolicy::Long));
 
     // Assign via duration string
     let kv = KvAssignment::try_from_cli("cache", "10m").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.cache, Some(CachePolicy::Custom(Duration::from_mins(10))));
 
     // Assign via JSON bool
     let kv = KvAssignment::try_from_cli("cache:", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.cache, Some(CachePolicy::Off));
 
     let kv = KvAssignment::try_from_cli("cache:", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.cache, Some(CachePolicy::Short));
 }
 
@@ -258,10 +258,10 @@ fn test_cache_policy_assign_in_object() {
     let mut p = PartialRequestConfig::default();
 
     let kv = KvAssignment::try_from_cli(":", r#"{"cache":false}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.cache, Some(CachePolicy::Off));
 
     let kv = KvAssignment::try_from_cli(":", r#"{"cache":"long"}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.cache, Some(CachePolicy::Long));
 }

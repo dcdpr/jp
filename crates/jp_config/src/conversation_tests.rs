@@ -134,7 +134,7 @@ fn inquiry_on_error_reads_from_toml_and_cfg() {
 
     let mut partial = PartialConversationConfig::default();
     partial
-        .assign(KvAssignment::try_from_cli("inquiry.on_error", "assistant").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("inquiry.on_error", "assistant").unwrap())
         .unwrap();
     assert_eq!(partial.inquiry.on_error, Some(InquiryOnError::Assistant));
 }
@@ -468,21 +468,21 @@ fn assign_labels_from_the_command_line() {
     let mut partial = PartialConversationConfig::default();
 
     let kv = KvAssignment::try_from_cli("labels.crate", "jp_config,jp_llm").unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
     assert_eq!(
         partial.labels.get("crate").cloned(),
         list(&["jp_config", "jp_llm"])
     );
 
     let kv = KvAssignment::try_from_cli("labels.crate:+", r#"["jp_cli"]"#).unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
     assert_eq!(
         partial.labels.get("crate").cloned(),
         list(&["jp_config", "jp_llm", "jp_cli"])
     );
 
     let kv = KvAssignment::try_from_cli("labels.crate:", r#"["jp_cli"]"#).unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
     assert_eq!(partial.labels.get("crate").cloned(), list(&["jp_cli"]));
 }
 
@@ -496,7 +496,7 @@ fn assign_a_label_value_containing_a_comma() {
 
     for value in [r#""feat,exp""#, r#"["feat,exp"]"#] {
         let kv = KvAssignment::try_from_cli("labels.branch:", value).unwrap();
-        partial.assign(kv).unwrap();
+        partial.assign_strict(kv).unwrap();
 
         assert_eq!(
             partial.labels.get("branch"),
@@ -515,7 +515,7 @@ fn assign_a_bare_label() {
     let mut partial = PartialConversationConfig::default();
 
     let kv = KvAssignment::try_from_cli("labels.draft", "").unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
     assert_eq!(
         partial.labels.get("draft"),
         Some(&PartialLabelConfig::List(vec![])),
@@ -524,7 +524,7 @@ fn assign_a_bare_label() {
 
     for value in [r#""""#, r#"[""]"#] {
         let kv = KvAssignment::try_from_cli("labels.draft:", value).unwrap();
-        partial.assign(kv).unwrap();
+        partial.assign_strict(kv).unwrap();
 
         assert_eq!(
             partial.labels.get("draft"),
@@ -547,7 +547,7 @@ fn assign_rejects_an_empty_item_in_a_list() {
 
     for value in ["jp_config,,jp_llm", "jp_config,", ",jp_llm"] {
         let kv = KvAssignment::try_from_cli("labels.crate", value).unwrap();
-        let error = partial.assign(kv).unwrap_err();
+        let error = partial.assign_strict(kv).unwrap_err();
 
         // The CLI prints the whole cause chain, and the reason lives in the
         // innermost cause.
@@ -577,7 +577,7 @@ fn assign_merges_onto_a_scalar_rule() {
         toml::from_str("[labels]\nteam = \"platform\"\n").unwrap();
 
     let kv = KvAssignment::try_from_cli("labels.team:+", r#"["urgent"]"#).unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(
         partial.labels.get("team"),
@@ -612,7 +612,7 @@ fn assign_values_onto_an_object_rule_keeps_its_policy() {
         ]),
     ] {
         let kv = KvAssignment::try_from_cli(key, value).unwrap();
-        partial.assign(kv).unwrap();
+        partial.assign_strict(kv).unwrap();
 
         let Some(PartialLabelConfig::Object(object)) = partial.labels.get("stage") else {
             panic!("expected the object form to survive; got: {key}={value}")
@@ -622,6 +622,65 @@ fn assign_values_onto_an_object_rule_keeps_its_policy() {
         assert_eq!(object.apply_on.fork, Some(true), "got: {key}={value}");
         assert_eq!(object.run, Some(LabelRunMode::Allow), "got: {key}={value}");
     }
+}
+
+/// Assigning a full-form field onto a shorthand label rule replaces the
+/// shorthand with the full form, matching config-file layering.
+#[test]
+fn assign_a_full_form_field_onto_a_shorthand_rule() {
+    use schematic::PartialConfig as _;
+
+    use crate::{assignment::KvAssignment, conversation::label::PartialLabelConfig};
+
+    for toml in [
+        "",
+        "[labels]\nstage = \"review\"\n",
+        "[labels]\nstage = [\"review\", \"ready\"]\n",
+    ] {
+        let mut assigned: PartialConversationConfig = toml::from_str(toml).unwrap();
+        assigned
+            .assign_strict(KvAssignment::try_from_cli("labels.stage.run", "allow").unwrap())
+            .unwrap();
+
+        let mut merged: PartialConversationConfig = toml::from_str(toml).unwrap();
+        merged
+            .merge(
+                &(),
+                toml::from_str("[labels.stage]\nrun = \"allow\"\n").unwrap(),
+            )
+            .unwrap();
+
+        assert!(
+            matches!(
+                assigned.labels.get("stage"),
+                Some(PartialLabelConfig::Object(_))
+            ),
+            "{toml:?}"
+        );
+        assert_eq!(assigned.labels, merged.labels, "{toml:?}");
+    }
+}
+
+/// Assigning a command field replaces literal label values with the command
+/// form, matching config-file layering.
+#[test]
+fn assign_a_command_onto_a_rule_naming_values_replaces_them() {
+    use crate::{
+        assignment::KvAssignment,
+        conversation::label::{PartialLabelConfig, PartialLabelValue},
+    };
+
+    let mut partial: PartialConversationConfig =
+        toml::from_str("[labels.stage]\nvalue = \"review\"\n").unwrap();
+
+    partial
+        .assign_strict(KvAssignment::try_from_cli("labels.stage.value.cmd", "git branch").unwrap())
+        .unwrap();
+
+    let Some(PartialLabelConfig::Object(object)) = partial.labels.get("stage") else {
+        panic!("expected the full form");
+    };
+    assert!(matches!(object.value, PartialLabelValue::Command(_)));
 }
 
 /// The full form is the object-shaped value, so naming `value` and `apply_on`
@@ -640,7 +699,7 @@ fn assign_a_whole_label_rule_as_an_object() {
         r#"{"value":"review","apply_on":{"fork":true}}"#,
     )
     .unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     let Some(PartialLabelConfig::Object(object)) = partial.labels.get("stage") else {
         panic!("expected the object form");
@@ -661,7 +720,7 @@ fn assign_a_json_array_to_an_existing_rules_value() {
             .unwrap();
 
     let kv = KvAssignment::try_from_cli("labels.crate.value", "jp_llm,jp_cli").unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     let Some(PartialLabelConfig::Object(object)) = partial.labels.get("crate") else {
         panic!("expected the object form");

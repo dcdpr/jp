@@ -9,7 +9,8 @@ use serial_test::serial;
 
 use super::*;
 use crate::{
-    CfgKeyword, Cli, KeyValueOrPath, config_pipeline::ConfigPipeline, load_base_partial,
+    CfgKeyword, Cli, KeyValueOrPath,
+    config_pipeline::{ConfigPipeline, load_base_partial},
     resolve_config,
 };
 
@@ -27,7 +28,10 @@ fn resolved(cfg: &[KeyValueOrPath]) -> AppConfig {
 
     resolve_config(
         cli.command,
-        &ConfigPipeline::new(cfg, None, None, || load_base_partial(None, cwd.path())).unwrap(),
+        &ConfigPipeline::new(cfg, None, None, |unknown| {
+            load_base_partial(None, cwd.path(), unknown)
+        })
+        .unwrap(),
         None,
         None,
         false,

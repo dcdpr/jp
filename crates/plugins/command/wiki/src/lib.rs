@@ -512,6 +512,9 @@ fn answer_tool_call(
     call: &ToolCall,
     stdout: &mut impl Write,
 ) -> Result<(), String> {
+    // Read plugin options without applying `config.unknown_fields`: tool calls
+    // return their outcome to the assistant rather than the user, while CLI
+    // commands enforce `config.unknown_fields` on the label vocabulary.
     let options = match Options::read(&init.options) {
         Ok(options) => options,
         Err(message) => return send_exit(stdout, 1, Some(&message)),
@@ -558,8 +561,12 @@ fn handle_command(
         Err(error) => return send_exit(stdout, 1, Some(&error.to_string())),
     };
 
-    let options = match Options::read(&init.options) {
+    let options = match Options::from_init(&init.options, &init.config) {
         Ok(options) => options,
+        Err(message) => return send_exit(stdout, 1, Some(&message)),
+    };
+    let vocabulary_warnings = match vocabulary_warnings(&options, &args.command) {
+        Ok(warnings) => warnings,
         Err(message) => return send_exit(stdout, 1, Some(&message)),
     };
     let paths = match Paths::new(&init.workspace.root, &init.config, &options) {
@@ -588,7 +595,7 @@ fn handle_command(
             for note in &output.notes {
                 print_to(stdout, &format!("{note}\n"), "chrome")?;
             }
-            for warning in &output.warnings {
+            for warning in vocabulary_warnings.iter().chain(&output.warnings) {
                 print_to(stdout, &format!("Warning: {warning}\n"), "chrome")?;
             }
             if output.json {
@@ -600,6 +607,23 @@ fn handle_command(
         }
         Err(message) => send_exit(stdout, 1, Some(&message)),
     }
+}
+
+/// Return warnings for unrecognized fields in the label vocabulary.
+///
+/// Returns an empty list for `check`, which reports unrecognized vocabulary
+/// fields as errors in its output.
+///
+/// # Errors
+///
+/// Returns an error listing every unrecognized vocabulary field rejected by
+/// `config.unknown_fields`.
+fn vocabulary_warnings(options: &Options, command: &Command) -> Result<Vec<String>, String> {
+    if matches!(command, Command::Check { .. }) {
+        return Ok(vec![]);
+    }
+
+    options.vocabulary_warnings()
 }
 
 fn execute(ctx: &Context<'_>, command: Command) -> Result<Output, String> {

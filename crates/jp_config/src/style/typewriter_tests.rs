@@ -75,7 +75,7 @@ fn assign_via_kv_uses_humantime() {
     let mut partial = PartialTypewriterConfig::default();
 
     let kv = KvAssignment::try_from_cli("text_delay", "200ms").unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(
         partial.text_delay,

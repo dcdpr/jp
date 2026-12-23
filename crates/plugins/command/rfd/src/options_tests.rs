@@ -195,15 +195,18 @@ fn the_ticket_directory_comes_from_the_ticket_plugins_options() {
 
 #[test]
 fn the_ticket_vocabulary_comes_from_the_ticket_plugins_options() {
-    assert!(ticket_vocabulary(&json!({})).unwrap().is_empty());
+    let (vocabulary, warnings) = ticket_vocabulary(&json!({})).unwrap();
+    assert!(vocabulary.is_empty());
+    assert_eq!(warnings, Vec::<String>::new());
 
-    let vocabulary = ticket_vocabulary(&json!({
+    let (vocabulary, warnings) = ticket_vocabulary(&json!({
         "plugins": { "command": { "ticket": { "options": {
             "labels": { "type": { "description": "The type", "values": ["tracking"] } }
         } } } }
     }))
     .unwrap();
     assert_eq!(vocabulary.tokens(), ["type=tracking"]);
+    assert_eq!(warnings, Vec::<String>::new());
 
     let error = ticket_vocabulary(&json!({
         "plugins": { "command": { "ticket": { "options": { "labels": { "type": "x" } } } } }
@@ -214,5 +217,39 @@ fn the_ticket_vocabulary_comes_from_the_ticket_plugins_options() {
             "`plugins.command.ticket.options.labels`: The label vocabulary is not a map"
         ),
         "{error}"
+    );
+}
+
+/// Unrecognized fields in the ticket label vocabulary follow the host's
+/// `config.unknown_fields` settings.
+#[test]
+fn a_ticket_vocabulary_field_this_version_does_not_read_follows_the_host_setting() {
+    let ticket = json!({ "options": {
+        "labels": { "type": { "values": ["tracking"], "requierd": true } }
+    } });
+
+    let (vocabulary, warnings) =
+        ticket_vocabulary(&json!({ "plugins": { "command": { "ticket": ticket } } })).unwrap();
+    assert_eq!(vocabulary.tokens(), ["type=tracking"]);
+    assert_eq!(warnings, ["Warning: Ignoring unknown configuration field \
+                           `plugins.command.ticket.options.labels.type.\
+                           requierd`."]);
+
+    let (_, warnings) = ticket_vocabulary(&json!({
+        "config": { "unknown_fields": { "default": "ignore" } },
+        "plugins": { "command": { "ticket": ticket } }
+    }))
+    .unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+
+    let refused = ticket_vocabulary(&json!({
+        "config": { "unknown_fields": { "default": "error" } },
+        "plugins": { "command": { "ticket": ticket } }
+    }));
+    assert_eq!(
+        refused.unwrap_err(),
+        "Unknown configuration fields: `plugins.command.ticket.options.labels.type.requierd`. Fix \
+         or remove them. To load a configuration that needs them, give each one an entry in \
+         `config.unknown_fields.overrides` set to `notify` or `ignore`."
     );
 }

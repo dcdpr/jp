@@ -94,6 +94,11 @@
 //! whatever labels it carries, but only [`Vocabulary::resolve`] and
 //! [`Vocabulary::resolve_against`] produce a set a write will accept.
 //!
+//! Declarations are also read leniently: unrecognized entry fields are ignored
+//! so declarations written for newer versions still load, and
+//! [`Vocabulary::unknown_fields`] lists them for the caller to warn about or
+//! reject.
+//!
 //! [`Selector`]: crate::Selector
 //! [`SortKey`]: crate::SortKey
 
@@ -112,11 +117,7 @@ use crate::{
 };
 
 /// The on-disk shape of one key's entry.
-///
-/// Unknown fields are rejected so a file written in some other shape fails
-/// loudly instead of parsing as an empty facet and refusing every value.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Entry {
     #[serde(default)]
     description: String,
@@ -137,6 +138,31 @@ struct Entry {
     value_type: Option<ValueType>,
     #[serde(default)]
     ordered: bool,
+
+    /// Unrecognized fields present on the entry.
+    ///
+    /// Captured instead of rejected so callers can report them by name rather
+    /// than silently treating a malformed entry as an empty facet.
+    #[serde(flatten)]
+    unknown: BTreeMap<String, Value>,
+}
+
+/// An unrecognized field on a label vocabulary entry.
+///
+/// Displays as `<key>.<field>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownEntryField {
+    /// Label key whose entry contained the field.
+    pub key: String,
+
+    /// Unrecognized field name as written in the declaration.
+    pub field: String,
+}
+
+impl fmt::Display for UnknownEntryField {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.key, self.field)
+    }
 }
 
 /// How much of a key one item of a collection holds on its own.
@@ -181,6 +207,8 @@ pub struct Facet {
     /// Active values followed by retired values in declaration order, when
     /// `ordered` is set.
     ranked: Option<Vec<String>>,
+    /// Unrecognized field names declared on this entry, in alphabetical order.
+    unknown: Vec<String>,
 }
 
 impl Facet {
@@ -469,6 +497,7 @@ impl Vocabulary {
                 ranked: entry
                     .ordered
                     .then(|| declared_order(&declared, &entry.retired)),
+                unknown: entry.unknown.into_keys().collect(),
             };
             check(&facet).map_err(|problem| Error::Unmeetable {
                 key: key.clone(),
@@ -485,6 +514,24 @@ impl Vocabulary {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// Return all unrecognized fields declared on vocabulary entries, ordered
+    /// by key and then by field name.
+    ///
+    /// Unrecognized fields are ignored during validation.
+    /// Callers decide whether to warn about or reject them.
+    #[must_use]
+    pub fn unknown_fields(&self) -> Vec<UnknownEntryField> {
+        self.0
+            .iter()
+            .flat_map(|(key, facet)| {
+                facet.unknown.iter().map(|field| UnknownEntryField {
+                    key: key.clone(),
+                    field: field.clone(),
+                })
+            })
+            .collect()
     }
 
     /// Every key, in order.

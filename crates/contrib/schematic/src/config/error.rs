@@ -28,6 +28,22 @@ pub enum ConfigError {
     #[error("Missing required value for field {}.", .fields.join("."))]
     MissingRequired { fields: Vec<String> },
 
+    /// A required field is unset while at least one sibling required field is
+    /// set.
+    ///
+    /// Because the struct's required fields must be supplied together,
+    /// `message` names the set sibling field(s) and lists the full required
+    /// set.
+    #[error("{message}")]
+    MissingSibling {
+        /// Path segments of the unset required field.
+        fields: Vec<String>,
+
+        /// Formatted error message naming the set sibling field(s) and the
+        /// required set.
+        message: String,
+    },
+
     #[error("Invalid file path used as a source.")]
     InvalidFile,
 
@@ -64,6 +80,29 @@ pub enum ConfigError {
 }
 
 impl ConfigError {
+    /// Build an error for an unset required `field` under `parent`.
+    ///
+    /// Returns [`ConfigError::MissingRequired`] when `set_siblings` is empty,
+    /// or [`ConfigError::MissingSibling`] naming the set sibling fields and all
+    /// `required` fields of the struct.
+    #[must_use]
+    pub fn missing_required(
+        parent: &[String],
+        field: &str,
+        set_siblings: &[&str],
+        required: &[&str],
+    ) -> Self {
+        let mut fields = parent.to_vec();
+        fields.push(field.to_owned());
+
+        if set_siblings.is_empty() {
+            return Self::MissingRequired { fields };
+        }
+
+        let message = missing_sibling_message(&fields, set_siblings, required);
+        Self::MissingSibling { fields, message }
+    }
+
     /// Return a full error string, including the source-chain inner messages
     /// concatenated onto the top-level error.
     #[must_use]
@@ -92,6 +131,31 @@ impl ConfigError {
 
         message.trim().to_string()
     }
+}
+
+/// Format the message for [`ConfigError::MissingSibling`].
+///
+/// Prefixes the message with the full dotted path of the first set sibling.
+fn missing_sibling_message(fields: &[String], set_siblings: &[&str], required: &[&str]) -> String {
+    let (missing, parent) = fields
+        .split_last()
+        .map_or(("", &[][..]), |(last, parent)| (last.as_str(), parent));
+
+    let first = set_siblings.first().copied().unwrap_or_default();
+    let mut path = parent.to_vec();
+    path.push(first.to_owned());
+
+    let quoted: Vec<_> = set_siblings
+        .iter()
+        .map(|name| format!("`{name}`"))
+        .collect();
+
+    format!(
+        "{}: cannot set {} without `{missing}`, use `{{ {} }}`",
+        path.join("."),
+        quoted.join(", "),
+        required.join(", "),
+    )
 }
 
 impl From<HandlerError> for ConfigError {

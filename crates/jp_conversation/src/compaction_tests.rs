@@ -81,6 +81,18 @@ fn roundtrip_summary_compaction() {
     assert_eq!(compaction, deserialized);
 }
 
+/// Stored compactions bypass config schema walks, so unrecognized policy table
+/// options must fail deserialization.
+#[test]
+fn a_stored_policy_table_with_an_unknown_option_fails_to_load() {
+    let mut json = serde_json::to_value(sample_compaction()).unwrap();
+    json["reasoning"] = serde_json::json!({ "policy": "strip", "oer": "1MB" });
+
+    let error = serde_json::from_value::<Compaction>(json).unwrap_err();
+
+    assert_eq!(error.to_string(), "unknown policy option `oer`");
+}
+
 #[test]
 fn none_policies_omitted_from_json() {
     let compaction = Compaction {

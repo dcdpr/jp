@@ -9,7 +9,7 @@ use url::{Position, Url};
 
 use crate::{
     BoxedError, Error,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt},
     partial::{ToPartial, partial_opt},
     types::json_value::JsonValue,
@@ -29,11 +29,11 @@ pub enum AttachmentConfig {
 }
 
 impl AssignKeyValue for PartialAttachmentConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => *self = kv.try_object_or_from_str()?,
+            "" => *self = kv.try_object_or_from_str(unknown)?,
             _ => match self {
-                Self::Object(object) => object.assign(kv)?,
+                Self::Object(object) => object.assign(kv, unknown)?,
                 // A field assigned to a URL attachment edits that part of the
                 // URL: the field is assigned to the table that rebuilds the URL.
                 Self::Url(url) => {
@@ -44,7 +44,14 @@ impl AssignKeyValue for PartialAttachmentConfig {
                         )
                     })?;
                     let edits_params = kv.key().clone().trim_prefix("params");
-                    object.assign(kv)?;
+                    let unchanged = object.clone();
+                    object.assign(kv, unknown)?;
+
+                    // An unrecognized key modifies no fields, so keep the
+                    // original URL instead of rebuilding it.
+                    if object == unchanged {
+                        return Ok(());
+                    }
 
                     // Editing `params` leaves the URL's path untouched, so keep
                     // the attachment as a `Url` rebuilt via `<type>://<path>`.
@@ -198,13 +205,15 @@ pub struct AttachmentObjectConfig {
 }
 
 impl AssignKeyValue for PartialAttachmentObjectConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "type" => self.kind = kv.try_some_string()?,
             "path" => self.path = kv.try_some_string()?,
-            _ if kv.p("params") => kv.assign_to_entry(self.params.get_or_insert_default())?,
-            _ => return missing_key(&kv),
+            _ if kv.p("params") => {
+                kv.assign_to_entry(self.params.get_or_insert_default(), unknown)?;
+            }
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

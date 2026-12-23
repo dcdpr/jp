@@ -5,7 +5,7 @@ use serde_json::Value;
 
 pub use crate::providers::llm::{AuthEntry, AuthEntryParseError};
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt, delta_opt_at, path},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt, partial_opts},
@@ -89,20 +89,20 @@ impl Validator for OpenrouterConfig {
 }
 
 impl AssignKeyValue for PartialOpenrouterConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             _ if kv.p("auth") => {
                 kv.try_some_vec(&mut self.auth, |kv| match kv.value.into_value() {
                     Value::String(s) => s.parse::<AuthEntry>().map_err(Into::into),
                     value => Err(format!("expected a string, got {value}").into()),
                 })?;
             }
-            "api_key_env" => self.api_key_env = kv.try_some_value()?,
+            "api_key_env" => self.api_key_env = kv.try_some_value(unknown)?,
             "app_name" => self.app_name = kv.try_some_string()?,
             "app_referrer" => self.app_referrer = kv.try_some_string()?,
             "base_url" => self.base_url = kv.try_some_string()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

@@ -16,6 +16,16 @@ pub struct StructType {
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub required: Option<Vec<String>>,
+
+    /// Whether this struct rejects unrecognized keys.
+    ///
+    /// Deserialization may still ignore unrecognized keys; schema consumers
+    /// decide whether to enforce this flag.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "std::ops::Not::not")
+    )]
+    pub deny_unknown_fields: bool,
 }
 
 impl StructType {

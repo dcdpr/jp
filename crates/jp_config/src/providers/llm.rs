@@ -17,7 +17,7 @@ use schematic::{Config, ConfigError, HandlerError, Schema, SchemaBuilder, Schema
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_mergeable_map, delta_mergeable_map_at, path},
     fill::{FillDefaults, fill_map},
     internal::merge::map_with_strategy,
@@ -293,20 +293,20 @@ impl Schematic for AuthEntry {
 }
 
 impl AssignKeyValue for PartialLlmProviderConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("aliases") => kv.assign_to_mergeable_entry(&mut self.aliases)?,
-            _ if kv.p("anthropic") => self.anthropic.assign(kv)?,
-            _ if kv.p("cerebras") => self.cerebras.assign(kv)?,
-            _ if kv.p("deepseek") => self.deepseek.assign(kv)?,
-            _ if kv.p("google") => self.google.assign(kv)?,
-            _ if kv.p("llamacpp") => self.llamacpp.assign(kv)?,
-            _ if kv.p("ollama") => self.ollama.assign(kv)?,
-            _ if kv.p("openai") => self.openai.assign(kv)?,
-            _ if kv.p("openrouter") => self.openrouter.assign(kv)?,
-            _ if kv.p("vllm") => self.vllm.assign(kv)?,
-            _ => return missing_key(&kv),
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("aliases") => kv.assign_to_mergeable_entry(&mut self.aliases, unknown)?,
+            _ if kv.p("anthropic") => self.anthropic.assign(kv, unknown)?,
+            _ if kv.p("cerebras") => self.cerebras.assign(kv, unknown)?,
+            _ if kv.p("deepseek") => self.deepseek.assign(kv, unknown)?,
+            _ if kv.p("google") => self.google.assign(kv, unknown)?,
+            _ if kv.p("llamacpp") => self.llamacpp.assign(kv, unknown)?,
+            _ if kv.p("ollama") => self.ollama.assign(kv, unknown)?,
+            _ if kv.p("openai") => self.openai.assign(kv, unknown)?,
+            _ if kv.p("openrouter") => self.openrouter.assign(kv, unknown)?,
+            _ if kv.p("vllm") => self.vllm.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

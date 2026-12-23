@@ -21,7 +21,7 @@ fn turn_config(assignments: &[&str]) -> Arc<AppConfig> {
     let mut partial = PartialAppConfig::new_test();
     for assignment in assignments {
         partial
-            .assign(assignment.parse::<KvAssignment>().unwrap())
+            .assign_strict(assignment.parse::<KvAssignment>().unwrap())
             .unwrap();
     }
 
