@@ -1,9 +1,7 @@
-use std::collections::HashSet;
-
 use chrono::{DateTime, Utc};
 use jp_github::models::pulls::{Review, ReviewComment, ReviewState, ReviewThread, Side};
 
-use super::{auth, handle_404, parse_repo, review::format_location};
+use super::{auth_optional, handle_404, parse_repo, read_token, review::format_location};
 use crate::{Result, to_xml};
 
 /// Review threads per page of tool output.
@@ -15,6 +13,12 @@ const THREADS_PER_PAGE: usize = 20;
 /// code the thread is about.
 const HUNK_LINES: usize = 8;
 
+/// Review threads are only available through GraphQL, which refuses anonymous
+/// requests.
+const REVIEWS_NEED_TOKEN: &str = "Reading a pull request's reviews needs a GitHub token: set \
+                                  `JP_GITHUB_TOKEN` or `GITHUB_TOKEN`. GitHub refuses anonymous \
+                                  requests for review threads, even on a public repository.";
+
 pub(crate) async fn github_pr_reviews(
     repository: Option<String>,
     number: u64,
@@ -22,9 +26,10 @@ pub(crate) async fn github_pr_reviews(
 ) -> Result<String> {
     let (owner, repo) = parse_repo(repository)?;
 
-    // Review threads are only available through GraphQL, which refuses
-    // anonymous requests.
-    auth().await?;
+    if read_token().is_none() {
+        return Err(REVIEWS_NEED_TOKEN.into());
+    }
+    auth_optional().await?;
 
     let client = jp_github::instance();
     let pulls = client.pulls(&owner, &repo);
@@ -95,12 +100,6 @@ fn format_reviews(
     threads: Vec<ReviewThread>,
     page: usize,
 ) -> Result<String> {
-    let pending: HashSet<u64> = reviews
-        .iter()
-        .filter(|review| review.state == ReviewState::Pending)
-        .map(|review| review.id)
-        .collect();
-
     let review = if page == 1 {
         reviews.into_iter().filter_map(review_xml).collect()
     } else {
@@ -118,7 +117,7 @@ fn format_reviews(
             .into_iter()
             .skip((page - 1).saturating_mul(THREADS_PER_PAGE))
             .take(THREADS_PER_PAGE)
-            .map(|thread| thread_xml(thread, &pending))
+            .map(thread_xml)
             .collect(),
     })
 }
@@ -140,7 +139,7 @@ fn review_xml(review: Review) -> Option<ReviewXml> {
     })
 }
 
-fn thread_xml(thread: ReviewThread, pending: &HashSet<u64>) -> ThreadXml {
+fn thread_xml(thread: ReviewThread) -> ThreadXml {
     let fetched = u64::try_from(thread.comments.len()).unwrap_or(u64::MAX);
     let omitted = thread.comments_count.saturating_sub(fetched);
 
@@ -153,24 +152,16 @@ fn thread_xml(thread: ReviewThread, pending: &HashSet<u64>) -> ThreadXml {
             .filter(|_| thread.is_outdated)
             .map(|hunk| last_lines(&hunk, HUNK_LINES)),
         omitted_comments_count: (omitted > 0).then_some(omitted),
-        comment: thread
-            .comments
-            .into_iter()
-            .map(|comment| comment_xml(comment, pending))
-            .collect(),
+        comment: thread.comments.into_iter().map(comment_xml).collect(),
     }
 }
 
-fn comment_xml(comment: ReviewComment, pending: &HashSet<u64>) -> CommentXml {
-    let is_pending = comment
-        .pull_request_review_id
-        .is_some_and(|id| pending.contains(&id));
-
+fn comment_xml(comment: ReviewComment) -> CommentXml {
     CommentXml {
         id: comment.id,
         author: comment.user.map(|user| user.login),
         created_at: comment.created_at,
-        pending: is_pending.then_some(true),
+        pending: comment.pending.then_some(true),
         body: comment.body,
     }
 }

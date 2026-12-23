@@ -230,9 +230,12 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
 
 /// Initialize the GitHub client with a token, verifying it works.
 ///
-/// Use this for tools that modify state (`create_issue_*`, `pr_review_*`,
-/// `pr_edit`) or that hit endpoints which always require auth (GraphQL,
-/// search).
+/// Use this for tools that act as a user (`create_issue_*`, `pr_review_*`,
+/// `pr_edit`).
+/// The check requests `GET /user`, which rejects GitHub App installation
+/// tokens, such as the `GITHUB_TOKEN` of a GitHub Actions job.
+/// A read-only tool whose endpoint refuses anonymous requests should instead
+/// check [`read_token`] and call [`auth_optional`].
 async fn auth() -> Result<()> {
     let token = read_token().ok_or(
         "unable to get auth token. Set `JP_GITHUB_TOKEN` or `GITHUB_TOKEN` to a valid token.",

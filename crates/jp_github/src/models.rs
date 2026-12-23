@@ -172,6 +172,9 @@ pub mod pulls {
         /// from `pullRequest.reviewThreads.isOutdated`.
         /// The same field GitHub's web UI uses to collapse outdated threads.
         pub outdated: bool,
+        /// Whether the comment belongs to a review that is not submitted yet.
+        /// GitHub returns such comments only to the review's author.
+        pub pending: bool,
     }
 
     /// A thread of inline review comments, as returned by GitHub's GraphQL API.

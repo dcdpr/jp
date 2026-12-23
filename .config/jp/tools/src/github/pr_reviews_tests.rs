@@ -16,10 +16,10 @@ fn review(id: u64, login: &str, state: ReviewState, body: &str) -> Review {
     }
 }
 
-fn comment(id: u64, review_id: u64, login: &str, body: &str) -> ReviewComment {
+fn comment(id: u64, login: &str, body: &str) -> ReviewComment {
     ReviewComment {
         id,
-        pull_request_review_id: Some(review_id),
+        pull_request_review_id: None,
         path: "src/lib.rs".to_owned(),
         line: None,
         side: None,
@@ -36,6 +36,7 @@ fn comment(id: u64, review_id: u64, login: &str, body: &str) -> ReviewComment {
         }),
         created_at: Some("2026-12-01T10:00:00Z".parse().unwrap()),
         outdated: false,
+        pending: false,
     }
 }
 
@@ -65,10 +66,12 @@ fn threads_list_their_replies_and_mark_pending_comments() {
         review(3, "bob", ReviewState::Pending, ""),
         review(4, "alice", ReviewState::Approved, ""),
     ];
+    let mut draft = comment(102, "bob", "Not sent yet.");
+    draft.pending = true;
     let threads = vec![thread(12, vec![
-        comment(100, 1, "alice", "Rename this."),
-        comment(101, 2, "bob", "Done."),
-        comment(102, 3, "bob", "Not sent yet."),
+        comment(100, "alice", "Rename this."),
+        comment(101, "bob", "Done."),
+        draft,
     ])];
 
     let xml = format_reviews(42, reviews, threads, 1).unwrap();
@@ -124,7 +127,7 @@ fn threads_list_their_replies_and_mark_pending_comments() {
 
 #[test]
 fn an_outdated_thread_shows_its_original_anchor_and_code() {
-    let mut outdated = thread(12, vec![comment(100, 1, "alice", "Rename this.")]);
+    let mut outdated = thread(12, vec![comment(100, "alice", "Rename this.")]);
     outdated.is_resolved = true;
     outdated.is_outdated = true;
     outdated.line = None;
@@ -181,10 +184,10 @@ fn a_file_level_thread_is_located_by_its_path_alone() {
 
 #[test]
 fn a_thread_with_more_comments_than_fetched_reports_how_many_are_missing() {
-    let mut long = thread(12, vec![comment(100, 1, "alice", "Rename this.")]);
+    let mut long = thread(12, vec![comment(100, "alice", "Rename this.")]);
     long.comments_count = 140;
 
-    let xml = thread_xml(long, &HashSet::new());
+    let xml = thread_xml(long);
 
     assert_eq!(xml.omitted_comments_count, Some(139));
 }

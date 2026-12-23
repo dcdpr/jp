@@ -660,6 +660,7 @@ fn review_thread_json(path: &str, comment_id: u64) -> Value {
             "nodes": [{
                 "fullDatabaseId": comment_id.to_string(),
                 "path": path,
+                "state": "SUBMITTED",
                 "outdated": false,
                 "line": 12,
                 "startLine": null,
@@ -729,6 +730,7 @@ async fn pulls_fetch_review_threads_parses_thread_state_and_anchor() {
 
     let mut file_thread = review_thread_json("src/b.rs", 200);
     file_thread["subjectType"] = json!("FILE");
+    file_thread["comments"]["nodes"][0]["state"] = json!("PENDING");
 
     let mut thread = review_thread_json("src/a.rs", 100);
     thread["isResolved"] = json!(true);
@@ -760,6 +762,7 @@ async fn pulls_fetch_review_threads_parses_thread_state_and_anchor() {
 
     assert_eq!(threads.len(), 2);
     assert!(threads[1].is_file_level);
+    assert!(threads[1].comments[0].pending);
 
     let thread = &threads[0];
     assert_eq!(thread.path, "src/a.rs");
@@ -779,6 +782,7 @@ async fn pulls_fetch_review_threads_parses_thread_state_and_anchor() {
     assert_eq!(thread.comments_count, 140);
     assert_eq!(thread.comments.len(), 1);
     assert_eq!(thread.comments[0].id, 100);
+    assert!(!thread.comments[0].pending);
     mock.assert();
 }
 

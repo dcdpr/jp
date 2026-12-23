@@ -419,6 +419,7 @@ impl PullsHandler {
                         nodes {
                           fullDatabaseId
                           path
+                          state
                           outdated
                           line
                           startLine
@@ -864,6 +865,7 @@ fn parse_review_comment_node(
         user,
         created_at,
         outdated,
+        pending: comment.get("state").and_then(Value::as_str) == Some("PENDING"),
     })
 }
 
