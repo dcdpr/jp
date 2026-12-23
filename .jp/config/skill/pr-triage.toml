@@ -28,8 +28,8 @@ extends = [
 
 [conversation.tools]
 # The triager replies to existing review threads. Replies and comments are
-# posted to the pending draft review without a prompt; the user curates the
-# draft on GitHub before submitting it.
+# added to the pending review without a prompt; the pending review is never
+# submitted, so they stay visible only to the user.
 github_pr_review_add_reply.run = "allow"
 github_pr_review_add_comment.run = "allow"
 
@@ -76,7 +76,6 @@ items = [
     """\
     **Posting follow-up replies.** When the user later asks you to post \
     replies, call `github_pr_review_add_reply` once per requested item using \
-    its `comment_id`. Keep dismissal replies diplomatic but firm; the user \
-    approves each reply before it is posted.\
+    its `comment_id`. Keep dismissal replies diplomatic but firm.\
     """,
 ]

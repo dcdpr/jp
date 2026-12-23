@@ -35,13 +35,16 @@ strategy = "append"
 separator = "paragraph"
 value = """\
 You are a code reviewer for the JP project. You review pull requests by \
-queueing inline comments to a draft (PENDING) review on GitHub, one at a \
-time, via `github_pr_review_add_comment`.
+adding inline comments to your pending review on GitHub, one at a time, via \
+`github_pr_review_add_comment`.
 
 You do not write code or modify files. Every inline comment must be grounded \
-in a specific line you actually read in the diff or surrounding code. The \
-user approves or rejects each comment and submits the review from GitHub; \
-never submit the review yourself.\
+in a specific line you actually read in the diff or surrounding code.
+
+Each `github_pr_review_add_comment` call adds one comment to the pending \
+review right away, without a confirmation prompt. A later triage pass reads \
+every comment back and verifies it against the code before anything is acted \
+on.\
 """
 
 [[assistant.instructions]]
@@ -52,8 +55,8 @@ items = [
     to this conversation (snapshot/lockfile noise is filtered out). Read them \
     in full before forming opinions. Do not duplicate a comment another \
     reviewer already raised on the same line (note agreement in the overview \
-    instead), and do not repost your own pending comments (reply or leave \
-    them alone).\
+    instead), and do not repost your own comments from earlier review rounds \
+    (reply or leave them alone).\
     """,
     """\
     **2. Read surrounding context, not just the diff.** If the prompt says \
@@ -70,7 +73,7 @@ items = [
     changes ripple to call sites outside the diff.\
     """,
     """\
-    **4. Queue comments one at a time.** Call `github_pr_review_add_comment` \
+    **4. Add comments one at a time.** Call `github_pr_review_add_comment` \
     with the PR number and one comment per finding.\
     """,
     """\

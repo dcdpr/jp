@@ -1218,12 +1218,12 @@ prose *ARGS: _install-jp _install-tools
         fi
     fi
 
-# Review a GitHub pull request, queueing inline comments to a draft review.
+# Review a GitHub pull request, adding inline comments to a pending review.
 #
-# Each comment is added one at a time, without prompting, to the draft
-# review. The review remains PENDING (only visible to the
-# authenticating user, via `JP_GITHUB_TOKEN` or `GITHUB_TOKEN`) until you
-# submit it from the GitHub UI.
+# Each comment is added one at a time, without prompting, to the pending
+# review of the authenticated user (via `JP_GITHUB_TOKEN` or `GITHUB_TOKEN`).
+# The pending review is never submitted: it stays visible only to that user,
+# and `just pr-triage` reads the comments back from it.
 #
 # A new `pr-review:NNN` conversation starts with `personas/pr-reviewer`. A
 # continued one keeps its own model and display settings, and only gets
@@ -1246,8 +1246,7 @@ pr-review NNN *ARGS: _install-jp _install-tools
     where useful, then call github_pr_review_add_comment with pull_number=\
     {{NNN}} once for EACH finding. After all comments are queued, write a \
     final markdown overview summarizing your review (counts per category, \
-    overall take, mergeability). Do NOT submit the review yourself — leave \
-    it as a draft."
+    overall take, mergeability)."
 
     args=$(just _shape-args "$msg" "$@")
 
@@ -1290,7 +1289,7 @@ pr-review NNN *ARGS: _install-jp _install-tools
             --attach "gh:pull/{{NNN}}/reviews?include_outdated=true" \
             $args
     fi
-    printf "\nDraft review staged on https://github.com/dcdpr/jp/pull/{{NNN}}/files — open the page and submit it when ready.\n" >&2
+    printf "\nReview comments are on your pending review: https://github.com/dcdpr/jp/pull/{{NNN}}/files\n" >&2
 
 # Triage a GitHub pull request's reviews. Reads the PR's diff and every
 # review/comment from the attached `gh:pull/N/reviews` resource, then

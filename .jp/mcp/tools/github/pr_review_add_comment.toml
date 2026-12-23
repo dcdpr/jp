@@ -16,8 +16,8 @@ description = """
 Adds a single inline review comment to the PR's pending review by the
 authenticated user (token from `JP_GITHUB_TOKEN` or `GITHUB_TOKEN`). If no
 pending review exists yet, an empty one is created on the first call. The
-review is left in `PENDING` state and is visible only to the author until
-they explicitly submit it via the GitHub UI.
+review is left in `PENDING` state and is visible only to the authenticated
+user.
 
 Each call queues exactly one comment. To add several comments, call this
 tool repeatedly. The order of calls matches the order the comments appear

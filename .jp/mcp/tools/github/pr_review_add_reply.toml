@@ -17,12 +17,12 @@ Adds a reply to an existing review-comment thread on the PR. The reply is
 attached to the authenticated user's pending (PENDING) review via GraphQL
 `addPullRequestReviewThreadReply`, so it stays a draft alongside any
 queued top-level comments. If no pending review exists yet, an empty one
-is created on the first call. The review remains in `PENDING` state until
-the user submits it via the GitHub UI.
+is created on the first call. The review remains in `PENDING` state,
+visible only to the authenticated user.
 
 Use this when triaging existing review comments and you want to record a
-verdict, ask a clarifying question, or note how a comment was addressed —
-without making the reply visible to other readers of the PR yet.
+verdict, ask a clarifying question, or note how a comment was addressed,
+without making the reply visible to other readers of the PR.
 
 Anchoring rules:
 - `comment_id`: the GitHub REST integer ID of the comment you are
