@@ -7,11 +7,6 @@ extends = ["../skill/pr-review.toml"]
 reasoning.display = "timer"
 
 [conversation.tools]
-# `github_pulls` is redundant in this persona: the PR's title, description,
-# and unified diff are already in the attached `gh:pull/N/diff` resource,
-# and any related-PR lookups can go through `github_issues` /
-# `github_code_search`. Disabling avoids duplicate diff fetches.
-github_pulls.enable = false
 # PR reviews are already in the attached `gh:pull/N/reviews` resource.
 github_pr_reviews.enable = false
 

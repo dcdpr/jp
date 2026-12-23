@@ -7,10 +7,6 @@ extends = ["../skill/pr-triage.toml"]
 reasoning.display = "timer"
 
 [conversation.tools]
-# `github_pulls` is redundant: the PR's title, description, and unified
-# diff are in the attached `gh:pull/N/diff` resource. Skip the duplicate
-# fetch.
-github_pulls.enable = false
 # PR reviews are already in the attached `gh:pull/N/reviews` resource.
 github_pr_reviews.enable = false
 
