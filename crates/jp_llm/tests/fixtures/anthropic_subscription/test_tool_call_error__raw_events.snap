@@ -14,47 +14,10 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
+        ResponseStart,
         KeepAlive,
-        KeepAlive,
-        Part {
-            index: 0,
-            part: Reasoning(
-                "",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 0,
-            part: Reasoning(
-                "",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 0,
-            part: Reasoning(
-                "",
-            ),
-            metadata: {
-                "anthropic_thinking_signature": String("CAQSiwYKEAgUGAI4AUIIdGhpbmtpbmcSDOc69S4TP6TmGn8dqhoMVU6S/6IxqKBlTmKBIjDmnYEbkoi/xqc+ak0br1ad+XH9nRCHnY23BnJA/9zAyTEWgumRLFQZZB4RPQfnt4gqqAU9fWPPH8Eb0eLP7gZqTd9jPRUpA6/Cs+xqky3eKDuocGxgZHsn7JdzjFcMydw4pkv/MUlIFxeWDviZEolLt9A8FSJCB8NowAoVTguiNI1SIBdFBuL22Gfx3TbotXR0ZkFQV+gbEhyP8PO5UA9o35E9TRbHjvNISfL72qycLuRQxDRsnn1QK7n9bMv8Jm5Sh5qUBYMhwVpUBydJ2oE2FPhXdSR9EgBF4OdZS85AUKsKc/exF8z+iH/wE4nrUQR1T5UFAb3xPHmor0SILNKNZV9VrQzaR/jcMMgK5KZZ2SCh+Wdx4t+XVz7vgsDmNarRqbnCiCDoYvVr+ybGSNFnIDH0/eiE0ZgkC5+hHWNnbBawo6S5aFxw7bUQLsSVEBM0SkY54W7zlCrCSkI4Tq0LaxKFRIH6rF2mcepkI8F30a152AWfWtFeBcDC4+/sD6DbQkVGElYVpB1ZzdIEw/2dgdJvCJM8KgbcI84UQCCRhrUuTbb54nQUxqAWc/ETwnGda8T4p3AgIxoK9RAWJXA2x0IOWyAmJQyRHj0nOKx5n/6vk86ht7vRfinse8+HiLDbhcoratTcGZAZz/r9q2lQNcsQ39WMRy5Q7D4le9ZiE0mVvvK9UlUXZDOJrEDVpsA3GsEOpiHbB1S6gb3y1JqHKLXeVpFySYC4E2Hp/9odxmNFAYtNMpV1zNfF9DsaMNdirFImgYwNtH0y48PxtjvsPk4u/QicJeC44tvja8kd5DskgjRm36+zIwgCxyFhSwaNA4ZUW9Guy2JQpK5nhBLTS3Kik1FHIdpN1L2qC8b2VBpTT/k8R3UtQXwUHt6Uv1AwUo7DurgEDCqKcSDoj7ULyzJv4PbwvcAd6xwrdxuOJKD6A59yOTV4CrOYeusn6+ZuPNodbRp5SnJuOBgB"),
-            },
-        },
-        KeepAlive,
-        Flush {
-            index: 0,
-            metadata: {},
-        },
         ToolCallPending {
-            id: "toolu_01DzZxdXLLMFUpcCi71p1QUd",
+            id: "toolu_01GZRhwS1SQ4MxaD8YMXDtnm",
             name: "run_me",
         },
         KeepAlive,
@@ -64,11 +27,12 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
+        KeepAlive,
         Part {
-            index: 2,
+            index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01DzZxdXLLMFUpcCi71p1QUd",
+                    id: "toolu_01GZRhwS1SQ4MxaD8YMXDtnm",
                     name: "run_me",
                     decoding: None,
                 },
@@ -76,7 +40,7 @@ expression: v
             metadata: {},
         },
         Part {
-            index: 2,
+            index: 1,
             part: ToolCall(
                 ArgumentChunk(
                     "{\"bar\":\"foo\"}",
@@ -85,7 +49,7 @@ expression: v
             metadata: {},
         },
         Flush {
-            index: 2,
+            index: 1,
             metadata: {},
         },
         Finished(
@@ -100,15 +64,74 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
+        ResponseStart,
         KeepAlive,
+        Part {
+            index: 2,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
         KeepAlive,
+        Part {
+            index: 2,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 2,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
         KeepAlive,
+        Part {
+            index: 2,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {
+                "anthropic_thinking_signature": String("CAQSugcKEAgkGAI4AUIIdGhpbmtpbmcSDGHwqdTtLgrjxtDkHxoMOYOmvf+chCuJ7uATIjBpc68h4DeiEeEC2cewAvWUV4EpKz+qRQMRQtTWR8EH5YWyYHZvEl7Bhxe3F5TkLuUq1wauwAJt/ZhfkpoE4IwKQ+870YiXL1OW78BoJ6ZnKuw3MUa1nuq/8Rxodhow2ggFivu3byIdzbYsYnSd8uwFBH38J1o9ZVOxFg8KM19ezatnYoWumUFMWqFgAD/WKs0N15cG6M0jshevlQH81T+ClcRVzXg481kcG6m9RnRsx2GvkrdGQ21WrmTpVQPTqDoPII6XUsvU44E8ld3rGqvH2TUgWEFD4sIN4551Fk3ELj7NpD9LKbkQry9fsx+SYycTT6rpWp6iu3fH3cPMOnQ6rEd5NqEXYYa9iNnh6K1Sha9BfWW0Ho/7q5Cdz7jgQh/SBBWWC2kySWYb8i0rk5XbHla7oGBEIkBsR3QjZjlOa7vZqO9wvkWKDop9W5xGhGa8glnaf3OwwfYROncAVksvLV+0qbiwfMD6tS0VQ8V69EeFrmVhX5R3KT+flPfjqOQ+CIOMf5V7p0VChy7gjgwVItUMmLwFZweYgEpFKaEVJ6/PkeO8wPtFz0uOX4S6bg1lXLHDa9gpJ3YPYLR2pQwzgkGwjES1wGzlKZQsx+qJcfIzHVUKLKbHfSXKLZc9wXd3ooWMf37Dp3a2xsCzrdVDxd22OVO8aweobIfd8VXqim0f9/dLemLU4tAIs0EncnDwHGNTY7T3G4XYBfTkSlwBu+UzKADx/1Ds0m/oH8RapVFN2DA7O/a+nlh86czKdVR2v/6Kvudtw3hQYlJOaupm+kDNx6srcH0iy5qEhEcvfINEuDJaRavgmJwChmT3s1NVPbqpwypY/STeL5jRChOWhoCV/oru0vCQQEGpj5u8JQ8gf/GVR1N7yOmfkxm8lOUkHtT7BPROtou+SsL+FIiw1N822NnqFcblzqSdGK+gUByV837O7PsYRbFBqB6hXD3SMWsrDInA+sJuhO8hOQpBf0fiZKoChN1TxXXyoT28IHpIX+YZKjmDwVujg0Xn594z8xCsVYzK42GoAcWwUQjb/XPslLOwKRCFWNC8UTUQq1bP356kM38hy57o8rSGpH6N9+6ig4ep1oqsxOt4h/CEbQqfih8prlTC5o4lDjYGTzT0DEiSzEWzRUumf58/NcVWSA1Yuy8oXqJ4cvX5o1i0JqOLa0WO+8zhAbogD1CkX7u9nZoR66Qf45UYAQ=="),
+            },
+        },
         KeepAlive,
+        Flush {
+            index: 2,
+            metadata: {},
+        },
         KeepAlive,
         Part {
             index: 3,
             part: Message(
-                "I ran the tool with",
+                "The",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " tool ",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "ran once",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                ", with",
             ),
             metadata: {},
         },
@@ -132,7 +155,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                ", the",
+                " and `foo` left at its",
             ),
             metadata: {},
         },
@@ -140,7 +163,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " only allowed value, and left",
+                " default. It failed with the",
             ),
             metadata: {},
         },
@@ -148,7 +171,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " `foo` at its default.",
+                " error: **",
             ),
             metadata: {},
         },
@@ -156,7 +179,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " It",
+                "the disk is full.** The",
             ),
             metadata: {},
         },
@@ -164,7 +187,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " failed with the",
+                " tool didn't produce any",
             ),
             metadata: {},
         },
@@ -172,7 +195,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " error:",
+                " output.",
             ),
             metadata: {},
         },
@@ -180,7 +203,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " \"the disk is full.\"",
+                "\n\nThe fail",
             ),
             metadata: {},
         },
@@ -188,7 +211,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " Nothing ",
+                "ure se",
             ),
             metadata: {},
         },
@@ -196,7 +219,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "ran, so I have",
+                "ems to come from the mach",
             ),
             metadata: {},
         },
@@ -204,7 +227,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " no output",
+                "ine's storage",
             ),
             metadata: {},
         },
@@ -212,7 +235,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " to report",
+                ", not from the",
             ),
             metadata: {},
         },
@@ -220,7 +243,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                ".\n\nThe dis",
+                " arguments.",
             ),
             metadata: {},
         },
@@ -228,7 +251,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "k on",
+                " I didn't",
             ),
             metadata: {},
         },
@@ -236,7 +259,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " this",
+                " retry, since",
             ),
             metadata: {},
         },
@@ -244,7 +267,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " M",
+                " a retry would lik",
             ),
             metadata: {},
         },
@@ -252,7 +275,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "ac is out",
+                "ely fail the same",
             ),
             metadata: {},
         },
@@ -260,7 +283,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " of space.",
+                " way until space is fre",
             ),
             metadata: {},
         },
@@ -268,7 +291,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " If",
+                "ed. If you cl",
             ),
             metadata: {},
         },
@@ -276,7 +299,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " you free",
+                "ear some disk space",
             ),
             metadata: {},
         },
@@ -284,7 +307,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " some",
+                ", I can run it",
             ),
             metadata: {},
         },
@@ -292,95 +315,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " up",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                ",",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                " I can run",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                " the tool again. I haven",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                "'t t",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                "ried any",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                " other ar",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                "guments, since",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                " the failure came",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                " from the environment and",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                " not from the input",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                ".",
+                " again.",
             ),
             metadata: {},
         },

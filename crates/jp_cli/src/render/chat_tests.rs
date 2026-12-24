@@ -4,7 +4,10 @@ use jp_config::{
     AppConfig,
     style::{
         Sanitization,
-        markdown::{MarkdownDisplay, elements::Hyperlink},
+        markdown::{
+            MarkdownDisplay,
+            elements::{Hyperlink, TableStripe},
+        },
         typewriter::DelayDuration,
         window_rows::{RowCount, WindowRows},
     },
@@ -395,11 +398,7 @@ fn test_table_is_fitted_to_the_printers_terminal_width() {
     renderer.printer.flush();
 
     let rendered = strip_ansi(&out.lock());
-    // Wrapped rows continue on a line opening with `┆` rather than `|`.
-    let rows: Vec<&str> = rendered
-        .lines()
-        .filter(|l| l.starts_with('|') || l.starts_with('┆'))
-        .collect();
+    let rows: Vec<&str> = rendered.lines().filter(|l| l.starts_with('|')).collect();
     assert!(rows.len() > 3, "expected wrapped rows:\n{rendered}");
     for row in rows {
         assert_eq!(
@@ -410,14 +409,13 @@ fn test_table_is_fitted_to_the_printers_terminal_width() {
     }
 }
 
-/// The continuation edge is configurable, so the rendered table has to follow
-/// `style.markdown.table_continuation_edge` rather than a hardcoded default.
+/// Every line of a wrapped row keeps its `|`, so a table copied out of the
+/// terminal is still markdown.
 #[test]
-fn test_table_continuation_edge_follows_the_config() {
+fn test_a_wrapped_table_row_keeps_its_pipes() {
     let mut config = AppConfig::new_test();
     config.style.markdown.wrap_width = 80;
     config.style.markdown.table_max_column_width = 40;
-    config.style.markdown.table_continuation_edge = false;
 
     let (printer, out, _err) = Printer::memory(OutputFormat::Text);
     let mut renderer = ChatRenderer::new(
@@ -434,8 +432,6 @@ fn test_table_continuation_edge_follows_the_config() {
     renderer.flush();
     renderer.printer.flush();
 
-    // The fourth line means the data row wrapped, so there is a continuation
-    // line for the setting to act on.
     let rendered = strip_ansi(&out.lock());
     let rows: Vec<&str> = rendered.lines().filter(|l| l.contains('|')).collect();
     assert_eq!(rows, vec![
@@ -444,6 +440,95 @@ fn test_table_continuation_edge_follows_the_config() {
         "| first cell   | second cell |",
         "| content      | content     |",
     ]);
+}
+
+/// The stripe settings reach the renderer rather than its defaults: `always`
+/// stripes a table whose rows fit, on the configured background, with the
+/// configured border color.
+#[test]
+fn test_table_stripes_follow_the_config() {
+    let mut config = AppConfig::new_test();
+    let table = &mut config.style.markdown.elements.table;
+    table.stripe = Some(TableStripe::Always);
+    table.stripe_bg = Some(Color::Ansi256(236).into());
+    table.stripe_border.fg = Some(Color::Ansi256(6).into());
+
+    let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
+    let mut renderer = ChatRenderer::new(Arc::new(printer), config.style, RenderFlow::Replay);
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "| a | b |\n| --- | --- |\n| c | d |\n| e | f |\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    let rendered = out.lock().clone();
+    let rows: Vec<&str> = rendered.lines().filter(|l| l.contains('|')).collect();
+    assert_eq!(rows, vec![
+        "\x1b[2m|\x1b[22m \x1b[1ma\x1b[22m   \x1b[2m|\x1b[22m \x1b[1mb\x1b[22m   \x1b[2m|\x1b[22m",
+        "\x1b[2m|-----|-----|\x1b[22m",
+        "\x1b[2m|\x1b[22m c   \x1b[2m|\x1b[22m d   \x1b[2m|\x1b[22m",
+        concat!(
+            "\x1b[48;5;236m\x1b[2m\x1b[38;5;6m|\x1b[22m\x1b[39m e   ",
+            "\x1b[2m\x1b[38;5;6m|\x1b[22m\x1b[39m f   ",
+            "\x1b[2m\x1b[38;5;6m|\x1b[22m\x1b[39m\x1b[49m",
+        ),
+    ]);
+}
+
+/// Render a table whose second body row is striped, with a printer that has
+/// `palette` and draws RGB when `true_color` is set, and return that row.
+fn striped_table_row(palette: Option<TerminalPalette>, true_color: bool) -> String {
+    let mut config = AppConfig::new_test();
+    config.style.markdown.elements.table.stripe = Some(TableStripe::Always);
+
+    let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
+    let printer = printer.with_true_color(true_color);
+    if let Some(palette) = palette {
+        printer.set_terminal_palette(palette);
+    }
+    let mut renderer = ChatRenderer::new(Arc::new(printer), config.style, RenderFlow::Replay);
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "| a | b |\n| --- | --- |\n| c | d |\n| e | f |\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    let rendered = out.lock().clone();
+    rendered
+        .lines()
+        .find(|line| line.contains(" e "))
+        .expect("the second body row")
+        .to_owned()
+}
+
+/// The stripe is a shade of the terminal's detected background, `#282828`,
+/// moved 5% toward white.
+#[test]
+fn test_table_stripes_shade_the_detected_terminal_background() {
+    assert_eq!(
+        striped_table_row(Some(DARK_TERMINAL), true),
+        "\x1b[48;2;51;51;51m\x1b[2m|\x1b[22m e   \x1b[2m|\x1b[22m f   \x1b[2m|\x1b[22m\x1b[49m"
+    );
+}
+
+/// Without 24-bit color the terminal's background is the nearest palette entry,
+/// 235, and the stripe is the palette entry above it.
+#[test]
+fn test_table_stripes_are_a_palette_color_without_true_color() {
+    assert_eq!(
+        striped_table_row(Some(DARK_TERMINAL), false),
+        "\x1b[48;5;236m\x1b[2m|\x1b[22m e   \x1b[2m|\x1b[22m f   \x1b[2m|\x1b[22m\x1b[49m"
+    );
+}
+
+/// A terminal that did not report its colors gets a border at normal intensity
+/// on striped rows, against the dim border of the other rows, instead of a
+/// background.
+#[test]
+fn test_table_stripes_are_a_normal_border_without_terminal_colors() {
+    assert_eq!(striped_table_row(None, true), "| e   | f   |");
 }
 
 #[test]

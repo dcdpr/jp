@@ -51,6 +51,29 @@ fn a_new_session_is_titled_up_front() {
     assert_eq!(metadata["claudeCode"]["options"]["title"], json!("JP"));
 }
 
+/// The adapter enables prompt suggestions unless the client sets the option to
+/// `false`.
+#[test]
+fn prompt_suggestions_are_disabled() {
+    let timestamp = datetime!(2026-09-30 12:00:00 Z);
+    let mut events =
+        ConversationStream::new(AppConfig::new_test().into()).with_created_at(timestamp);
+    events.extend([ConversationEvent::new(
+        ChatRequest::from("Hello."),
+        timestamp,
+    )]);
+    let thread = ThreadBuilder::new().with_events(events).build().unwrap();
+    let model = super::super::model_details(&"claude-opus-5".parse().unwrap());
+    let prepared = PreparedRequest::new(&model, thread.into()).unwrap();
+
+    let metadata = metadata(&prepared, &BTreeMap::new()).unwrap();
+
+    assert_eq!(
+        metadata["claudeCode"]["options"]["promptSuggestions"],
+        json!(false)
+    );
+}
+
 /// Sonnet 5.5 rejects `thinking: disabled`; `between_tools` is the lowest
 /// setting it accepts.
 #[test]
@@ -61,10 +84,13 @@ fn reasoning_off_on_sonnet_5_5_sends_between_tools() {
     );
 }
 
-/// Opus 5.5 and Fable reject `thinking: disabled` and have no lower setting, so
-/// the option is omitted and the model thinks adaptively.
+/// Opus 5.5 and later, Sonnet 5.6, and Fable reject `thinking: disabled` and
+/// have no lower setting, so the option is omitted and the model thinks
+/// adaptively.
 #[test]
 fn reasoning_off_on_an_always_on_model_sends_no_thinking() {
+    assert_eq!(thinking_with_reasoning_off("claude-opus-5-6"), None);
+    assert_eq!(thinking_with_reasoning_off("claude-sonnet-5-6"), None);
     assert_eq!(thinking_with_reasoning_off("claude-opus-5-5"), None);
     assert_eq!(thinking_with_reasoning_off("claude-fable-5-2"), None);
     assert_eq!(thinking_with_reasoning_off("claude-fable-5-1"), None);

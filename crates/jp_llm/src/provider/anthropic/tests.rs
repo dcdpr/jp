@@ -21,6 +21,7 @@ use test_log::test;
 
 use super::*;
 use crate::{
+    provider::CONTINUE_MESSAGE,
     query::Truncation,
     tests::test_support::{TestRequest, run_test},
 };
@@ -34,7 +35,15 @@ mod request_extension_tests;
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
-const MAGIC_STRING: &str = "ANTHROPIC_MAGIC_STRING_TRIGGER_REDACTED_THINKING_46C9A13E193C177646C7398A98432ECCCE4C1253D5E2D82641AC0E52CC2876CB";
+// Anthropic's documented trigger for `redacted_thinking` blocks. The literal
+// is split so the full string never appears in this file. Otherwise, any
+// Anthropic-backed assistant that reads the file gets redacted thinking for
+// the rest of its turn.
+const MAGIC_STRING: &str = concat!(
+    "ANTHROPIC_MAGIC_STRING_",
+    "TRIGGER_REDACTED_THINKING_",
+    "46C9A13E193C177646C7398A98432ECCCE4C1253D5E2D82641AC0E52CC2876CB",
+);
 
 #[test(tokio::test)]
 async fn test_redacted_thinking() -> Result {
@@ -194,7 +203,6 @@ fn an_unknown_output_limit_falls_back_to_the_default() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -236,7 +244,6 @@ async fn a_failed_lookup_with_reasoning_unset_requests_summarized_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -262,7 +269,6 @@ fn the_claude_code_route_sends_no_thinking_when_reasoning_is_unset() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -332,7 +338,6 @@ async fn a_credential_skipped_during_the_model_lookup_is_reported_by_the_request
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -596,6 +601,147 @@ async fn a_spent_window_stops_the_forced_tool_retry() {
     );
 }
 
+/// A response assembled from continuation requests emits `ResponseStart` only
+/// once, regardless of how many requests the chain sends.
+///
+/// The output limit resets at each `ResponseStart`, so emitting one per
+/// continuation would allow a truncating model to stream up to the limit on
+/// every continuation.
+#[test(tokio::test)]
+async fn a_continuation_chain_starts_one_response() {
+    let server = MockServer::start_async().await;
+    let endpoint = server
+        .mock_async(|when, then| {
+            when.method(POST).path("/v1/messages");
+            then.status(200)
+                .header("content-type", "text/event-stream; charset=utf-8")
+                .body(max_tokens_sse_body());
+        })
+        .await;
+
+    let mut builder = Client::builder();
+    builder
+        .api_key("test-key")
+        .base_url(server.base_url())
+        .version("2023-06-01");
+    let client = builder.build().expect("a client for the mock server");
+
+    let request = types::CreateMessagesRequestBuilder::default()
+        .model("claude-test".to_owned())
+        .messages(vec![types::Message {
+            role: types::MessageRole::User,
+            content: types::MessageContentList(vec![types::MessageContent::Text(
+                "go on then".into(),
+            )]),
+        }])
+        .max_tokens(16)
+        .stream(true)
+        .build()
+        .expect("a valid request");
+
+    let events: Vec<Event> = call(
+        client,
+        request,
+        MAX_CHAIN_DEPTH,
+        false,
+        None,
+        quota::QuotaWatch::new(None, None),
+    )
+    .collect::<Vec<_>>()
+    .await
+    .into_iter()
+    .collect::<std::result::Result<_, _>>()
+    .expect("the chain should end cleanly");
+
+    // The chain must actually have sent continuations, or a single
+    // `ResponseStart` proves nothing.
+    assert_eq!(
+        endpoint.calls_async().await,
+        usize::from(MAX_CHAIN_DEPTH) + 1
+    );
+    assert_eq!(events.first(), Some(&Event::ResponseStart));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| **event == Event::ResponseStart)
+            .count(),
+        1,
+        "got: {events:?}"
+    );
+}
+
+/// A forced-tool retry is a new generation, not a continuation of the response
+/// that failed to call the tool, so each retry starts a response of its own.
+#[test(tokio::test)]
+async fn each_forced_tool_retry_starts_a_new_response() {
+    // The trailing blank line dispatches `message_stop`, which is what finishes
+    // a turn that did not stop on `max_tokens`.
+    let completed_without_tool = max_tokens_sse_body().replace("max_tokens", "end_turn") + "\n";
+
+    let server = MockServer::start_async().await;
+    let endpoint = server
+        .mock_async(|when, then| {
+            when.method(POST).path("/v1/messages");
+            then.status(200)
+                .header("content-type", "text/event-stream; charset=utf-8")
+                .body(completed_without_tool);
+        })
+        .await;
+
+    let mut builder = Client::builder();
+    builder
+        .api_key("test-key")
+        .base_url(server.base_url())
+        .version("2023-06-01");
+    let client = builder.build().expect("a client for the mock server");
+
+    let request = types::CreateMessagesRequestBuilder::default()
+        .model("claude-test".to_owned())
+        .messages(vec![types::Message {
+            role: types::MessageRole::User,
+            content: types::MessageContentList(vec![types::MessageContent::Text(
+                "call the tool".into(),
+            )]),
+        }])
+        .max_tokens(16)
+        .stream(true)
+        .build()
+        .expect("a valid request");
+
+    let fallback = ForcedToolFallback {
+        tool_choice: types::ToolChoice::any(),
+        strategy: ForceStrategy::EscalatingNudge {
+            remaining: SOFT_FORCE_MAX_RETRIES,
+        },
+    };
+
+    let events: Vec<Event> = call(
+        client,
+        request,
+        0,
+        false,
+        Some(fallback),
+        quota::QuotaWatch::new(None, None),
+    )
+    .collect::<Vec<_>>()
+    .await
+    .into_iter()
+    .collect::<std::result::Result<_, _>>()
+    .expect("the turn should end cleanly");
+
+    let requests = usize::from(SOFT_FORCE_MAX_RETRIES) + 1;
+    assert_eq!(endpoint.calls_async().await, requests);
+    assert_eq!(events.first(), Some(&Event::ResponseStart));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| **event == Event::ResponseStart)
+            .count(),
+        requests,
+        "got: {events:?}"
+    );
+}
+
 /// A thinking block the API refuses is a request-validation failure, so it is
 /// answered at admission rather than on the stream.
 ///
@@ -682,6 +828,7 @@ async fn a_rejected_thinking_block_is_repaired_at_admission() {
 
 mod prefix_mismatch {
     use jp_config::providers::llm::LlmProviderConfig;
+    use jp_conversation::event::ToolCallResponse;
     use jp_test::mock::Vcr;
     use jp_tool::ToolDocs;
     use test_log::test;
@@ -718,6 +865,7 @@ mod prefix_mismatch {
 
     const FABLE_5_2: &str = "claude-fable-5-2";
     const OPUS_5_5: &str = "claude-opus-5-5";
+    const SONNET_5_5: &str = "claude-sonnet-5-5";
 
     const DROP_BLOCK: Option<types::PrefixMismatchBehavior> =
         Some(types::PrefixMismatchBehavior::DropBlock);
@@ -825,6 +973,21 @@ mod prefix_mismatch {
     /// responses are the only place a test can read what the API reported.
     /// A response that carries no list is an empty entry.
     fn recorded_input_transformations(name: &str) -> Vec<Vec<types::InputTransformation>> {
+        reported_input_transformations(name)
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect()
+    }
+
+    /// Return the `input_transformations` list from each streamed response in
+    /// cassette `name`, in request order, or `None` when a response omits the
+    /// field.
+    ///
+    /// The API only reports the list on a request with the
+    /// `thinking-binding-controls-2026-08-01` beta header, so an empty list
+    /// means the API checked every replayed block and none failed, whereas
+    /// `None` means the response omitted the field.
+    fn reported_input_transformations(name: &str) -> Vec<Option<Vec<types::InputTransformation>>> {
         let path = jp_test::fixtures_dir()
             .join(fixture_dir(PROVIDER, ProviderTestMode::Api))
             .join(format!("{name}.yml"));
@@ -846,7 +1009,6 @@ mod prefix_mismatch {
                         block_binding::input_transformations(&event).map(<[_]>::to_vec)
                     })
                     .next_back()
-                    .unwrap_or_default()
             })
             .collect()
     }
@@ -892,7 +1054,6 @@ mod prefix_mismatch {
             thread: Thread {
                 system_prompt: prefix.system_prompt.map(str::to_owned),
                 sections: vec![],
-                attachments: vec![],
                 events: stream.clone(),
             },
             tools: prefix.tools.clone(),
@@ -1230,6 +1391,234 @@ mod prefix_mismatch {
         Ok(())
     }
 
+    fn reasoning(reasoning: PartialReasoningConfig) -> jp_config::PartialAppConfig {
+        let mut delta = jp_config::PartialAppConfig::empty();
+        delta.assistant.model.parameters.reasoning = Some(reasoning);
+        delta
+    }
+
+    /// Records what Claude Sonnet 5.5 does when the system prompt changes,
+    /// reasoning is turned off, and reasoning is then turned back on.
+    ///
+    /// With reasoning off, the request sends `thinking: between_tools`, which
+    /// cannot carry `block_binding`.
+    /// The earlier turns' thinking blocks are bound to the previous system
+    /// prompt, so the reasoning-off request must omit them to succeed without a
+    /// rejection and repair.
+    ///
+    /// When reasoning is turned back on, the request replays those thinking
+    /// blocks, and `drop_block` causes the API to drop them and complete the
+    /// response.
+    #[test(tokio::test)]
+    async fn test_thinking_off_after_a_system_prompt_change() -> Result {
+        let name = function_name!();
+        let (both_answers, off, on, stored) =
+            recorded(name, SONNET_5_5, DROP_BLOCK, |provider, model| async move {
+                let provider = provider.as_ref();
+                let mut prefix = Prefix {
+                    system_prompt: Some("You are a careful assistant. Show your working."),
+                    tools: vec![],
+                };
+                let mut stream = thinking_stream(&model);
+
+                let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+                let second_answer =
+                    ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+
+                prefix.system_prompt = Some(
+                    "You are a careful assistant. Show your working, and keep your answers short.",
+                );
+                stream.add_config_delta(reasoning(PartialReasoningConfig::Off));
+                stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+                let off = send(provider, &model, &prefix, &mut stream).await;
+
+                stream.add_config_delta(reasoning(PartialReasoningConfig::Custom(
+                    PartialCustomReasoningConfig {
+                        effort: Some(ReasoningEffort::XHigh),
+                        exclude: Some(false),
+                    },
+                )));
+                stream.extend([ConversationEvent::from(ChatRequest::from(
+                    "By how many minutes is the other clock off from the real time?",
+                ))]);
+                let on = send(provider, &model, &prefix, &mut stream).await;
+
+                (
+                    [first_answer, second_answer].concat(),
+                    off,
+                    on,
+                    thinking_signatures(&stream),
+                )
+            })
+            .await?;
+
+        for (request, events) in [("reasoning off", &off), ("reasoning on", &on)] {
+            assert_eq!(
+                events.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the request with {request} must be answered, got: {events:?}"
+            );
+            assert!(
+                events
+                    .iter()
+                    .all(|event| !matches!(event, Event::Notice(_) | Event::Patch(_))),
+                "the request with {request} must not be repaired, got: {events:?}"
+            );
+        }
+
+        // The stored conversation keeps the earlier thinking blocks so the
+        // reasoning-on request replays them.
+        assert_eq!(stored[..both_answers.len()], both_answers);
+
+        // The reasoning-off request sends the beta header without a
+        // `block_binding`, so the response includes an empty
+        // `input_transformations` list (no block failed the prefix check).
+        assert_eq!(reported_input_transformations(name)[2], Some(vec![]));
+
+        // Each answer is one thinking block followed by text. The answer with
+        // reasoning off is text only, so the reasoning-on request drops
+        // exactly the two earlier blocks bound to the previous system prompt.
+        assert_eq!(recorded_input_transformations(name), vec![
+            vec![],
+            vec![],
+            vec![],
+            vec![
+                dropped("messages.1.content.0", "prefix_binding_mismatch"),
+                dropped("messages.3.content.0", "prefix_binding_mismatch"),
+            ],
+        ]);
+
+        Ok(())
+    }
+
+    /// Answer every tool call in `stream` that has no response yet.
+    ///
+    /// Paris is raining; every other city is sunny.
+    /// Returns the number of calls answered.
+    fn answer_tool_calls(stream: &mut ConversationStream) -> usize {
+        let answered: Vec<String> = stream
+            .iter()
+            .filter_map(|event| event.as_tool_call_response())
+            .map(|response| response.id.clone())
+            .collect();
+
+        let responses: Vec<ConversationEvent> = stream
+            .iter()
+            .filter_map(|event| event.as_tool_call_request())
+            .filter(|request| !answered.contains(&request.id))
+            .map(|request| {
+                let raining = request.arguments.get("city") == Some(&json!("Paris"));
+                let weather = if raining {
+                    "Raining, 12 degrees."
+                } else {
+                    "Sunny, 20 degrees."
+                };
+
+                ConversationEvent::now(ToolCallResponse {
+                    id: request.id.clone(),
+                    result: Ok(weather.to_owned()),
+                })
+            })
+            .collect();
+
+        let count = responses.len();
+        stream.extend(responses);
+        count
+    }
+
+    /// Records what Claude Sonnet 5.5 does when reasoning is turned off in the
+    /// middle of a turn.
+    ///
+    /// The turn starts with reasoning enabled, so the model thinks with earlier
+    /// turns' thinking blocks in the prefix and calls a tool.
+    /// The follow-up request with the tool result has reasoning disabled: it
+    /// keeps the current turn's thinking block and omits the earlier turns'
+    /// thinking blocks that preceded it.
+    /// That request must succeed without a rejection or repair, and its
+    /// response must include an empty `input_transformations` list, confirming
+    /// the kept block passes the prefix check even though earlier thinking
+    /// blocks were omitted.
+    /// An HTTP 200 alone does not prove this because Sonnet 5.5 can still
+    /// answer when a block fails the check.
+    ///
+    /// The prefix is unchanged throughout, so every earlier block is still
+    /// valid, and only the omission could cause the kept block to fail.
+    ///
+    /// JP does not change reasoning settings between a tool call and its
+    /// result; this test injects a mid-turn config delta to verify the API's
+    /// rule for omitted earlier blocks.
+    #[test(tokio::test)]
+    async fn test_thinking_off_keeps_the_thinking_of_the_turn_in_progress() -> Result {
+        let name = function_name!();
+        let (replayed, requests) =
+            recorded(name, SONNET_5_5, DROP_BLOCK, |provider, model| async move {
+                let provider = provider.as_ref();
+                let prefix = Prefix {
+                    system_prompt: Some("You are a careful assistant. Show your working."),
+                    tools: vec![city_tool(
+                        "get_weather",
+                        "Get the current weather in a city.",
+                    )],
+                };
+                let mut stream = thinking_stream(&model);
+
+                ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+                ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+                let before_turn = thinking_signatures(&stream).len();
+
+                // The city to check depends on a calculation, so the model
+                // thinks before it calls the tool. A request that only asks
+                // for a tool call is answered without thinking.
+                stream.extend([ConversationEvent::from(ChatRequest::from(
+                    "A third clock loses 11 minutes every 4 hours and is set correctly at 06:00 \
+                     on Monday. If it shows a time before 17:00 at 17:30 on Wednesday, I will be \
+                     in Paris then; otherwise I will be in Lyon. Use get_weather to check the \
+                     weather where I will be, then tell me whether to pack an umbrella. Please \
+                     think hard before responding.",
+                ))]);
+                let mut requests = vec![send(provider, &model, &prefix, &mut stream).await];
+                stream.add_config_delta(reasoning(PartialReasoningConfig::Off));
+
+                // Number of signed thinking blocks from this turn replayed in
+                // the last reasoning-off request.
+                let mut replayed = 0;
+                while requests.len() < 4 && answer_tool_calls(&mut stream) > 0 {
+                    replayed = thinking_signatures(&stream).len() - before_turn;
+                    requests.push(send(provider, &model, &prefix, &mut stream).await);
+                }
+
+                (replayed, requests)
+            })
+            .await?;
+
+        assert!(
+            requests.len() > 1 && replayed > 0,
+            "the recording must think, call a tool, and send that thinking again with reasoning \
+             off; re-record with a prompt that does, got: {requests:?}"
+        );
+        for events in &requests {
+            assert_eq!(
+                events.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "every request of the turn must be answered, got: {events:?}"
+            );
+            assert!(
+                events
+                    .iter()
+                    .all(|event| !matches!(event, Event::Notice(_) | Event::Patch(_))),
+                "no request of the turn may be repaired, got: {events:?}"
+            );
+        }
+
+        assert_eq!(
+            reported_input_transformations(name).last(),
+            Some(&Some(vec![])),
+            "the request with reasoning off must report that no block failed the prefix check"
+        );
+
+        Ok(())
+    }
+
     /// Records what Claude Opus 5.5 does with `error` when a prompt between two
     /// answers changes after both were produced.
     ///
@@ -1336,6 +1725,198 @@ mod prefix_mismatch {
             },
         )
         .await
+    }
+
+    /// Truncate the text of the last answer in `stream` to half its characters.
+    ///
+    /// Simulates a stream that failed after thinking completed, leaving signed
+    /// thinking and partial text.
+    fn interrupt_last_answer(stream: &mut ConversationStream) {
+        let message = stream
+            .iter_mut()
+            .filter_map(ConversationEvent::as_chat_response_mut)
+            .filter_map(|response| match response {
+                ChatResponse::Message { message } => Some(message),
+                _ => None,
+            })
+            .next_back()
+            .expect("the answer's text");
+
+        let count = message.chars().count();
+        *message = message.chars().take(count / 2).collect();
+    }
+
+    fn reasoning_count(stream: &ConversationStream) -> usize {
+        stream
+            .iter()
+            .filter(|event| {
+                event
+                    .as_chat_response()
+                    .is_some_and(ChatResponse::is_reasoning)
+            })
+            .count()
+    }
+
+    /// Records a continued response on Claude Fable 5.2 with
+    /// `prefix_mismatch_behavior = "error"`, followed by two more turns.
+    ///
+    /// The interrupted response's thinking keeps its signature and is replayed
+    /// after its original prompt.
+    /// The continuation's thinking followed the unpersisted continue message,
+    /// so it is stored without a signature and omitted from later requests.
+    /// Every request must succeed without repair, and the API must report no
+    /// dropped blocks.
+    #[test(tokio::test)]
+    async fn test_continued_response_keeps_later_requests_valid() -> Result {
+        let name = function_name!();
+        recorded(name, FABLE_5_2, ERROR, |provider, model| async move {
+            let provider = provider.as_ref();
+            let prefix = Prefix::default();
+            let mut stream = thinking_stream(&model);
+
+            let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+            interrupt_last_answer(&mut stream);
+            let reasoning_before = reasoning_count(&stream);
+
+            let continued = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                continued.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the continuation must complete, got: {continued:?}"
+            );
+            // Verify the continuation produced reasoning; otherwise the
+            // recording would not exercise signature stripping.
+            assert!(
+                reasoning_count(&stream) > reasoning_before,
+                "the continuation must think, got: {continued:?}"
+            );
+            assert_eq!(thinking_signatures(&stream), first_answer);
+
+            ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+
+            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+            let third = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                third.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the third turn must be answered, got: {third:?}"
+            );
+            assert!(
+                [continued, third]
+                    .iter()
+                    .flatten()
+                    .all(|event| !matches!(event, Event::Notice(_) | Event::Patch(_))),
+                "no request may be repaired"
+            );
+        })
+        .await?;
+
+        // The first turn, the continuation, the second turn, and the third
+        // turn.
+        assert_eq!(recorded_input_transformations(name), vec![vec![]; 4]);
+
+        Ok(())
+    }
+
+    /// Remove the text of the last answer in `stream`, keeping its thinking.
+    ///
+    /// Simulates a stream that failed after thinking completed and before any
+    /// other content was stored.
+    fn truncate_last_answer_to_thinking(stream: &mut ConversationStream) {
+        let text = stream.pop_while(|event| {
+            matches!(event.as_chat_response(), Some(ChatResponse::Message { .. }))
+        });
+
+        assert!(!text.is_empty(), "the answer's text");
+    }
+
+    /// Records a restarted response on Claude Fable 5.2 with
+    /// `prefix_mismatch_behavior = "error"`, followed by two more turns.
+    ///
+    /// Thinking from the failed attempt is the only stored content of the first
+    /// response, so the next request repeats the first request and the response
+    /// starts over.
+    /// The restarted response was produced without thinking from the failed
+    /// attempt before it, so the provider's patch removes the signature from
+    /// that thinking block, and later requests replay only the restarted
+    /// response.
+    /// Every request must succeed without repair, and the API must report no
+    /// dropped blocks.
+    #[test(tokio::test)]
+    async fn test_restarted_response_keeps_later_requests_valid() -> Result {
+        let name = function_name!();
+        recorded(name, FABLE_5_2, ERROR, |provider, model| async move {
+            let provider = provider.as_ref();
+            let prefix = Prefix::default();
+            let mut stream = thinking_stream(&model);
+
+            let failed_attempt = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+            truncate_last_answer_to_thinking(&mut stream);
+
+            // The restarted request repeats the first request, and cassette
+            // replay matches byte-identical requests to the first recorded
+            // response. Setting `max_tokens` distinguishes the two requests.
+            // It stays set for the rest of the conversation so every replayed
+            // thinking block is produced under the same limit.
+            let mut limit = jp_config::PartialAppConfig::empty();
+            limit.assistant.model.parameters.max_tokens = Some(32_000);
+            stream.add_config_delta(limit);
+
+            let restarted = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                restarted.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the restarted response must complete, got: {restarted:?}"
+            );
+
+            let patches: Vec<EventPatch> = restarted
+                .iter()
+                .filter_map(|event| match event {
+                    Event::Patch(patches) => Some(patches.clone()),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            assert_eq!(stripped_signatures(&patches), failed_attempt);
+            assert_eq!(record_patches(&mut stream, &patches), failed_attempt.len());
+
+            // Verify the restarted response produced signed thinking;
+            // otherwise the next request would replay no thinking at all.
+            let mut projected = stream.clone();
+            projected.apply_projection();
+            assert!(
+                !thinking_signatures(&projected).is_empty(),
+                "the restarted response must think, got: {restarted:?}"
+            );
+
+            ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+
+            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+            let third = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                third.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the third turn must be answered, got: {third:?}"
+            );
+            assert!(
+                third
+                    .iter()
+                    .all(|event| !matches!(event, Event::Notice(_) | Event::Patch(_))),
+                "the third turn must not be repaired, got: {third:?}"
+            );
+            assert!(
+                restarted
+                    .iter()
+                    .all(|event| !matches!(event, Event::Notice(_))),
+                "the restarted response must not be repaired, got: {restarted:?}"
+            );
+        })
+        .await?;
+
+        // The first turn, its restart, the second turn, and the third turn.
+        assert_eq!(reported_input_transformations(name), vec![Some(vec![]); 4]);
+
+        Ok(())
     }
 }
 
@@ -1643,7 +2224,6 @@ fn test_system_prompt_carries_the_cache_breakpoint() {
         thread: Thread {
             system_prompt: Some("You are Jean-Pierre.".to_owned()),
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -1688,7 +2268,6 @@ fn test_opus_4_6_request_uses_adaptive_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -1697,7 +2276,7 @@ fn test_opus_4_6_request_uses_adaptive_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, is_structured, ..) = create_request(&model, query, true, &beta).unwrap();
     assert!(!is_structured);
 
     // Verify adaptive thinking is used
@@ -1747,7 +2326,6 @@ fn test_opus_4_7_xhigh_effort_mapping() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -1756,7 +2334,7 @@ fn test_opus_4_7_xhigh_effort_mapping() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
@@ -1801,7 +2379,6 @@ fn test_opus_4_6_xhigh_falls_back_to_high() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -1810,7 +2387,7 @@ fn test_opus_4_6_xhigh_falls_back_to_high() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     let output_config = request.output_config.unwrap();
     assert_eq!(output_config.effort, Some(Effort::High));
@@ -1847,7 +2424,6 @@ fn test_opus_4_6_max_effort_mapping() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -1856,7 +2432,7 @@ fn test_opus_4_6_max_effort_mapping() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     // Verify Max effort is used
     assert!(request.output_config.is_some());
@@ -1988,6 +2564,40 @@ fn test_map_model_opus_5_5() {
     assert!(!details.supports_prefill());
 }
 
+/// Opus 5.6 always thinks and preserves thinking across turns.
+#[test]
+fn test_map_model_opus_5_6() {
+    let model = adaptive_api_model("claude-opus-5-6", "Claude Opus 5.6", true, true);
+
+    let details = map_model(model).unwrap();
+
+    assert_eq!(
+        details.id,
+        (PROVIDER, "claude-opus-5-6").try_into().unwrap()
+    );
+    assert_eq!(details.display_name.as_deref(), Some("Claude Opus 5.6"));
+    assert_eq!(details.context_window, Some(1_000_000));
+    assert_eq!(details.max_output_tokens, Some(128_000));
+    assert_eq!(
+        details.knowledge_cutoff,
+        NaiveDate::from_ymd_opt(2026, 10, 1)
+    );
+    assert_eq!(
+        details.reasoning,
+        Some(ReasoningDetails::adaptive(true, true).always_on())
+    );
+    assert_eq!(details.structured_output, Some(true));
+    assert_eq!(details.deprecated, Some(ModelDeprecation::Active));
+    assert_eq!(details.features, vec![
+        "interleaved-thinking",
+        "context-editing",
+        "adaptive-thinking",
+        PRESERVED_THINKING,
+    ]);
+    assert!(!details.supports_disabling_thinking());
+    assert!(!details.supports_prefill());
+}
+
 #[test]
 fn model_override_ids_are_unique() {
     assert_eq!(MODEL_OVERRIDES.duplicate_id(), None);
@@ -2051,21 +2661,50 @@ fn test_map_model_sonnet_5_5() {
     assert!(!details.supports_prefill());
 }
 
-/// A query against Claude Sonnet 5.5 with the given reasoning config and tool
-/// choice, built from the model as `map_model` reports it.
-fn sonnet_5_5_request(
+/// Sonnet 5.6 always thinks and rejects `between_tools`.
+#[test]
+fn test_map_model_sonnet_5_6() {
+    let model = adaptive_api_model("claude-sonnet-5-6", "Claude Sonnet 5.6", true, true);
+
+    let details = map_model(model).unwrap();
+
+    assert_eq!(
+        details.id,
+        (PROVIDER, "claude-sonnet-5-6").try_into().unwrap()
+    );
+    assert_eq!(details.display_name.as_deref(), Some("Claude Sonnet 5.6"));
+    assert_eq!(details.context_window, Some(1_000_000));
+    assert_eq!(details.max_output_tokens, Some(128_000));
+    assert_eq!(
+        details.knowledge_cutoff,
+        NaiveDate::from_ymd_opt(2026, 10, 1)
+    );
+    assert_eq!(
+        details.reasoning,
+        Some(ReasoningDetails::adaptive(true, true).always_on())
+    );
+    assert_eq!(details.structured_output, Some(true));
+    assert_eq!(details.deprecated, Some(ModelDeprecation::Active));
+    assert_eq!(details.features, vec![
+        "interleaved-thinking",
+        "context-editing",
+        "adaptive-thinking",
+        PRESERVED_THINKING,
+    ]);
+    assert!(!details.supports_disabling_thinking());
+    assert!(!details.supports_prefill());
+}
+
+/// A query against the adaptive model `id` with the given reasoning config and
+/// tool choice, built from the model as `map_model` reports it.
+fn adaptive_request(
+    id: &str,
     reasoning: PartialReasoningConfig,
     tool_choice: ToolChoice,
 ) -> (types::CreateMessagesRequest, Option<ForcedToolFallback>) {
     use jp_tool::{ToolDefinition, ToolDocs};
 
-    let model = map_model(adaptive_api_model(
-        "claude-sonnet-5-5",
-        "Claude Sonnet 5.5",
-        true,
-        true,
-    ))
-    .unwrap();
+    let model = map_model(adaptive_api_model(id, id, true, true)).unwrap();
 
     let mut events = ConversationStream::new_test().with_turn("test");
     let mut delta = jp_config::PartialAppConfig::empty();
@@ -2076,7 +2715,6 @@ fn sonnet_5_5_request(
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![
@@ -2096,7 +2734,7 @@ fn sonnet_5_5_request(
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
     (request, fallback)
 }
 
@@ -2106,7 +2744,11 @@ fn sonnet_5_5_request(
 /// no `display`, which `between_tools` also rejects.
 #[test]
 fn test_sonnet_5_5_reasoning_off_sends_between_tools() {
-    let (request, fallback) = sonnet_5_5_request(PartialReasoningConfig::Off, ToolChoice::Auto);
+    let (request, fallback) = adaptive_request(
+        "claude-sonnet-5-5",
+        PartialReasoningConfig::Off,
+        ToolChoice::Auto,
+    );
 
     assert_eq!(
         request.thinking,
@@ -2116,6 +2758,74 @@ fn test_sonnet_5_5_reasoning_off_sends_between_tools() {
     assert!(fallback.is_none());
 }
 
+/// A model that always thinks and has no `between_tools` setting cannot turn
+/// thinking off, so with reasoning off the request omits `thinking` and asks
+/// for the lowest effort instead of the API default.
+#[test]
+fn test_always_on_reasoning_off_sends_the_lowest_effort() {
+    for id in [
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-opus-5-5",
+        "claude-fable-5-2",
+    ] {
+        let (request, fallback) =
+            adaptive_request(id, PartialReasoningConfig::Off, ToolChoice::Auto);
+
+        assert_eq!(request.thinking, None, "{id}");
+        assert_eq!(
+            request.output_config,
+            Some(OutputConfig {
+                effort: Some(Effort::Low),
+                format: None,
+            }),
+            "{id}"
+        );
+        assert!(fallback.is_none(), "{id}");
+    }
+}
+
+/// A model that can disable thinking gets `thinking: disabled` with reasoning
+/// off, and no effort.
+#[test]
+fn test_disableable_reasoning_off_sends_no_effort() {
+    let (request, _) = adaptive_request(
+        "claude-opus-5",
+        PartialReasoningConfig::Off,
+        ToolChoice::Auto,
+    );
+
+    assert_eq!(request.thinking, Some(types::ExtendedThinking::Disabled));
+    assert_eq!(request.output_config, None);
+}
+
+/// Sonnet 5.6 and Opus 5.6 reject `tool_choice` `any` and `tool`, so a forced
+/// call soft-forces with escalating nudges instead of the hard retry.
+#[test]
+fn test_claude_5_6_forced_tool_soft_forces_with_reasoning_off() {
+    for id in ["claude-sonnet-5-6", "claude-opus-5-6"] {
+        let (request, fallback) = adaptive_request(
+            id,
+            PartialReasoningConfig::Off,
+            ToolChoice::Function("my_tool".into()),
+        );
+
+        assert_matches!(
+            request.tool_choice,
+            Some(types::ToolChoice::Auto { .. }),
+            "{id}"
+        );
+        let fallback = fallback.expect("Expected an escalating-nudge fallback");
+        assert_matches!(
+            fallback.strategy,
+            ForceStrategy::EscalatingNudge {
+                remaining: SOFT_FORCE_MAX_RETRIES
+            },
+            "{id}"
+        );
+    }
+}
+
 /// With reasoning on, Sonnet 5.5 takes adaptive thinking with a summarized
 /// display, so the progress updates it writes between tool calls arrive with
 /// their text rather than empty.
@@ -2123,7 +2833,8 @@ fn test_sonnet_5_5_reasoning_off_sends_between_tools() {
 /// blocks that no longer match.
 #[test]
 fn test_sonnet_5_5_reasoning_on_uses_summarized_adaptive_thinking() {
-    let (request, _) = sonnet_5_5_request(
+    let (request, _) = adaptive_request(
+        "claude-sonnet-5-5",
         PartialReasoningConfig::Custom(PartialCustomReasoningConfig {
             effort: Some(ReasoningEffort::Max),
             exclude: Some(false),
@@ -2148,7 +2859,8 @@ fn test_sonnet_5_5_reasoning_on_uses_summarized_adaptive_thinking() {
 /// fallback never takes the disable-thinking hard retry.
 #[test]
 fn test_sonnet_5_5_forced_tool_soft_forces_with_reasoning_off() {
-    let (request, fallback) = sonnet_5_5_request(
+    let (request, fallback) = adaptive_request(
+        "claude-sonnet-5-5",
         PartialReasoningConfig::Off,
         ToolChoice::Function("my_tool".into()),
     );
@@ -2190,7 +2902,6 @@ fn sampling_request(id: &str) -> types::CreateMessagesRequest {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -2206,7 +2917,13 @@ fn sampling_request(id: &str) -> types::CreateMessagesRequest {
 /// so configured values are dropped rather than sent.
 #[test]
 fn test_sampling_parameters_dropped_for_models_that_reject_them() {
-    for id in ["claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-4-7"] {
+    for id in [
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+        "claude-opus-4-7",
+    ] {
         let request = sampling_request(id);
 
         assert_eq!(request.temperature, None, "{id}");
@@ -2503,7 +3220,6 @@ fn test_unknown_model_requests_summarized_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -2512,7 +3228,7 @@ fn test_unknown_model_requests_summarized_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&details, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&details, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
@@ -2582,7 +3298,6 @@ fn test_unknown_reasoning_infers_adaptive_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -2591,7 +3306,7 @@ fn test_unknown_reasoning_infers_adaptive_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
@@ -2621,7 +3336,6 @@ fn tier_request(
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -2727,7 +3441,6 @@ fn test_off_on_unknown_model_attempts_disable() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -2736,7 +3449,7 @@ fn test_off_on_unknown_model_attempts_disable() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
@@ -2800,6 +3513,52 @@ fn test_map_message_delta_refusal() {
             if category.as_deref() == Some("cyber")
                 && explanation.as_deref() == Some("This request was declined.")
     ));
+}
+
+/// A response that could not match its structured output or strict tool schema
+/// arrives with `stop_reason: "schema_enforcement_failed"` and no
+/// `stop_details`.
+/// It fails the request, so the `message_stop` that follows cannot report the
+/// response as completed.
+#[test]
+fn test_map_event_schema_enforcement_failed_is_an_error() {
+    let event: types::MessagesStreamEvent = serde_json::from_value(serde_json::json!({
+        "type": "message_delta",
+        "delta": {
+            "stop_reason": "schema_enforcement_failed",
+            "stop_details": null,
+        },
+    }))
+    .unwrap();
+
+    let mut mapped = map_event(event, true);
+    let error = mapped.remove(0).unwrap_err();
+
+    assert!(mapped.is_empty());
+    assert_eq!(
+        error.message(),
+        "The model's response did not match the requested output schema or a strict tool schema"
+    );
+    assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
+        retryable: true
+    });
+}
+
+/// A response that fills the context window is truncated, so it must not end in
+/// `FinishReason::Completed` when the following `message_stop` arrives.
+#[test]
+fn test_map_message_delta_context_window_exceeded() {
+    let delta: types::MessageDelta = serde_json::from_value(serde_json::json!({
+        "stop_reason": "model_context_window_exceeded",
+    }))
+    .unwrap();
+
+    assert_eq!(
+        map_message_delta(&delta),
+        Some(Event::Finished(FinishReason::Other(
+            "model_context_window_exceeded".into()
+        )))
+    );
 }
 
 /// An uncategorized refusal (no `stop_details`) still maps to `Refused`, with
@@ -2867,7 +3626,6 @@ fn test_fable_5_reasoning_off_omits_disabled_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -2876,7 +3634,7 @@ fn test_fable_5_reasoning_off_omits_disabled_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     // Thinking-always-on model: the disabled-thinking branch is skipped, so no
     // `thinking` field is sent and the model thinks adaptively.
@@ -2904,7 +3662,6 @@ fn test_opus_4_5_uses_budgetted_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -2913,7 +3670,7 @@ fn test_opus_4_5_uses_budgetted_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     // Verify budget-based thinking is used (not adaptive)
     assert!(matches!(
@@ -2951,6 +3708,7 @@ fn test_structured_output_sets_format() {
     let events = ConversationStream::new_test().with_turn(ChatRequest {
         content: "Extract contacts".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
 
@@ -2958,7 +3716,6 @@ fn test_structured_output_sets_format() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -2967,7 +3724,7 @@ fn test_structured_output_sets_format() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, is_structured, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(is_structured);
     assert!(request.output_config.is_some());
@@ -3013,6 +3770,7 @@ fn test_schema_ignored_when_last_event_is_not_chat_request() {
     events.start_turn(ChatRequest {
         content: "Extract contacts".into(),
         schema: Some(Map::from_iter([("type".into(), json!("object"))])),
+        resources: vec![],
         author: None,
     });
 
@@ -3027,6 +3785,7 @@ fn test_schema_ignored_when_last_event_is_not_chat_request() {
     events.start_turn(ChatRequest {
         content: "Explain what you found".into(),
         schema: None,
+        resources: vec![],
         author: None,
     });
 
@@ -3034,7 +3793,6 @@ fn test_schema_ignored_when_last_event_is_not_chat_request() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3043,7 +3801,7 @@ fn test_schema_ignored_when_last_event_is_not_chat_request() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (_, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
+    let (_, is_structured, ..) = create_request(&model, query, true, &beta).unwrap();
     assert!(!is_structured);
 }
 
@@ -3074,6 +3832,7 @@ fn test_adaptive_thinking_with_structured_output() {
     let events = ConversationStream::new_test().with_turn(ChatRequest {
         content: "Extract data".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
 
@@ -3081,7 +3840,6 @@ fn test_adaptive_thinking_with_structured_output() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3090,7 +3848,7 @@ fn test_adaptive_thinking_with_structured_output() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, is_structured, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(is_structured);
     assert_eq!(
@@ -3143,7 +3901,6 @@ fn test_forced_tool_with_reasoning_returns_fallback() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![ToolDefinition {
@@ -3156,7 +3913,7 @@ fn test_forced_tool_with_reasoning_returns_fallback() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     // tool_choice should have been downgraded to auto.
     assert!(
@@ -3217,7 +3974,6 @@ fn test_forced_tool_thinking_always_on_uses_escalating_nudge() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![ToolDefinition {
@@ -3230,7 +3986,7 @@ fn test_forced_tool_thinking_always_on_uses_escalating_nudge() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     // Thinking-always-on model uses the escalating-nudge strategy, not the
     // disable-thinking hard retry.
@@ -3303,7 +4059,6 @@ fn test_forced_tool_thinking_always_on_reasoning_off_still_soft_forces() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![ToolDefinition {
@@ -3316,7 +4071,7 @@ fn test_forced_tool_thinking_always_on_reasoning_off_still_soft_forces() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     // The forced choice must be downgraded to auto; sending it while thinking is
     // active is the 400 this guards against.
@@ -3363,7 +4118,6 @@ fn test_forced_tool_function_multi_tool_preserves_name() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![
@@ -3383,7 +4137,7 @@ fn test_forced_tool_function_multi_tool_preserves_name() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(
         matches!(request.tool_choice, Some(types::ToolChoice::Auto { .. })),
@@ -3439,7 +4193,6 @@ fn test_forced_tool_without_reasoning_no_fallback() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![ToolDefinition {
@@ -3452,7 +4205,7 @@ fn test_forced_tool_without_reasoning_no_fallback() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     // No fallback needed - tool_choice should stay as forced (any).
     assert!(fallback.is_none(), "Expected no fallback without reasoning");
@@ -3484,7 +4237,6 @@ fn test_auto_tool_choice_with_reasoning_no_fallback() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -3493,7 +4245,7 @@ fn test_auto_tool_choice_with_reasoning_no_fallback() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (_, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (_, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(
         fallback.is_none(),
@@ -3616,6 +4368,7 @@ fn test_continue_injected_when_prefill_unsupported() {
     events.start_turn(ChatRequest {
         content: "Tell me about X".into(),
         schema: None,
+        resources: vec![],
         author: None,
     });
     events
@@ -3628,7 +4381,6 @@ fn test_continue_injected_when_prefill_unsupported() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3637,7 +4389,7 @@ fn test_continue_injected_when_prefill_unsupported() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     // Last message should be the synthetic continue message.
     let last = request.messages.last().unwrap();
@@ -3667,6 +4419,7 @@ fn test_prefill_preserved_for_supported_models() {
     events.start_turn(ChatRequest {
         content: "Tell me about X".into(),
         schema: None,
+        resources: vec![],
         author: None,
     });
     events
@@ -3679,7 +4432,6 @@ fn test_prefill_preserved_for_supported_models() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3688,7 +4440,7 @@ fn test_prefill_preserved_for_supported_models() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     // Last message should be the assistant message (prefill), not a synthetic user message.
     let last = request.messages.last().unwrap();
@@ -3720,7 +4472,6 @@ fn test_no_injection_when_last_message_is_user() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3729,7 +4480,7 @@ fn test_no_injection_when_last_message_is_user() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     let last = request.messages.last().unwrap();
     assert_eq!(last.role, types::MessageRole::User);
@@ -3765,7 +4516,6 @@ fn test_create_request_resends_signed_thinking_as_native_block() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3774,7 +4524,7 @@ fn test_create_request_resends_signed_thinking_as_native_block() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(request.messages.len(), 3);
     let assistant = &request.messages[1];
@@ -3823,7 +4573,6 @@ fn test_create_request_resends_redacted_thinking_as_native_block() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3832,7 +4581,7 @@ fn test_create_request_resends_redacted_thinking_as_native_block() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(request.messages.len(), 3);
     let assistant = &request.messages[1];
@@ -3880,7 +4629,6 @@ fn test_create_request_drops_reasoning_without_signature() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3889,7 +4637,7 @@ fn test_create_request_drops_reasoning_without_signature() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -3931,7 +4679,6 @@ fn test_create_request_drops_empty_reasoning() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3940,7 +4687,7 @@ fn test_create_request_drops_empty_reasoning() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     let assistant = &request.messages[1];
     assert_eq!(assistant.role, types::MessageRole::Assistant);
@@ -3988,7 +4735,6 @@ fn test_create_request_drops_trailing_assistant_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3997,7 +4743,7 @@ fn test_create_request_drops_trailing_assistant_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -4040,7 +4786,6 @@ fn test_create_request_removes_trailing_assistant_left_empty() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4049,7 +4794,7 @@ fn test_create_request_removes_trailing_assistant_left_empty() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -4091,7 +4836,6 @@ fn test_create_request_notes_reasoning_interrupted_by_user() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4100,7 +4844,7 @@ fn test_create_request_notes_reasoning_interrupted_by_user() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -4150,7 +4894,6 @@ fn test_create_request_drops_reasoning_from_other_providers() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4159,7 +4902,7 @@ fn test_create_request_drops_reasoning_from_other_providers() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -4203,7 +4946,6 @@ fn test_create_request_drops_trailing_redacted_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4212,7 +4954,7 @@ fn test_create_request_drops_trailing_redacted_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     let assistant = request.messages.last().unwrap();
     assert_eq!(assistant.role, types::MessageRole::Assistant);
@@ -4352,13 +5094,13 @@ fn structured_output_with_a_free_form_object_in_a_root_all_of_is_refused() {
     let events = ConversationStream::new_test().with_turn(ChatRequest {
         content: "Extract".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
     let query = ChatQuery {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4399,13 +5141,13 @@ fn structured_output_with_a_free_form_object_is_refused() {
     let events = ConversationStream::new_test().with_turn(ChatRequest {
         content: "Extract".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
     let query = ChatQuery {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],

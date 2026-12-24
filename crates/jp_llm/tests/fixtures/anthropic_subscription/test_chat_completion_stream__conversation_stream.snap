@@ -112,7 +112,6 @@ expression: v
       "markdown": {
         "wrap_width": 80,
         "table_max_column_width": 40,
-        "table_continuation_edge": true,
         "theme": "auto",
         "theme_light": "gruvbox-light",
         "theme_dark": "gruvbox-dark",
@@ -273,7 +272,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Hello! I'm running as a Claude agent in the working directory `/private/tmp/jp-agent-recording` on macOS. The message came through, so the connection is working.\n\nWhat would you like to do? I can read or write files, run shell commands, or help with a coding task in this directory. Since it isn't a git repository, I can't use git commands here unless you initialize one."
+      "message": "Hello! I received your test message. I'm working as an agent in the environment described above, but I don't currently have tools to run commands or read and write files, so I can only respond in text.\n\nIs there something you'd like me to help with? For example, I could explain a shell command, discuss code, or help plan a task that you could then run yourself."
     }
   ]
 }

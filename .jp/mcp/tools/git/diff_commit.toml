@@ -1,7 +1,7 @@
 [conversation.tools.git_diff_commit]
 enable = "explicit"
 run = "allow"
-style.inline_results = "full"
+style.inline_results = "off"
 style.parameters = "function_call"
 
 source = "local"
@@ -15,6 +15,11 @@ summary = "Show the actual diff for specific files in a commit."
 description = """
 Returns the diff content for the given files in a commit. The `paths` \
 parameter is required to prevent accidentally dumping massive diffs.
+
+Files marked `linguist-generated` in `.gitattributes` (such as test fixtures \
+and lock files) are omitted from the diff and listed in a note, unless a path \
+matches only generated files: `crates/jp_llm` omits its fixtures, while \
+`crates/jp_llm/tests/fixtures` shows them.
 
 If the diff exceeds 500 lines, it is truncated with a message suggesting \
 the use of the `pattern`, `start_line`, and `end_line` parameters.
@@ -48,17 +53,20 @@ Show the diff for multiple files:
 
 Search within a diff:
 ```json
-{"revision": "abc1234", "paths": ["crates/jp_config/src/lib.rs"], "pattern": "fn parse", "context": 5}
+{"revision": "abc1234", "paths": ["crates/jp_config/src/lib.rs"], "pattern": "fn parse", \
+"context": 5}
 ```
 
 Page through a large commit diff (lines 500-999):
 ```json
-{"revision": "abc1234", "paths": ["crates/jp_llm/src/stream.rs"], "start_line": 500, "end_line": 999}
+{"revision": "abc1234", "paths": ["crates/jp_llm/src/stream.rs"], "start_line": 500, "end_line": \
+999}
 ```
 
 Grep within a window of a large commit diff:
 ```json
-{"revision": "HEAD", "paths": ["src/main.rs"], "start_line": 500, "end_line": 1500, "pattern": "TODO"}
+{"revision": "HEAD", "paths": ["src/main.rs"], "start_line": 500, "end_line": 1500, "pattern": \
+"TODO"}
 ```
 """
 
@@ -71,14 +79,16 @@ summary = "The commit hash or any git revision specifier."
 type = "array"
 items.type = "string"
 required = true
-summary = "Files to show the diff for. Required to prevent accidental full-commit diff dumps."
+summary = "Files to show the diff for. Required to prevent accidental full-commit diff dumps. A path containing only generated files shows them instead of omitting them."
 
 [conversation.tools.git_diff_commit.parameters.pattern]
 type = "string"
+default = ""
 summary = "Regex pattern to search within the diff output. When set, only matching lines with context are returned instead of the full diff. Lookaround and backreferences are supported."
 
 [conversation.tools.git_diff_commit.parameters.context]
 type = "integer"
+default = 3
 summary = "Number of context lines around pattern matches. Defaults to 3 when `pattern` is set. Ignored without `pattern`."
 
 [conversation.tools.git_diff_commit.parameters.start_line]

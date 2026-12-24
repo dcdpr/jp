@@ -14,7 +14,9 @@ use jp_llm::event::{EventMatcher, EventPatch, FinishReason, PatchAction};
 use jp_printer::{OutputFormat, Printer};
 
 use super::*;
-use crate::cmd::query::stream::retry::MAX_CONSECUTIVE_REBUILDS;
+use crate::cmd::query::{
+    stream::retry::MAX_CONSECUTIVE_REBUILDS, tests::test_support::InterruptedPrompts,
+};
 
 fn make_printer() -> Printer {
     let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
@@ -378,6 +380,7 @@ fn streaming_interrupt_resume_continues_without_breaking_loop() {
         &backend,
         None,
         ReplyEditMode::Emacs,
+        ReplyDraft::none(),
         &streaming_prompt(),
         false, // stream NOT finished -> stream alive -> Resume path
     );
@@ -414,6 +417,7 @@ fn streaming_interrupt_continue_breaks_for_continuation_request() {
         &backend,
         None,
         ReplyEditMode::Emacs,
+        ReplyDraft::none(),
         &streaming_prompt(),
         true, // stream finished -> dead -> Continue path
     );
@@ -435,8 +439,41 @@ fn streaming_interrupt_menu_cancel_escalates() {
     turn_coordinator.handle_event(&mut stream, Event::message(0, "partial answer"));
     let len_before = stream.len();
 
-    // No pre-loaded responses: the menu select is cancelled, as a Ctrl-C
-    // press while the menu is showing would be.
+    // The menu select is cancelled with Ctrl-C.
+    let backend = InterruptedPrompts;
+
+    let result = handle_streaming_interrupt(
+        &mut turn_coordinator,
+        &mut stream,
+        &printer,
+        &backend,
+        None,
+        ReplyEditMode::Emacs,
+        ReplyDraft::none(),
+        &streaming_prompt(),
+        false,
+    );
+
+    assert_eq!(result, StreamingInterruptResult::Escalate);
+    // The partial content was committed and the turn completed.
+    assert_eq!(stream.len(), len_before + 1);
+    assert_eq!(turn_coordinator.current_phase(), TurnPhase::Complete);
+}
+
+/// `Esc` on the streaming menu closes it: nothing is committed and the stream
+/// keeps being polled.
+#[test]
+fn streaming_interrupt_menu_esc_continues_without_committing() {
+    let printer = make_printer();
+    let mut turn_coordinator = make_turn_coordinator();
+    let mut stream = ConversationStream::new_test();
+    turn_coordinator.start_turn(&mut stream, ChatRequest::from("test"));
+
+    // Unflushed partial content sits in the event builder.
+    turn_coordinator.handle_event(&mut stream, Event::message(0, "partial answer"));
+    let len_before = stream.len();
+
+    // No pre-loaded responses: the mock reports the menu as closed with Esc.
     let backend = MockPromptBackend::new();
 
     let result = handle_streaming_interrupt(
@@ -446,14 +483,44 @@ fn streaming_interrupt_menu_cancel_escalates() {
         &backend,
         None,
         ReplyEditMode::Emacs,
+        ReplyDraft::none(),
         &streaming_prompt(),
         false,
     );
 
-    assert_eq!(result, StreamingInterruptResult::Escalate);
-    // The partial content was committed and the turn completed.
-    assert_eq!(stream.len(), len_before + 1);
-    assert_eq!(turn_coordinator.current_phase(), TurnPhase::Complete);
+    assert_eq!(result, StreamingInterruptResult::Continue);
+    assert_eq!(stream.len(), len_before);
+    assert_eq!(turn_coordinator.current_phase(), TurnPhase::Streaming);
+}
+
+/// `Esc` on the tool menu closes it: the tools are not cancelled.
+#[test]
+fn tool_interrupt_menu_esc_continues_without_cancel() {
+    let printer = make_printer();
+    let token = CancellationToken::new();
+    let mut turn_coordinator = make_turn_coordinator();
+    let mut stream = ConversationStream::new_test();
+    turn_coordinator.start_turn(&mut stream, ChatRequest::from("test"));
+
+    // No pre-loaded responses: the mock reports the menu as closed with Esc.
+    let backend = MockPromptBackend::new();
+
+    let result = handle_tool_interrupt(
+        &token,
+        false, // not prompting
+        &mut InterruptUi {
+            turn_coordinator: &mut turn_coordinator,
+            printer: &printer,
+            backend: &backend,
+            editor: None,
+            edit_mode: ReplyEditMode::Emacs,
+            reply_draft: ReplyDraft::none(),
+        },
+        &tool_prompt(),
+    );
+
+    assert_eq!(result, ToolInterruptResult::Continue);
+    assert!(!token.is_cancelled(), "Esc must not cancel the tools");
 }
 
 #[test]
@@ -476,6 +543,7 @@ fn tool_interrupt_restart_returns_restart() {
             backend: &backend,
             editor: None,
             edit_mode: ReplyEditMode::Emacs,
+            reply_draft: ReplyDraft::none(),
         },
         &tool_prompt(),
     );
@@ -511,6 +579,7 @@ fn tool_interrupt_cancelled_empty_reply_has_no_custom_message() {
             backend: &backend,
             editor: None,
             edit_mode: ReplyEditMode::Emacs,
+            reply_draft: ReplyDraft::none(),
         },
         &tool_prompt(),
     );
@@ -551,6 +620,7 @@ fn tool_interrupt_cancelled_with_custom_response() {
             backend: &backend,
             editor: None,
             edit_mode: ReplyEditMode::Emacs,
+            reply_draft: ReplyDraft::none(),
         },
         &tool_prompt(),
     );
@@ -585,6 +655,7 @@ fn tool_interrupt_resume_continues_without_cancel() {
             backend: &backend,
             editor: None,
             edit_mode: ReplyEditMode::Emacs,
+            reply_draft: ReplyDraft::none(),
         },
         &tool_prompt(),
     );
@@ -617,6 +688,7 @@ fn tool_interrupt_declined_when_prompting() {
             backend: &backend,
             editor: None,
             edit_mode: ReplyEditMode::Emacs,
+            reply_draft: ReplyDraft::none(),
         },
         &tool_prompt(),
     );
@@ -650,6 +722,7 @@ fn tool_interrupt_handled_when_not_prompting() {
             backend: &backend,
             editor: None,
             edit_mode: ReplyEditMode::Emacs,
+            reply_draft: ReplyDraft::none(),
         },
         &tool_prompt(),
     );
@@ -670,9 +743,8 @@ fn tool_interrupt_menu_cancel_escalates() {
     let mut stream = ConversationStream::new_test();
     turn_coordinator.start_turn(&mut stream, ChatRequest::from("test"));
 
-    // No pre-loaded responses: the menu select is cancelled, as a Ctrl-C
-    // press while the menu is showing would be.
-    let backend = MockPromptBackend::new();
+    // The menu select is cancelled with Ctrl-C.
+    let backend = InterruptedPrompts;
 
     let result = handle_tool_interrupt(
         &token,
@@ -683,6 +755,7 @@ fn tool_interrupt_menu_cancel_escalates() {
             backend: &backend,
             editor: None,
             edit_mode: ReplyEditMode::Emacs,
+            reply_draft: ReplyDraft::none(),
         },
         &tool_prompt(),
     );

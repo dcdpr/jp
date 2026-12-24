@@ -34,8 +34,19 @@ pub struct RequestConfig {
     /// transient server errors (5xx).
     /// Set to 0 to disable retries.
     ///
+    /// A response rejected by the provider for failing an output or tool schema
+    /// is discarded and retried at most once, regardless of how high
+    /// `max_retries` is (setting `max_retries` to `0` disables this retry as
+    /// well).
+    ///
     /// Non-retryable errors (auth failures, unknown models, invalid requests)
     /// are never retried regardless of this setting.
+    ///
+    /// Failed attempts during which the wall clock jumps at least 10 seconds
+    /// ahead of the monotonic clock (for example, while the system is
+    /// suspended) do not count toward this limit.
+    /// These attempts continue retrying for up to 12 hours unless `max_retries`
+    /// is `0`.
     #[setting(default = 5)]
     pub max_retries: u32,
 
@@ -116,6 +127,13 @@ pub struct RequestConfig {
     /// up an unbounded bill while nobody is watching the terminal.
     /// The default allows long responses assembled from several continuation
     /// requests while bounding the cost of a runaway response.
+    ///
+    /// The ceiling applies to each model response separately.
+    /// When a turn contains multiple responses (for example, when Claude Code
+    /// runs its own tool loop on the Anthropic subscription route), each
+    /// response has its own ceiling and the combined turn is not bounded by it.
+    /// A response assembled from multiple continuation requests counts as one
+    /// response and shares a single ceiling.
     ///
     /// During a query, content streamed before the ceiling is reached stays in
     /// the conversation and only the turn ends, with an error.

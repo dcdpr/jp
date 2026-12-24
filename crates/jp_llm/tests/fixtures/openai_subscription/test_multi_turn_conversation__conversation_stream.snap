@@ -112,7 +112,6 @@ expression: v
       "markdown": {
         "wrap_width": 80,
         "table_max_column_width": 40,
-        "table_continuation_edge": true,
         "theme": "auto",
         "theme_light": "gruvbox-light",
         "theme_dark": "gruvbox-dark",

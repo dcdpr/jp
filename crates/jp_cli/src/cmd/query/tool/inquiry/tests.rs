@@ -12,6 +12,7 @@ use jp_llm::{
     event::{Event, FinishReason},
     provider::mock::MockProvider,
 };
+use jp_tool::Resource;
 use test_support::MockInquiryBackend;
 
 use super::*;
@@ -150,8 +151,7 @@ async fn llm_backend_returns_answer() {
         ..test_inquiry_config(structured_provider(json!({ "answer": true })))
     };
 
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices());
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices());
 
     let result = InquiryBackend::inquire(
         &backend,
@@ -190,8 +190,7 @@ async fn llm_backend_applies_its_assistant_config_to_the_request() {
         ..test_inquiry_config(provider)
     };
 
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices());
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices());
 
     InquiryBackend::inquire(
         &backend,
@@ -234,7 +233,6 @@ async fn llm_backend_asks_for_only_the_answer() {
         test_inquiry_config(provider),
         IndexMap::new(),
         vec![],
-        vec![],
         discard_notices(),
     );
 
@@ -266,6 +264,59 @@ async fn llm_backend_asks_for_only_the_answer() {
     );
 }
 
+/// An inquiry reads the conversation it is given, so the model answers with the
+/// resources attached to that conversation's requests in view.
+#[tokio::test]
+async fn llm_backend_sends_the_resources_attached_to_the_conversation() {
+    let inquiry_id = tool_call_inquiry_id("call_1", "confirm", 1);
+    let (provider, requests) = structured_provider(json!({ "answer": true })).capturing_requests();
+    let backend = LlmInquiryBackend::new(
+        test_inquiry_config(provider),
+        IndexMap::new(),
+        vec![],
+        discard_notices(),
+    );
+
+    let mut request = ChatRequest::from("Modify file X");
+    request.attach(
+        "file:///x.rs",
+        Resource::text("file:///x.rs", "fn main() {}").with_name("x.rs"),
+    );
+
+    InquiryBackend::inquire(
+        &backend,
+        ConversationStream::new_test().with_turn(request),
+        &inquiry_id,
+        "fs_modify_file",
+        &test_question(),
+        CancellationToken::new(),
+    )
+    .await
+    .expect("the inquiry resolves");
+
+    let sent = requests.lock().expect("not poisoned");
+    let query = sent.first().expect("one request was sent");
+    let resources: Vec<Vec<(&str, Option<&str>)>> = query
+        .thread
+        .events
+        .iter()
+        .filter_map(|event| event.as_chat_request())
+        .map(|request| {
+            request
+                .resources
+                .iter()
+                .map(|resource| (resource.uri.as_str(), resource.content.as_text()))
+                .collect()
+        })
+        .collect();
+
+    // The conversation's request, then the inquiry's own question.
+    assert_eq!(resources, vec![
+        vec![("file:///x.rs", Some("fn main() {}"))],
+        vec![]
+    ]);
+}
+
 /// The question's preamble reaches the model ahead of the question.
 ///
 /// It can describe arguments the history doesn't carry, such as ones the user
@@ -279,7 +330,6 @@ async fn llm_backend_includes_the_preamble() {
     let backend = LlmInquiryBackend::new(
         test_inquiry_config(provider),
         IndexMap::new(),
-        vec![],
         vec![],
         discard_notices(),
     );
@@ -339,7 +389,6 @@ async fn llm_backend_delivers_provider_notices() {
         test_inquiry_config(provider),
         IndexMap::new(),
         vec![],
-        vec![],
         notices,
     );
 
@@ -364,8 +413,7 @@ async fn llm_backend_delivers_provider_notices() {
 async fn llm_backend_returns_error_on_missing_structured_data() {
     let inquiry_id = tool_call_inquiry_id("call_1", "confirm", 1);
     let config = test_inquiry_config(MockProvider::with_message("I don't know"));
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices());
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices());
 
     let result = InquiryBackend::inquire(
         &backend,
@@ -384,8 +432,7 @@ async fn llm_backend_returns_error_on_missing_structured_data() {
 async fn llm_backend_returns_error_on_answer_extraction_failure() {
     let inquiry_id = tool_call_inquiry_id("call_1", "confirm", 1);
     let config = test_inquiry_config(structured_provider(json!({ "unrelated": true })));
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices());
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices());
 
     let result = InquiryBackend::inquire(
         &backend,
@@ -406,8 +453,7 @@ async fn llm_backend_returns_error_on_null_answer() {
     // than produce an `Answered { answer: Null }` record.
     let inquiry_id = tool_call_inquiry_id("call_1", "confirm", 1);
     let config = test_inquiry_config(structured_provider(json!({ "answer": null })));
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices());
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices());
 
     let result = InquiryBackend::inquire(
         &backend,
@@ -425,8 +471,7 @@ async fn llm_backend_returns_error_on_null_answer() {
 #[tokio::test]
 async fn llm_backend_returns_cancelled_when_token_is_already_cancelled() {
     let config = test_inquiry_config(structured_provider(json!({ "answer": true })));
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices());
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices());
     let inquiry_id = tool_call_inquiry_id("call_1", "confirm", 1);
 
     let token = CancellationToken::new();
@@ -452,8 +497,7 @@ async fn llm_backend_passes_select_question() {
         .unwrap()
         .with_options(vec!["A".to_string(), "B".to_string()]);
     let config = test_inquiry_config(structured_provider(json!({ "answer": "B" })));
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices());
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices());
 
     let result = InquiryBackend::inquire(
         &backend,
@@ -473,8 +517,7 @@ async fn llm_backend_passes_text_question() {
     let inquiry_id = tool_call_inquiry_id("call_txt", "reason", 1);
     let question = Question::text("reason", "Why?").unwrap();
     let config = test_inquiry_config(structured_provider(json!({ "answer": "Because reasons" })));
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices());
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices());
 
     let result = InquiryBackend::inquire(
         &backend,
@@ -567,8 +610,7 @@ async fn llm_backend_uses_per_question_override() {
 
     let overrides = IndexMap::from([(("test_tool".into(), "confirm".into()), override_config)]);
 
-    let backend =
-        LlmInquiryBackend::new(default_config, overrides, vec![], vec![], discard_notices());
+    let backend = LlmInquiryBackend::new(default_config, overrides, vec![], discard_notices());
 
     let result = InquiryBackend::inquire(
         &backend,
@@ -663,8 +705,7 @@ async fn dedicated_model_backend_returns_answer() {
         max_response_bytes: Some(1_048_576),
     };
 
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices());
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices());
 
     let result = InquiryBackend::inquire(
         &backend,

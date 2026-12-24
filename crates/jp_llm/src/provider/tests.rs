@@ -1,8 +1,12 @@
 use std::sync::Arc;
 
-use jp_config::assistant::tool_choice::ToolChoice;
+use jp_config::{
+    assistant::tool_choice::ToolChoice,
+    model::parameters::{PartialCustomReasoningConfig, PartialReasoningConfig, ReasoningEffort},
+};
 use jp_conversation::{
-    event::{ChatRequest, ToolCallRequest},
+    EventKind,
+    event::{ChatRequest, ChatResponse, ToolCallRequest},
     stream::ConversationEventWithConfig,
 };
 use jp_test::{Result, function_name};
@@ -12,8 +16,9 @@ use test_support::provider_test_support;
 use super::*;
 use crate::{
     error::StreamErrorKind,
+    provider::anthropic::tests::test_support::subscription_model,
     tests::test_support::{
-        ProviderTestMode, TestEvent, TestRefusal, TestRequest, fixture_attachment, run_test_mode,
+        ProviderTestMode, TestEvent, TestRefusal, TestRequest, fixture_resource, run_test_mode,
         test_model_details,
     },
 };
@@ -189,12 +194,66 @@ async fn tool_call_reasoning(
     test_name: &str,
     mode: ProviderTestMode,
 ) -> Result {
+    // Anthropic's two billing routes must record the same conversation, so both
+    // get the prompt the subscription route needs.
+    let mut request = if provider == ProviderId::Anthropic {
+        tool_call_prompted(
+            provider,
+            "Before you call the tool, think through which is larger: 17 * 23 or 19 * 21. Do not \
+             mention the comparison, and write no text before the tool call. Then run the tool, \
+             providing whatever arguments you want. Once it returns, reply with one sentence \
+             saying what it returned.",
+        )
+    } else {
+        tool_call_base(provider)
+    }
+    .enable_reasoning();
+    // No other recording on the subscription route streams reasoning text
+    // before a tool call, so a recording without it must fail rather than be
+    // committed. Adaptive thinking lets the model skip thinking: Haiku 5.5 and
+    // Sonnet 5.6 both called the tool with zero thinking tokens at high effort,
+    // Sonnet 5.6 even with this prompt, and Claude Code run on its own did the
+    // same. Opus 5 thinks on this prompt.
+    if provider == ProviderId::Anthropic && mode == ProviderTestMode::Subscription {
+        let opus = subscription_model("claude-opus-5");
+        request = request
+            .model(opus.id.clone())
+            .model_details(opus)
+            .reasoning(Some(PartialReasoningConfig::Custom(
+                PartialCustomReasoningConfig {
+                    effort: Some(ReasoningEffort::High),
+                    exclude: Some(false),
+                },
+            )))
+            .assert_chat(|responses| assert_reasoning_before_tool_call(last_response(responses)));
+    }
     let requests = vec![
-        tool_call_base(provider).enable_reasoning(),
+        request,
         TestRequest::tool_call_response(Ok("working!"), false),
     ];
 
     run_test_mode(provider, test_name, requests, mode).await
+}
+
+/// Assert that `response` flushes non-empty reasoning before its first tool
+/// call.
+fn assert_reasoning_before_tool_call(response: &[TestEvent]) {
+    let flushed = || {
+        response.iter().filter_map(|event| match event {
+            TestEvent::Flushed(event) => Some(&event.kind),
+            TestEvent::Finished(_) => None,
+        })
+    };
+    let reasoning = flushed().position(|kind| {
+        matches!(kind, EventKind::ChatResponse(ChatResponse::Reasoning { reasoning }) if !reasoning.is_empty())
+    });
+    let call = flushed().position(|kind| matches!(kind, EventKind::ToolCallRequest(_)));
+
+    assert!(
+        matches!((reasoning, call), (Some(reasoning), Some(call)) if reasoning < call),
+        "expected reasoning text before the tool call; got them at {reasoning:?}, {call:?}: \
+         {response:#?}"
+    );
 }
 
 fn tool_calls(history: &[ConversationEventWithConfig]) -> Vec<&ToolCallRequest> {
@@ -491,10 +550,8 @@ async fn image_attachment(provider: ProviderId, test_name: &str, mode: ProviderT
     }
 
     let request = TestRequest::chat(provider)
-        .attachment(fixture_attachment("banana.jpg"))
-        .event(ChatRequest::from(
-            "What fruit is in this image? Answer with just the fruit name, nothing else.",
-        ))
+        .chat_request("What fruit is in this image? Answer with just the fruit name, nothing else.")
+        .resource(fixture_resource("banana.jpg"))
         .assert_history(|history| {
             let response_text: String = history
                 .iter()
@@ -528,6 +585,7 @@ async fn structured_output(
     let request = TestRequest::chat(provider).chat_request(ChatRequest {
         content: "Generate a title for this conversation.".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
 

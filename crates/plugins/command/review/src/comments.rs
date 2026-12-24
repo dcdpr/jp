@@ -1,5 +1,5 @@
-//! Comment and reply CLI commands: `comment`, `reply`, `edit`, `withdraw`,
-//! `resolve`, and `reopen` for a comment.
+//! Comment and reply CLI commands: `comment`, `reply`, `edit`, `move`,
+//! `withdraw`, `resolve`, and `reopen` for a comment.
 //!
 //! Each command mutates the review via [`Store::update`] under the review's
 //! file lock.
@@ -17,19 +17,23 @@ use crate::{
     cmd::{self, Context, json, load, to_json},
     id::{CommentRef, ReviewId},
     model::{Content, Draft, Edit, NewComment, Refusal, Replied, Resolution, Review, Role},
+    moves::Moved,
     paths, snapshot,
     store::{Blobs, Store, now},
     text::{Range, Text},
     view,
 };
 
-/// Add a draft comment to the review `id`, on what `at` names, or on the review
-/// as a whole.
+/// Add a draft comment, suggestion, or question to review `id`.
+///
+/// Anchors to the target specified by `at`, or to the review as a whole when
+/// `at` is `None`.
 pub(crate) fn comment(
     ctx: &Context<'_>,
     id: ReviewId,
     at: Option<&str>,
     replace: Option<String>,
+    question: bool,
     body: Option<&str>,
 ) -> Result<Output, String> {
     let author = author::resolve(&ctx.root, ctx.config)?;
@@ -47,6 +51,7 @@ pub(crate) fn comment(
                     anchor,
                     body: body.map_or_default(str::trim).to_owned(),
                     suggestion: replace,
+                    question,
                 },
             })
             .map_err(|refusal| refusal.message(id))
@@ -138,12 +143,16 @@ pub(crate) fn reply(ctx: &Context<'_>, comment: CommentRef, body: &str) -> Resul
     .into())
 }
 
-/// Change the draft comment `comment`, or the draft reply on it.
+/// Edit draft comment `comment` or its draft reply.
+///
+/// Pass `question` to mark a draft comment as a question (`Some(true)`) or a
+/// regular comment (`Some(false)`).
 pub(crate) fn edit(
     ctx: &Context<'_>,
     comment: CommentRef,
     at: Option<&str>,
     replace: Option<String>,
+    question: Option<bool>,
     body: Option<String>,
 ) -> Result<Output, String> {
     let written = now();
@@ -159,6 +168,7 @@ pub(crate) fn edit(
             anchor,
             suggestion: replace,
             body: body.map(|body| body.trim().to_owned()),
+            question,
             expects: None,
         };
         review
@@ -173,6 +183,35 @@ pub(crate) fn edit(
     Ok(match edited {
         Draft::Comment => format!("Edited {comment}.\n"),
         Draft::Reply => format!("Edited the draft reply to {comment}.\n"),
+    }
+    .into())
+}
+
+/// Move `comment` to the range specified by `at`.
+pub(crate) fn move_comment(
+    ctx: &Context<'_>,
+    comment: CommentRef,
+    at: &str,
+) -> Result<Output, String> {
+    let author = author::resolve(&ctx.root, ctx.config)?;
+    let written = now();
+    let moved = ctx.store.update(comment.review, |review, blobs| {
+        review
+            .writable()
+            .map_err(|refusal| refusal.message(comment.review))?;
+        let to = anchor_at(ctx, review, blobs, Some(at), written)?;
+        review
+            .move_comment(comment.number, to, (Role::Reviewer, author), written)
+            .map_err(|refusal| refusal.message(comment.review))
+    })?;
+
+    if ctx.format.is_json() {
+        return show(ctx, comment);
+    }
+
+    Ok(match moved {
+        Moved::Unchanged => format!("{comment} is already on {at}.\n"),
+        Moved::Draft | Moved::Sent => format!("Moved {comment} to {at}.\n"),
     }
     .into())
 }

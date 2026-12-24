@@ -112,7 +112,6 @@ expression: v
       "markdown": {
         "wrap_width": 80,
         "table_max_column_width": 40,
-        "table_continuation_edge": true,
         "theme": "auto",
         "theme_light": "gruvbox-light",
         "theme_dark": "gruvbox-dark",
@@ -273,7 +272,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_011DntcFtyvfV8QsvNUbD6Z2",
+      "id": "toolu_017YJdKwXGSwxhf5w5FEdQWn",
       "name": "run_me",
       "arguments": {
         "bar": "Zm9v"
@@ -282,14 +281,14 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_011DntcFtyvfV8QsvNUbD6Z2",
+      "id": "toolu_017YJdKwXGSwxhf5w5FEdQWn",
       "content": "d29ya2luZyE=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "I ran the tool with `bar=\"foo\"` and `foo` left at its default. It returned \"working!\"."
+      "message": "I ran the tool with `bar` set to `\"foo\"` (leaving `foo` at its default). It returned: \"working!\""
     }
   ]
 }

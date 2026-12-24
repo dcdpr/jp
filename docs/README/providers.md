@@ -25,11 +25,12 @@ Subscription entries in the authentication chain send requests through Claude
 Code's ACP adapter, `claude-agent-acp`.
 API-key entries use Anthropic's HTTP API and require no external runtime.
 
-ACP compatibility checks require `claude-agent-acp` 0.102.0 with Claude Code
-2.1.321 and an active Pro, Max, or Ultra login:
+JP is tested against `claude-agent-acp` 0.119.1 with Claude Code 2.1.355, and
+warns at the start of each turn when another release is installed.
+Subscription requests need an active Pro, Max, or Ultra login.
 
 ```sh
-npm install --global --prefix "$HOME/.local" --include=optional @agentclientprotocol/claude-agent-acp@0.102.0
+npm install --global --prefix "$HOME/.local" --include=optional @agentclientprotocol/claude-agent-acp@0.119.1
 export PATH="$HOME/.local/bin:$PATH"
 claude-agent-acp --version
 claude-agent-acp --cli --version
@@ -57,7 +58,6 @@ each request; auxiliary queries do not share the main query's native session.
 jp query --new --auth sub:personal --model anthropic/claude-opus-5 "Review this change."
 ```
 
-This v0.1 path requires the runtime versions above.
 The launcher uses Unix process groups or Windows job objects to clean up
 descendant processes.
 On Windows, npm's `claude-agent-acp.cmd` must be on PATH.
@@ -257,11 +257,9 @@ the conversation.
 JP writes that transcript the way Claude Code recorded the earlier requests,
 including the context Claude Code adds to a session's first prompt, so a
 follow-up turn reads the earlier turns from the prompt cache.
-That context is written for Fable 5.2, 5.1, and 5, Opus 5.5 and 5, Sonnet 5.5
-and 5, and Haiku 5.5, on macOS and Linux with `SHELL` set.
-On other models and platforms, and when a subscription does not offer the
-requested model version and Claude Code answers with another one in its family,
-each turn writes the history to the cache again.
+That context is written for Fable 5.2, 5.1, and 5, Opus 5.6, 5.5, and 5, Sonnet
+5.6, 5.5, and 5, and Haiku 5.5, on macOS and Linux with `SHELL` set.
+On other models and platforms, each turn writes the history to the cache again.
 An `@path` in a prompt reaches the model as written; Claude Code does not expand
 it into the file's contents.
 Editing, compacting, or forking a conversation changes its history, so the next

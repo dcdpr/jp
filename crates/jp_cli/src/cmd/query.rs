@@ -50,6 +50,7 @@
 //! [`TurnCoordinator`]: turn::coordinator::TurnCoordinator
 
 mod args;
+mod attachments;
 mod compose;
 mod config;
 mod draft;
@@ -626,10 +627,16 @@ impl Query {
         // leaves that turn in place.
         let before = lock.with_events(last_request_id);
 
+        // `--attach` requests current content, so its URLs are re-resolved even
+        // when already recorded in the conversation.
+        let attached = self.attached_urls(ctx.workspace.root())?;
+
         let inputs = TurnInputs::collect(
             ctx,
             cfg.clone(),
             chat_request,
+            &stream,
+            &attached,
             pending_trim,
             mcp_servers_handle,
             ctx.printer.clone(),
@@ -638,11 +645,12 @@ impl Query {
             // the signal router.
             TurnInterrupts::none(),
         )
-        .await?;
+        .await?
+        .with_draft_at_send(draft_at_send.clone());
 
         // Direct CLI queries treat all `TurnEnding` variants as a clean exit.
         let mut turn_result = inputs
-            .run(lock, stream, ctx.signals.turn_interrupt())
+            .run(lock, ctx.signals.turn_interrupt())
             .await
             .map(|_ending| ())
             .map_err(|error| cmd::Error::from(error).with_persistence(true));

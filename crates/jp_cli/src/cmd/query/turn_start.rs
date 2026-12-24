@@ -1,10 +1,8 @@
 //! Prepare and start a conversation turn.
 //!
-//! [`TurnInputs::collect`] loads attachments and admits command plugins from
+//! [`TurnInputs::collect`] resolves attachments and admits command plugins from
 //! [`Ctx`]; [`TurnInputs::run`] awaits MCP server startup and the model lookup,
-//! assembles the [`Thread`], and delegates execution to [`Query::run_turn`].
-//!
-//! [`Thread`]: jp_conversation::thread::Thread
+//! and delegates execution to [`Query::run_turn`].
 
 use std::{
     pin::pin,
@@ -14,7 +12,6 @@ use std::{
 
 use camino::Utf8PathBuf;
 use indexmap::IndexMap;
-use jp_attachment::Attachment;
 use jp_config::{
     AppConfig, assistant::tool_choice::ToolChoice, model::id::ModelIdConfig,
     style::streaming::ProgressConfig,
@@ -32,6 +29,7 @@ use jp_mcp::{
 };
 use jp_printer::{Printer, RegionStyle, StatusRegion};
 use jp_process::SystemProcessRunner;
+use jp_storage::backend::FsStorageBackend;
 use jp_tool::{InvocationContext, ToolDefinition, ToolDocs};
 use jp_workspace::{ConversationLock, Id as WorkspaceId};
 use tracing::{debug, info, warn};
@@ -39,10 +37,11 @@ use url::Url;
 
 use super::{
     PendingStreamTrim, Query,
+    attachments::attach_declared,
+    draft::{ReplyDraft, shared_draft_store},
     interrupt::{InterruptAction, TurnInterrupts},
     mcp_startup::{self, McpWait},
     mounts::load_approval_store,
-    thread::build_thread,
     tool::{TerminalExecutorSource, ToolCoordinator},
     turn::TurnEnding,
     turn_loop::run_turn_loop,
@@ -50,12 +49,9 @@ use super::{
 use crate::{
     Ctx,
     access::approvals::ApprovalStore,
-    cmd::{
-        attachment::{attachment_url, load_conversation_attachments},
-        plugin::{
-            dispatch::well_known_paths,
-            tool::{admit_turn_plugins, without_unadmitted_plugins},
-        },
+    cmd::plugin::{
+        dispatch::well_known_paths,
+        tool::{admit_turn_plugins, without_unadmitted_plugins},
     },
     ctx::ProviderFactory,
     error::{Error, Result},
@@ -82,7 +78,6 @@ impl Query {
         mcp_client: &jp_mcp::Client,
         root: Utf8PathBuf,
         interactive: bool,
-        attachments: &[Attachment],
         lock: &ConversationLock,
         tool_choice: ToolChoice,
         tools: &[ToolDefinition],
@@ -94,6 +89,7 @@ impl Query {
         pending_trim: PendingStreamTrim,
         turn_interrupt: TurnInterrupt,
         interrupts: TurnInterrupts,
+        reply_draft: ReplyDraft,
     ) -> Result<TurnEnding> {
         // Build docs map from the resolved definitions for describe_tools.
         let docs_map: IndexMap<String, ToolDocs> = tools
@@ -131,7 +127,6 @@ impl Query {
             &root,
             invocation,
             interactive,
-            attachments,
             lock,
             tool_choice,
             &tools,
@@ -142,6 +137,7 @@ impl Query {
             pending_trim,
             turn_interrupt,
             interrupts,
+            reply_draft,
         ))
         .await;
         if let Err(error) = execution_owner.shutdown().await {
@@ -176,13 +172,6 @@ pub(crate) struct TurnInputs {
     /// Whether a user is there to answer a prompt or approve a tool call.
     interactive: bool,
 
-    /// What the assistant is given alongside the conversation, in declaration
-    /// order.
-    ///
-    /// The order reaches the provider: every attachment is sent as a document
-    /// in this order, numbered by its position.
-    attachments: Vec<Attachment>,
-
     /// Where the turn's output goes.
     printer: Arc<Printer>,
 
@@ -194,7 +183,8 @@ pub(crate) struct TurnInputs {
     /// Tools from unadmitted plugins are omitted from the turn.
     command_plugins: CommandPlugins,
 
-    /// The request that starts the turn.
+    /// The request that starts the turn, holding the resources attached with
+    /// it.
     chat_request: ChatRequest,
 
     /// Named in the tool invocation context, so a tool can scope state it
@@ -216,6 +206,15 @@ pub(crate) struct TurnInputs {
 
     /// Builds the provider for the turn's model.
     providers: Arc<dyn ProviderFactory>,
+
+    /// The storage that holds saved query drafts, where a reply the user backs
+    /// out of with `Esc` is kept.
+    ///
+    /// `None` under `--no-persist`, and without filesystem storage.
+    draft_store: Option<Arc<FsStorageBackend>>,
+
+    /// Draft revision when the request was sent, or `None` if no draft existed.
+    draft_at_send: Option<String>,
 }
 
 impl TurnInputs {
@@ -226,6 +225,13 @@ impl TurnInputs {
     /// The split is about what each half needs, not about how long it takes: an
     /// attachment here can fetch over HTTP, call the GitHub API, or shell out,
     /// and this waits for all of them.
+    ///
+    /// `stream` is the uncompacted conversation stream that `chat_request` will
+    /// be appended to (with any turn replaced by `--replay` already removed).
+    /// `attached` holds the attachment URLs the caller attaches explicitly.
+    /// A declared attachment is resolved when no resource in `stream` lists it
+    /// or `attached` holds it (see [`attach_declared`]), and its resources are
+    /// recorded on `chat_request`.
     ///
     /// `printer` is where the turn's output goes: the terminal's printer for a
     /// turn typed there, or a sink printer, which writes nothing, for a turn
@@ -239,29 +245,21 @@ impl TurnInputs {
     pub(crate) async fn collect(
         ctx: &Ctx,
         config: Arc<AppConfig>,
-        chat_request: ChatRequest,
+        mut chat_request: ChatRequest,
+        stream: &ConversationStream,
+        attached: &[Url],
         pending_trim: PendingStreamTrim,
         mcp_servers: StartupSet,
         printer: Arc<Printer>,
         interactive: bool,
         interrupts: TurnInterrupts,
     ) -> Result<Self> {
-        let urls: Vec<Url> = config
-            .conversation
-            .attachments
-            .iter()
-            .map(attachment_url)
-            .collect::<Result<Vec<_>>>()?;
+        attach_declared(ctx, &config, stream, attached, &mut chat_request).await?;
 
-        // One group per URL, in declaration order, flattened into the order
-        // the provider receives them in.
-        let attachments: Vec<Attachment> = load_conversation_attachments(ctx, urls)
-            .await?
-            .into_iter()
-            .flatten()
-            .collect();
-
-        debug!(count = attachments.len(), "Attachments loaded.");
+        debug!(
+            count = chat_request.resources.len(),
+            "Attachments resolved."
+        );
 
         // Admitted here, before the turn starts, so a prompt asking whether to
         // trust a plugin binary never opens inside a tool call.
@@ -286,25 +284,35 @@ impl TurnInputs {
             mcp_client: ctx.mcp_client.clone(),
             printer,
             interactive,
-            attachments,
             mcp_servers,
             chat_request,
             pending_trim,
             config,
             interrupts,
             providers: ctx.providers.clone(),
+            draft_store: shared_draft_store(ctx),
+            draft_at_send: None,
         })
+    }
+
+    /// Record the draft revision at request send (from `draft_fingerprint`).
+    ///
+    /// An unsent reply saved on `Esc` replaces the draft only if its on-disk
+    /// revision still matches, preserving edits made elsewhere during the turn.
+    /// When unset, a reply is saved only if no draft file exists.
+    #[must_use]
+    pub(crate) fn with_draft_at_send(mut self, revision: Option<String>) -> Self {
+        self.draft_at_send = revision;
+        self
     }
 
     /// Finish preparing, then run the turn.
     ///
     /// Borrows only the lock, which owns itself, so this can run on a task of
     /// its own, which is where the waiting belongs.
-    /// `stream` is the snapshot the thread is assembled from.
     pub(crate) async fn run(
         self,
         lock: &ConversationLock,
-        stream: ConversationStream,
         mut turn_interrupt: TurnInterrupt,
     ) -> Result<TurnEnding> {
         let cfg = &self.config;
@@ -363,13 +371,6 @@ impl TurnInputs {
             }
         };
 
-        let thread = build_thread(stream, self.attachments, &cfg.assistant)?;
-        debug!(
-            events = thread.events.len(),
-            attachments = thread.attachments.len(),
-            "Thread assembled."
-        );
-
         // Sanitize any structural issues (orphaned tool calls, missing user
         // messages, etc.) before sending the stream to the provider.
         lock.as_mut().update_events(ConversationStream::sanitize);
@@ -382,7 +383,6 @@ impl TurnInputs {
             &self.mcp_client,
             self.workspace_root,
             self.interactive,
-            &thread.attachments,
             lock,
             cfg.assistant.tool_choice.clone(),
             &tools,
@@ -399,6 +399,7 @@ impl TurnInputs {
             self.pending_trim,
             turn_interrupt,
             interrupts,
+            ReplyDraft::new(self.draft_store, lock.id(), self.draft_at_send),
         )
         .await
     }

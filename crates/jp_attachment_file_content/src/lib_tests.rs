@@ -5,6 +5,7 @@ use assert_matches::assert_matches;
 use camino::Utf8PathBuf;
 use camino_tempfile::{Utf8TempDir, tempdir};
 use glob::Pattern;
+use jp_attachment::ResourceContent;
 use jp_tool::FsAccessError;
 use url::Url;
 
@@ -75,8 +76,10 @@ async fn a_host_with_an_empty_path_names_a_file() -> Result<(), Box<dyn Error + 
         &Pattern::new("/notes.md")?
     ]);
 
-    let attachments = handler.get(tmp.path()).await?;
-    assert_eq!(attachments, vec![Attachment::text("notes.md", "notes")]);
+    let resources = handler.get(tmp.path()).await?;
+    assert_eq!(resources, vec![
+        Resource::text("file:///notes.md", "notes").with_name("notes.md")
+    ]);
 
     Ok(())
 }
@@ -130,11 +133,11 @@ async fn a_table_path_attaches_that_exact_file() -> Result<(), Box<dyn Error + S
     let url = handler.table_url("Docs/Café Notes.md")?;
     handler.add(&url, tmp.path()).await?;
 
-    let attachments = handler.get(tmp.path()).await?;
-    assert_eq!(attachments, vec![Attachment::text(
-        "Docs/Café Notes.md",
-        "notes"
-    )]);
+    let resources = handler.get(tmp.path()).await?;
+    assert_eq!(resources, vec![
+        Resource::text("file:///Docs/Caf%C3%A9%20Notes.md", "notes")
+            .with_name("Docs/Café Notes.md")
+    ]);
 
     Ok(())
 }
@@ -153,11 +156,10 @@ async fn a_table_path_with_a_percent_sign_attaches_that_exact_file()
     let url = handler.table_url("hello%20world.txt")?;
     handler.add(&url, tmp.path()).await?;
 
-    let attachments = handler.get(tmp.path()).await?;
-    assert_eq!(attachments, vec![Attachment::text(
-        "hello%20world.txt",
-        "literal"
-    )]);
+    let resources = handler.get(tmp.path()).await?;
+    assert_eq!(resources, vec![
+        Resource::text("file:///hello%2520world.txt", "literal").with_name("hello%20world.txt")
+    ]);
 
     Ok(())
 }
@@ -277,10 +279,80 @@ async fn test_file_get() -> Result<(), Box<dyn Error + Send + Sync>> {
         .add(&Url::parse("file:/file.txt")?, tmp.path())
         .await?;
 
-    let attachments = handler.get(tmp.path()).await?;
-    assert_eq!(attachments.len(), 1);
-    assert_eq!(attachments[0].source, "file.txt");
-    assert_eq!(attachments[0].as_text(), Some("content"));
+    let resources = handler.get(tmp.path()).await?;
+    assert_eq!(resources, vec![
+        Resource::text("file:///file.txt", "content").with_name("file.txt")
+    ]);
+
+    Ok(())
+}
+
+/// The declaration is one pattern, and each file it matches is a resource with
+/// a URI of its own.
+#[tokio::test]
+#[test_log::test]
+async fn a_glob_resolves_to_one_resource_per_matching_file()
+-> Result<(), Box<dyn Error + Send + Sync>> {
+    let tmp = tempdir()?;
+    fs::create_dir(tmp.path().join("docs"))?;
+    fs::write(tmp.path().join("docs/a.md"), "first")?;
+    fs::write(tmp.path().join("docs/b.md"), "second")?;
+    fs::write(tmp.path().join("docs/c.txt"), "not matched")?;
+
+    let mut handler = FileContent::default();
+    handler
+        .add(&Url::parse("file:docs/*.md")?, tmp.path())
+        .await?;
+
+    // The walk runs in parallel, so its order is not fixed.
+    let mut resources = handler.get(tmp.path()).await?;
+    resources.sort_by(|a, b| a.uri.cmp(&b.uri));
+
+    assert_eq!(resources, vec![
+        Resource::text("file:///docs/a.md", "first").with_name("docs/a.md"),
+        Resource::text("file:///docs/b.md", "second").with_name("docs/b.md"),
+    ]);
+
+    Ok(())
+}
+
+#[tokio::test]
+#[test_log::test]
+async fn a_glob_that_matches_no_file_resolves_to_no_resource()
+-> Result<(), Box<dyn Error + Send + Sync>> {
+    let tmp = tempdir()?;
+    fs::write(tmp.path().join("notes.txt"), "notes")?;
+
+    let mut handler = FileContent::default();
+    handler
+        .add(&Url::parse("file:**/*.md")?, tmp.path())
+        .await?;
+
+    assert_eq!(handler.get(tmp.path()).await?, vec![]);
+
+    Ok(())
+}
+
+/// A resource URI names the file, not the spelling of its declaration, so two
+/// spellings of one path give one URI.
+#[tokio::test]
+#[test_log::test]
+async fn a_resource_uri_has_its_dot_segments_resolved() -> Result<(), Box<dyn Error + Send + Sync>>
+{
+    let tmp = tempdir()?;
+    fs::create_dir(tmp.path().join("docs"))?;
+    fs::write(tmp.path().join("notes.md"), "notes")?;
+
+    // `%2F` keeps the URL parser from resolving the segments itself.
+    let mut handler = FileContent::default();
+    handler
+        .add(&Url::parse("file:docs%2F..%2F.%2Fnotes.md")?, tmp.path())
+        .await?;
+
+    let resources = handler.get(tmp.path()).await?;
+    assert_eq!(resources, vec![
+        Resource::text("file:///notes.md", "notes").with_name("docs/.././notes.md")
+    ]);
 
     Ok(())
 }
@@ -298,19 +370,11 @@ async fn test_file_get_image_png() -> Result<(), Box<dyn Error + Send + Sync>> {
         .add(&Url::parse("file:/screenshot.png")?, tmp.path())
         .await?;
 
-    let attachments = handler.get(tmp.path()).await?;
-    assert_eq!(attachments.len(), 1);
-    assert_eq!(attachments[0].source, "screenshot.png");
-    assert!(attachments[0].is_binary());
-    assert!(attachments[0].as_text().is_none());
-
-    match &attachments[0].content {
-        jp_attachment::AttachmentContent::Binary { data, media_type } => {
-            assert_eq!(media_type, "image/png");
-            assert_eq!(data, &png_bytes);
-        }
-        jp_attachment::AttachmentContent::Text(_) => panic!("expected binary attachment"),
-    }
+    let resources = handler.get(tmp.path()).await?;
+    assert_eq!(resources, vec![
+        Resource::blob("file:///screenshot.png", png_bytes, "image/png")
+            .with_name("screenshot.png")
+    ]);
 
     Ok(())
 }
@@ -327,15 +391,10 @@ async fn test_file_get_image_jpeg() -> Result<(), Box<dyn Error + Send + Sync>> 
         .add(&Url::parse("file:/photo.jpg")?, tmp.path())
         .await?;
 
-    let attachments = handler.get(tmp.path()).await?;
-    assert_eq!(attachments.len(), 1);
-
-    match &attachments[0].content {
-        jp_attachment::AttachmentContent::Binary { media_type, .. } => {
-            assert_eq!(media_type, "image/jpeg");
-        }
-        jp_attachment::AttachmentContent::Text(_) => panic!("expected binary attachment"),
-    }
+    let resources = handler.get(tmp.path()).await?;
+    assert_eq!(resources, vec![
+        Resource::blob("file:///photo.jpg", jpg_bytes, "image/jpeg").with_name("photo.jpg")
+    ]);
 
     Ok(())
 }
@@ -354,16 +413,11 @@ async fn test_file_get_pdf() -> Result<(), Box<dyn Error + Send + Sync>> {
         .add(&Url::parse("file:/doc.pdf")?, tmp.path())
         .await?;
 
-    let attachments = handler.get(tmp.path()).await?;
-    assert_eq!(attachments.len(), 1);
-    assert!(attachments[0].is_binary());
-
-    match &attachments[0].content {
-        jp_attachment::AttachmentContent::Binary { media_type, .. } => {
-            assert_eq!(media_type, "application/pdf");
-        }
-        jp_attachment::AttachmentContent::Text(_) => panic!("expected binary attachment"),
-    }
+    let resources = handler.get(tmp.path()).await?;
+    assert_eq!(resources, vec![
+        Resource::blob("file:///doc.pdf", pdf_bytes.to_vec(), "application/pdf")
+            .with_name("doc.pdf")
+    ]);
 
     Ok(())
 }
@@ -388,11 +442,17 @@ async fn test_file_get_mixed_text_and_binary() -> Result<(), Box<dyn Error + Sen
         .add(&Url::parse("file:/logo.webp")?, tmp.path())
         .await?;
 
-    let attachments = handler.get(tmp.path()).await?;
-    assert_eq!(attachments.len(), 2);
+    let resources = handler.get(tmp.path()).await?;
+    assert_eq!(resources.len(), 2);
 
-    let text_count = attachments.iter().filter(|a| a.is_text()).count();
-    let binary_count = attachments.iter().filter(|a| a.is_binary()).count();
+    let text_count = resources
+        .iter()
+        .filter(|r| matches!(r.content, ResourceContent::Text(_)))
+        .count();
+    let binary_count = resources
+        .iter()
+        .filter(|r| matches!(r.content, ResourceContent::Blob(_)))
+        .count();
     assert_eq!(text_count, 1);
     assert_eq!(binary_count, 1);
 
@@ -413,18 +473,10 @@ async fn test_file_get_wrong_extension_detected_by_magic_bytes()
         .add(&Url::parse("file:/not_text.txt")?, tmp.path())
         .await?;
 
-    let attachments = handler.get(tmp.path()).await?;
-    assert_eq!(attachments.len(), 1);
-    assert!(attachments[0].is_binary());
-
-    match &attachments[0].content {
-        jp_attachment::AttachmentContent::Binary { media_type, .. } => {
-            assert_eq!(media_type, "image/png");
-        }
-        jp_attachment::AttachmentContent::Text(_) => {
-            panic!("expected binary attachment")
-        }
-    }
+    let resources = handler.get(tmp.path()).await?;
+    assert_eq!(resources, vec![
+        Resource::blob("file:///not_text.txt", png_bytes, "image/png").with_name("not_text.txt")
+    ]);
 
     Ok(())
 }
@@ -523,8 +575,10 @@ async fn a_glob_skips_symlinks_out_of_the_workspace() {
         .await
         .unwrap();
 
-    let attachments = handler.get(&ws).await.unwrap();
-    assert_eq!(attachments, vec![Attachment::text("docs/real.md", "real")]);
+    let resources = handler.get(&ws).await.unwrap();
+    assert_eq!(resources, vec![
+        Resource::text("file:///docs/real.md", "real").with_name("docs/real.md")
+    ]);
 }
 
 #[cfg(unix)]
@@ -541,8 +595,10 @@ async fn a_symlink_inside_the_workspace_attaches() {
         .await
         .unwrap();
 
-    let attachments = handler.get(&ws).await.unwrap();
-    assert_eq!(attachments, vec![Attachment::text("alias.md", "real")]);
+    let resources = handler.get(&ws).await.unwrap();
+    assert_eq!(resources, vec![
+        Resource::text("file:///alias.md", "real").with_name("alias.md")
+    ]);
 }
 
 #[tokio::test]
@@ -558,8 +614,10 @@ async fn a_named_directory_attaches_the_files_under_it() {
         .await
         .unwrap();
 
-    let attachments = handler.get(&ws).await.unwrap();
-    assert_eq!(attachments, vec![Attachment::text("docs/nested/a.md", "a")]);
+    let resources = handler.get(&ws).await.unwrap();
+    assert_eq!(resources, vec![
+        Resource::text("file:///docs/nested/a.md", "a").with_name("docs/nested/a.md")
+    ]);
 }
 
 fn canonical(uri: &str) -> Result<String, String> {

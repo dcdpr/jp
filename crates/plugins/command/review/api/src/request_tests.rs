@@ -41,6 +41,7 @@ fn a_new_comment_anchors_to_bytes_or_a_range() {
             }),
             body: "Name it.".to_owned(),
             suggestion: None,
+            question: false,
         },
         r#"{"anchor":{"version":3,"path":"docs/a.md","bytes":[9,14]},"body":"Name it."}"#,
     );
@@ -54,6 +55,7 @@ fn a_new_comment_anchors_to_bytes_or_a_range() {
             }),
             body: String::new(),
             suggestion: Some(String::new()),
+            question: false,
         },
         r#"{"anchor":{"version":3,"path":"docs/a.md","range":"42:5-43:18"},"body":"","suggestion":""}"#,
     );
@@ -68,6 +70,7 @@ fn a_new_comment_reads_with_only_a_body() {
             anchor: None,
             body: "Too long.".to_owned(),
             suggestion: None,
+            question: false,
         }
     );
 }
@@ -90,6 +93,7 @@ fn an_edit_names_only_what_changes() {
             anchor: None,
             body: Some("Rename it.".to_owned()),
             suggestion: None,
+            question: None,
             draft: None,
         },
         r#"{"body":"Rename it."}"#,
@@ -141,7 +145,44 @@ fn a_withdrawal_may_name_its_draft() {
 #[test]
 fn a_stop_may_name_its_pass() {
     pinned(&StopRequest::default(), "{}");
-    pinned(&StopRequest { pass: Some(2) }, r#"{"pass":2}"#);
+    pinned(
+        &StopRequest {
+            pass: Some(2),
+            delegation: None,
+        },
+        r#"{"pass":2}"#,
+    );
+    pinned(
+        &StopRequest {
+            pass: None,
+            delegation: Some(1),
+        },
+        r#"{"delegation":1}"#,
+    );
+    pinned(
+        &DelegationRequest {
+            profile: Some("rfd".to_owned()),
+            message: None,
+        },
+        r#"{"profile":"rfd"}"#,
+    );
+    pinned(
+        &SettleRequest {
+            comments: vec![4, 5],
+            note: Some("Not now.".to_owned()),
+            share: true,
+        },
+        r#"{"comments":[4,5],"note":"Not now.","share":true}"#,
+    );
+    pinned(&SettleRequest::default(), "{}");
+    pinned(
+        &AnswerRequest {
+            note: Some("Out of scope.".to_owned()),
+            share: true,
+        },
+        r#"{"note":"Out of scope.","share":true}"#,
+    );
+    pinned(&AnswerRequest::default(), "{}");
 }
 
 #[test]

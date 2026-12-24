@@ -7,10 +7,7 @@ use jp_config::assistant::request::CachePolicy;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{
-    subscription_model,
-    transcript::{PreparedRequest, SESSION_TITLE},
-};
+use super::transcript::{PreparedRequest, SESSION_TITLE};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +37,11 @@ struct Options<'a> {
     setting_sources: [(); 0],
     settings: Settings,
     persist_session: bool,
+    /// Whether Claude Code predicts the next user prompt after a turn.
+    ///
+    /// The adapter enables this by default and sends an extra model request
+    /// after each turn for a suggestion JP never reads.
+    prompt_suggestions: bool,
     env: &'a BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     output_format: Option<&'a JsonOutputFormat>,
@@ -142,7 +144,7 @@ pub(super) fn metadata(
                 // offered model list, so pass the API model name here; once the
                 // session opens, `drive` resolves the `model` config option
                 // against the offered list.
-                model: subscription_model(&prepared.model, &[]),
+                model: prepared.model.to_string(),
                 effort: prepared.effort.as_ref(),
                 thinking,
                 tools: [],
@@ -162,6 +164,7 @@ pub(super) fn metadata(
                     },
                 },
                 persist_session: !prepared.history.is_empty(),
+                prompt_suggestions: false,
                 env,
                 output_format: prepared.schema.as_ref(),
                 title: SESSION_TITLE,
@@ -188,16 +191,6 @@ const CONTEXT_SWITCHES: &[(&str, &str)] = &[
     // Disabling attachments sends the prompt as written while keeping the
     // session's context records.
     ("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1"),
-    // Without this, Claude Code sends a session's environment, model, and date
-    // context as a mid-conversation system message. When a turn makes a single
-    // request, its last cache breakpoint lands on that message, and the API
-    // does not reuse that cache entry on the next turn
-    // (anthropics/anthropic-sdk-python#2080). With the capability off, the
-    // context goes into the first prompt's user message as `<system-reminder>`
-    // blocks, and the breakpoint lands on the prompt.
-    // The variable is undocumented; the recorded cross-turn test fails if a
-    // Claude Code release stops honoring it.
-    ("CLAUDE_CODE_MODEL_CAPABILITIES", "-mid_conv_system"),
     // Without this, Claude Code appends "The user hasn't heard from you in a
     // while..." after the tool results of consecutive tool calls with no
     // visible text. JP's transcript omits that reminder, so on the next turn

@@ -1,7 +1,7 @@
 [conversation.tools.git_diff_file]
 enable = "explicit"
 run = "allow"
-style.inline_results = "full"
+style.inline_results = "off"
 style.parameters = "function_call"
 
 source = "local"
@@ -13,6 +13,11 @@ a file you want to inspect in full.
 
 The `paths` parameter is required to prevent accidentally dumping massive \
 diffs.
+
+Files marked `linguist-generated` in `.gitattributes` (such as test fixtures \
+and lock files) are omitted from the diff and listed in a note, unless a path \
+matches only generated files: `crates/jp_llm` omits its fixtures, while \
+`crates/jp_llm/tests/fixtures` shows them. Merge conflicts are always shown.
 
 If the diff exceeds 500 lines, it is truncated with a message suggesting \
 the use of the `pattern`, `start_line`, and `end_line` parameters.
@@ -46,17 +51,20 @@ Show the full staged diff for multiple files:
 
 Search within a large unstaged diff:
 ```json
-{"status": "unstaged", "paths": ["crates/jp_config/src/lib.rs"], "pattern": "fn parse", "context": 5}
+{"status": "unstaged", "paths": ["crates/jp_config/src/lib.rs"], "pattern": "fn parse", "context": \
+5}
 ```
 
 Page through a large diff (lines 500-999):
 ```json
-{"status": "unstaged", "paths": ["crates/jp_llm/src/stream.rs"], "start_line": 500, "end_line": 999}
+{"status": "unstaged", "paths": ["crates/jp_llm/src/stream.rs"], "start_line": 500, "end_line": \
+999}
 ```
 
 Grep within a window of a large diff:
 ```json
-{"status": "staged", "paths": ["src/main.rs"], "start_line": 500, "end_line": 1500, "pattern": "TODO"}
+{"status": "staged", "paths": ["src/main.rs"], "start_line": 500, "end_line": 1500, "pattern": \
+"TODO"}
 ```
 """
 
@@ -80,10 +88,12 @@ summary = "Files to show the diff for. Required to prevent accidental full-tree 
 
 [conversation.tools.git_diff_file.parameters.pattern]
 type = "string"
+default = ""
 summary = "Regex pattern to search within the diff output. When set, only matching lines with context are returned instead of the full diff. Lookaround and backreferences are supported."
 
 [conversation.tools.git_diff_file.parameters.context]
 type = "integer"
+default = 3
 summary = "Number of context lines around pattern matches. Defaults to 3 when `pattern` is set. Ignored without `pattern`."
 
 [conversation.tools.git_diff_file.parameters.start_line]

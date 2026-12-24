@@ -75,9 +75,9 @@ fn format_preview(opts: &tree::Options, pasteboard: bool) -> String {
     format!(
         "`debug_app_snapshot`\n\nWill execute:\n\n```sh\njust build-drive\njpdrive \
          {args}{clipboard}\n```\n\nReads the accessibility tree of the app recorded in \
-         `tmp/debug-app/session.json`,\nand returns it alongside whatever the app has written to \
-         its console since the\nlast call.\n\nReads only. Nothing about the app's state is \
-         changed.\n"
+         `tmp/debug-app/<slot>/session.json`,\nand returns it alongside whatever the app has \
+         written to its console since the\nlast call.\n\nReads only. Nothing about the app's \
+         state is changed.\n"
     )
 }
 

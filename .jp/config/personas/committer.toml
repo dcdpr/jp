@@ -1,10 +1,11 @@
 inherit = false
 
 extends = [
+    "../knowledge/voice.toml",
     "../knowledge/project-structure.toml",
     "../skill/read-files.toml",
     "../skill/project-discourse.toml",
-    "../skill/git-commit-writing.toml",
+    "../skill/git-commit.toml",
 ]
 
 [assistant.system_prompt]
@@ -21,6 +22,13 @@ follows the rules as described in your system prompt.
 [conversation]
 title.generate.auto = false
 tools.'*' = { enable = false, run = "allow" }
+# The commit skill also brings the staging tools; this persona commits what is
+# already staged.
+tools.git_add_intent.enable = false
+tools.git_list_patches.enable = false
+tools.git_stage_patch.enable = false
+tools.git_stage_patch_lines.enable = false
+tools.git_unstage.enable = false
 attachments = [
     "cmd:git branch --show-current?description=Current branch name",
     "cmd:git diff-index --cached --ita-invisible-in-index -p HEAD -- . :^crates/jp_llm/tests/fixtures :^Cargo.lock :^.jp/conversations?description=Diff of current cached/changed hunks (excluding test fixtures and Cargo.lock)",

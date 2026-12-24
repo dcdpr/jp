@@ -77,17 +77,20 @@ summary = "Only tickets at this status."
 
 [conversation.tools.ticket_list.parameters.query]
 type = "string"
+default = ""
 required = false
 summary = "Only tickets whose title, description, or comments contain this text, ignoring case."
 
 [conversation.tools.ticket_list.parameters.under]
 type = "string"
+default = ""
 required = false
 summary = "Only the tickets filed under this one, such as `T-02wt0kx`."
 
 [conversation.tools.ticket_list.parameters.order]
 type = "string"
 required = false
+default = "board"
 enum = ["board", "filed", "filed:desc"]
 summary = "How to order the tickets. Defaults to `board`."
 description = """
@@ -105,10 +108,12 @@ description = """
 [conversation.tools.ticket_list.parameters.page]
 type = "integer"
 required = false
+default = 1
 summary = "Which page of the listing to show, counting from 1. Defaults to 1."
 
 [conversation.tools.ticket_list.parameters.labels]
 type = "array"
+default = []
 required = false
 summary = "Only tickets carrying every one of these labels."
 description = """

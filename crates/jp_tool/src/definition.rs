@@ -83,7 +83,7 @@ impl ToolDefinition {
     /// do not parse to a declared type.
     ///
     /// A `null` for an optional property whose schema does not accept `null` is
-    /// treated as omitting it, so a configured default can apply.
+    /// treated as omitting it.
     /// A required property, or one that accepts `null`, keeps the value.
     pub fn coerce_arguments(&self, arguments: &mut Map<String, Value>) {
         coerce_arguments_to_schema(arguments, &self.parameters);
@@ -215,13 +215,16 @@ fn coerce_value(value: &mut Value, node: &Node<'_>) {
     }
 }
 
-/// Fill in configured default values for missing parameters.
+/// Fill in configured defaults for omitted required parameters.
 ///
 /// LLMs commonly omit parameters that have a `default` in the JSON schema, even
 /// when those parameters are marked `required`.
 /// This function patches the arguments map before validation so that such
 /// omissions don't cause spurious "missing argument" errors and unnecessary LLM
 /// retries.
+///
+/// Optional parameters are left omitted so the tool applies its own default and
+/// can distinguish omitted arguments from explicitly supplied ones.
 pub fn apply_parameter_defaults(arguments: &mut Map<String, Value>, schema: &Value) {
     apply_defaults_to(arguments, &Node::root(schema));
 }
@@ -229,7 +232,9 @@ pub fn apply_parameter_defaults(arguments: &mut Map<String, Value>, schema: &Val
 fn apply_defaults_to(arguments: &mut Map<String, Value>, node: &Node<'_>) {
     for (name, property) in node.properties() {
         if !arguments.contains_key(&name) {
-            if let Some(default) = property.default() {
+            if node.is_required(&name)
+                && let Some(default) = property.default()
+            {
                 let default = default.clone();
                 arguments.insert(name, default);
             }

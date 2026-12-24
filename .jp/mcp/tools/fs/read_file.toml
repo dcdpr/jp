@@ -86,6 +86,7 @@ properties.end_line = { type = "integer", description = "The line number to stop
 
 [conversation.tools.fs_read_file.parameters.revision]
 type = "string"
+default = ""
 summary = "Read the file at this git revision (hash, branch, tag, or `HEAD~2`)."
 description = """
 Omit to read the working tree. Pass a commit revision, not a `<rev>:<path>` \

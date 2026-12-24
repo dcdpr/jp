@@ -12,16 +12,22 @@
 //! For browser clients, [`AnchorRequest`] accepts UTF-8 byte offsets (`bytes`)
 //! in addition to line/column ranges, and projected anchors include byte
 //! offsets alongside line/column ranges.
+//!
+//! [`progress`] implements the endpoints for recording approvals and read
+//! progress.
+
+pub(crate) mod progress;
 
 use axum::http::StatusCode;
 use camino::{Utf8Path, Utf8PathBuf};
+use chrono::{DateTime, Utc};
 use doc::{author, heading::headings};
 use jp_plugin::message::OutputFormat;
 use jp_review_api::{
-    AnchorRequest, DetailQuery, DetailReply, DiffQuery, EditRequest, ErrorBody, FileQuery,
-    FileReply, Format, Heading, Listing, NewCommentRequest, NewReview, PassRequest, ReadQuery,
-    Recorded, ReplyRequest, Resolved, Running, Unapproved, Unread, Unreadable, WithdrawQuery,
-    Withdrawal,
+    AnchorRequest, AnswerRequest, DelegationRequest, DetailQuery, DetailReply, DiffQuery,
+    EditRequest, ErrorBody, FileQuery, FileReply, Format, Heading, Listing, NewCommentRequest,
+    NewReview, PassRequest, Recorded, ReplyRequest, Resolved, RunKind, Running, SettleRequest,
+    Settled, StopRequest, Unreadable, WithdrawQuery, Withdrawal,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -29,15 +35,15 @@ use serde_json::Value;
 use crate::{
     anchor::{Anchor, Target},
     cmd::{self, Context, load, to_json},
-    comments,
+    comments, delegate,
+    delegation::Answer,
     id::{CommentRef, Conversation, ReviewId},
-    model::{Content, Edit, Failure, NewComment, Refusal, Review, Role, Why},
+    model::{self, Content, Edit, Failure, NewComment, Refusal, Review, Role, Why},
     options::Options,
     pass::{PassRef, Unspanned},
-    progress::ReadUntil,
-    reading, snapshot,
+    snapshot,
     store::{Blobs, Store, now},
-    submit::{self, Request},
+    submit::{self, Request, Run},
     text::{Range, Text},
     view::{self, Texts},
 };
@@ -128,7 +134,9 @@ impl ApiError {
             }
             Refusal::EmptyBody
             | Refusal::SuggestionWithoutRange
+            | Refusal::QuestionWithSuggestion
             | Refusal::ApprovalWithoutRange
+            | Refusal::MoveWithoutRange
             | Refusal::NothingToChange
             | Refusal::Comment(_, Why::VerdictRequired | Why::VerdictRefused) => {
                 StatusCode::BAD_REQUEST
@@ -137,7 +145,11 @@ impl ApiError {
             | Refusal::Comment(..)
             | Refusal::NothingToSend
             | Refusal::Bound(_)
-            | Refusal::PassRunning(_) => StatusCode::CONFLICT,
+            | Refusal::Delegate(_)
+            | Refusal::PassRunning(_)
+            | Refusal::DelegationRunning(_)
+            | Refusal::NotDelegating(_)
+            | Refusal::Proposals(_) => StatusCode::CONFLICT,
         };
 
         Self::new(status, refusal.message(id))
@@ -187,6 +199,32 @@ pub(crate) fn pass_request(id: ReviewId, request: PassRequest) -> Result<Request
         conversation,
         vec![],
     ))
+}
+
+/// The delegated review `request` asks for.
+pub(crate) fn delegation_request(request: DelegationRequest) -> delegate::Request {
+    delegate::Request::new(request.profile, request.message)
+}
+
+/// The run `request` names to stop: a pass or a delegated review, or whichever
+/// runs when it names neither.
+pub(crate) fn stop_target(request: &StopRequest) -> Result<Option<Run>, ApiError> {
+    match (request.pass, request.delegation) {
+        (Some(_), Some(_)) => Err(ApiError::invalid(
+            "Name a pass or a delegated review to stop, not both.",
+        )),
+        (Some(pass), None) => Ok(Some(Run::Pass(pass))),
+        (None, Some(delegation)) => Ok(Some(Run::Delegation(delegation))),
+        (None, None) => Ok(None),
+    }
+}
+
+/// What kind of turn `run` is, as the API says it.
+pub(crate) fn kind(run: Run) -> (RunKind, u32) {
+    match run {
+        Run::Pass(number) => (RunKind::Pass, number),
+        Run::Delegation(number) => (RunKind::Delegation, number),
+    }
 }
 
 /// The review a request path names: `R-1h4k2m9`, `R1h4k2m9`, or the bare body.
@@ -300,16 +338,17 @@ pub(crate) fn create(ctx: &Context<'_>, request: &NewReview) -> Result<Reply, Ap
     Reply::new(StatusCode::CREATED, &view::summary(id, &review))
 }
 
-/// `GET /api/reviews/{id}`: return the running pass, whether the working tree
-/// changed since the latest version, and (unless `query.revision` is current)
-/// the review with its comments projected into `query.version`.
+/// `GET /api/reviews/{id}`: return the running pass or delegated review,
+/// whether the working tree changed since the latest version, the profiles a
+/// delegated review can run under, and (unless `query.revision` is current) the
+/// review with its comments projected into `query.version`.
 ///
-/// `here` is the number of the pass running on this server for `id`, if any.
+/// `here` is the run this server runs for `id`, if any.
 pub(crate) fn detail(
     workspace: &Workspace,
     id: ReviewId,
     query: &DetailQuery,
-    here: Option<u32>,
+    here: Option<Run>,
 ) -> Result<Reply, ApiError> {
     let store = &workspace.store;
     let review = read(store, id)?;
@@ -320,7 +359,7 @@ pub(crate) fn detail(
     } else {
         Texts::default()
     };
-    let running = review.passes.running();
+    let running = running(&review, here);
     // A running pass records the files when it ends, and a file that can't be
     // read can't be what a version holds.
     let working_tree_changed =
@@ -329,13 +368,35 @@ pub(crate) fn detail(
     Reply::new(StatusCode::OK, &DetailReply {
         workspace: workspace.name().to_owned(),
         revision: review.revision,
-        running: running.map(|pass| Running {
-            number: pass.number,
-            conversation: pass.conversation.clone(),
-            stoppable: here == Some(pass.number),
-        }),
+        running,
         working_tree_changed,
+        profiles: workspace.options.profiles(),
         review: changed.then(|| view::detail(id, &review, shown, &texts)),
+    })
+}
+
+/// The pass or delegated review running on `review`, stoppable when it is
+/// `here`, the one this server runs.
+fn running(review: &Review, here: Option<Run>) -> Option<Running> {
+    let pass = review
+        .passes
+        .running()
+        .map(|pass| (Run::Pass(pass.number), pass.conversation.clone()));
+    let delegation = review.delegations.running().map(|delegation| {
+        (
+            Run::Delegation(delegation.number),
+            delegation.conversation.clone(),
+        )
+    });
+
+    pass.or(delegation).map(|(run, conversation)| {
+        let (kind, number) = kind(run);
+        Running {
+            kind,
+            number,
+            conversation,
+            stoppable: here == Some(run),
+        }
     })
 }
 
@@ -446,7 +507,8 @@ fn span(id: ReviewId, review: &Review, query: &DiffQuery) -> Result<[u32; 2], Ap
     }
 }
 
-/// `POST /api/reviews/{id}/comments`: add a draft comment, or a suggestion.
+/// `POST /api/reviews/{id}/comments`: add a draft comment, a suggestion, or a
+/// question.
 pub(crate) fn comment(
     ctx: &Context<'_>,
     id: ReviewId,
@@ -470,6 +532,7 @@ pub(crate) fn comment(
                     anchor,
                     body: request.body.trim().to_owned(),
                     suggestion: request.suggestion,
+                    question: request.question,
                 },
             })
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -503,10 +566,39 @@ pub(crate) fn edit(
             anchor,
             suggestion: request.suggestion,
             body: request.body.map(|body| body.trim().to_owned()),
+            question: request.question,
             expects: request.draft,
         };
         review
             .edit(comment.number, edit)
+            .map_err(|refusal| ApiError::refused(id, &refusal))
+    })?;
+
+    Ok(Reply {
+        status: StatusCode::OK,
+        json: comments::record(&ctx.store, comment)?,
+    })
+}
+
+/// `POST /api/reviews/{id}/comments/{n}/move`: move a range-anchored comment to
+/// the range in `request`.
+pub(crate) fn move_comment(
+    ctx: &Context<'_>,
+    comment: CommentRef,
+    request: AnchorRequest,
+) -> Result<Reply, ApiError> {
+    let id = comment.review;
+    exists(&ctx.store, id)?;
+    let author = author::resolve(&ctx.root, ctx.config)?;
+    let at = now();
+
+    ctx.store.update(id, |review, blobs| {
+        review
+            .writable()
+            .map_err(|refusal| ApiError::refused(id, &refusal))?;
+        let to = anchor(id, review, blobs, request)?;
+        review
+            .move_comment(comment.number, to, (Role::Reviewer, author), at)
             .map_err(|refusal| ApiError::refused(id, &refusal))
     })?;
 
@@ -615,6 +707,7 @@ pub(crate) fn record(ctx: &Context<'_>, id: ReviewId) -> Result<Reply, ApiError>
             .map_err(|refusal| ApiError::refused(id, &refusal))?;
         // Holding `.pass` keeps `update` from settling such a pass itself.
         review.passes.interrupt(at);
+        review.delegations.interrupt(at);
         let latest = review.latest().map(|latest| latest.number);
         let version = snapshot::record(&ctx.root, review, blobs, at).map_err(|error| {
             ApiError::conflict(format!("The working tree can't be recorded: {error}"))
@@ -636,17 +729,114 @@ pub(crate) fn record(ctx: &Context<'_>, id: ReviewId) -> Result<Reply, ApiError>
 }
 
 /// Why `POST /api/reviews/{id}/stop` stops nothing, when the server runs no
-/// pass of the review `id`: another process runs one, or none runs.
+/// pass or delegated review of the review `id`: another process runs one, or
+/// none runs.
 pub(crate) fn unstoppable(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
     let review = read(store, id)?;
+    let run = review
+        .passes
+        .running()
+        .map(|pass| Run::Pass(pass.number))
+        .or_else(|| {
+            review
+                .delegations
+                .running()
+                .map(|delegation| Run::Delegation(delegation.number))
+        });
 
-    Err(ApiError::conflict(match review.passes.running() {
-        Some(pass) => format!(
-            "Pass {} of {id} runs in another process; stop it where it runs.",
-            pass.number
+    Err(ApiError::conflict(match run {
+        Some(run) => format!(
+            "{} of {id} runs in another process; stop it where it runs.",
+            run.name()
         ),
-        None => format!("No pass of {id} is running."),
+        None => format!("No pass or delegated review of {id} is running."),
     }))
+}
+
+/// `POST /api/reviews/{id}/comments/{n}/endorse` and `/dismiss`: answer a
+/// proposal, with the reviewer's note when `request` holds one; a dismissal
+/// `request` shares goes to the assistant all the same.
+pub(crate) fn answer(
+    ctx: &Context<'_>,
+    comment: CommentRef,
+    endorse: bool,
+    request: &AnswerRequest,
+) -> Result<Reply, ApiError> {
+    let id = comment.review;
+    exists(&ctx.store, id)?;
+    let at = now();
+    let note = note(ctx, at, request.note.as_deref())?;
+    let answer = answer_of(endorse, request.share);
+
+    ctx.store.update(id, |review, _| {
+        review
+            .answer_proposal(comment.number, answer, at, note)
+            .map_err(|refusal| ApiError::refused(id, &refusal))
+    })?;
+
+    Ok(Reply {
+        status: StatusCode::OK,
+        json: comments::record(&ctx.store, comment)?,
+    })
+}
+
+/// `POST /api/reviews/{id}/proposals/endorse` and `/dismiss`: endorse or
+/// dismiss the proposals `request` names, or every one waiting, each with the
+/// note it holds; none of them when one can't be.
+pub(crate) fn settle(
+    ctx: &Context<'_>,
+    id: ReviewId,
+    request: &SettleRequest,
+    endorse: bool,
+) -> Result<Reply, ApiError> {
+    exists(&ctx.store, id)?;
+    let named = (!request.comments.is_empty()).then_some(request.comments.as_slice());
+    let at = now();
+    let note = note(ctx, at, request.note.as_deref())?;
+    let answer = answer_of(endorse, request.share);
+    let numbers = ctx.store.update(id, |review, _| {
+        delegate::answer_all(review, named, answer, at, note.as_ref())
+            .map_err(|refusal| ApiError::refused(id, &refusal))
+    })?;
+    let (endorsed, dismissed) = if endorse {
+        (numbers, vec![])
+    } else {
+        (vec![], numbers)
+    };
+
+    Reply::new(StatusCode::OK, &Settled {
+        review: id.to_string(),
+        endorsed,
+        dismissed,
+    })
+}
+
+/// The answer a request endorsing a proposal, or dismissing it when `endorse`
+/// is `false`, gives it; only a dismissal is shared.
+fn answer_of(endorse: bool, share: bool) -> Answer {
+    if endorse {
+        Answer::Endorse
+    } else {
+        Answer::Dismiss { share }
+    }
+}
+
+/// The reviewer's note a request gives at `at`, written as the reviewer; `None`
+/// for a note holding only whitespace.
+fn note(
+    ctx: &Context<'_>,
+    at: DateTime<Utc>,
+    note: Option<&str>,
+) -> Result<Option<model::Reply>, ApiError> {
+    let Some(body) = note.map(str::trim).filter(|body| !body.is_empty()) else {
+        return Ok(None);
+    };
+
+    Ok(Some(delegate::note_of(
+        author::resolve(&ctx.root, ctx.config)?,
+        at,
+        body,
+    )))
 }
 
 /// `POST /api/reviews/{id}/close`: close a review with no pass running.
@@ -668,103 +858,6 @@ pub(crate) fn reopen(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
     store.update(id, |review, _| Ok::<_, ApiError>(review.reopen()))?;
 
     Reply::new(StatusCode::OK, &view::summary(id, &store.read(id)?))
-}
-
-/// `POST /api/reviews/{id}/approvals`: approve the range `request` names.
-pub(crate) fn approve(
-    ctx: &Context<'_>,
-    id: ReviewId,
-    request: AnchorRequest,
-) -> Result<Reply, ApiError> {
-    exists(&ctx.store, id)?;
-    let author = author::resolve(&ctx.root, ctx.config)?;
-    let at = now();
-
-    let number = ctx.store.update(id, |review, blobs| {
-        review
-            .writable()
-            .map_err(|refusal| ApiError::refused(id, &refusal))?;
-        let anchor = anchor(id, review, blobs, request)?;
-        review
-            .progress
-            .approve(anchor, author, at)
-            .map_err(|refusal| ApiError::refused(id, &refusal))
-    })?;
-    let (approval, _) = reading::approval(&ctx.store, id, number)?;
-
-    Reply::new(StatusCode::CREATED, &approval)
-}
-
-/// `DELETE /api/reviews/{id}/approvals/{n}`: take back an approval.
-pub(crate) fn unapprove(store: &Store, id: ReviewId, number: u32) -> Result<Reply, ApiError> {
-    exists(store, id)?;
-    store.update(id, |review, _| {
-        review
-            .writable()
-            .and_then(|()| review.progress.unapprove(number))
-            .map_err(|refusal| ApiError::refused(id, &refusal))
-    })?;
-
-    Reply::new(StatusCode::OK, &Unapproved {
-        review: id.to_string(),
-        approval: number,
-    })
-}
-
-/// `PUT /api/reviews/{id}/read`: record that the file `request` names was read
-/// through the last line of its range.
-pub(crate) fn read_until(
-    ctx: &Context<'_>,
-    id: ReviewId,
-    request: AnchorRequest,
-) -> Result<Reply, ApiError> {
-    exists(&ctx.store, id)?;
-    let author = author::resolve(&ctx.root, ctx.config)?;
-    let at = now();
-
-    let path = ctx.store.update(id, |review, blobs| {
-        review
-            .writable()
-            .map_err(|refusal| ApiError::refused(id, &refusal))?;
-        let anchor = anchor(id, review, blobs, request)?;
-        let Target::Range(path, range) = anchor.target else {
-            return Err(ApiError::invalid(
-                "Name the last line read, as a range in `path`.",
-            ));
-        };
-        review.progress.read(path.clone(), ReadUntil {
-            version: anchor.version,
-            line: range.last_line(),
-            author,
-            created_at: at,
-        });
-
-        Ok(path)
-    })?;
-    let (read, _) = reading::read(&ctx.store, id, &path)?;
-
-    Reply::new(StatusCode::OK, &read)
-}
-
-/// `DELETE /api/reviews/{id}/read`: forget how far the file `query.path` was
-/// read.
-pub(crate) fn unread(store: &Store, id: ReviewId, query: &ReadQuery) -> Result<Reply, ApiError> {
-    exists(store, id)?;
-    let (path, cleared) = store.update(id, |review, _| {
-        let path = tracked(id, review, &query.path)?.to_owned();
-        review
-            .writable()
-            .map_err(|refusal| ApiError::refused(id, &refusal))?;
-        let cleared = review.progress.unread(&path);
-
-        Ok::<_, ApiError>((path, cleared))
-    })?;
-
-    Reply::new(StatusCode::OK, &Unread {
-        review: id.to_string(),
-        path,
-        cleared,
-    })
 }
 
 /// What `request` anchors a comment to in `review`.

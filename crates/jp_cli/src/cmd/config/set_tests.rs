@@ -3,7 +3,10 @@ use std::{fs, sync::Arc};
 use camino_tempfile::tempdir;
 use jp_clock::ManualClock;
 use jp_config::{
-    AppConfig, PartialAppConfig, assignment::KvAssignment, conversation::DefaultConversationId,
+    AppConfig, PartialAppConfig,
+    assignment::KvAssignment,
+    conversation::DefaultConversationId,
+    providers::mcp::{McpProviderConfig, StdioConfig},
 };
 use jp_conversation::{Conversation, ConversationId};
 use jp_printer::{OutputFormat, Printer};
@@ -45,12 +48,18 @@ fn set(values: Vec<KeyValueOrPath>) -> Set {
 
 /// Set up a Ctx with a persisted workspace and optional conversations.
 fn setup(conversation_ids: &[ConversationId]) -> (Ctx, camino_tempfile::Utf8TempDir) {
+    setup_with_config(conversation_ids, AppConfig::new_test())
+}
+
+fn setup_with_config(
+    conversation_ids: &[ConversationId],
+    config: AppConfig,
+) -> (Ctx, camino_tempfile::Utf8TempDir) {
     let tmp = tempdir().unwrap();
     let storage = tmp.path().join(".jp");
     fs::create_dir_all(&storage).unwrap();
     let user = tmp.path().join("user");
 
-    let config = AppConfig::new_test();
     let fs = FsStorageBackend::new(&storage)
         .unwrap()
         .with_user_storage(&user, None, "abc")
@@ -213,6 +222,75 @@ fn set_in_conversation_twice_records_one_delta() {
 
     assert!(events.config().unwrap().conversation.start_local);
     assert_eq!(events.config_deltas().count(), 1);
+}
+
+/// `+=` appends to the conversation's list even when the field replaces by
+/// default.
+#[test]
+fn set_in_conversation_appends_to_mcp_arguments() {
+    let mut config = AppConfig::new_test();
+    config.providers.mcp.insert(
+        "bookworm".to_owned(),
+        McpProviderConfig::Stdio(StdioConfig {
+            command: "bookworm".into(),
+            arguments: vec!["mcp".to_owned()],
+            variables: vec![],
+            checksum: None,
+            optional: false,
+            startup_timeout_secs: 60,
+        }),
+    );
+
+    let id = make_id(1000);
+    let (mut ctx, _tmp) = setup_with_config(&[id], config);
+    let rt = ctx.handle().clone();
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let set = set(vec![kv("providers.mcp.bookworm.arguments+=--verbose")]);
+    rt.block_on(set.run(&mut ctx, vec![handle])).unwrap();
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let config = ctx.workspace.events(&handle).unwrap().config().unwrap();
+    let McpProviderConfig::Stdio(stdio) = &config.providers.mcp["bookworm"] else {
+        panic!("bookworm is a stdio server");
+    };
+    assert_eq!(stdio.arguments, ["mcp", "--verbose"]);
+}
+
+/// Appending an empty list leaves the conversation unchanged, even when the
+/// existing list contains duplicate elements that an appending merge would
+/// deduplicate.
+#[test]
+fn set_in_conversation_with_an_empty_append_records_nothing() {
+    let mut config = AppConfig::new_test();
+    config.editor.envs = vec![
+        "VISUAL".to_owned(),
+        "EDITOR".to_owned(),
+        "VISUAL".to_owned(),
+    ];
+
+    let id = make_id(1000);
+    let (mut ctx, _tmp) = setup_with_config(&[id], config);
+    let rt = ctx.handle().clone();
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let before = ctx
+        .workspace
+        .events(&handle)
+        .unwrap()
+        .config_deltas()
+        .count();
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let set = set(vec![kv("editor.envs:+=[]")]);
+    rt.block_on(set.run(&mut ctx, vec![handle])).unwrap();
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let events = ctx.workspace.events(&handle).unwrap();
+    assert_eq!(events.config_deltas().count(), before);
+    assert_eq!(events.config().unwrap().editor.envs, [
+        "VISUAL", "EDITOR", "VISUAL"
+    ]);
 }
 
 #[test]

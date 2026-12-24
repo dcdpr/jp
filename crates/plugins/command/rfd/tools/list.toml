@@ -46,19 +46,23 @@ summary = "Only RFDs of this category."
 [conversation.tools.rfd_list.parameters.planned]
 type = "boolean"
 required = false
+default = false
 summary = "List the planned RFDs. The default when no section is named."
 
 [conversation.tools.rfd_list.parameters.backlog]
 type = "boolean"
 required = false
+default = false
 summary = "List the RFDs on the board below the planned ones."
 
 [conversation.tools.rfd_list.parameters.all]
 type = "boolean"
 required = false
+default = false
 summary = "List every RFD: planned, backlog, and those the board doesn't place."
 
 [conversation.tools.rfd_list.parameters.full]
 type = "boolean"
 required = false
+default = false
 summary = "Add each RFD's summary and the RFDs it depends on."

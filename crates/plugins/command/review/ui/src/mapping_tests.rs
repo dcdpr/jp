@@ -17,6 +17,22 @@ fn rendered() -> [Span; 3] {
     [span(0, 5), span(7, 11), span(13, 18)]
 }
 
+/// A fenced code block as `md-html` renders it, from ` ```rs\nfn f() {}\n``` `:
+/// its fence lines, bytes 0 to 5 and 16 to 19, draw no text.
+#[test]
+fn the_text_drawn_leaves_out_what_renders_to_nothing() {
+    let html = concat!(
+        r#"<pre><code class="hl language-rs"><span class="hl-source hl-rust">"#,
+        r#"<span class="hl-storage"><span data-s="6" data-e="8">fn</span></span>"#,
+        r#"<span data-s="8" data-e="15"> f() {}</span></span>"#,
+        "\n</code></pre>\n",
+        r#"<p><span data-s="21" data-e="23" data-atom>|</span>"#,
+        r#"<span data-s="23" data-e="23"></span></p>"#,
+    );
+
+    assert_eq!(drawn(html), [[6, 8], [8, 15], [21, 23]]);
+}
+
 #[test]
 fn a_range_covers_part_of_each_span_it_touches() {
     // `me **bo`: the end of `Some `, and the start of `bold`.

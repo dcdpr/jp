@@ -5,7 +5,7 @@ use jp_process::{ProcessRunner, SystemProcessRunner};
 use serde_json::{Map, Value};
 
 use super::{
-    diff::DiffStatus,
+    diff::{DiffStatus, omit_generated},
     diff_filter::{add_slice_markers, grep_diff, slice_diff, truncate_diff, validate_line_range},
 };
 use crate::util::{OneOrMany, ToolResult, error};
@@ -97,6 +97,17 @@ fn git_diff_file_impl<R: ProcessRunner>(
         return Ok("No changes for the specified paths.".into());
     }
 
+    let omitted = match omit_generated(root, &diff, paths, runner, env)? {
+        Ok(omitted) => omitted,
+        Err(message) => return error(message),
+    };
+    let omitted_note = omitted.note();
+    let diff = omitted.diff;
+    // Empty only when every file was generated and folded, so the note is set.
+    if diff.is_empty() {
+        return Ok(omitted_note.unwrap_or_default().into());
+    }
+
     let total_lines = diff.lines().count();
     if let Some(s) = start_line
         && s > total_lines
@@ -136,8 +147,9 @@ fn git_diff_file_impl<R: ProcessRunner>(
 
     let mut result = String::new();
     write!(result, "```diff\n{}\n```", content.trim_end())?;
-    if let Some(note) = note {
-        writeln!(result, "\n\n{note}\n")?;
+    let notes: Vec<String> = note.into_iter().chain(omitted_note).collect();
+    if !notes.is_empty() {
+        writeln!(result, "\n\n{}\n", notes.join("\n"))?;
     }
     Ok(result.into())
 }

@@ -114,6 +114,7 @@ summary = "Comment text. Rendered as GitHub-flavored Markdown."
 
 [conversation.tools.github_pr_review_add_comment.parameters.side]
 type = "string"
+default = "RIGHT"
 enum = ["RIGHT", "LEFT"]
 summary = "Diff side. RIGHT = new file (default), LEFT = old file."
 

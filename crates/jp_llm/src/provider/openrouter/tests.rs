@@ -121,7 +121,6 @@ fn tier_query(tier: Option<ServiceTier>) -> ChatQuery {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -254,6 +253,7 @@ fn response_format_for(schema: serde_json::Value) -> serde_json::Value {
     let request = TestRequest::chat(ProviderId::Openrouter).chat_request(ChatRequest {
         content: "Extract".into(),
         schema: Some(serde_json::from_value(schema).expect("object schema")),
+        resources: vec![],
         author: None,
     });
     let TestRequest::Chat { model, query, .. } = request else {
@@ -614,7 +614,7 @@ fn parallel_tool_calls_share_one_assistant_message() -> Result {
         })
         .build()?;
 
-    let messages = serde_json::to_value(convert_events(events))?;
+    let messages = serde_json::to_value(convert_events(events)?)?;
 
     assert_eq!(
         messages,

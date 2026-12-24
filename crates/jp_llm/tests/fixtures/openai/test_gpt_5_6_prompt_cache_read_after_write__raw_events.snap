@@ -4,6 +4,7 @@ expression: v
 ---
 [
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Message(
@@ -15,20 +16,6 @@ expression: v
             index: 0,
             part: Message(
                 "The",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " quick",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " brown",
             ),
             metadata: {},
         },
@@ -49,7 +36,7 @@ expression: v
         Flush {
             index: 0,
             metadata: {
-                "openai_item_id": String("msg_0e7cd1f4c4cd015d016ab3b82ab34c87d2954a4cc728c66c06"),
+                "openai_item_id": String("msg_03be394bb0e7d234016b25519fd3a487d29bba0794e4092e30"),
                 "openai_phase": String("final_answer"),
             },
         },
@@ -58,6 +45,7 @@ expression: v
         ),
     ],
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Message(
@@ -69,13 +57,6 @@ expression: v
             index: 0,
             part: Message(
                 "The",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " lazy",
             ),
             metadata: {},
         },
@@ -96,7 +77,7 @@ expression: v
         Flush {
             index: 0,
             metadata: {
-                "openai_item_id": String("msg_0e7cd1f4c4cd015d016ab3b82bedac87d2b5c168111013ae1f"),
+                "openai_item_id": String("msg_03be394bb0e7d234016b2551a0c83087d29842eb540f1db58c"),
                 "openai_phase": String("final_answer"),
             },
         },

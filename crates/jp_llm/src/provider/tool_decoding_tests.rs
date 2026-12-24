@@ -206,6 +206,7 @@ async fn provider_round_trip(provider_id: ProviderId, body: &'static str, stream
             // Bookkeeping that carries no tool call arguments of its own.
             Event::Finished(_)
             | Event::KeepAlive
+            | Event::ResponseStart
             | Event::Notice(_)
             | Event::ToolCallPending { .. }
             | Event::ToolCallPendingEnd { .. } => {}

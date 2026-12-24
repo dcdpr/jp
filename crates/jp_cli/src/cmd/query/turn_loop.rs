@@ -17,7 +17,6 @@ use futures::{
     stream::{self, SelectAll},
 };
 use indexmap::IndexMap;
-use jp_attachment::Attachment;
 use jp_config::{
     AppConfig, PartialConfig, ToPartial as _,
     assistant::{request::MaxResponseBytes, tool_choice::ToolChoice},
@@ -47,6 +46,7 @@ use tracing::{debug, info, warn};
 
 use super::{
     PendingStreamTrim,
+    draft::ReplyDraft,
     interrupt::{
         InterruptAction, LoopAction, StreamingInterruptResult, TurnInterrupts,
         apply_streaming_interrupt, handle_llm_event, handle_streaming_interrupt, reply_edit_mode,
@@ -174,7 +174,7 @@ fn event_keeps_waiting_indicator(event: &StreamingLoopEvent) -> bool {
     match event {
         StreamingLoopEvent::Llm(result) => matches!(
             result.as_ref(),
-            Ok(Event::KeepAlive | Event::Patch(_) | Event::Flush { .. })
+            Ok(Event::KeepAlive | Event::ResponseStart | Event::Patch(_) | Event::Flush { .. })
         ),
         StreamingLoopEvent::Interrupt(_)
         | StreamingLoopEvent::ClientInterrupt(_)
@@ -195,6 +195,8 @@ fn event_keeps_waiting_indicator(event: &StreamingLoopEvent) -> bool {
 ///
 /// Returns how the turn ended ([`TurnEnding`]).
 ///
+/// A reply the user backs out of with `Esc` is saved to `reply_draft`.
+///
 /// # Errors
 ///
 /// Returns an error if:
@@ -211,7 +213,6 @@ pub(super) async fn run_turn_loop(
     root: &Utf8Path,
     invocation: InvocationContext,
     interactive: bool,
-    attachments: &[Attachment],
     lock: &ConversationLock,
     tool_choice: ToolChoice,
     tools: &[ToolDefinition],
@@ -222,6 +223,7 @@ pub(super) async fn run_turn_loop(
     pending_trim: PendingStreamTrim,
     turn_interrupt: TurnInterrupt,
     interrupts: TurnInterrupts,
+    reply_draft: ReplyDraft,
 ) -> Result<TurnEnding, Error> {
     let result = drive_turn(
         provider,
@@ -231,7 +233,6 @@ pub(super) async fn run_turn_loop(
         root,
         invocation,
         interactive,
-        attachments,
         lock,
         tool_choice,
         tools,
@@ -242,6 +243,7 @@ pub(super) async fn run_turn_loop(
         pending_trim,
         turn_interrupt,
         interrupts,
+        reply_draft,
     )
     .await;
 
@@ -263,7 +265,6 @@ async fn drive_turn(
     root: &Utf8Path,
     invocation: InvocationContext,
     interactive: bool,
-    attachments: &[Attachment],
     lock: &ConversationLock,
     mut tool_choice: ToolChoice,
     tools: &[ToolDefinition],
@@ -274,6 +275,7 @@ async fn drive_turn(
     pending_trim: PendingStreamTrim,
     mut turn_interrupt: TurnInterrupt,
     mut interrupts: TurnInterrupts,
+    reply_draft: ReplyDraft,
 ) -> Result<TurnEnding, Error> {
     // The turn-level interrupt handler (RFD 045) is the outermost handler scope
     // within the turn: it owns the gaps between phases (persistence, thread
@@ -319,7 +321,6 @@ async fn drive_turn(
         tools.to_vec(),
         model.clone(),
         provider.clone(),
-        attachments.to_vec(),
         background_notice_sink("inquiry"),
     )?;
 
@@ -409,7 +410,7 @@ async fn drive_turn(
                 // Rebuild thread from workspace events to ensure latest context.
                 let events_stream = lock.events().clone();
 
-                let thread = build_thread(events_stream, attachments.to_vec(), &cfg.assistant)?;
+                let thread = build_thread(events_stream, &cfg.assistant)?;
 
                 let query = ChatQuery {
                     thread,
@@ -442,6 +443,7 @@ async fn drive_turn(
                 let mut raw_stream = if let Some(stream) = continuation.take() {
                     stream
                 } else {
+                    stream_retry.start_attempt();
                     let started = match provider
                         .start_query(&model, query, QueryContext {
                             root: root.to_path_buf(),
@@ -591,6 +593,7 @@ async fn drive_turn(
                                     prompt_backend.as_ref(),
                                     build_editor_backend(&cfg.editor, &printer),
                                     reply_edit_mode(cfg.editor.inline.edit_mode),
+                                    reply_draft.clone(),
                                     &cfg.interrupt.streaming,
                                     !llm_alive,
                                 )
@@ -713,7 +716,6 @@ async fn drive_turn(
                                             tools.to_vec(),
                                             model.clone(),
                                             provider.clone(),
-                                            attachments.to_vec(),
                                             background_notice_sink("inquiry"),
                                         )?;
 
@@ -760,6 +762,7 @@ async fn drive_turn(
                                                     prompt_backend.as_ref(),
                                                     build_editor_backend(&cfg.editor, &printer),
                                                     reply_edit_mode(cfg.editor.inline.edit_mode),
+                                                    reply_draft.clone(),
                                                     &cfg.interrupt.streaming,
                                                     true,
                                                 )
@@ -867,6 +870,7 @@ async fn drive_turn(
                                 Event::Flush { .. }
                                 | Event::Patch(_)
                                 | Event::KeepAlive
+                                | Event::ResponseStart
                                 | Event::ToolCallPending { .. }
                                 | Event::ToolCallPendingEnd { .. }
                                 | Event::Notice(_) => false,
@@ -874,6 +878,12 @@ async fn drive_turn(
                             if !received_provider_event && advances_cycle {
                                 received_provider_event = true;
                                 stream_retry.reset();
+                            }
+                            if matches!(
+                                &event,
+                                Event::Finished(reason) if *reason != FinishReason::Retry
+                            ) {
+                                stream_retry.accept_response();
                             }
 
                             // Register preparing tool calls. Flush the markdown
@@ -1111,6 +1121,7 @@ async fn drive_turn(
                     backend: prompt_backend.as_ref(),
                     editor: build_editor_backend(&cfg.editor, &printer),
                     edit_mode: reply_edit_mode(cfg.editor.inline.edit_mode),
+                    reply_draft: reply_draft.clone(),
                 };
                 let execution_result = tool_coordinator
                     .finish(&mut host, signals, &mut interrupt_ui, &mut interrupts)
@@ -1244,7 +1255,6 @@ fn build_inquiry_backend(
     tools: Vec<ToolDefinition>,
     model: ModelDetails,
     provider: Arc<dyn DynProvider>,
-    attachments: Vec<Attachment>,
     notices: NoticeSink,
 ) -> Result<Arc<LlmInquiryBackend>, Error> {
     // Every field here is already resolved against the top-level assistant by
@@ -1292,8 +1302,7 @@ fn build_inquiry_backend(
     let overrides = build_inquiry_overrides(cfg, &default_config, &mut models)?;
 
     Ok(Arc::new(
-        LlmInquiryBackend::new(default_config, overrides, attachments, tools, notices)
-            .with_fallback(fallback),
+        LlmInquiryBackend::new(default_config, overrides, tools, notices).with_fallback(fallback),
     ))
 }
 

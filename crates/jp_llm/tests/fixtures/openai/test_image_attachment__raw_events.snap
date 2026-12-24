@@ -4,6 +4,7 @@ expression: v
 ---
 [
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Message(
@@ -21,7 +22,7 @@ expression: v
         Flush {
             index: 0,
             metadata: {
-                "openai_item_id": String("msg_0059cf825a0a025d016ab3b82aa99087d2a93290a393e40f18"),
+                "openai_item_id": String("msg_0722c583caf0e487016b2551b133a887d29c6a9062c8c333cc"),
                 "openai_phase": String("final_answer"),
             },
         },

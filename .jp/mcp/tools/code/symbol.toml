@@ -135,6 +135,7 @@ add a qualifier or specify `path` and `line`.
 type = "array"
 items.type = "string"
 items.enum = ["definition", "references", "implementations", "members", "callers", "calls"]
+default = ["references"]
 summary = "Sections to include after each target's header. Defaults to `[\"references\"]`."
 description = """
 - `definition`: full source of the item, including doc comments.
@@ -157,10 +158,12 @@ struct or variant constructors are listed separately under `Types and variants i
 
 [conversation.tools.code_symbol.parameters.tests]
 type = "boolean"
+default = false
 summary = "Show references and callers in test code in full instead of summarizing them by count. Implementations in tests are always shown."
 
 [conversation.tools.code_symbol.parameters.pattern]
 type = "string"
+default = ""
 summary = "Single-line regex filter. Shows only references and implementations whose enclosing item has a line matching the regex (marked with `=`). Summary counts still reflect the full workspace."
 description = """
 Useful when a symbol has many references and you only want call sites whose enclosing function \
@@ -170,9 +173,11 @@ Matched line by line against the enclosing item's source.
 
 [conversation.tools.code_symbol.parameters.depth]
 type = "integer"
+default = 2
 summary = "Number of caller levels to traverse for `callers` (1 to 5, default 2)."
 
 [conversation.tools.code_symbol.parameters.paths]
 type = "array"
+default = []
 items.type = "string"
 summary = "Restrict displayed references and implementations to these workspace-relative files or directories. Summary counts still reflect the full workspace."

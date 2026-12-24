@@ -37,8 +37,7 @@ ROTATE_EVENTS=40
 COMPACT='r+t:..-3'       # strip reasoning + tool calls outside the last 2 turns
 JP_CFG=(
     --cfg=personas/dev
-    --cfg=skill/git-stage
-    --cfg=skill/git-commit-writing
+    --cfg=skill/git-commit
 )
 SNAPSHOT_FILES=(attempted.jsonl rejected.jsonl)
 GATE_LABEL='rustqual gate'

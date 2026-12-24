@@ -26,7 +26,7 @@ use futures::{Stream, StreamExt as _, future, stream};
 use jp_config::assistant::tool_choice::ToolChoice;
 use jp_conversation::{
     ConversationStream,
-    event::{ChatResponse, EventKind, ToolCallResponse},
+    event::{ChatRequest, ChatResponse, EventKind, ToolCallResponse},
 };
 use jp_tool::ToolDefinition;
 use reqwest::RequestBuilder;
@@ -38,6 +38,7 @@ use tracing::{debug, trace, warn};
 use super::{
     EventStream,
     openai::{fits_strict_subset, parameters_with_decoding},
+    resources::{images, text_with_documents},
 };
 use crate::{
     decoding::ArgumentDecoders,
@@ -208,31 +209,39 @@ pub(crate) fn to_system_messages(parts: Vec<String>) -> impl Iterator<Item = Val
 }
 
 /// Convert a conversation event stream into a list of JSON message values.
-pub(crate) fn convert_events(events: ConversationStream) -> Vec<Value> {
+///
+/// `provider` names the server in log lines.
+///
+/// # Errors
+///
+/// Returns an error if the resources attached to a chat request cannot be
+/// serialized (see [`user_message`]).
+pub(crate) fn convert_events(
+    events: ConversationStream,
+    provider: &'static str,
+) -> Result<Vec<Value>, Error> {
     let messages = events
         .into_iter()
         .filter_map(|event| match event.into_kind() {
-            EventKind::ChatRequest(request) => {
-                Some(json!({ "role": "user", "content": request.content }))
-            }
-            EventKind::ChatResponse(response) => match response {
+            EventKind::ChatRequest(request) => Some(user_message(request, provider)),
+            EventKind::ChatResponse(response) => Some(Ok(match response {
                 ChatResponse::Message { message } => {
-                    Some(json!({ "role": "assistant", "content": message }))
+                    json!({ "role": "assistant", "content": message })
                 }
                 ChatResponse::Reasoning { reasoning } => {
                     // Use the `reasoning_content` field so the server can
                     // apply the correct template formatting. This avoids
                     // manually wrapping in `<think>` tags.
-                    Some(json!({
+                    json!({
                         "role": "assistant",
                         "reasoning_content": reasoning,
-                    }))
+                    })
                 }
                 ChatResponse::Structured { data } => {
-                    Some(json!({ "role": "assistant", "content": data.to_string() }))
+                    json!({ "role": "assistant", "content": data.to_string() })
                 }
-            },
-            EventKind::ToolCallRequest(request) => Some(json!({
+            })),
+            EventKind::ToolCallRequest(request) => Some(Ok(json!({
                 "role": "assistant",
                 "tool_calls": [{
                     "id": request.id,
@@ -242,19 +251,48 @@ pub(crate) fn convert_events(events: ConversationStream) -> Vec<Value> {
                         "arguments": Value::Object(request.arguments).to_string(),
                     },
                 }],
-            })),
-            EventKind::ToolCallResponse(ToolCallResponse { id, result }) => Some(json!({
+            }))),
+            EventKind::ToolCallResponse(ToolCallResponse { id, result }) => Some(Ok(json!({
                 "role": "tool",
                 "tool_call_id": id,
                 "content": match result {
                     Ok(content) | Err(content) => content,
                 },
-            })),
+            }))),
             _ => None,
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
 
-    merge_consecutive_assistant_messages(messages)
+    Ok(merge_consecutive_assistant_messages(messages))
+}
+
+/// Build the `user` message for a chat request and its attached resources.
+///
+/// Text resources precede the message text as an XML `<documents>` block (see
+/// [`text_with_documents`]).
+/// When the request has image resources, `content` is an array of one
+/// `image_url` block per image followed by a `text` block; otherwise it is a
+/// string.
+/// Other binary resources are skipped with a warning that names `provider`.
+fn user_message(request: ChatRequest, provider: &'static str) -> Result<Value, Error> {
+    let ChatRequest {
+        content, resources, ..
+    } = request;
+
+    let mut blocks: Vec<Value> = images(&resources, provider)
+        .map(|image| json!({ "type": "image_url", "image_url": { "url": image.data_url() } }))
+        .collect();
+    let text = text_with_documents(content, &resources)?;
+
+    if blocks.is_empty() {
+        return Ok(json!({ "role": "user", "content": text }));
+    }
+
+    if !text.is_empty() {
+        blocks.push(json!({ "type": "text", "text": text }));
+    }
+
+    Ok(json!({ "role": "user", "content": blocks }))
 }
 
 /// Convert tool definitions to the OpenAI-compatible JSON format.
@@ -426,7 +464,8 @@ pub(crate) fn handle_sse_event_sync(
     state: &mut StreamState,
 ) -> SseResult {
     match event {
-        Ok(SseEvent::Open) => Ok(vec![]),
+        // The event source opens only once the server has accepted the request.
+        Ok(SseEvent::Open) => Ok(vec![Ok(Event::ResponseStart)]),
         Ok(SseEvent::Message(msg)) => {
             trace!(provider = state.provider, event = %msg.data, "Received event.");
 

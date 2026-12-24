@@ -3,11 +3,15 @@ use std::sync::Arc;
 use camino_tempfile::tempdir;
 use chrono::{DateTime, Utc};
 use jp_clock::ManualClock;
-use jp_config::AppConfig;
+use jp_config::{
+    AppConfig, Config as _,
+    conversation::tool::{EnableConfig, PartialEnableConfig, PartialToolConfig, ToolConfig},
+};
 use jp_conversation::{Conversation, ConversationId};
 use jp_printer::{OutputFormat, Printer, SharedBuffer};
 use jp_storage::backend::FsStorageBackend;
 use jp_workspace::{ConversationHandle, Workspace};
+use serde_json::json;
 use strip_ansi_escapes::strip_str;
 
 use super::*;
@@ -16,6 +20,14 @@ use crate::Globals;
 /// A context holding one conversation titled `title`, printing in `format` to
 /// the returned buffer, and the handle `show` is given.
 fn setup(title: &str, format: OutputFormat) -> (Ctx, SharedBuffer, ConversationHandle) {
+    setup_with_config(title, format, AppConfig::new_test())
+}
+
+fn setup_with_config(
+    title: &str,
+    format: OutputFormat,
+    config: AppConfig,
+) -> (Ctx, SharedBuffer, ConversationHandle) {
     let tmp = tempdir().unwrap();
     let workspace = Workspace::in_memory(tmp.path());
     let (printer, out, _err) = Printer::memory(format);
@@ -25,7 +37,7 @@ fn setup(title: &str, format: OutputFormat) -> (Ctx, SharedBuffer, ConversationH
         None,
         tokio::runtime::Runtime::new().unwrap(),
         Globals::default(),
-        AppConfig::new_test(),
+        config,
         None,
         printer,
         Arc::new(ManualClock::default()),
@@ -115,4 +127,60 @@ fn json_keeps_the_title_as_stored() {
     let details: serde_json::Value = serde_json::from_str(&out.lock().clone()).unwrap();
 
     assert_eq!(details["title"], "Evil\u{1b}[2J title");
+}
+
+fn tool(partial: serde_json::Value) -> ToolConfig {
+    let partial: PartialToolConfig = serde_json::from_value(partial).unwrap();
+    ToolConfig::from_partial(partial, vec![]).unwrap()
+}
+
+#[test]
+fn json_lists_the_enabled_tools_of_the_stored_config_by_name() {
+    let mut config = AppConfig::new_test();
+    let tools = &mut config.conversation.tools;
+    tools.insert("fs_read_file".into(), tool(json!({"source": "builtin"})));
+    tools.insert(
+        "git_commit".into(),
+        tool(json!({"source": "builtin", "enable": false})),
+    );
+    tools.insert(
+        "cargo_check".into(),
+        tool(json!({"source": "builtin", "enable": true})),
+    );
+    let (mut ctx, out, handle) = setup_with_config("Tools", OutputFormat::Json, config);
+
+    // Replace the invocation config with a different tool set to verify that
+    // `show` reads tools from the conversation's stored config.
+    let mut invocation = AppConfig::new_test();
+    invocation
+        .conversation
+        .tools
+        .insert("lint".into(), tool(json!({"source": "builtin"})));
+    ctx.swap_config(Arc::new(invocation));
+
+    show().run(&mut ctx, vec![handle]).unwrap();
+    ctx.printer.flush();
+    let details: serde_json::Value = serde_json::from_str(&out.lock().clone()).unwrap();
+
+    assert_eq!(details["tools"], json!(["cargo_check", "fs_read_file"]));
+}
+
+#[test]
+fn json_applies_the_default_enable_state_to_tools_that_set_none() {
+    let mut config = AppConfig::new_test();
+    let tools = &mut config.conversation.tools;
+    tools.defaults.enable =
+        Some(EnableConfig::from_partial(PartialEnableConfig::OFF, vec![]).unwrap());
+    tools.insert("fs_read_file".into(), tool(json!({"source": "builtin"})));
+    tools.insert(
+        "cargo_check".into(),
+        tool(json!({"source": "builtin", "enable": true})),
+    );
+    let (mut ctx, out, handle) = setup_with_config("Tools", OutputFormat::Json, config);
+
+    show().run(&mut ctx, vec![handle]).unwrap();
+    ctx.printer.flush();
+    let details: serde_json::Value = serde_json::from_str(&out.lock().clone()).unwrap();
+
+    assert_eq!(details["tools"], json!(["cargo_check"]));
 }

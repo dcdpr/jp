@@ -221,16 +221,34 @@ fn code_span_padded_by_line_endings_maps_only_its_middle_line() {
     "#});
 }
 
+/// A language without a grammar leaves each line one span.
 #[test]
 fn fenced_code_block_maps_each_line() {
-    let html = render("```rust\nfn main() {}\n\nlet x = 1;\n```\n").html;
+    let html = render("```nolang\nfn main() {}\n\nlet x = 1;\n```\n").html;
 
     assert_eq!(html, indoc! {r#"
-        <pre><code class="language-rust"><span data-s="8" data-e="20">fn main() {}</span>
+        <pre><code class="language-nolang"><span data-s="10" data-e="22">fn main() {}</span>
 
-        <span data-s="22" data-e="32">let x = 1;</span>
+        <span data-s="24" data-e="34">let x = 1;</span>
         </code></pre>
     "#});
+}
+
+#[test]
+fn fenced_code_block_in_a_known_language_maps_each_token() {
+    let html = render("```rs\nlet x;\n```\n").html;
+
+    assert_eq!(
+        html,
+        concat!(
+            r#"<pre><code class="language-rs hl"><span class="hl-source hl-rust">"#,
+            r#"<span class="hl-storage hl-type hl-rust"><span data-s="6" data-e="9">let</span></span>"#,
+            r#"<span data-s="9" data-e="11"> x</span>"#,
+            r#"<span class="hl-punctuation hl-terminator hl-rust"><span data-s="11" data-e="12">;</span></span>"#,
+            "</span>",
+            "\n</code></pre>\n",
+        )
+    );
 }
 
 #[test]

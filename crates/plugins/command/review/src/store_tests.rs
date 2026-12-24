@@ -39,6 +39,7 @@ fn comment(review: &mut Review, body: &str) -> u32 {
                 },
                 body: body.to_owned(),
                 suggestion: None,
+                question: false,
             },
         })
         .unwrap()

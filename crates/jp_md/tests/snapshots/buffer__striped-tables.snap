@@ -1,0 +1,42 @@
+---
+source: crates/jp_md/tests/buffer.rs
+description: "Source: striped-tables"
+---
+[
+    Block {
+        content: "# Striped tables\n",
+        indent: 0,
+    },
+    Block {
+        content: "A table whose rows wrap. In `source` display every second body row is\nstriped, so the second column reads as one row per stripe.\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "| #   | Principle            | JP today                                                                                | Verdict                                                                  |\n| --- | -------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |\n| 1   | Backpressure         | Provider side has D59 and RFD 129; nothing shows how much agent output is waiting on the user | Limiter belongs in the outer script; JP owes it stable machine output (D34) |\n| 2   | One owner per output | Conversation lock, per-checkout isolation (113/114), read-only sub-agent profiles in 051 | Aligned                                                                  |\n| 3   | Small steps          | Turns are small by default                                                              | Aligned                                                                  |\n| 4   | Visible state        | `jp conversation ls` and the session record show what runs where                         | Aligned, with the session record retention in RFD 130 still to land      |\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "A table whose rows all fit is left unstriped by `auto`:\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "| Name  | Value |\n| ----- | ----- |\n| alpha | 1     |\n| beta  | 2     |\n| gamma | 3     |\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "> A quoted table keeps the quote marker on the background around it, and\n> starts each stripe at the first `|`:\n>\n> | Step | What happens                                                         |\n> | ---- | -------------------------------------------------------------------- |\n> | one  | The table is laid out and every cell is wrapped to its column width   |\n> | two  | Every second body row is drawn on the stripe background               |\n> | three | The stripe ends at the last border and the quote background resumes |\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "- A table in a list item:\n\n  | Setting         | Effect                                                         |\n  | --------------- | -------------------------------------------------------------- |\n  | `stripe`        | Which tables are striped: `always`, `auto`, or `off`            |\n  | `stripe_bg`     | The stripe color; `inherit` keeps the background under the table |\n  | `stripe_border` | The border style of a striped row, laid over `border`           |\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "Inline code and links in a striped row return to the stripe, not to the\nbackground under the table:\n\n",
+        indent: 0,
+    },
+    Flush {
+        content: "| Crate     | Role                                                                                   |\n| --------- | -------------------------------------------------------------------------------------- |\n| `jp_md`   | Lays out the table and wraps its cells, see [the table module](https://jp.computer/md)  |\n| `jp_term` | Blends the stripe color with `Color::blend` and maps it to the palette with `to_ansi256` |\n| `jp_cli`  | Reads `style.markdown.elements.table` into the style sheet the renderer uses             |\n",
+        indent: 0,
+    },
+]

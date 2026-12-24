@@ -8,6 +8,8 @@
 //! every [`BUILD_EVERY`] milliseconds which build the directory holds, and
 //! reloads once that is another than the one it started with.
 
+use jp_review_api::RunKind;
+
 /// Milliseconds between polls while no pass runs.
 pub const IDLE: f64 = 2000.0;
 
@@ -39,11 +41,17 @@ pub fn due(now: f64, last: Option<f64>, running: bool) -> bool {
     last.is_none_or(|last| now - last >= every)
 }
 
-/// The pass that ended between two polls: the one that ran at the first, when
-/// the second shows another running, or none.
+/// The pass that ended between two polls, by number: the one that ran at the
+/// first, when the second shows another run, or none.
+///
+/// Each run is its kind and number, since a pass and a delegated review are
+/// numbered apart; a delegated review that ended is no pass.
 #[must_use]
-pub fn ended(before: Option<u32>, now: Option<u32>) -> Option<u32> {
-    before.filter(|pass| now != Some(*pass))
+pub fn ended(before: Option<(RunKind, u32)>, now: Option<(RunKind, u32)>) -> Option<u32> {
+    before
+        .filter(|run| now != Some(*run))
+        .filter(|(kind, _)| *kind == RunKind::Pass)
+        .map(|(_, number)| number)
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ expression: v
 ---
 [
     [
+        ResponseStart,
         Part {
             index: 0,
             part: ToolCall(
@@ -176,6 +177,7 @@ expression: v
         ),
     ],
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Message(

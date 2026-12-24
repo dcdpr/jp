@@ -28,6 +28,9 @@ use crate::{
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
+#[path = "delegate_tests.rs"]
+mod delegate_tests;
+
 /// What the file under review holds when a test starts.
 const SOURCE: &str = "# Title\n\nFirst line.\nSecond line.\n";
 
@@ -375,8 +378,8 @@ fn a_tool_call_is_answered_with_its_outcome() {
                 outcome.outcome,
                 json!({
                     "type": "error",
-                    "message": "`jp review` serves no tool named `resolve`. It serves: comment, \
-                                reply, start.",
+                    "message": "`jp review` serves no tool named `resolve`. It serves: apply, \
+                                comment, diff, move, propose, reply, show, start.",
                     "trace": [],
                     "transient": true
                 })
@@ -600,7 +603,10 @@ fn a_comment_on_a_changed_line_is_outdated() {
 
     let shown = run_args(root.path(), &["show", &id]).text;
     assert!(
-        shown.contains("On docs/a.md:4 in version 1, outdated since version 2, by Jane Doe"),
+        shown.contains(
+            "On docs/a.md:4 in version 1, outdated since version 2, replaced by docs/a.md:4, by \
+             Jane Doe"
+        ),
         "{shown}"
     );
     assert!(
@@ -622,7 +628,8 @@ fn a_comment_on_a_changed_line_is_outdated() {
                 "version": 2,
                 "range": "4",
                 "bytes": [21, 41],
-                "text": "Second line, edited."
+                "text": "Second line, edited.",
+                "was": "Second line."
             }
         })
     );
@@ -667,7 +674,9 @@ fn an_outdated_comment_names_the_last_version_its_text_stood_in() {
     let detail = run_json(root.path(), &["show", &id]);
 
     assert!(
-        shown.contains("On docs/a.md:4 in version 1, outdated since version 3, by "),
+        shown.contains(
+            "On docs/a.md:4 in version 1, outdated since version 3, replaced by docs/a.md:4, by "
+        ),
         "{shown}"
     );
     assert_eq!(detail["version"], 3);
@@ -756,6 +765,38 @@ fn a_suggestion_replaces_a_range() {
         shown.contains("\n```diff\n-Second line.\n+Second.\n```\n"),
         "{shown}"
     );
+}
+
+#[test]
+fn a_question_is_asked_about_a_range() {
+    let root = workspace();
+    let id = start(root.path());
+
+    let ran = run_args(root.path(), &[
+        "comment",
+        &id,
+        "--at",
+        "docs/a.md:4",
+        "--question",
+        "Why second?",
+    ]);
+    assert_eq!(ran.text, format!("{id}#1\n"));
+
+    let shown = run_args(root.path(), &["show", &id]).text;
+    assert!(
+        shown.contains(&format!("## {id}#1 (draft question)\n")),
+        "{shown}"
+    );
+
+    let edited = run_args(root.path(), &[
+        "edit",
+        &format!("{id}#1"),
+        "--question",
+        "false",
+    ]);
+    assert_eq!(edited.text, format!("Edited {id}#1.\n"));
+    let shown = run_args(root.path(), &["show", &id]).text;
+    assert!(shown.contains(&format!("## {id}#1 (draft)\n")), "{shown}");
 }
 
 #[test]
@@ -1275,7 +1316,7 @@ fn a_pass_runs_a_turn_and_prints_what_the_assistant_writes() {
     assert_eq!(
         ran.text,
         format!(
-            "Pass 1 on a new conversation, {CONVERSATION}.\n#1  accept   Fixed.\nVersion 2: 1 \
+            "Pass 1 on a new conversation, {CONVERSATION}.\n#1  accept    Fixed.\nVersion 2: 1 \
              file changed.\n"
         )
     );
@@ -1832,7 +1873,8 @@ fn a_running_pass_refuses_another() {
     assert_eq!(
         ran.reason,
         Some(format!(
-            "A pass of {id} is running; wait for it to end, or stop it where it runs."
+            "A pass or delegated review of {id} is running; wait for it to end, or stop it where \
+             it runs."
         ))
     );
     assert_eq!(stored(root.path(), &id).get("passes"), None);
@@ -2022,6 +2064,7 @@ fn show_reads_the_assistants_replies_and_comments() {
                         },
                         body: "The title is vague.".to_owned(),
                         suggestion: None,
+                        question: false,
                     },
                 })
                 .map_err(|refusal| refusal.message(review_id))

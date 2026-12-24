@@ -5,6 +5,7 @@
 - **Date**: 2026-11-24
 - **Label**: domain=plugins
 - **Label**: domain=tooling
+- **Label**: package=jp-review
 - **Label**: relevant-rfd=136
 - **Label**: type=feature
 

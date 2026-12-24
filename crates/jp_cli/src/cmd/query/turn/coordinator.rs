@@ -377,11 +377,8 @@ impl TurnCoordinator {
 
                 if matches!(reason, FinishReason::Refused { .. }) {
                     // `FinishReason::Refused` contract: any partial output
-                    // already streamed must be discarded. Drop the unflushed
-                    // buffer instead of pushing it, and remove any assistant
-                    // content already flushed into the current turn this cycle.
-                    self.event_builder.clear();
-                    stream.pop_while(ConversationEvent::is_chat_response);
+                    // already streamed must be discarded.
+                    self.discard_response(stream);
                 } else {
                     for event in self.event_builder.drain() {
                         self.push_event(stream, event);
@@ -427,6 +424,7 @@ impl TurnCoordinator {
             // these events contributes content to the conversation.
             Event::Patch(_)
             | Event::KeepAlive
+            | Event::ResponseStart
             | Event::ToolCallPending { .. }
             | Event::ToolCallPendingEnd { .. } => HandleEventOutcome::new(Action::Continue),
 
@@ -554,6 +552,16 @@ impl TurnCoordinator {
     /// than folded into the assistant's answer text.
     pub fn peek_partial_events(&self) -> Vec<ChatResponse> {
         self.event_builder.peek_partial_events()
+    }
+
+    /// Discard the current response from the event buffer and from `stream`.
+    ///
+    /// Removes the trailing chat responses of the current turn, stopping at the
+    /// tool results or request that the response answers.
+    /// Content already written to the terminal is unaffected.
+    pub fn discard_response(&mut self, stream: &mut ConversationStream) {
+        self.event_builder.clear();
+        stream.pop_while(ConversationEvent::is_chat_response);
     }
 
     /// Reset per-request state before continuing from committed partial output.
@@ -751,6 +759,7 @@ impl TurnCoordinator {
                 let request = ChatRequest {
                     content,
                     schema: None,
+                    resources: vec![],
                     author: self.author.clone(),
                 };
 

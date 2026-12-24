@@ -1,4 +1,5 @@
-**/fixtures/**/*.{snap,yml} linguist-generated
+**/fixtures/**/*.snap linguist-generated
+**/fixtures/**/*.yml linguist-generated
 **/Cargo.lock linguist-generated
 
 # Files a plugin builds in and writes out, and the checked-in copies tests

@@ -145,9 +145,9 @@ items = [
     """
     `ticket_show` with only `id` returns metadata, checklist progress, \
     parent, and children; pass `description: true` or `comments: true` \
-    whenever the answer depends on what a ticket says. Likewise, pass \
+    whenever the answer depends on what a ticket says. Similarly, pass \
     `body: true` to `rfd_show` or `wiki_show` when the answer depends on that \
-    document's prose.
+    document prose.
     """,
     """
     A message can end with an `# Auto-Injected Context` section containing \

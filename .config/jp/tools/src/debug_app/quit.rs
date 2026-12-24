@@ -79,13 +79,14 @@ pub(crate) async fn debug_app_quit(ctx: &Context, _t: &Tool) -> ToolResult {
 }
 
 fn format_preview() -> String {
-    "`debug_app_quit`\n\nStops the app recorded in `tmp/debug-app/session.json` with `SIGTERM`, \
-     escalating to\n`SIGKILL` if it does not exit.\n\nA profile bracket left open is closed first, \
-     before the app, and its summary comes\nback here. Closing a system-wide bracket takes \
-     minutes, so close it yourself with\n`debug_app_profile` beforehand if that \
-     matters.\n\nRemoves the session record. Keeps `tmp/debug-app/state/` and \
-     `tmp/debug-app/data/`, so\na following `debug_app_launch` with `fresh = false` reopens what \
-     this app had\nopen.\n\nReturns whatever the app wrote to its console since the last call.\n"
+    "`debug_app_quit`\n\nStops the app recorded in `tmp/debug-app/<slot>/session.json` with \
+     `SIGTERM`,\nescalating to `SIGKILL` if it does not exit.\n\nA profile bracket left open is \
+     closed first, before the app, and its summary comes\nback here. Closing a system-wide bracket \
+     takes minutes, so close it yourself with\n`debug_app_profile` beforehand if that \
+     matters.\n\nRemoves the session record. Keeps `tmp/debug-app/<slot>/state/` and \
+     `tmp/debug-app/<slot>/data/`,\nso a following `debug_app_launch` with `fresh = false` reopens \
+     what this app had\nopen.\n\nReturns whatever the app wrote to its console since the last \
+     call.\n"
         .to_owned()
 }
 

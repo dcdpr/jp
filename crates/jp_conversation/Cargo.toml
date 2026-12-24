@@ -16,8 +16,8 @@ version.workspace = true
 fixtures = ["jp_config/fixtures"]
 
 [dependencies]
-jp_attachment = { workspace = true }
 jp_config = { workspace = true }
+jp_content = { workspace = true }
 jp_id = { workspace = true }
 
 base64 = { workspace = true, features = ["std"] }

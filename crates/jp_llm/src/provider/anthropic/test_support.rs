@@ -327,9 +327,22 @@ impl AgentTestRoute for SubscriptionTestRoute {
             .map_err(|error| error.to_string())?
             .with_prefix_mismatch(PrefixMismatchBehavior::Error);
         provider.acp = runtime;
-        if !recording {
-            provider.check_login = |_| Box::pin(async { Ok(()) });
-        }
+        provider.check_login = if recording {
+            // A recording made with an unqualified runtime is rejected on
+            // replay, so refuse it before spending subscription allowance.
+            |directory| {
+                Box::pin(async move {
+                    let notices = acp::inspect_login(directory).await?;
+                    assert!(
+                        notices.is_empty(),
+                        "recordings need the qualified runtime: {notices:?}"
+                    );
+                    Ok(notices)
+                })
+            }
+        } else {
+            |_| Box::pin(async { Ok(vec![]) })
+        };
         Ok(AgentTestProvider {
             provider: Box::new(provider),
             observer: Box::new(observed),
@@ -337,8 +350,13 @@ impl AgentTestRoute for SubscriptionTestRoute {
     }
 
     fn model(&self) -> ModelDetails {
-        acp::model_details(&"claude-haiku-5-5".parse().unwrap())
+        subscription_model("claude-haiku-5-5")
     }
+}
+
+/// Return [`ModelDetails`] for `name` on the subscription route.
+pub(crate) fn subscription_model(name: &str) -> ModelDetails {
+    acp::model_details(&name.parse().expect("a valid model name"))
 }
 
 static API_ROUTE: StrictApiTestRoute = StrictApiTestRoute(ApiTestRoute {

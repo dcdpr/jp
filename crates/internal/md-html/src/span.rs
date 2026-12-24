@@ -7,7 +7,7 @@ use std::{
 
 use comrak::html::escape;
 
-use crate::range::ESCAPED_PIPE;
+use crate::{range::ESCAPED_PIPE, syntax::Token};
 
 /// Write `text[range]` as a `<span data-s=".." data-e="..">` whose text matches
 /// the source slice character for character.
@@ -23,6 +23,46 @@ pub(crate) fn mapped(out: &mut dyn Write, text: &str, range: Range<usize>) -> fm
     )?;
     escape(out, &text[range])?;
     out.write_str("</span>")
+}
+
+/// Write a syntax-highlighted code line `text[range]` as mapped token spans
+/// nested inside `TextMate` scope spans.
+///
+/// Adjacent tokens share outer scope spans.
+/// All scope spans opened on the line close at the end of the line so each line
+/// is self-contained.
+/// `tokens` must cover the line in order by byte offset within the line.
+pub(crate) fn highlighted(
+    out: &mut dyn Write,
+    text: &str,
+    range: Range<usize>,
+    tokens: &[Token],
+) -> fmt::Result {
+    let mut open: &[String] = &[];
+    for token in tokens {
+        let shared = open
+            .iter()
+            .zip(&token.scopes)
+            .take_while(|(open, scope)| open == scope)
+            .count();
+        for _ in shared..open.len() {
+            out.write_str("</span>")?;
+        }
+        for scope in &token.scopes[shared..] {
+            out.write_str("<span class=\"")?;
+            escape(out, scope)?;
+            out.write_str("\">")?;
+        }
+        open = &token.scopes;
+
+        let at = range.start + token.range.start..range.start + token.range.end;
+        mapped(out, text, at)?;
+    }
+    for _ in open {
+        out.write_str("</span>")?;
+    }
+
+    Ok(())
 }
 
 /// Write `shown` as a `<span data-s=".." data-e=".." data-atom>` representing

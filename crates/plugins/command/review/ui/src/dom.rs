@@ -181,6 +181,13 @@ pub(crate) fn fragment() -> Option<String> {
 /// Make `anchor` the fragment of the page's address, which scrolls the page to
 /// the heading with that anchor, and lets the browser's back button return.
 pub(crate) fn go_to_heading(anchor: &str) {
+    // Assigning the same URL hash does not trigger browser scrolling.
+    if fragment().as_deref() == Some(anchor) {
+        if let Some(heading) = document().get_element_by_id(anchor) {
+            heading.scroll_into_view();
+        }
+        return;
+    }
     // A browser refusing the address leaves the page where it was.
     drop(window().location().set_hash(anchor));
 }
@@ -411,10 +418,7 @@ pub(crate) fn keep_polling<F, Fut>(
     let every = Rc::clone(&tick);
     // An interval that can't be set leaves the page as first fetched; the
     // browser refuses one only when it is going away.
-    drop(set_interval(
-        move || every(),
-        Duration::from_millis(poll::TICK),
-    ));
+    let interval = set_interval(move || every(), Duration::from_millis(poll::TICK)).ok();
 
     // iOS suspends a hidden tab and may thaw it much later.
     let shown = window_event_listener_untyped("visibilitychange", move |_| {
@@ -423,5 +427,10 @@ pub(crate) fn keep_polling<F, Fut>(
             tick();
         }
     });
-    on_cleanup(move || shown.remove());
+    on_cleanup(move || {
+        shown.remove();
+        if let Some(interval) = interval {
+            interval.clear();
+        }
+    });
 }

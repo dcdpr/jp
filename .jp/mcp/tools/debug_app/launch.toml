@@ -53,6 +53,7 @@ results_file_link = "off"
 
 [conversation.tools.debug_app_launch.parameters.allocation_stacks]
 type = "boolean"
+default = false
 summary = "Whether the app keeps a stack for every allocation it makes. Defaults to false."
 description = """
 Passes `MallocStackLogging` to the app, which libmalloc reads at process start. \
@@ -70,7 +71,7 @@ time.
 
 [conversation.tools.debug_app_launch.parameters.workspace]
 type = "string"
-summary = "Workspace the app should open. Defaults to a scratch workspace at `tmp/debug-app/workspace`."
+summary = "Workspace the app should open. Defaults to a scratch workspace at `tmp/debug-app/<slot>/workspace`, where `<slot>` is this conversation's id."
 description = """
 Relative paths resolve against the repository root. The scratch default is \
 created on first use with an empty store, which is deterministic but has no \
@@ -93,10 +94,12 @@ whether the view drawing it picked the right one.
 
 [conversation.tools.debug_app_launch.parameters.configuration]
 type = "string"
+default = "Debug"
 summary = "Xcode configuration to build. Defaults to `Debug`."
 
 [conversation.tools.debug_app_launch.parameters.fresh]
 type = "boolean"
+default = true
 summary = "Whether to empty the app's state directory first. Defaults to true."
 description = """
 When `true`, the app starts with no recent-workspace list, which is what makes \

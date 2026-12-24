@@ -120,6 +120,7 @@ impl EventChain {
             // Pass through immediately — not part of the content stream.
             Event::Patch(_)
             | Event::KeepAlive
+            | Event::ResponseStart
             | Event::ToolCallPending { .. }
             | Event::ToolCallPendingEnd { .. }
             | Event::Notice(_) => vec![event],
@@ -167,6 +168,10 @@ impl EventChain {
                 self.pending.push_back(event);
                 self.attempt_merge(self.min_overlap)
             }
+
+            // Continuation streams extend the original response rather than
+            // starting a new one.
+            Event::ResponseStart => vec![],
 
             // Pass through immediately — not part of the content stream.
             Event::Patch(_)
@@ -374,3 +379,7 @@ pub(crate) fn find_merge_point(
     // No overlap found
     0
 }
+
+#[cfg(test)]
+#[path = "chain_tests.rs"]
+mod tests;

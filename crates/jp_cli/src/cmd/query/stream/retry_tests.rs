@@ -13,6 +13,7 @@ use jp_llm::{StreamError, event::Event};
 use jp_printer::{OutputFormat, Printer, SharedBuffer, TerminalCapability};
 use jp_workspace::{ConversationLock, Workspace};
 use serde_json::Map;
+use tokio::time::Instant;
 
 use super::*;
 use crate::{
@@ -181,16 +182,116 @@ async fn disabled_idle_timeout_stays_disabled_after_timeouts() {
     assert_eq!(state.idle_timeout(), None);
 }
 
+fn skewed_attempt(skew: Duration) -> ClockMark {
+    ClockMark {
+        wall: SystemTime::now() - skew,
+        monotonic: Instant::now(),
+    }
+}
+
+/// Feed `error` through the production retry path, returning the outcome and
+/// captured stderr output.
+async fn handle_error(
+    error: StreamError,
+    retry_state: &mut StreamRetryState,
+) -> (StreamErrorOutcome, String) {
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let printer = Arc::new(printer);
+    let mut turn_coordinator = make_turn_coordinator();
+    let (_ws, lock) = make_test_lock();
+    let conv = lock.as_mut();
+    conv.update_events(|stream| {
+        turn_coordinator.start_turn(stream, ChatRequest::from("test"));
+    });
+
+    let outcome = handle_stream_error(
+        error,
+        retry_state,
+        &mut turn_coordinator,
+        &conv,
+        &printer,
+        &detached_router(),
+        &mut TurnInterrupts::none(),
+    )
+    .await;
+
+    printer.flush();
+    let stderr = err.lock().clone();
+    (outcome, stderr)
+}
+
+// When the process is suspended during an attempt, the failure does not
+// indicate a provider error. Counting those attempts would exhaust the retry
+// budget and fail the turn even though the provider never failed a request.
+#[tokio::test]
+async fn failure_across_clock_skew_spends_no_retry_budget() {
+    let mut retry_state = make_retry_state_with_idle(60);
+    for _ in 0..5 {
+        retry_state.record_attempt();
+    }
+    retry_state.attempt_started = skewed_attempt(Duration::from_mins(15));
+
+    let (outcome, stderr) = handle_error(
+        StreamError::timeout("no activity from provider for 900s"),
+        &mut retry_state,
+    )
+    .await;
+
+    assert!(matches!(outcome, StreamErrorOutcome::Retry), "{outcome:?}");
+    assert_eq!(retry_state.consecutive_failures, 5);
+    assert_eq!(retry_state.idle_timeout(), Some(Duration::from_mins(1)));
+    assert_eq!(stderr, "⚠ Timeout, retrying…\n");
+}
+
+// Clock skew below MIN_CLOCK_SKEW (such as an NTP adjustment) counts against
+// the retry budget.
+#[tokio::test]
+async fn failure_across_small_clock_skew_counts() {
+    let mut retry_state = make_retry_state_with_idle(60);
+    retry_state.attempt_started = skewed_attempt(Duration::from_secs(5));
+
+    let (outcome, stderr) = handle_error(StreamError::timeout("silent"), &mut retry_state).await;
+
+    assert!(matches!(outcome, StreamErrorOutcome::Retry), "{outcome:?}");
+    assert_eq!(retry_state.consecutive_failures, 1);
+    assert_eq!(stderr, "⚠ Timeout, retrying (1/5)…\n");
+}
+
+#[tokio::test]
+async fn uncounted_retries_end_twelve_hours_after_the_first() {
+    let mut retry_state = make_retry_state_with_idle(60);
+    retry_state.uncounted_since = Some(SystemTime::now() - Duration::from_hours(12));
+    retry_state.attempt_started = skewed_attempt(Duration::from_mins(15));
+
+    let (outcome, _) = handle_error(StreamError::timeout("silent"), &mut retry_state).await;
+
+    assert!(
+        matches!(outcome, StreamErrorOutcome::Fatal(_)),
+        "{outcome:?}"
+    );
+}
+
+#[test]
+fn reset_restarts_the_uncounted_retry_span() {
+    let mut state = make_retry_state(3);
+    state.uncounted_since = Some(SystemTime::now() - Duration::from_hours(12));
+    assert!(!state.can_retry(&StreamError::transient("test"), true));
+
+    state.reset();
+    assert!(state.can_retry(&StreamError::transient("test"), true));
+}
+
 #[test]
 fn can_retry_retryable_within_budget() {
     let state = make_retry_state(3);
-    assert!(state.can_retry(&StreamError::transient("test")));
+    assert!(state.can_retry(&StreamError::transient("test"), false));
 }
 
 #[test]
 fn cannot_retry_non_retryable() {
     let state = make_retry_state(3);
-    assert!(!state.can_retry(&StreamError::other("test")));
+    assert!(!state.can_retry(&StreamError::other("test"), false));
+    assert!(!state.can_retry(&StreamError::other("test"), true));
 }
 
 #[test]
@@ -198,7 +299,7 @@ fn cannot_retry_when_budget_exhausted() {
     let mut state = make_retry_state(2);
     state.record_attempt();
     state.record_attempt();
-    assert!(!state.can_retry(&StreamError::transient("test")));
+    assert!(!state.can_retry(&StreamError::transient("test"), false));
 }
 
 #[test]
@@ -206,10 +307,10 @@ fn reset_clears_failure_count() {
     let mut state = make_retry_state(2);
     state.record_attempt();
     state.record_attempt();
-    assert!(!state.can_retry(&StreamError::transient("test")));
+    assert!(!state.can_retry(&StreamError::transient("test"), false));
 
     state.reset();
-    assert!(state.can_retry(&StreamError::transient("test")));
+    assert!(state.can_retry(&StreamError::transient("test"), false));
 }
 
 // A terminal on stderr says nothing about what is consuming it: `jp -F json
@@ -233,8 +334,7 @@ fn json_retry_notification_is_a_record_even_on_a_tty() {
         cache: CachePolicy::default(),
     });
 
-    state.record_attempt();
-    state.notify("rate_limit", &printer);
+    state.notify("⚠ rate_limit, retrying (1/3)…".to_owned(), &printer);
     printer.flush();
 
     assert_eq!(
@@ -480,6 +580,73 @@ async fn partial_content_flushed_on_abort() {
         has_response,
         "Partial content should be flushed to ConversationStream even on abort"
     );
+}
+
+/// The rejected response is announced on stderr, because its text stays on the
+/// terminal while the answer starts over.
+#[tokio::test]
+async fn unusable_response_is_announced_and_resent_once() {
+    let mut retry_state = make_retry_state(3);
+
+    let (first, stderr) = handle_error(
+        StreamError::unusable_response("schema not matched"),
+        &mut retry_state,
+    )
+    .await;
+    // The resent response starts streaming before it is rejected too.
+    retry_state.reset();
+    let (second, _) = handle_error(
+        StreamError::unusable_response("schema not matched"),
+        &mut retry_state,
+    )
+    .await;
+
+    assert!(matches!(first, StreamErrorOutcome::Retry), "{first:?}");
+    assert_eq!(
+        stderr,
+        "⚠ Unusable response, discarded. Sending the request again.\n"
+    );
+    assert!(matches!(second, StreamErrorOutcome::Fatal(_)), "{second:?}");
+    assert_eq!(retry_state.consecutive_failures, 0);
+}
+
+/// A provider that already exhausted its own retries marks the response as not
+/// retryable.
+#[tokio::test]
+async fn unusable_response_is_not_resent_when_not_retryable() {
+    let mut retry_state = make_retry_state(3);
+
+    let (outcome, stderr) = handle_error(
+        StreamError::new(
+            StreamErrorKind::UnusableResponse { retryable: false },
+            "no structured result",
+        ),
+        &mut retry_state,
+    )
+    .await;
+
+    assert!(
+        matches!(outcome, StreamErrorOutcome::Fatal(_)),
+        "{outcome:?}"
+    );
+    assert_eq!(stderr, "");
+}
+
+#[tokio::test]
+async fn unusable_response_is_not_resent_when_retries_are_disabled() {
+    let mut retry_state = make_retry_state(0);
+
+    let (outcome, stderr) = handle_error(
+        StreamError::unusable_response("schema not matched"),
+        &mut retry_state,
+    )
+    .await;
+
+    assert!(
+        matches!(outcome, StreamErrorOutcome::Fatal(_)),
+        "{outcome:?}"
+    );
+    assert_eq!(stderr, "");
 }
 
 #[tokio::test]

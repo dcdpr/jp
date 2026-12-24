@@ -23,7 +23,10 @@ use jp_mcp::server::fan_out;
 use jp_printer::{ErrChannel, Printer};
 use tracing::warn;
 
-use super::{RenderFlow, ToolRenderer, TurnView, metadata::get_rendered_arguments};
+use super::{
+    RenderFlow, ToolRenderer, TurnView, metadata::get_rendered_arguments,
+    tool::omit_default_arguments,
+};
 
 /// Controls where the renderer sources its configuration from.
 #[derive(Debug, Clone)]
@@ -216,9 +219,11 @@ impl TurnRenderer {
                             .and(fan_out::expand(&req.arguments).ok())
                             .unwrap_or_else(|| vec![req.arguments.clone()]);
 
+                        let parameters = tool_cfg.as_ref().map(ToolConfigWithDefaults::parameters);
                         for arguments in &operations {
+                            let arguments = omit_default_arguments(arguments, parameters);
                             self.tool
-                                .render_tool_call(&req.name, arguments, &style.parameters);
+                                .render_tool_call(&req.name, &arguments, &style.parameters);
                         }
 
                         // Show stored formatter output when replaying a tool

@@ -23,6 +23,7 @@ fn on_review(role: Role, body: &str) -> NewComment {
             },
             body: body.to_owned(),
             suggestion: None,
+            question: false,
         },
     }
 }
@@ -36,6 +37,8 @@ fn reply(verdict: Option<Verdict>, body: &str) -> Reply {
         verdict,
         pass: None,
         change: None,
+        reference: None,
+        proposed: None,
     }
 }
 
@@ -83,9 +86,9 @@ fn what_the_assistant_writes_during_the_pass_is_printed_once() {
         .unwrap();
 
     assert_eq!(printed.new_lines(&review, 1), [
-        "#1  accept   Fixed: it binds to loopback.\n",
-        "#2  opened   the review: The examples disagree.\n",
-        "#2  reply    Both now use R-1h4k2m9.\n",
+        "#1  accept    Fixed: it binds to loopback.\n",
+        "#2  opened    the review: The examples disagree.\n",
+        "#2  reply     Both now use R-1h4k2m9.\n",
     ]);
     assert_eq!(printed.new_lines(&review, 1), Vec::<String>::new());
 }

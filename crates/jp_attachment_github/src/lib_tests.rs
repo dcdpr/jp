@@ -85,6 +85,7 @@ fn comment(
         }),
         created_at: None,
         outdated: false,
+        pending: false,
     }
 }
 
@@ -120,6 +121,7 @@ fn outdated_comment(
         }),
         created_at: None,
         outdated: true,
+        pending: false,
     }
 }
 
@@ -561,6 +563,7 @@ fn filter_drops_outdated_by_default() {
             }),
             created_at: None,
             outdated: false,
+            pending: true,
         },
     ];
 

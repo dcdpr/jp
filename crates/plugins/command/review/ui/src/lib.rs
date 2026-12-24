@@ -57,6 +57,7 @@ use tachys::{
     view::{Mountable, Render},
 };
 use wasm_bindgen::prelude::wasm_bindgen;
+use web_sys::Element;
 
 /// Mount the UI on the page's `<body>`, which runs as soon as the module is
 /// loaded.
@@ -65,16 +66,43 @@ use wasm_bindgen::prelude::wasm_bindgen;
 /// The UI stays mounted for as long as the page shows.
 #[wasm_bindgen(start)]
 pub fn start() {
+    mem::forget(mount(&body()));
+}
+
+/// Mounted UI instance bound to a parent DOM element.
+///
+/// Dropping this handle unmounts the view and disposes all reactive signals and
+/// effects.
+pub struct Mounted {
+    owner: Owner,
+    view: Box<dyn Mountable>,
+}
+
+/// Mount the UI into `parent`.
+///
+/// Effects and spawned tasks run on the browser's event loop.
+#[must_use]
+pub fn mount(parent: &Element) -> Mounted {
     // `Err` means an executor is set up already, and the UI uses that one.
     let _ = Executor::init_wasm_bindgen();
 
-    // Every signal and effect the UI creates belongs to `owner`, and dropping
-    // it would dispose of them; dropping `mounted` would remove the UI.
     let owner = Owner::new();
-    let mounted = owner.with(|| {
-        let mut mounted = app::app().build();
-        mounted.mount(&body(), None);
-        mounted
+    let view = owner.with(|| {
+        let mut view = app::app().build();
+        view.mount(parent, None);
+        view
     });
-    mem::forget((owner, mounted));
+
+    Mounted {
+        owner,
+        view: Box::new(view),
+    }
+}
+
+impl Drop for Mounted {
+    fn drop(&mut self) {
+        self.view.unmount();
+        // The owner's cleanup runs once nothing it owns is drawn any more.
+        self.owner.cleanup();
+    }
 }

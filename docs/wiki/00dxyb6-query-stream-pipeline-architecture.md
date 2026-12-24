@@ -361,11 +361,14 @@ See [RFD 097] for the rules a consumer of these IDs is held to.
 ```rust
 pub struct Thread {
     pub system_prompt: Option<String>,
-    pub instructions: Vec<InstructionsConfig>,
-    pub attachments: Vec<Attachment>,
+    pub sections: Vec<SectionConfig>,
     pub events: ConversationStream,
 }
 ```
+
+Attached resources are part of the events.
+Each `ChatRequest` holds the resources attached with it, and a provider renders
+them in the message it builds for that request.
 
 The pipeline builds `ConversationEvent` instances and pushes them to
 `ConversationStream`.
@@ -473,6 +476,8 @@ If cycle 100 fails, cycles 1-99 are already persisted and unaffected.
 - Timeouts — retry N times
 - Empty responses — retry with modified prompt
 - Transient network errors — retry
+- Unusable responses (the provider rejected its own response, such as one that
+  failed schema validation): discard the response, then resend the request once
 
 **Propagates (does not retry):**
 
@@ -1041,6 +1046,10 @@ after shutdown has begun exits the process immediately (code 130).
 Cancelling an interrupt menu itself with Ctrl+C escalates too: the streaming
 menu falls back to Stop, the tool menu cancels the running tools and begins a
 graceful shutdown.
+`Esc` on an interrupt menu closes it and continues, the same as `c`.
+In the reply opened from a menu, `Esc` and `Ctrl+C` both return to the menu;
+`Esc` also saves the typed text as the conversation's query draft
+(`QUERY_MESSAGE.md`).
 SIGTERM always requests a graceful shutdown and SIGQUIT always exits immediately
 (code 131); neither goes through the handler stack.
 
@@ -1050,20 +1059,28 @@ guards, and then drains background tasks.
 Command plugin runs instead claim a shutdown budget so they can stop the plugin
 process and any delegated turns before returning.
 
-A shutdown request closes any open `InlineReply` prompt via
-`jp_inquire::close_all`.
-Prompts rendered by the `inquire` crate (`InlineSelect`, `Select`,
-`MultiSelect`, `Confirm`, `Text`, and `Password`) block until a key is pressed
-and cannot be closed programmatically.
+A shutdown request closes every open prompt via `jp_inquire::close_all`.
+An `InlineReply` returns `Cancelled` and keeps the rows it drew.
+A prompt rendered by the `inquire` crate (`InlineSelect`, `Select`,
+`MultiSelect`, `Confirm`, `Text`, and `Password`) returns `OperationInterrupted`
+and erases its rows: its key reader polls for input, and consults
+`jp_inquire::close_requested` between polls.
+Any prompt opened through `jp_inquire` after the close request (`InlineSelect`,
+or `PromptBackend`'s `select` and `password`) returns `OperationInterrupted`
+without rendering.
+An interrupt menu closed either way escalates, matching Ctrl+C on the menu.
+This includes the menu returned to after a closed reply: the handler loops back
+to the menu, which fails without opening and escalates.
 Tool prompts and plugin `compose` prompts run on dedicated OS threads; if a run
-exits while one is open, the thread is left behind and teardown restores the
-terminal.
-An `inquire` prompt running on the main command thread blocks graceful shutdown
-until answered.
+exits before one has returned, the thread is left behind and teardown restores
+the terminal.
 
 The tool coordinator also closes a tool call's prompt when the call settles
 while the prompt is open (for example, when the connection to the JP MCP Server
-is lost), and waits for unclosable prompts to return before finishing the batch.
+is lost), and waits for the prompt to release the terminal before finishing the
+batch.
+An external editor opened from the prompt with `Ctrl+X` cannot be closed
+programmatically, so the coordinator waits for it to exit.
 Immediate exits (`SIGQUIT` or a third Ctrl-C) restore the terminal before
 terminating the process.
 
@@ -1110,7 +1127,7 @@ fn handle_interrupt(context: InterruptContext) -> InterruptAction:
                 's' => InterruptAction::Stop
                 'a' => InterruptAction::Abort
                 'r' => InterruptAction::Reply(get_user_reply())
-                'c' =>
+                'c' | menu closed (Esc) =>
                     if stream_alive:
                         InterruptAction::Resume
                     else:
@@ -1129,7 +1146,7 @@ fn handle_interrupt(context: InterruptContext) -> InterruptAction:
                     }
                 't' =>
                     InterruptAction::RestartTool { tool_id }
-                'c' =>
+                'c' | menu closed (Esc) =>
                     InterruptAction::Resume
                 menu cancelled (Ctrl+C) =>
                     // A second Ctrl+C on the menu escalates: cancel the
@@ -1840,6 +1857,7 @@ RateLimit(retry_after)   Sleep, retry
 Timeout                  Retry (up to max_retries)
 Empty response           Append hint, retry
 Connection error         Retry (up to max_retries)
+Unusable response        Discard the response, retry once if retryable
 Auth error               Propagate immediately
 Unknown model            Propagate immediately
 Quota exhausted          Propagate immediately

@@ -152,7 +152,6 @@ PartialAppConfig {
         markdown: PartialMarkdownConfig {
             wrap_width: None,
             table_max_column_width: None,
-            table_continuation_edge: None,
             theme: None,
             theme_light: None,
             theme_dark: None,
@@ -433,6 +432,16 @@ PartialAppConfig {
                         strikethrough: None,
                     },
                     header: PartialElementStyleConfig {
+                        fg: None,
+                        bg: None,
+                        intensity: None,
+                        italic: None,
+                        underline: None,
+                        strikethrough: None,
+                    },
+                    stripe: None,
+                    stripe_bg: None,
+                    stripe_border: PartialElementStyleConfig {
                         fg: None,
                         bg: None,
                         intensity: None,

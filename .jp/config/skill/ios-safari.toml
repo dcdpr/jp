@@ -1,0 +1,25 @@
+[[assistant.system_prompt_sections]]
+tag = "ios_safari_skill"
+title = "Skill: Safari on iOS"
+content = """
+You have been given the Safari-on-iOS skill. You can drive Safari in the iOS Simulator with \
+native touch events that iOS hit-tests like finger input:
+
+- ios_sim_start: Open a URL in Safari on a simulator. Call this first; calling it again opens \
+another URL in the same session.
+- ios_run: Run JavaScript in the active page and return its result.
+- ios_touch: Tap or long-press an element, optionally entering text, and report what changed.
+- ios_sim_stop: End the Appium session. By default, the simulator and Appium keep running so \
+the next `ios_sim_start` takes seconds; pass `{"shutdown": true}` when finished to close \
+everything `ios_sim_start` launched.
+
+Inspect the page with `ios_run` and interact with it using `ios_touch`. Synthetic clicks \
+dispatched from JavaScript trigger listeners directly, whereas `ios_touch` goes through iOS \
+touch hit-testing.
+"""
+
+[conversation.tools]
+ios_sim_start = { enable = true, run = "allow" }
+ios_sim_stop = { enable = true, run = "allow" }
+ios_run = { enable = true, run = "allow" }
+ios_touch = { enable = true, run = "allow" }

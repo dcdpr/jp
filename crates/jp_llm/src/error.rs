@@ -149,6 +149,16 @@ impl StreamError {
         Self::new(StreamErrorKind::OutputLimit, message)
     }
 
+    /// Create a retryable error for a response the provider rejected as
+    /// unusable.
+    #[must_use]
+    pub fn unusable_response(message: impl Into<String>) -> Self {
+        Self::new(
+            StreamErrorKind::UnusableResponse { retryable: true },
+            message,
+        )
+    }
+
     /// Returns the human-readable error message (without the source chain).
     #[must_use]
     pub fn message(&self) -> &str {
@@ -215,6 +225,7 @@ impl StreamError {
                 | StreamErrorKind::RateLimit
                 | StreamErrorKind::Transient
                 | StreamErrorKind::CredentialChanged
+                | StreamErrorKind::UnusableResponse { retryable: true }
         ) || self.retry_after.is_some()
             || (self.kind == StreamErrorKind::Other
                 && looks_like_transient_network_error(&self.message))
@@ -287,6 +298,7 @@ impl std::error::Error for StreamError {
 /// logic.
 impl From<reqwest::Error> for StreamError {
     fn from(err: reqwest::Error) -> Self {
+        let err = redact_url(err);
         if err.is_timeout() {
             StreamError::timeout(err.to_string()).with_source(err)
         } else if err.is_connect() {
@@ -312,6 +324,22 @@ impl From<reqwest::Error> for StreamError {
             StreamError::other(err.to_string()).with_source(err)
         }
     }
+}
+
+/// Strip the query string and fragment from the URL attached to a
+/// [`reqwest::Error`].
+///
+/// Some APIs accept credentials as query parameters, and `reqwest::Error`'s
+/// `Display` implementation prints the full URL.
+/// Preserving the scheme, host, and path keeps the failing endpoint in the
+/// error message without leaking secrets.
+fn redact_url(mut err: reqwest::Error) -> reqwest::Error {
+    if let Some(url) = err.url_mut() {
+        url.set_query(None);
+        url.set_fragment(None);
+    }
+
+    err
 }
 
 impl StreamError {
@@ -516,6 +544,22 @@ pub enum StreamErrorKind {
     /// This is not retryable: the request has to name a different model.
     UnknownModel,
 
+    /// The provider rejected its own response after streaming partial content,
+    /// for example because the response did not match the requested schema.
+    ///
+    /// The whole response must be discarded, including content that already
+    /// streamed.
+    /// The request is valid, so sending it again can succeed, but each attempt
+    /// is billed, so retry at most [`MAX_UNUSABLE_RESPONSE_RETRIES`] times.
+    ///
+    /// [`MAX_UNUSABLE_RESPONSE_RETRIES`]: crate::retry::MAX_UNUSABLE_RESPONSE_RETRIES
+    UnusableResponse {
+        /// Whether the caller may retry the request.
+        ///
+        /// `false` when the provider already exhausted its own retries.
+        retryable: bool,
+    },
+
     /// Other errors that are not categorized.
     /// These may or may not be retryable depending on the specific error.
     Other,
@@ -538,6 +582,7 @@ impl StreamErrorKind {
             Self::OutputLimit => "Output limit exceeded",
             Self::MaxOutputTokens => "Output token limit exceeded",
             Self::UnknownModel => "Unknown model",
+            Self::UnusableResponse { .. } => "Unusable response",
             Self::Other => "Stream Error",
         }
     }
@@ -616,7 +661,7 @@ pub enum Error {
     Json(#[from] serde_json::Error),
 
     #[error("Request error: {0}")]
-    Request(#[from] reqwest::Error),
+    Request(#[source] reqwest::Error),
 
     /// The Claude Code subscription flow failed its compatibility checks.
     #[error(transparent)]
@@ -660,6 +705,12 @@ pub enum Error {
     /// An API-key-only provider's chain resolved nothing.
     #[error(transparent)]
     ApiKeyChain(crate::provider::api_key_chain::ChainError),
+}
+
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Request(redact_url(error))
+    }
 }
 
 impl From<jp_conversation::StreamError> for Error {

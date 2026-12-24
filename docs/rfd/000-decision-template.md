@@ -27,6 +27,9 @@ existing patterns.
 State facts, not opinions.
 What makes this decision necessary now?
 
+End by listing what this decision excludes, where a reader might expect
+coverage.
+
 ## Decision
 
 State the decision clearly.
@@ -39,6 +42,16 @@ What follows from this decision — positive, negative, and neutral.
 What becomes easier?
 What becomes harder?
 What trade-offs are we accepting?
+
+Do not list implementation tasks here.
+File them as tickets labelled `relevant-rfd=NNN` under the tracking ticket once
+the RFD is accepted.
+
+## Alternatives
+
+List the options considered and rejected, along with why each was set aside.
+Recording rejected options explains the decision and prevents them from being
+proposed again.
 
 ## References
 

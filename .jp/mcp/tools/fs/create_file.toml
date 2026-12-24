@@ -70,5 +70,6 @@ summary = "The path to the file to create. The path must be relative to the proj
 
 [conversation.tools.fs_create_file.parameters.content]
 type = "string"
+default = ""
 required = false
 summary = "The content of the file to create. If not specified, the file will be empty."

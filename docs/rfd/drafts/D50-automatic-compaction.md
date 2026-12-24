@@ -282,6 +282,13 @@ compaction.
   `jp conversation compact --reset` removes all compaction events, and the
   `CompactionSource` marker enables a future source-filtered reset for `Auto`
   events only.
+- **Measured behavior of other harnesses**: W-0s227h5 compares this design with
+  how Antigravity compacts, and questions four of its choices: estimating the
+  size from characters instead of the model's reported usage, a ratio of the
+  whole window instead of the window minus the output reserve, checking only
+  between Turns, and summarizing the user's requests.
+  None is resolved yet; the design is revisited once more harnesses are
+  collected there, or when this RFD is picked up for implementation.
 
 ## Implementation Plan
 
@@ -320,6 +327,8 @@ This phase depends on Phases 1 and 2.
 ## References
 
 - [RFD 064], Non-Destructive Conversation Compaction
+- W-0s227h5, measured compaction behavior of other harnesses, compared with this
+  design
 
 [RFD 064]: ../064-non-destructive-conversation-compaction.md
 [RFD 148]: ../148-images-in-tool-call-responses.md

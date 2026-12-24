@@ -23,15 +23,24 @@
 //!    `TurnPhase::Streaming`, rebuilds the thread (which now includes the
 //!    flushed content), and creates a fresh stream
 //!
+//! An unusable response ([`StreamErrorKind::UnusableResponse`]) takes a
+//! different path: its content is removed from the `ConversationStream` instead
+//! of committed, and the request is resent once without backoff.
+//!
 //! [`StreamError::is_retryable`]: jp_llm::StreamError::is_retryable
 
-use std::{fmt, mem, sync::Arc, time::Duration};
+use std::{
+    fmt, mem,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
 use jp_config::assistant::request::RequestConfig;
 use jp_conversation::ConversationStream;
-use jp_llm::{StreamError, StreamErrorKind, retry_delay};
+use jp_llm::{StreamError, StreamErrorKind, retry::MAX_UNUSABLE_RESPONSE_RETRIES, retry_delay};
 use jp_printer::{Printer, RegionStyle, StatusRegion};
 use jp_workspace::ConversationMut;
+use tokio::time::Instant;
 use tracing::{error, warn};
 
 use crate::{
@@ -73,6 +82,49 @@ const NOTICE_INTERVAL: Duration = Duration::from_secs(1);
 /// succeed; the ceiling bounds how long a connection that never answers can
 /// hold up each remaining attempt.
 const MAX_IDLE_TIMEOUT_DOUBLINGS: u32 = 2;
+
+/// Minimum wall-clock lead over the monotonic clock for a failed attempt to be
+/// excluded from the retry budget.
+///
+/// Set well above normal NTP clock adjustments.
+const MIN_CLOCK_SKEW: Duration = Duration::from_secs(10);
+
+/// Maximum wall-clock duration for uncounted retries without a successful
+/// streaming cycle.
+///
+/// Prevents a turn that repeatedly fails across clock skews from retrying
+/// indefinitely.
+const MAX_UNCOUNTED_RETRY_SPAN: Duration = Duration::from_hours(12);
+
+/// Paired wall-clock and monotonic-clock readings taken at the same instant.
+#[derive(Debug, Clone, Copy)]
+struct ClockMark {
+    wall: SystemTime,
+    monotonic: Instant,
+}
+
+impl ClockMark {
+    fn now() -> Self {
+        Self {
+            wall: SystemTime::now(),
+            monotonic: Instant::now(),
+        }
+    }
+
+    /// Return how far the wall clock has advanced ahead of the monotonic clock
+    /// since this reading.
+    ///
+    /// On macOS and Linux, the monotonic clock pauses while the system is
+    /// suspended, and the wall clock can also be stepped forward, so the two
+    /// clocks can diverge by any amount.
+    fn skew(&self) -> Duration {
+        let wall = SystemTime::now()
+            .duration_since(self.wall)
+            .unwrap_or(Duration::ZERO);
+
+        wall.saturating_sub(self.monotonic.elapsed())
+    }
+}
 
 /// Why a provider-requested rebuild was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +190,22 @@ pub struct StreamRetryState {
     /// the window was too short; a rate limit in between does not reset it.
     idle_timeouts: u32,
 
+    /// Number of unusable responses since the last accepted response.
+    ///
+    /// [`reset`] leaves this count intact because an unusable response streams
+    /// content before failing; clearing it on the first event would resend the
+    /// request forever.
+    ///
+    /// [`reset`]: Self::reset
+    unusable_responses: u32,
+
+    /// Clock readings recorded when the current request attempt started.
+    attempt_started: ClockMark,
+
+    /// Wall-clock timestamp of the first uncounted retry since the last
+    /// successful streaming cycle.
+    uncounted_since: Option<SystemTime>,
+
     /// The status region holding the current retry notice, if one is up.
     notice: StatusRegion,
 }
@@ -152,8 +220,19 @@ impl StreamRetryState {
             patch_sets_shrink: true,
             consecutive_rebuilds: 0,
             idle_timeouts: 0,
+            unusable_responses: 0,
+            attempt_started: ClockMark::now(),
+            uncounted_since: None,
             notice: StatusRegion::inert(),
         }
+    }
+
+    /// Record the clock readings for a new request attempt.
+    ///
+    /// Call this before sending each request so failures can measure clock skew
+    /// over the duration of the attempt.
+    pub fn start_attempt(&mut self) {
+        self.attempt_started = ClockMark::now();
     }
 
     /// Reset the failure counter and retire any retry notice.
@@ -169,6 +248,23 @@ impl StreamRetryState {
         self.patch_sets_shrink = true;
         self.consecutive_rebuilds = 0;
         self.idle_timeouts = 0;
+        self.uncounted_since = None;
+    }
+
+    /// Record that the provider completed a response without rejecting it.
+    ///
+    /// Call this when a response finishes without requesting a retry, so that
+    /// each request in the turn gets its own allowance of unusable responses.
+    pub fn accept_response(&mut self) {
+        self.unusable_responses = 0;
+    }
+
+    /// Record an unusable response and return whether to resend its request.
+    ///
+    /// Setting `max_retries` to `0` disables the resend.
+    fn authorize_resend(&mut self) -> bool {
+        self.unusable_responses += 1;
+        self.unusable_responses <= MAX_UNUSABLE_RESPONSE_RETRIES.min(self.config.max_retries)
     }
 
     /// Retire the retry notice, erasing its row.
@@ -248,9 +344,27 @@ impl StreamRetryState {
         Some(Duration::from_secs(u64::from(secs) * factor))
     }
 
-    /// Check whether we should retry the given error.
-    fn can_retry(&self, error: &StreamError) -> bool {
-        error.is_retryable() && self.consecutive_failures < self.config.max_retries
+    /// Return whether `error` should be retried.
+    ///
+    /// When `uncounted` is `true`, retries ignore `max_retries` for up to
+    /// [`MAX_UNCOUNTED_RETRY_SPAN`] after the first uncounted retry.
+    /// Setting `max_retries` to `0` disables both counted and uncounted
+    /// retries.
+    fn can_retry(&self, error: &StreamError, uncounted: bool) -> bool {
+        if !error.is_retryable() || self.config.max_retries == 0 {
+            return false;
+        }
+
+        if uncounted {
+            return self.uncounted_since.is_none_or(|since| {
+                SystemTime::now()
+                    .duration_since(since)
+                    .unwrap_or(Duration::ZERO)
+                    < MAX_UNCOUNTED_RETRY_SPAN
+            });
+        }
+
+        self.consecutive_failures < self.config.max_retries
     }
 
     /// Record a retry attempt.
@@ -274,17 +388,13 @@ impl StreamRetryState {
         )
     }
 
-    /// Show the retry notification for the duration of the backoff.
+    /// Show the retry notification `msg` for the duration of the backoff.
     ///
     /// On a terminal the notice takes a status region, replacing whatever the
     /// previous attempt put there.
     /// Everywhere else it is a persistent line, so a log or a pipe keeps one
     /// entry per attempt.
-    fn notify(&mut self, kind: &str, printer: &Printer) {
-        let attempt = self.consecutive_failures;
-        let max = self.config.max_retries;
-        let msg = format!("⚠ {kind}, retrying ({attempt}/{max})…");
-
+    fn notify(&mut self, msg: String, printer: &Printer) {
         // Released first so successive notices replace each other on the same
         // row rather than stacking.
         self.retire_notice();
@@ -397,6 +507,39 @@ pub(crate) fn agent_restart_is_safe(events: &ConversationStream) -> bool {
         .all(|request| events.find_tool_call_response(&request.id).is_some())
 }
 
+/// Discard an unusable response, and prepare to resend its request if `error`
+/// is retryable and the allowance permits.
+///
+/// The response is removed from the conversation whether or not the request is
+/// resent, so later requests never replay it.
+/// Text that already reached the terminal stays there, so the notice is a
+/// permanent line that explains why the answer starts over.
+fn handle_unusable_response(
+    error: StreamError,
+    retry_state: &mut StreamRetryState,
+    turn_coordinator: &mut TurnCoordinator,
+    conv: &ConversationMut,
+    printer: &Arc<Printer>,
+) -> StreamErrorOutcome {
+    retry_state.retire_notice();
+    turn_coordinator.flush_renderer();
+    printer.flush_instant();
+    conv.update_events(|stream| turn_coordinator.discard_response(stream));
+
+    if !error.is_retryable() || !retry_state.authorize_resend() {
+        error!("Response unusable; not sending the request again: {error}");
+        return StreamErrorOutcome::Fatal(jp_llm::Error::Stream(error).into());
+    }
+
+    warn!("Response unusable; sending the request again: {error}");
+    printer.eprintln(format!(
+        "⚠ {}, discarded. Sending the request again.",
+        error.kind.as_str()
+    ));
+    turn_coordinator.prepare_continuation();
+    StreamErrorOutcome::Retry
+}
+
 /// Single source of truth for handling stream errors during LLM streaming.
 ///
 /// Decides whether to retry, flushes state, notifies the user, and waits for
@@ -427,6 +570,10 @@ pub async fn handle_stream_error(
         return StreamErrorOutcome::Retry;
     }
 
+    if matches!(error.kind, StreamErrorKind::UnusableResponse { .. }) {
+        return handle_unusable_response(error, retry_state, turn_coordinator, conv, printer);
+    }
+
     // Always flush buffered renderer output and any unflushed partial content
     // to the stream BEFORE deciding whether to retry or abort. Streamed text
     // the user already saw must never be dropped just because the error turned
@@ -434,7 +581,14 @@ pub async fn handle_stream_error(
     // The retry decision does feed the flush: an aborted response ends its
     // reasoning region here, while a retry hands the region to the resent
     // request.
-    let boundary = if retry_state.can_retry(&error) {
+    //
+    // If the wall clock advanced ahead of the monotonic clock during the
+    // attempt (for example, while the system was suspended), the failure does
+    // not reflect a provider error. Exclude it from the retry budget and leave
+    // the idle timeout unchanged.
+    let skew = retry_state.attempt_started.skew();
+    let uncounted = skew >= MIN_CLOCK_SKEW;
+    let boundary = if retry_state.can_retry(&error, uncounted) {
         ResponseBoundary::Continuation
     } else {
         ResponseBoundary::Final
@@ -450,10 +604,16 @@ pub async fn handle_stream_error(
         return StreamErrorOutcome::Fatal(jp_llm::Error::Stream(error).into());
     }
 
-    // Record the attempt (must happen before backoff calculation).
-    retry_state.record_attempt();
-    if error.kind == StreamErrorKind::Timeout {
-        retry_state.idle_timeouts += 1;
+    if uncounted {
+        retry_state
+            .uncounted_since
+            .get_or_insert_with(SystemTime::now);
+    } else {
+        // Record the attempt (must happen before backoff calculation).
+        retry_state.record_attempt();
+        if error.kind == StreamErrorKind::Timeout {
+            retry_state.idle_timeouts += 1;
+        }
     }
 
     // Reset the coordinator for the next streaming cycle. The committed partial
@@ -462,12 +622,17 @@ pub async fn handle_stream_error(
     turn_coordinator.prepare_retry_continuation();
 
     // Notify the user.
-    let attempt = retry_state.consecutive_failures;
-    let max = retry_state.config.max_retries;
     let kind = error.kind.as_str();
-
-    warn!(attempt, max, kind, "{error}");
-    retry_state.notify(kind, printer);
+    let msg = if uncounted {
+        warn!(kind, clock_skew_secs = skew.as_secs(), "{error}");
+        format!("⚠ {kind}, retrying…")
+    } else {
+        let attempt = retry_state.consecutive_failures;
+        let max = retry_state.config.max_retries;
+        warn!(attempt, max, kind, "{error}");
+        format!("⚠ {kind}, retrying ({attempt}/{max})…")
+    };
+    retry_state.notify(msg, printer);
 
     // 5. Backoff. A Ctrl-C during the wait cuts it short: a temporary handler
     // scope (stacked above the streaming handler for the duration of the

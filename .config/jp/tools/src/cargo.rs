@@ -149,7 +149,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
                 &root,
                 &rustflags,
                 profile.as_deref(),
-                &packages(t.opt("package")?),
+                &packages(t.opt_or_empty("package")?),
                 Checks {
                     checksum_freshness,
                     wiki: t.option_or("wiki_check", false),
@@ -168,7 +168,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
                 &rustflags,
                 profile.as_deref(),
                 t.req("item")?,
-                t.opt("package")?,
+                t.opt_or_empty("package")?,
                 checksum_freshness,
             )
             .await
@@ -178,15 +178,15 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
                 &root,
                 &rustflags,
                 profile.as_deref(),
-                &packages(t.opt("package")?),
-                t.opt("testname")?,
+                &packages(t.opt_or_empty("package")?),
+                t.opt_or_empty("testname")?,
                 t.opt("backtrace")?,
                 checksum_freshness,
                 t.option_or("wasm_test", false),
             )
             .await
         }
-        "format" => cargo_format(&root, &rustflags, &packages(t.opt("package")?)).await,
+        "format" => cargo_format(&root, &rustflags, &packages(t.opt_or_empty("package")?)).await,
         "install_tools" => cargo_install_tools(&root).await,
         "update" => cargo_update(&root, t.req("packages")?).await,
         _ => return unknown_tool(t),

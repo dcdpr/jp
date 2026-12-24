@@ -1,17 +1,17 @@
 use clap::{ArgMatches, Command};
-use jp_conversation::Error as ConversationError;
+use jp_conversation::{ConversationId, Error as ConversationError};
 use jp_storage::backend::StoragePresence;
 use jp_workspace::ConversationHandle;
 
 use crate::{
     cli::CommandArgs,
     cmd::{
-        ConversationLoadRequest, Output, attachment::attachment_url, conversation_id::PositionalIds,
+        ConversationLoadRequest, Error, Output, attachment::attachment_url,
+        conversation_id::PositionalIds,
     },
     ctx::Ctx,
     format::{
-        attachment_detail_item, compaction_detail_item, conversation::DetailsFmt,
-        label_detail_items,
+        attachment_detail_item, compaction_detail_item, conversation::DetailsFmt, label_word_items,
     },
     output::{print_details, print_json},
 };
@@ -43,47 +43,7 @@ impl Show {
             .and_then(|s| ctx.workspace.session_active_conversation(s));
 
         for handle in handles {
-            let id = handle.id();
-            let local =
-                ctx.workspace.conversation_presence(&id) == Some(StoragePresence::UserLocalOnly);
-            let conversation = ctx.workspace.metadata(&handle)?;
-            let events = ctx.workspace.events(&handle)?;
-
-            let config = events.config().map_err(ConversationError::from)?;
-
-            let mut attachments = vec![];
-            for attachment in &config.conversation.attachments {
-                attachments.push(attachment_detail_item(&attachment_url(attachment)?));
-            }
-
-            let labels = label_detail_items(&conversation.labels);
-
-            let compactions = events.compactions().map(compaction_detail_item).collect();
-
-            let details = DetailsFmt::new(id)
-                .with_last_message_at(events.last_turn_event().map(|event| event.timestamp))
-                .with_event_count(events.len())
-                .with_turn_count(events.turn_count())
-                .with_title(conversation.title.as_ref())
-                .with_model(
-                    config
-                        .assistant
-                        .model
-                        .id
-                        .resolved()
-                        .ok()
-                        .map(ToString::to_string),
-                )
-                .with_last_activated_at(Some(conversation.last_activated_at))
-                .with_pinned_flag(conversation.is_pinned())
-                .with_local_flag(local)
-                .with_active_conversation(active_id)
-                .with_expires_at(conversation.expires_at)
-                .with_labels(labels)
-                .with_attachments(attachments)
-                .with_compactions(compactions)
-                .with_locations(ctx.workspace.conversation_locations(&handle))
-                .with_pretty_printing(ctx.printer.pretty_printing_enabled());
+            let details = build_details(ctx, &handle, active_id)?;
 
             // The two views carry different things: the payload is a stable
             // snake_case contract, the rows are Title Case prose.
@@ -99,6 +59,67 @@ impl Show {
     pub(crate) fn conversation_load_request(&self) -> ConversationLoadRequest {
         ConversationLoadRequest::explicit_or_session(&self.target)
     }
+}
+
+/// Build display details for a conversation.
+///
+/// Model, attachments, and tools come from the conversation's stored config.
+/// `active_id` is the session's active conversation, if any.
+fn build_details(
+    ctx: &Ctx,
+    handle: &ConversationHandle,
+    active_id: Option<ConversationId>,
+) -> Result<DetailsFmt, Error> {
+    let id = handle.id();
+    let local = ctx.workspace.conversation_presence(&id) == Some(StoragePresence::UserLocalOnly);
+    let conversation = ctx.workspace.metadata(handle)?;
+    let events = ctx.workspace.events(handle)?;
+
+    let config = events.config().map_err(ConversationError::from)?;
+
+    let mut attachments = vec![];
+    for attachment in &config.conversation.attachments {
+        attachments.push(attachment_detail_item(&attachment_url(attachment)?));
+    }
+
+    let labels = label_word_items(&conversation.labels);
+
+    let mut tools: Vec<String> = config
+        .conversation
+        .tools
+        .iter()
+        .filter(|(_, tool)| tool.is_enabled())
+        .map(|(name, _)| name.to_owned())
+        .collect();
+    tools.sort();
+
+    let compactions = events.compactions().map(compaction_detail_item).collect();
+
+    Ok(DetailsFmt::new(id)
+        .with_last_message_at(events.last_turn_event().map(|event| event.timestamp))
+        .with_event_count(events.len())
+        .with_turn_count(events.turn_count())
+        .with_title(conversation.title.as_ref())
+        .with_model(
+            config
+                .assistant
+                .model
+                .id
+                .resolved()
+                .ok()
+                .map(ToString::to_string),
+        )
+        .with_last_activated_at(Some(conversation.last_activated_at))
+        .with_pinned_flag(conversation.is_pinned())
+        .with_local_flag(local)
+        .with_active_conversation(active_id)
+        .with_expires_at(conversation.expires_at)
+        .with_labels(labels)
+        .with_attachments(attachments)
+        .with_tools(tools)
+        .with_compactions(compactions)
+        .with_locations(ctx.workspace.conversation_locations(handle))
+        .with_pretty_printing(ctx.printer.pretty_printing_enabled()))
 }
 
 #[cfg(test)]

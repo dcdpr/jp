@@ -6,6 +6,8 @@
 //! - `out:TEXT` / `err:TEXT`: print `TEXT` and a newline to stdout / stderr.
 //! - `bytes`: print a byte that is not UTF-8 to stdout.
 //! - `stdin`: copy stdin to stdout.
+//! - `nested-stdin`: run this binary with `stdin` via `SystemProcessRunner`
+//!   without stdin data, and forward its stdout.
 //! - `env:NAME`: print the variable's value, or `<unset>`.
 //! - `cwd`: print the working directory.
 //! - `group`: print the process id, then the process group id (unix only).
@@ -31,6 +33,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use camino::Utf8PathBuf;
+use jp_process::{ProcessRunner as _, SystemProcessRunner};
+
 fn main() {
     for arg in env::args().skip(1) {
         let (step, value) = arg.split_once(':').unwrap_or((&arg, ""));
@@ -42,6 +47,18 @@ fn main() {
                 let mut input = Vec::new();
                 drop(io::stdin().read_to_end(&mut input));
                 drop(io::stdout().write_all(&input));
+            }
+            "nested-stdin" => {
+                let printed = env::current_exe().and_then(|program| {
+                    let dir = env::current_dir()?;
+                    let dir =
+                        Utf8PathBuf::from_path_buf(dir).map_err(|_| io::ErrorKind::InvalidData)?;
+                    SystemProcessRunner.run(&program.to_string_lossy(), &["stdin"], &dir)
+                });
+                match printed {
+                    Ok(output) => drop(io::stdout().write_all(output.stdout.as_bytes())),
+                    Err(error) => line(&mut io::stderr(), &error.to_string()),
+                }
             }
             "env" => line(
                 &mut io::stdout(),

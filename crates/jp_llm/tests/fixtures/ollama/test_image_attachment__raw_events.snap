@@ -4,6 +4,7 @@ expression: v
 ---
 [
     [
+        ResponseStart,
         Flush {
             index: 0,
             metadata: {},
@@ -11,7 +12,7 @@ expression: v
         Part {
             index: 1,
             part: Message(
-                "apple",
+                "Apple",
             ),
             metadata: {},
         },

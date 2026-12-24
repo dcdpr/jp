@@ -1,4 +1,4 @@
-use jp_review_api::{AnchorView, ChangeSite, Placed, Replaced, Reply, Role};
+use jp_review_api::{AnchorRequest, AnchorView, Move, Placed, Replaced, Reply, ReplySite, Role};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -38,10 +38,61 @@ fn comment_with(
         body: "Body.".to_owned(),
         body_html: "<p>Body.</p>\n".to_owned(),
         suggestion: None,
+        question: false,
         replies: vec![],
+        moves: vec![],
         draft_reply: None,
         resolved_at: None,
+        proposal: None,
+        reply_to: None,
     }
+}
+
+/// A proposal is drawn in a highlight of its own, and a delegated review's
+/// composer sits under the top bar's buttons, as a pass's does.
+#[test]
+fn a_proposal_has_its_own_highlight() {
+    let comments = [comment_with(
+        Status::Proposed,
+        Some("a.md"),
+        Some("1"),
+        Some([0, 3]),
+    )];
+    let delegate = Kind::Delegate {
+        profile: "rfd".to_owned(),
+        label: "RFD review".to_owned(),
+    };
+
+    assert_eq!(highlights(&comments, "a.md", false), [
+        (PROPOSED, [0, 3]),
+        (UNANSWERED, [0, 3])
+    ]);
+    assert_eq!(site(&delegate, false, true), Site::Send);
+    assert_eq!(site(&delegate, false, false), Site::Sheet);
+}
+
+/// Keeping or discarding them all acts on the proposals the page lists: those
+/// on the file shown or the review, and no other file's.
+#[test]
+fn settling_them_all_names_the_proposals_listed() {
+    let comments = [
+        numbered(
+            1,
+            comment_with(Status::Proposed, Some("a.md"), Some("2"), Some([4, 6])),
+        ),
+        numbered(
+            2,
+            comment_with(Status::Draft, Some("a.md"), Some("1"), Some([0, 3])),
+        ),
+        numbered(3, comment_with(Status::Proposed, None, None, None)),
+        numbered(
+            4,
+            comment_with(Status::Proposed, Some("b.md"), Some("1"), Some([0, 1])),
+        ),
+    ];
+
+    assert_eq!(proposals(&comments, "a.md"), [3, 1]);
+    assert_eq!(proposals(&comments, "b.md"), [3, 4]);
 }
 
 /// `comment`, numbered `number` in its review.
@@ -135,6 +186,7 @@ fn replaced(status: Status, bytes: Option<[usize; 2]>) -> Comment {
         range: bytes.map(|_| "4-5".to_owned()),
         bytes: bytes.unwrap_or([30, 30]),
         text: bytes.map(|_| "New.".to_owned()),
+        was: Some("Old.".to_owned()),
     });
 
     comment
@@ -169,6 +221,53 @@ fn a_comment_on_changed_text_sits_on_the_lines_that_replaced_it() {
     );
 }
 
+/// The card compares the lines the change replaced with the lines that replaced
+/// them, whatever the reply to the comment points at, which can cover less of
+/// the change, or more.
+#[test]
+fn the_change_to_a_comments_text_is_both_sides_of_one_change() {
+    let rewritten = pointing(replaced(Status::Open, Some([20, 28])), Some([22, 24]));
+    let removed = replaced(Status::Open, None);
+    let current = comment(Some("a.md"), Some("6"), Some([40, 45]));
+
+    assert_eq!(change(&rewritten), Some(("Old.", "New.")));
+    assert_eq!(change(&removed), Some(("Old.", "")));
+    assert_eq!(change(&current), None);
+}
+
+/// A proposal on text that changed since is tinted as changed text is, and
+/// still underlined as waiting for the reviewer's answer.
+#[test]
+fn a_proposal_on_changed_text_shows_both() {
+    let proposal = replaced(Status::Proposed, Some([20, 28]));
+
+    assert_eq!(highlights(&[proposal], "a.md", false), [
+        (REPLACED, [20, 28]),
+        (UNANSWERED, [20, 28])
+    ]);
+}
+
+/// Moving a comment onto the lines that replaced its text anchors it to those
+/// whole lines, in the version the comments are placed in.
+#[test]
+fn a_comment_on_changed_text_moves_onto_the_lines_that_replaced_it() {
+    let rewritten = replaced(Status::Open, Some([20, 28]));
+    let removed = replaced(Status::Open, None);
+    let current = comment(Some("a.md"), Some("6"), Some([40, 45]));
+
+    assert_eq!(
+        onto_change(&rewritten, 3),
+        Some(AnchorRequest {
+            version: Some(3),
+            path: Some("a.md".to_owned()),
+            range: Some("4-5".to_owned()),
+            bytes: None,
+        })
+    );
+    assert_eq!(onto_change(&removed, 3), None);
+    assert_eq!(onto_change(&current, 3), None);
+}
+
 /// `comment`, answered by a reply that points at `bytes` of `a.md`, or at text
 /// that changed since when `None`.
 fn pointing(mut comment: Comment, bytes: Option<[usize; 2]>) -> Comment {
@@ -180,7 +279,7 @@ fn pointing(mut comment: Comment, bytes: Option<[usize; 2]>) -> Comment {
         body_html: String::new(),
         verdict: None,
         pass: Some(1),
-        change: Some(ChangeSite {
+        change: Some(ReplySite {
             anchor: AnchorView {
                 version: 2,
                 path: Some("a.md".to_owned()),
@@ -196,6 +295,8 @@ fn pointing(mut comment: Comment, bytes: Option<[usize; 2]>) -> Comment {
             },
             excerpt: Some("word".to_owned()),
         }),
+        reference: None,
+        proposal: None,
     });
 
     comment
@@ -215,6 +316,104 @@ fn a_comment_on_changed_text_sits_where_its_reply_points() {
         22, 26
     ])]);
     assert_eq!(passage(&stale, "a.md"), Some([20, 80]));
+}
+
+/// The assistant answered with a change in one paragraph, the reviewer then
+/// moved the comment to another, which a later pass rewrote: the comment sits
+/// on what replaced the paragraph it is on now, not on the change made before
+/// the move.
+#[test]
+fn a_change_made_before_the_comment_moved_is_not_its_passage() {
+    let answered = pointing(replaced(Status::Open, Some([40, 60])), Some([22, 26]));
+    let moved = Comment {
+        moves: vec![Move {
+            path: "a.md".to_owned(),
+            range: "2".to_owned(),
+            version: 1,
+            role: Role::Reviewer,
+            author: "Jane".to_owned(),
+            created_at: "2026-11-17T10:05:00Z".parse().unwrap(),
+            after: 1,
+        }],
+        ..answered.clone()
+    };
+
+    assert_eq!(passage(&answered, "a.md"), Some([22, 26]));
+    assert_eq!(reply_change(&moved, "a.md"), None);
+    assert_eq!(passage(&moved, "a.md"), Some([40, 60]));
+    // A change the assistant made after the move counts again.
+    let changed_since = pointing(moved, Some([44, 48]));
+    assert_eq!(passage(&changed_since, "a.md"), Some([44, 48]));
+}
+
+/// A file drawing text for bytes 20 to 40 and 60 to 80: a code block whose
+/// fence lines, bytes 14 to 20 and 80 to 84, draw nothing.
+const DRAWN: [[usize; 2]; 2] = [[20, 40], [60, 80]];
+
+fn drawn() -> Shown<'static> {
+    Shown {
+        path: "a.md",
+        drawn: Some(&DRAWN),
+    }
+}
+
+/// The pass changed only a fence line of the commented code block, and its
+/// reply points there: the comment sits on the lines the diff puts in the
+/// block's place, which the page draws, rather than on the fence line.
+#[test]
+fn a_reply_pointing_at_text_that_draws_nothing_gives_way_to_the_diff() {
+    let fence = pointing(replaced(Status::Open, Some([14, 84])), Some([14, 19]));
+    let words = pointing(replaced(Status::Open, Some([14, 84])), Some([22, 26]));
+
+    assert_eq!(passage(&fence, drawn()), Some([14, 84]));
+    assert_eq!(passage(&words, drawn()), Some([22, 26]));
+    // Until the file is drawn, the reply's range stands.
+    assert_eq!(passage(&fence, "a.md"), Some([14, 19]));
+}
+
+/// A comment whose range covers only text that draws nothing has no passage: it
+/// is listed with the comments on the whole file, and its thread and any reply
+/// to it are written beside the file, where its card shows all of it.
+#[test]
+fn a_comment_on_text_that_draws_nothing_is_kept_beside_the_file() {
+    let comments = [
+        numbered(1, comment(Some("a.md"), Some("2"), Some([22, 30]))),
+        numbered(2, comment(Some("a.md"), Some("1"), Some([14, 19]))),
+    ];
+    let reply = Kind::Reply { number: 2 };
+
+    assert_eq!(passage(&comments[1], drawn()), None);
+    assert_eq!(order(&comments, drawn(), false), [1, 0]);
+    assert_eq!(highlights(&comments, drawn(), false), [(OPEN, [22, 30])]);
+    assert_eq!(inline(None, Some(2), &comments, drawn(), [2, 2]), None);
+    assert_eq!(
+        inline(Some(&reply), Some(2), &comments, drawn(), [2, 2]),
+        None
+    );
+    assert_eq!(
+        site(&reply, false, true),
+        Site::Comments,
+        "the reply's composer"
+    );
+}
+
+/// A click on a card picks its comment wherever on the card it lands, a link in
+/// it included; a click on a control elsewhere leaves the comment picked; and a
+/// click on nothing puts it away.
+#[test]
+fn a_click_outside_the_file_picks_by_card_and_keeps_by_control() {
+    let (text, link, card, column, page) = (
+        (None, false),
+        (None, true),
+        (Some(8), true),
+        (None, false),
+        (None, false),
+    );
+
+    assert_eq!(outside([text, card, column, page]), Outside::Pick(8));
+    assert_eq!(outside([link, card, column, page]), Outside::Pick(8));
+    assert_eq!(outside([link, column, page]), Outside::Keep);
+    assert_eq!(outside([column, page]), Outside::Drop);
 }
 
 /// A change in the comment's own file is drawn in place, and one in another
@@ -253,15 +452,18 @@ fn a_point_in_two_passages_brings_out_the_shorter_one() {
     assert_eq!(next(&[(1, [0, 40]), (2, [10, 14])], Some(7)), Some(2));
 }
 
-/// Comments 2 and 3 are on the same word, inside the paragraph comment 1 is on.
+/// Comments 2 and 3 are on the same word, inside the paragraph comment 1 is on:
+/// each click on the word brings out the next of them, and the click after the
+/// last puts it away.
 #[test]
-fn a_point_picked_again_brings_out_each_comment_on_it_in_turn() {
+fn a_point_picked_again_brings_out_each_comment_on_it_then_none() {
     let hits = [(1, [0, 40]), (2, [10, 14]), (3, [10, 14])];
 
     assert_eq!(next(&hits, Some(2)), Some(3));
     assert_eq!(next(&hits, Some(3)), Some(1));
-    assert_eq!(next(&hits, Some(1)), Some(2));
-    assert_eq!(next(&[(4, [0, 4])], Some(4)), Some(4), "the only one stays");
+    assert_eq!(next(&hits, Some(1)), None);
+    assert_eq!(next(&hits, None), Some(2), "and around again");
+    assert_eq!(next(&[(4, [0, 4])], Some(4)), None, "the only one closes");
 }
 
 /// Comment 1 is on bytes 10 to 20 of `a.md`, comment 2 on the whole file, and
@@ -331,6 +533,24 @@ fn a_reply_is_written_under_the_thread_it_joins() {
         Some(Inline::Thread {
             number: 1,
             bytes: [10, 20],
+            replying: true,
+        })
+    );
+}
+
+#[test]
+fn reply_keeps_inline_thread_when_another_comment_is_selected() {
+    let comments = [
+        numbered(1, comment(Some("a.md"), Some("2"), Some([10, 20]))),
+        numbered(4, comment(Some("a.md"), Some("5"), Some([30, 40]))),
+    ];
+    let reply = Kind::Reply { number: 4 };
+
+    assert_eq!(
+        inline(Some(&reply), Some(1), &comments, "a.md", [2, 2]),
+        Some(Inline::Thread {
+            number: 4,
+            bytes: [30, 40],
             replying: true,
         })
     );
@@ -527,12 +747,13 @@ fn heading(level: u8, anchor: &str) -> Heading {
 }
 
 #[test]
-fn the_outline_lists_sections_and_their_subsections() {
+fn outline_includes_h2_through_h4() {
     let headings = [
         heading(1, "title"),
         heading(2, "design"),
         heading(3, "layout"),
         heading(4, "detail"),
+        heading(5, "aside"),
         heading(2, "risks"),
     ];
 
@@ -541,7 +762,26 @@ fn the_outline_lists_sections_and_their_subsections() {
         .map(|heading| heading.anchor.as_str())
         .collect();
 
-    assert_eq!(listed, ["design", "layout", "risks"]);
+    assert_eq!(listed, ["design", "layout", "detail", "risks"]);
+}
+
+#[test]
+fn links_in_returns_unique_overlapping_links() {
+    let spans = [
+        (None, [0, 10]),
+        (Some("a.md"), [10, 14]),
+        (None, [14, 20]),
+        (Some("https://example.com"), [20, 25]),
+        (Some("https://example.com"), [25, 30]),
+        (Some("b.md"), [30, 34]),
+    ];
+
+    assert_eq!(links_in(&spans, [12, 28]), ["a.md", "https://example.com"]);
+    assert_eq!(
+        links_in(&spans, [14, 20]),
+        Vec::<String>::new(),
+        "adjacent boundaries do not overlap"
+    );
 }
 
 #[test]

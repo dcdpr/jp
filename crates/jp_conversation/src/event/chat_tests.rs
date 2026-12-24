@@ -8,6 +8,7 @@ fn chat_request_with_schema_roundtrip() {
     let request = ChatRequest {
         content: "Extract contacts".into(),
         schema: Some(Map::from_iter([("type".into(), json!("object"))])),
+        resources: vec![],
         author: None,
     };
 
@@ -32,6 +33,177 @@ fn old_chat_request_json_deserializes_with_schema_none() {
     let request: ChatRequest = serde_json::from_value(json).unwrap();
     assert_eq!(request.content, "hello");
     assert!(request.schema.is_none());
+}
+
+fn notes() -> Resource {
+    Resource::text("file:///notes.md", "The trip starts in Paris.").with_name("notes.md")
+}
+
+#[test]
+fn a_request_without_resources_stores_its_content_as_a_string() {
+    let request = ChatRequest::from("Where does the trip start?");
+
+    assert_eq!(
+        serde_json::to_string(&request).unwrap(),
+        r#"{"content":"Where does the trip start?"}"#
+    );
+}
+
+#[test]
+fn a_request_with_resources_stores_its_content_as_blocks() {
+    let mut request = ChatRequest::from("Where does the trip start?");
+    request.attach("file:///notes.md", notes());
+
+    let stored = serde_json::to_string(&request).unwrap();
+
+    assert_eq!(
+        stored,
+        r#"{"content":[{"type":"text","text":"Where does the trip start?"},{"type":"resource","resource":{"uri":"file:///notes.md","name":"notes.md","text":"The trip starts in Paris."},"_meta":{"computer.jp/attachments":["file:///notes.md"]}}]}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<ChatRequest>(&stored).unwrap(),
+        request
+    );
+}
+
+/// A request never writes this form, but it is the array layout with no
+/// resource in it.
+#[test]
+fn a_lone_text_block_loads_as_a_request_without_resources() {
+    let request: ChatRequest =
+        serde_json::from_value(json!({ "content": [{ "type": "text", "text": "hello" }] }))
+            .unwrap();
+
+    assert_eq!(request, ChatRequest::from("hello"));
+}
+
+fn load_error(content: &Value) -> String {
+    serde_json::from_value::<ChatRequest>(json!({ "content": content }))
+        .unwrap_err()
+        .to_string()
+}
+
+#[test]
+fn content_that_is_neither_a_string_nor_an_array_fails_to_load() {
+    assert_eq!(
+        load_error(&json!({ "type": "text", "text": "hello" })),
+        "chat request `content` must be a string or an array of content blocks, got an object"
+    );
+}
+
+#[test]
+fn an_empty_content_array_fails_to_load() {
+    assert_eq!(
+        load_error(&json!([])),
+        "chat request `content` array is empty; expected a `text` block first"
+    );
+}
+
+#[test]
+fn a_content_array_that_starts_with_a_resource_fails_to_load() {
+    let resource = serde_json::to_value(notes()).unwrap();
+
+    assert_eq!(
+        load_error(&json!([resource])),
+        "chat request `content[0]` must be a `text` block: unknown variant `resource`, expected \
+         `text`"
+    );
+}
+
+#[test]
+fn a_second_text_block_fails_to_load() {
+    let blocks = json!([
+        { "type": "text", "text": "hello" },
+        { "type": "text", "text": "again" },
+    ]);
+
+    assert_eq!(
+        load_error(&blocks),
+        "chat request `content[1]` must be a `resource` block: unknown variant `text`, expected \
+         `resource`"
+    );
+}
+
+/// Reject unknown keys instead of dropping them on round-trip.
+#[test]
+fn a_text_block_with_an_unknown_key_fails_to_load() {
+    let blocks = json!([{ "type": "text", "text": "hello", "annotations": {} }]);
+
+    assert_eq!(
+        load_error(&blocks),
+        "chat request `content[0]` must be a `text` block: unknown field `annotations`, expected \
+         `type` or `text`"
+    );
+}
+
+#[test]
+fn an_attached_resource_lists_its_declaration() {
+    let mut request = ChatRequest::from("hello");
+
+    request.attach("file:///notes.md", notes());
+
+    assert_eq!(request.resources, vec![Resource {
+        metadata: Some(Map::from_iter([(
+            "computer.jp/attachments".to_owned(),
+            json!(["file:///notes.md"])
+        )])),
+        ..notes()
+    }]);
+    assert_eq!(request.attached_declarations().collect::<Vec<_>>(), vec![
+        "file:///notes.md"
+    ]);
+}
+
+/// A pattern and a path can resolve to the same file in one invocation.
+/// The file is recorded once, for both declarations.
+#[test]
+fn two_declarations_of_one_resource_give_one_snapshot_that_lists_both() {
+    let mut request = ChatRequest::from("hello");
+
+    request.attach("file:///*.md", notes());
+    request.attach("file:///notes.md", notes());
+
+    assert_eq!(request.resources, vec![Resource {
+        metadata: Some(Map::from_iter([(
+            "computer.jp/attachments".to_owned(),
+            json!(["file:///*.md", "file:///notes.md"])
+        )])),
+        ..notes()
+    }]);
+}
+
+#[test]
+fn a_declaration_is_listed_once_per_resource() {
+    let mut request = ChatRequest::from("hello");
+
+    request.attach("file:///notes.md", notes());
+    request.attach("file:///notes.md", notes());
+
+    assert_eq!(request.attached_declarations().collect::<Vec<_>>(), vec![
+        "file:///notes.md"
+    ]);
+}
+
+/// A glob resolves to several resources, and each of them lists the glob.
+#[test]
+fn every_resource_of_a_declaration_lists_it() {
+    let mut request = ChatRequest::from("hello");
+
+    request.attach("file:///*.md", notes());
+    request.attach("file:///*.md", Resource::text("file:///todo.md", "Pack."));
+
+    assert_eq!(
+        request
+            .resources
+            .iter()
+            .map(|r| r.uri.as_str())
+            .collect::<Vec<_>>(),
+        vec!["file:///notes.md", "file:///todo.md"]
+    );
+    assert_eq!(request.attached_declarations().collect::<Vec<_>>(), vec![
+        "file:///*.md",
+        "file:///*.md"
+    ]);
 }
 
 #[test]

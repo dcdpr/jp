@@ -319,16 +319,19 @@ async fn test_commands_get_passes_no_variable_the_command_does_not_name() {
     );
 
     let root = camino_tempfile::tempdir().unwrap();
-    let attachments = commands.get(root.path()).await.unwrap();
+    let resources = commands.get(root.path()).await.unwrap();
 
-    assert_eq!(attachments, vec![Attachment::text(
-        "sh -c echo ${CARGO_PKG_NAME-unset}",
-        indoc::indoc! {"
+    assert_eq!(resources, vec![
+        Resource::text(
+            "cmd://sh?arg=%2Dc&arg=echo%20%24%7BCARGO%5FPKG%5FNAME%2Dunset%7D",
+            indoc::indoc! {"
             <Output>
               <stdout>unset\n</stdout>
               <code>0</code>
             </Output>"},
-    )]);
+        )
+        .with_name("sh -c echo ${CARGO_PKG_NAME-unset}")
+    ]);
 }
 
 #[tokio::test]
@@ -344,16 +347,20 @@ async fn test_commands_get_passes_a_variable_the_command_names() {
     );
 
     let root = camino_tempfile::tempdir().unwrap();
-    let attachments = commands.get(root.path()).await.unwrap();
+    let resources = commands.get(root.path()).await.unwrap();
 
-    assert_eq!(attachments, vec![Attachment::text(
-        "sh -c echo ${CARGO_PKG_NAME-unset}",
-        indoc::indoc! {"
+    assert_eq!(resources, vec![
+        Resource::text(
+            "cmd://sh?arg=%2Dc&arg=echo%20%24%7BCARGO%5FPKG%5FNAME%2Dunset%7D&env=CARGO%5FPKG%\
+             5FNAME",
+            indoc::indoc! {"
             <Output>
               <stdout>jp_attachment_cmd_output\n</stdout>
               <code>0</code>
             </Output>"},
-    )]);
+        )
+        .with_name("sh -c echo ${CARGO_PKG_NAME-unset}")
+    ]);
 }
 
 #[tokio::test]
@@ -389,22 +396,25 @@ async fn test_commands_get() {
     std::fs::write(path.join("file1"), "").unwrap();
     std::fs::write(path.join("file2"), "").unwrap();
 
-    let attachments = commands.get(path).await.unwrap();
-    assert_eq!(attachments, vec![
-        Attachment::text("false", indoc::indoc! {"
+    let resources = commands.get(path).await.unwrap();
+    assert_eq!(resources, vec![
+        Resource::text("cmd://false?description=Run%20false", indoc::indoc! {"
                     <Output>
                       <code>1</code>
                     </Output>"},)
+        .with_name("false")
         .with_description("Run false"),
-        Attachment::text("ls", indoc::indoc! {"
+        Resource::text("cmd://ls", indoc::indoc! {"
                     <Output>
                       <stdout>dir\nfile1\nfile2\n</stdout>
                       <code>0</code>
-                    </Output>"},),
-        Attachment::text("ls -a", indoc::indoc! {"
+                    </Output>"},)
+        .with_name("ls"),
+        Resource::text("cmd://ls?arg=%2Da", indoc::indoc! {"
                     <Output>
                       <stdout>.\n..\ndir\nfile1\nfile2\n</stdout>
                       <code>0</code>
-                    </Output>"},),
+                    </Output>"},)
+        .with_name("ls -a"),
     ]);
 }

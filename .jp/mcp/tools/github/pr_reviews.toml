@@ -1,0 +1,87 @@
+[conversation.tools.github_pr_reviews]
+enable = false
+run = "allow"
+
+source = "local"
+command = "just serve-tools {{context}} {{tool}}"
+
+# Independent reads against the GitHub API. Bounded so a large batch does not
+# trip its secondary rate limit; every failure is reported.
+fan_out = { concurrency = 4 }
+
+summary = "Read the reviews and inline review threads of a pull request."
+
+description = """
+Returns the review summaries (author, state, and body) followed by the inline
+review threads with their replies. Resolved and outdated threads are included
+with `resolved` and `outdated` flags because decisions are often recorded in
+them.
+
+- `location` is the file path, line range, and diff side (`RIGHT` for the new
+  file, `LEFT` for the old file). File-level threads include only the file path.
+- An `outdated` thread targets code that has changed since the comment was
+  written. Its `location` can refer to an earlier version of the file, so
+  `original_code` contains the trailing lines of the original diff hunk.
+- A `pending` comment belongs to an unsubmitted draft review by the
+  authenticated user and is not visible to anyone else. Do not treat it as a
+  decision.
+- Each thread returns at most 100 comments; `omitted_comments_count` is present
+  when additional comments were omitted.
+
+Empty `COMMENTED` reviews are omitted because GitHub creates one for each
+standalone inline comment or reply.
+
+This tool requires `JP_GITHUB_TOKEN` or `GITHUB_TOKEN`, even on public
+repositories.
+"""
+
+examples = """
+Read the reviews and the first page of review threads on a PR:
+```json
+{"number": 42}
+```
+
+Read a PR from a different repository:
+```json
+{"repository": "Swatinem/rust-cache", "number": 37}
+```
+
+Fetch the next page of a PR with more than 20 threads:
+```json
+{"number": 42, "page": 2}
+```
+
+Use `github_pulls` to read comments in the PR "Conversation" tab that are not
+attached to code.
+"""
+
+[conversation.tools.github_pr_reviews.style]
+inline_results = "off"
+results_file_link = "off"
+parameters = "function_call"
+
+[conversation.tools.github_pr_reviews.parameters.repository]
+type = "string"
+default = ""
+summary = "Repository to read the pull request from, in `owner/repo` form."
+description = """
+If unspecified, defaults to the current project's GitHub repository.
+"""
+
+[conversation.tools.github_pr_reviews.parameters.number]
+type = "integer"
+summary = "Pull request number whose reviews to read."
+description = """
+Required. Use `github_pulls` (without `number`) first if you need to
+discover available PR numbers.
+"""
+
+[conversation.tools.github_pr_reviews.parameters.page]
+type = "integer"
+default = 1
+summary = "1-indexed page of review threads. Defaults to 1."
+description = """
+Selects a page of review threads (20 per page). The response includes
+`threads_count` (total) so you can tell when the last page is reached. Review
+summaries are included only on page 1.
+"""

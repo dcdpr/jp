@@ -211,6 +211,10 @@ pub(super) async fn select(
         titles.extend(rejected.iter().cloned());
 
         let mut writer = ctx.printer.prompt_writer();
+        #[expect(
+            clippy::disallowed_types,
+            reason = "T-21aem2e: not yet opened through jp_inquire"
+        )]
         let index = inquire::Select::new("Conversation Title", picker_rows(&titles))
             .raw_prompt_with_writer(&mut writer)?
             .index;
@@ -221,6 +225,10 @@ pub(super) async fn select(
             None => return Ok(titles.swap_remove(index)),
             Some(0) => rejected.extend(candidates),
             Some(_) => {
+                #[expect(
+                    clippy::disallowed_types,
+                    reason = "T-21aem2e: not yet opened through jp_inquire"
+                )]
                 let title = inquire::Text::new("Title").prompt_with_writer(&mut writer)?;
                 return Ok(title.trim().to_owned());
             }

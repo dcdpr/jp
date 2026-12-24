@@ -56,16 +56,16 @@ fn label_detail_item_skips_the_empty_value_among_others() {
     );
 }
 
-/// A listing carries the same marker column a mutation's diff does, with a
-/// space, so a reader strips one character either way.
+/// Lines have no leading prefix, so each line pastes into `--label` and matches
+/// `grep '^key='`.
 #[test]
-fn label_lines_carry_a_space_in_the_marker_column() {
+fn label_lines_omit_leading_prefix() {
     let labels = Labels::from_iter([("crate", vec!["jp_config", "jp_llm"]), ("draft", vec![""])]);
 
     assert_eq!(label_lines(&labels), [
-        " crate=jp_config",
-        " crate=jp_llm",
-        " draft"
+        "crate=jp_config",
+        "crate=jp_llm",
+        "draft"
     ]);
 }
 
@@ -75,9 +75,79 @@ fn label_lines_carry_a_space_in_the_marker_column() {
 fn label_items_render_as_a_key_with_its_values_beneath() {
     let labels = Labels::from_iter([("crate", vec!["jp_config", "jp_llm"]), ("draft", vec![""])]);
 
-    let rendered = details(None, Details::Items(label_detail_items(&labels)));
+    let rendered = details(None, Details::Items(label_detail_items(&labels)), None);
 
     assert_eq!(rendered, " crate\n     jp_config\n     jp_llm\n draft");
+}
+
+#[test]
+fn label_word_renders_a_bare_label_as_the_key_alone() {
+    assert_eq!(label_word("draft", ""), "draft");
+}
+
+#[test]
+fn label_word_leaves_shell_safe_value_unquoted() {
+    assert_eq!(
+        label_word("branch", "attachments-and-mid-conv-directives"),
+        "branch=attachments-and-mid-conv-directives"
+    );
+}
+
+/// Values containing shell metacharacters are quoted so each word pastes as a
+/// single `--label` argument.
+#[test]
+fn label_word_quotes_shell_special_values() {
+    assert_eq!(label_word("note", "needs review"), "note='needs review'");
+    assert_eq!(label_word("cost", "$5"), "cost='$5'");
+    assert_eq!(label_word("title", "it's"), "title=\"it's\"");
+}
+
+/// A multi-value key expands into one item per value so each item is a
+/// standalone `--label` selector.
+#[test]
+fn label_word_items_emit_one_item_per_value() {
+    let labels = Labels::from_iter([("crate", vec!["jp_config", "jp_llm"]), ("draft", vec![""])]);
+
+    let items = label_word_items(&labels);
+
+    let texts: Vec<&str> = items.iter().map(|item| item.text.as_str()).collect();
+    assert_eq!(texts, ["crate=jp_config", "crate=jp_llm", "draft"]);
+    assert_eq!(
+        items
+            .iter()
+            .map(|item| item.json.clone())
+            .collect::<Vec<_>>(),
+        [
+            serde_json::json!({ "key": "crate", "value": "jp_config" }),
+            serde_json::json!({ "key": "crate", "value": "jp_llm" }),
+            serde_json::json!({ "key": "draft", "value": "" }),
+        ]
+    );
+}
+
+/// `jp conversation label ls` and `jp conversation show` print the same words,
+/// in the same order.
+#[test]
+fn label_lines_match_label_word_items() {
+    let labels = Labels::from_iter([
+        ("crate", vec!["jp_config", "jp_llm"]),
+        ("draft", vec![""]),
+        ("note", vec!["needs review"]),
+    ]);
+
+    let lines = label_lines(&labels);
+    let words: Vec<String> = label_word_items(&labels)
+        .into_iter()
+        .map(|item| item.text)
+        .collect();
+
+    assert_eq!(lines, [
+        "crate=jp_config",
+        "crate=jp_llm",
+        "draft",
+        "note='needs review'",
+    ]);
+    assert_eq!(lines, words);
 }
 
 #[test]

@@ -1,4 +1,5 @@
 use pretty_assertions::assert_eq;
+use serde_json::json;
 
 use super::*;
 
@@ -7,6 +8,71 @@ const BUILT: Bundle = Bundle {
     wasm: b"\0asm\x01\0\0\0",
     style: "body { margin: 0; }\n",
 };
+
+#[test]
+fn code_is_colored_by_the_configured_themes() {
+    let markdown = |markdown: serde_json::Value| json!({ "style": { "markdown": markdown } });
+
+    assert_eq!(
+        theme_names(&markdown(json!({
+            "theme": "auto",
+            "theme_light": "github-light",
+            "theme_dark": "github-dark",
+        }))),
+        ["github-light", "github-dark"]
+    );
+    assert_eq!(
+        theme_names(&markdown(
+            json!({ "theme": "Nord", "theme_light": "github-light" })
+        )),
+        ["Nord", "Nord"],
+        "one theme named for both"
+    );
+    assert_eq!(
+        theme_names(&json!({})),
+        [theme::default_name(true), theme::default_name(false)],
+        "JP's defaults"
+    );
+}
+
+/// Every rule of the theme reaches the stylesheet, a rule on a scope inside
+/// another scope included.
+#[test]
+fn the_stylesheet_carries_each_rule_of_the_themes() {
+    let config = json!({ "style": { "markdown": {
+        "theme_light": "github-light",
+        "theme_dark": "github-dark",
+    } } });
+
+    let css = theme_css(&config);
+
+    assert!(css.contains(".hl-storage.hl-modifier.hl-import"), "{css}");
+    assert!(css.contains(".hl-string .hl-variable"), "{css}");
+    assert!(css.contains("color: #d73a49"), "the light keyword: {css}");
+    assert!(css.contains("color: #f97583"), "the dark keyword: {css}");
+    assert!(
+        !css.contains("pre:has(> code.hl)"),
+        "each page's own theme suits its background: {css}"
+    );
+}
+
+/// `github-dark` on both pages: on the light page, its light text sits on its
+/// own dark background.
+#[test]
+fn one_theme_for_both_pages_brings_its_background() {
+    let config = json!({ "style": { "markdown": { "theme": "github-dark" } } });
+
+    let css = theme_css(&config);
+
+    let (light, _dark) = css
+        .split_once("@media (prefers-color-scheme: dark)")
+        .unwrap();
+    assert!(
+        light.contains("pre:has(> code.hl) { background: #24292e; }"),
+        "{light}"
+    );
+    assert!(light.contains("code.hl { color: #e1e4e8; }"), "{light}");
+}
 
 #[test]
 fn the_page_is_the_shell_that_starts_the_bundle() {

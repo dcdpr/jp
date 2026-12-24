@@ -137,7 +137,7 @@ impl Query<Parsed> {
                     .action(ArgAction::Append)
                     .value_name("ATTACHMENTS")
                     .value_parser(value_parser!(AttachmentUrlOrPath))
-                    .help("Add attachment to the configuration"),
+                    .help("Attach content to the conversation, reading it again if already attached"),
             )
             .arg(
                 Arg::new("edit")
@@ -253,9 +253,13 @@ impl Query<Parsed> {
                          the provider, the model, and the account; a provider that sells no \
                          equivalent refuses the query rather than falling back to a rung that \
                          costs something else. One that sells the tier but cannot serve this \
-                         model with it may still fall back.\n\nApplies to this query and every \
+                         model with it may still fall back.\n\n`flex` also raises \
+                         `assistant.request.stream_idle_timeout_secs` to at least 15 minutes, \
+                         since a flex request can wait silently in the provider's queue. A \
+                         longer or disabled timeout is kept.\n\nApplies to this query and every \
                          later one on the conversation, because each tier is served from separate \
-                         capacity and switching discards the prompt cache.",
+                         capacity and switching discards the prompt cache. A timeout raised by \
+                         `flex` stays with the conversation as well.",
                     ),
             )
             .arg(

@@ -399,3 +399,63 @@ fn deserialize_reads_service_tier_from_the_parameter_block() {
         "a typed field must not land in the collector"
     );
 }
+
+/// `minimal` is OpenAI's and Google's name for the level JP calls `xlow`.
+#[test]
+fn reasoning_config_from_str_accepts_minimal_as_xlow() {
+    assert_eq!(
+        ReasoningConfig::from_str("minimal").unwrap(),
+        ReasoningConfig::Custom(CustomReasoningConfig {
+            effort: ReasoningEffort::Xlow,
+            exclude: false,
+        })
+    );
+}
+
+#[test]
+fn assign_reasoning_effort_accepts_minimal_as_xlow() {
+    let mut p = PartialParametersConfig::default();
+
+    let kv = KvAssignment::try_from_cli("reasoning.effort", "minimal").unwrap();
+    p.assign(kv).unwrap();
+
+    assert_eq!(
+        p.reasoning,
+        Some(PartialReasoningConfig::Custom(
+            PartialCustomReasoningConfig {
+                effort: Some(ReasoningEffort::Xlow),
+                exclude: None,
+            }
+        ))
+    );
+}
+
+#[test]
+fn deserialize_reads_minimal_reasoning_effort_as_xlow() {
+    let p = parameters_from_toml(indoc::indoc!(
+        r#"
+            [parameters.reasoning]
+            effort = "minimal"
+        "#
+    ));
+
+    assert_eq!(
+        p.reasoning,
+        Some(PartialReasoningConfig::Custom(
+            PartialCustomReasoningConfig {
+                effort: Some(ReasoningEffort::Xlow),
+                exclude: None,
+            }
+        ))
+    );
+}
+
+/// The alias is accepted on input only, so stored configs keep the canonical
+/// spelling.
+#[test]
+fn minimal_reasoning_effort_formats_and_serializes_as_xlow() {
+    let effort = ReasoningEffort::from_str("minimal").unwrap();
+
+    assert_eq!(effort.to_string(), "xlow");
+    assert_eq!(serde_json::to_value(effort).unwrap(), json!("xlow"));
+}

@@ -24,14 +24,14 @@ use std::time::Duration;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use datetime_literal::datetime;
-use jp_attachment::Attachment;
 use jp_config::{
     AppConfig,
     assistant::request::CachePolicy,
     model::{id::ModelIdOrAliasConfig, parameters::ReasoningConfig},
 };
+use jp_content::Resource;
 use jp_conversation::{
-    ConversationStream,
+    ConversationStream, EventKind,
     event::{ChatRequest, ChatResponse, ConversationEvent},
     thread::ThreadBuilder,
 };
@@ -51,10 +51,13 @@ use crate::{
             self, Framed,
             tests::test_support::{self as replay, Recorded, recorded_session},
         },
-        inspect, model_details, options, served_models,
-        tests::test_support::{UsageCapture, context, only_connection, recording_login},
+        model_details, options, served_models,
+        tests::test_support::{
+            UsageCapture, context, inspect_qualified, only_connection, recording_login,
+        },
         transcript::PreparedRequest,
         transport::{self, Connection, NativeArtifact},
+        usage::UNREAD_BOUNDARY_TOKENS,
     },
     query::ChatQuery,
     tests::test_support::assert_no_private_paths,
@@ -306,9 +309,7 @@ async fn cache_reconstruction() {
     if recording {
         // Reaching the runtime with a stale adapter or a lapsed login produces
         // a failure that reads as a protocol problem, so check first.
-        inspect(login.as_deref())
-            .await
-            .expect("a qualified adapter and an active login");
+        inspect_qualified(login.as_deref()).await;
     }
     let scripts = if recording {
         Vec::new()
@@ -362,10 +363,17 @@ async fn cache_reconstruction() {
 
 const ASK_INVOICE: &str = "What is the active invoice ID? Answer with the ID only.";
 const ASK_AGAIN: &str = "Repeat the ID.";
+const NOTES: &str = "The active invoice is INV-1042.";
 
-/// Build a Sonnet 5.5 query with attached notes, interleaving `requests` and
-/// `answers`.
-fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
+/// Build a Sonnet 5.5 query that interleaves `requests` and `answers`, with
+/// `notes` attached to the request at index `attached`.
+fn notes_query(
+    tag: &str,
+    attached: usize,
+    notes: &str,
+    requests: &[&str],
+    answers: &[&str],
+) -> ChatQuery {
     let mut config = AppConfig::new_test();
     config.assistant.model.id = "anthropic/claude-sonnet-5-5"
         .parse::<ModelIdOrAliasConfig>()
@@ -377,10 +385,14 @@ fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
     let timestamp = datetime!(2026-09-11 12:00:00 Z);
     let mut events = ConversationStream::new(config.into()).with_created_at(timestamp);
     for (index, request) in requests.iter().enumerate() {
-        events.extend([ConversationEvent::new(
-            ChatRequest::from(*request),
-            timestamp,
-        )]);
+        let mut request = ChatRequest::from(*request);
+        if index == attached {
+            request.attach(
+                "file:///notes.md",
+                Resource::text("file:///notes.md", notes),
+            );
+        }
+        events.extend([ConversationEvent::new(request, timestamp)]);
         if let Some(answer) = answers.get(index) {
             events.extend([ConversationEvent::new(
                 ChatResponse::message(*answer),
@@ -392,10 +404,6 @@ fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
         .with_system_prompt(format!(
             "Qualification {tag}. Answer from the attached notes."
         ))
-        .with_attachments(vec![Attachment::text(
-            "file:///notes.md",
-            "The active invoice is INV-1042.",
-        )])
         .with_events(events)
         .build()
         .unwrap()
@@ -409,20 +417,23 @@ fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
 /// its first request must read everything the first turn's request cached: the
 /// attached notes, the reply Claude Code inserted after them, and the context
 /// records JP writes after the first prompt.
-/// The first turn is a single request, whose last cache breakpoint would sit on
-/// Claude Code's `# Environment` system message unless JP disables
-/// mid-conversation system messages (anthropics/anthropic-sdk-python#2080).
+/// The first turn is a single request, so with Claude Code 2.1.355 its last
+/// cache breakpoint sits on the `# Environment` system message sent after the
+/// first prompt.
+/// This test measures the cache read, not the request layout.
+/// If a runtime update moves `# Environment`, the test still passes without
+/// covering a request that ends with a system message.
+/// See W-00dxybe#context-switches for how to verify the request layout.
 ///
-/// Replayed, this test verifies that the recorded traffic still decodes; the
-/// cache comparison only runs in live `RECORD=1` mode.
+/// In replay mode, this test verifies that the recorded traffic still decodes
+/// and that each turn makes one request.
+/// The cache comparison runs only in live `RECORD=1` mode.
 #[tokio::test]
 async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
     let recording = cassette::recording();
     let login = recording.then(recording_login).flatten();
     if recording {
-        inspect(login.as_deref())
-            .await
-            .expect("a qualified adapter and an active login");
+        inspect_qualified(login.as_deref()).await;
     }
     let scripts = if recording {
         Vec::new()
@@ -444,18 +455,29 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
     };
     let model = model_details(&"claude-sonnet-5-5".parse().unwrap());
 
-    let first = PreparedRequest::new(&model, notes_query(&tag, &[ASK_INVOICE], &[])).unwrap();
+    let first =
+        PreparedRequest::new(&model, notes_query(&tag, 0, NOTES, &[ASK_INVOICE], &[])).unwrap();
     let connection = connect(&first, scripts.next());
     let (answer, first_usage) = exchange(first, connection).await;
     assert_eq!(answer.trim(), "INV-1042");
 
     let second = PreparedRequest::new(
         &model,
-        notes_query(&tag, &[ASK_INVOICE, ASK_AGAIN], &[answer.trim()]),
+        notes_query(&tag, 0, NOTES, &[ASK_INVOICE, ASK_AGAIN], &[answer.trim()]),
     )
     .unwrap();
     let connection = connect(&second, scripts.next());
     let (_, second_usage) = exchange(second, connection).await;
+
+    // A second request in a turn would add its reads and writes to the sums
+    // compared below.
+    for (turn, usage) in [(1, &first_usage), (2, &second_usage)] {
+        assert_eq!(
+            usage["requests"].as_object().map(serde_json::Map::len),
+            Some(1),
+            "turn {turn} should make one request: {usage}"
+        );
+    }
 
     if !recording {
         return;
@@ -471,9 +493,77 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
         "the first turn cached nothing, so the comparison proves no reuse"
     );
     assert!(
-        read >= cached,
+        read + UNREAD_BOUNDARY_TOKENS >= cached,
         "the follow-up turn read {read} cached tokens; the turn before it cached {cached}"
     );
+}
+
+const ASK_READY: &str = "Reply with the word ready, and nothing else.";
+const ASK_AMOUNT: &str = "What is the amount of that invoice? Answer with the number only.";
+const INVOICE_NOTES: &str = "The active invoice is INV-1042. Its amount is 125.";
+
+/// Three turns of one conversation, with the notes attached on the second.
+///
+/// The second turn sends the notes with the prompt it asks, after a first
+/// prompt that attached nothing.
+/// The third resumes from the transcript JP writes, in which the notes sit with
+/// the second prompt, and asks for a fact no earlier answer stated.
+/// Claude Code has to read the document in both positions for the two answers
+/// to come out right.
+#[tokio::test]
+async fn a_resource_attached_on_a_later_prompt_reaches_the_model() {
+    let recording = cassette::recording();
+    let login = recording.then(recording_login).flatten();
+    if recording {
+        inspect_qualified(login.as_deref()).await;
+    }
+    let scripts = if recording {
+        Vec::new()
+    } else {
+        let read = replay::read("later_attachment").unwrap_or_else(|error| panic!("{error}"));
+        let scripts = replay::connections(read);
+        assert_eq!(
+            scripts.len(),
+            3,
+            "the recording should hold one connection per turn"
+        );
+        scripts
+    };
+    let tag = tag(&scripts);
+    let mut scripts = scripts.into_iter();
+    let connect = |prepared: &PreparedRequest, script: Option<Vec<Framed>>| match script {
+        Some(script) => replayed(script, CachePolicy::Short)(prepared),
+        None => live("later_attachment", CachePolicy::Short, login.clone())(prepared),
+    };
+    let model = model_details(&"claude-sonnet-5-5".parse().unwrap());
+    let query = |requests: &[&str], answers: &[&str]| {
+        PreparedRequest::new(
+            &model,
+            notes_query(&tag, 1, INVOICE_NOTES, requests, answers),
+        )
+        .unwrap()
+    };
+
+    let first = query(&[ASK_READY], &[]);
+    let connection = connect(&first, scripts.next());
+    let (ready, _) = exchange(first, connection).await;
+
+    let second = query(&[ASK_READY, ASK_INVOICE], &[ready.trim()]);
+    let connection = connect(&second, scripts.next());
+    let (invoice, _) = exchange(second, connection).await;
+    assert_eq!(invoice.trim(), "INV-1042");
+
+    let third = query(&[ASK_READY, ASK_INVOICE, ASK_AMOUNT], &[
+        ready.trim(),
+        invoice.trim(),
+    ]);
+    let connection = connect(&third, scripts.next());
+    let (amount, _) = exchange(third, connection).await;
+    assert_eq!(amount.trim(), "125");
+
+    if recording {
+        assert_no_private_paths(&fixtures_dir().join("acp"), "later_attachment");
+    }
 }
 
 /// Under `RECORD=1`, opens a session against the installed adapter without
@@ -482,9 +572,7 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
 async fn listed_models() {
     let listed = if cassette::recording() {
         let login = recording_login();
-        inspect(login.as_deref())
-            .await
-            .expect("a qualified adapter and an active login");
+        inspect_qualified(login.as_deref()).await;
         transport::list_models(login.as_deref()).await.unwrap()
     } else {
         let script = only_connection("models");
@@ -507,13 +595,13 @@ async fn listed_models() {
     );
 }
 
-fn short_query(model: &str) -> ChatQuery {
+fn short_query(model: &str, max_tokens: u32) -> ChatQuery {
     let mut config = AppConfig::new_test();
     config.assistant.model.id = format!("anthropic/{model}")
         .parse::<ModelIdOrAliasConfig>()
         .unwrap()
         .into();
-    config.assistant.model.parameters.max_tokens = Some(16);
+    config.assistant.model.parameters.max_tokens = Some(max_tokens);
     config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
     config.assistant.request.cache = CachePolicy::Off;
     let timestamp = datetime!(2026-09-11 12:00:00 Z);
@@ -534,13 +622,11 @@ async fn unknown_model_is_refused_as_unknown() {
     let recording = cassette::recording();
     let login = recording.then(recording_login).flatten();
     if recording {
-        inspect(login.as_deref())
-            .await
-            .expect("a qualified adapter and an active login");
+        inspect_qualified(login.as_deref()).await;
     }
 
     let model = model_details(&"foobarbaz".parse().unwrap());
-    let prepared = PreparedRequest::new(&model, short_query("foobarbaz")).unwrap();
+    let prepared = PreparedRequest::new(&model, short_query("foobarbaz", 16)).unwrap();
     let Connection {
         artifact,
         environment,
@@ -584,5 +670,128 @@ async fn unknown_model_is_refused_as_unknown() {
 
     if recording {
         assert_no_private_paths(&fixtures_dir().join("acp"), "unknown_model");
+    }
+}
+
+/// Uses an unsatisfiable recursive schema (every object requires another nested
+/// object), which Anthropic documents for triggering
+/// `schema_enforcement_failed`.
+///
+/// Claude Code validates structured output via its `StructuredOutput` tool
+/// rather than sending the schema as an API output format.
+/// After exhausting its retries, it ends the turn as a success with no
+/// structured output, which JP reports as an error.
+#[tokio::test]
+async fn an_unmatchable_schema_fails_the_request() {
+    let recording = cassette::recording();
+    let login = recording.then(recording_login).flatten();
+    if recording {
+        inspect_qualified(login.as_deref()).await;
+    }
+
+    let mut query = short_query("claude-sonnet-5-6", 1024);
+    let Some(ConversationEvent {
+        kind: EventKind::ChatRequest(request),
+        ..
+    }) = query.thread.events.iter_mut().next_back()
+    else {
+        panic!("expected the pending request")
+    };
+    request.schema = Some(
+        serde_json::from_value(json!({
+            "type": "object",
+            "properties": {"next": {"$ref": "#"}},
+            "required": ["next"],
+            "additionalProperties": false,
+        }))
+        .unwrap(),
+    );
+
+    let model = model_details(&"claude-sonnet-5-6".parse().unwrap());
+    let prepared = PreparedRequest::new(&model, query).unwrap();
+    let Connection {
+        artifact,
+        environment,
+        transport,
+    } = if recording {
+        live("unmatchable_schema", CachePolicy::Off, login)(&prepared)
+    } else {
+        replayed(only_connection("unmatchable_schema"), CachePolicy::Off)(&prepared)
+    };
+
+    let (sender, mut receiver) = mpsc::channel(64);
+    let driver = transport::drive(
+        prepared,
+        context(),
+        vec![],
+        environment,
+        artifact,
+        transport,
+        sender,
+    );
+    let finish = async {
+        let mut finish = None;
+        while let Some(event) = receiver.recv().await {
+            if let Ok(Event::Finished(reason)) = event {
+                finish = Some(reason);
+            }
+        }
+        finish
+    };
+
+    let (result, finish) = tokio::time::timeout(Duration::from_mins(2), async {
+        tokio::join!(driver, finish)
+    })
+    .await
+    .expect("the ACP conversation exceeded two minutes");
+
+    let Err(Error::Stream(error)) = result else {
+        panic!("expected a stream error, got {result:?}")
+    };
+    assert_eq!(error.message(), "Claude Code returned no structured output");
+    assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
+        retryable: false
+    });
+    assert_eq!(finish, None);
+
+    if recording {
+        assert_no_private_paths(&fixtures_dir().join("acp"), "unmatchable_schema");
+    }
+}
+
+/// Claude Code offers the newest model of a family under the family alias,
+/// labeled with its version (`sonnet`, labeled `Sonnet 5.6`).
+/// A request for `claude-sonnet-5-6` must select that offer and be answered by
+/// that model, not by another model of the family.
+#[tokio::test]
+async fn a_family_alias_serves_its_labeled_version() {
+    let recording = cassette::recording();
+    let login = recording.then(recording_login).flatten();
+    if recording {
+        inspect_qualified(login.as_deref()).await;
+    }
+
+    // The model always thinks, and thinking counts toward the output limit.
+    let model = model_details(&"claude-sonnet-5-6".parse().unwrap());
+    let prepared = PreparedRequest::new(&model, short_query("claude-sonnet-5-6", 1024)).unwrap();
+    let connection = if recording {
+        live("family_alias", CachePolicy::Off, login)(&prepared)
+    } else {
+        replayed(only_connection("family_alias"), CachePolicy::Off)(&prepared)
+    };
+
+    let (response, usage) = exchange(prepared, connection).await;
+
+    assert_eq!(response.trim().trim_end_matches('.'), "OK");
+    let answered_by = usage["requests"]
+        .as_object()
+        .expect("the runtime reported its requests")
+        .values()
+        .map(|request| request["model"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(answered_by, [json!("claude-sonnet-5-6")]);
+
+    if recording {
+        assert_no_private_paths(&fixtures_dir().join("acp"), "family_alias");
     }
 }

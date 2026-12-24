@@ -405,14 +405,30 @@ fn a_late_sdk_start_cannot_restore_a_delegated_call_to_pending() {
     assert_eq!(events, vec![]);
 }
 
+/// Claude Code streams every model response of its tool loop in one ACP prompt,
+/// so each response emits `ResponseStart` to reset per-response limits.
+#[test]
+fn each_model_response_starts_with_a_response_boundary() {
+    let mut state = state();
+
+    let first = state.sdk(message_start("msg-first", 8_002, 1_293)).unwrap();
+    let second = state.sdk(message_start("msg-second", 9_295, 62)).unwrap();
+
+    assert_eq!(first, vec![Event::ResponseStart]);
+    assert_eq!(second, vec![Event::ResponseStart]);
+}
+
 #[test]
 fn a_new_response_retracts_abandoned_pending_calls() {
     let mut state = state();
     state.sdk(notification(json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"abandoned","name":"mcp__jp__lookup","input":{}}}}))).unwrap();
     let events = state.sdk(notification(json!({"type":"stream_event","event":{"type":"message_start","message":{"id":"retry-response","model":"claude-opus-5","role":"assistant","content":[]}}}))).unwrap();
-    assert_eq!(events, vec![Event::ToolCallPendingEnd {
-        id: "abandoned".into()
-    }]);
+    assert_eq!(events, vec![
+        Event::ToolCallPendingEnd {
+            id: "abandoned".into()
+        },
+        Event::ResponseStart,
+    ]);
     let events = state.sdk(notification(json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"replacement","name":"mcp__jp__lookup","input":{}}}}))).unwrap();
     assert_eq!(events, vec![Event::ToolCallPending {
         id: "replacement".into(),
@@ -726,6 +742,60 @@ fn exhausted_runtime_output_limit_is_not_a_generic_or_retryable_error() {
     let error = state.sdk(notification(json!({"type":"assistant","error":"max_output_tokens","message":{"content":[{"type":"text","text":"Response exceeded 2048 output tokens."}]}}))).unwrap_err();
     assert_eq!(error.kind, StreamErrorKind::MaxOutputTokens);
     assert!(!error.is_retryable());
+}
+
+/// Claude Code ends a turn whose structured output or strict tool call failed
+/// its schema with the API's stop reason, whatever its `subtype`.
+#[test]
+fn schema_enforcement_failure_is_not_reported_as_completion() {
+    let mut state = state();
+    let error = state.sdk(notification(json!({"type":"result","subtype":"success","is_error":true,"stop_reason":"schema_enforcement_failed"}))).unwrap_err();
+    assert_eq!(
+        error.message(),
+        "The model's response did not match the requested output schema or a strict tool schema"
+    );
+    assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
+        retryable: true
+    });
+    assert_eq!(state.final_events, None);
+}
+
+/// Claude Code validates structured output through its `StructuredOutput` tool
+/// and, after exhausting its own retries, ends the turn as a success with no
+/// structured output.
+#[test]
+fn a_structured_turn_without_output_is_an_error() {
+    let mut state = State::new("claude-opus-5".parse().unwrap(), std::iter::empty(), true);
+    state.session = Some("session-fixed".into());
+    state.authenticated = true;
+    state.live = true;
+    state
+        .sdk(notification(
+            json!({"type":"system","subtype":"init","tools":["StructuredOutput"]}),
+        ))
+        .unwrap();
+    state.partial_messages_seen = true;
+
+    let error = state.sdk(notification(json!({"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","structured_output":null,"result":"I couldn't return this through `StructuredOutput`."}))).unwrap_err();
+
+    assert_eq!(error.message(), "Claude Code returned no structured output");
+    assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
+        retryable: false
+    });
+    assert_eq!(state.final_events, None);
+}
+
+/// A tool call still streaming when its schema check fails never finishes, so
+/// its preview is retracted.
+#[test]
+fn schema_enforcement_failure_retracts_an_unfinished_tool_preview() {
+    let mut state = state();
+    state.sdk(notification(json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"unmatched","name":"mcp__jp__lookup","input":{}}}}))).unwrap();
+    let events = state.sdk(notification(json!({"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"schema_enforcement_failed"}}}))).unwrap();
+    assert_eq!(events, vec![Event::ToolCallPendingEnd {
+        id: "unmatched".into()
+    }]);
+    assert!(!state.has_tool_activity());
 }
 
 #[test]

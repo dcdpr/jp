@@ -96,6 +96,7 @@ update = false
 
 [conversation.tools.fs_modify_file.parameters.path]
 type = "string"
+default = ""
 summary = "The path to the file to modify. The path must be relative to the project's root."
 description = """
 Default target file for all patterns. Not required if every pattern specifies \

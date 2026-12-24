@@ -11,6 +11,11 @@ readme.workspace = true
 repository.workspace = true
 version.workspace = true
 
+# The self dev-dependency below only turns on a feature for the crate's own
+# tests, which name the crate as `crate::`, never as `jp_mcp::`.
+[package.metadata.cargo-shear]
+ignored = ["jp_mcp"]
+
 [features]
 default = ["client"]
 
@@ -75,6 +80,10 @@ url = { workspace = true, optional = true }
 which = { workspace = true }
 
 [dev-dependencies]
+# Enable the `server` feature for `jp_mcp` tests even when running tests for
+# this package alone.
+jp_mcp = { path = ".", features = ["server"] }
+
 jp_config = { workspace = true, features = ["fixtures"] }
 jp_process = { workspace = true, features = ["mock"] }
 jp_test = { workspace = true }

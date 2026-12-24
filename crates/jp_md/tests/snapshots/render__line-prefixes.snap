@@ -1,0 +1,108 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: line-prefixes, rendered at 60 columns"
+---
+\e[1m\e[38;5;5mInline styles and line prefixes\e[22m\e[39m
+
+In every case below, the indent or quote bar that opens a
+continuation line keeps its own style (a plain indent, a dim
+bar) and picks up none of the underline, strikethrough, or
+bold of the text it precedes.
+
+\e[2m## \e[22m\e[1m\e[38;5;6mLink label across a line break in a list item\e[22m\e[39m
+
+3. \e[1mid=4932548165\e[22m (ticket, lines 36-37, nit): "GitHub also
+   skips \e[38;2;250;189;47m\e[48;2;60;58;54m pull_request \e[39m\e[49m workflows when the PR has a merge
+   conflict."\e[0m
+   \e[0m
+   \e[1mVerdict: Accept.\e[22m The \e[4m\e[38;5;4m\e]8;;https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request\aevents docs\e[24m\e[39m\e]8;;\a
+   \e[2m(https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)\e[22m
+   confirm it, so the ticket's list of drawbacks should
+   include it.
+
+\e[2m## \e[22m\e[1m\e[38;5;6mLink label wrapped in a list item\e[22m\e[39m
+
+\e[2m• \e[22mSee the \e[4m\e[38;5;4m\e]8;;https://docs.github.com/en/actions\aGitHub Actions documentation on events that\e]8;;\a\e[0m
+  \e[4m\e[38;5;4m\e]8;;https://docs.github.com/en/actions\atrigger workflows\e[24m\e[39m\e]8;;\a \e[2m(https://docs.github.com/en/actions)\e[22m for
+  details.
+
+\e[2m## \e[22m\e[1m\e[38;5;6mStrikethrough wrapped in a list item\e[22m\e[39m
+
+1. The old plan was \e[9mto relay every event through a second\e[0m
+   \e[9mworkflow that runs with write access\e[29m dropped.
+
+\e[2m## \e[22m\e[1m\e[38;5;6mLink wrapped in a blockquote\e[22m\e[39m\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mA quote whose \e[4m\e[38;5;4m\e]8;;https://example.com/quoted\alink label runs long enough to wrap onto the\e]8;;\a\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[4m\e[38;5;4m\e]8;;https://example.com/quoted\anext line\e[24m\e[38;2;146;131;116m\e]8;;\a \e[2m(https://example.com/quoted)\e[22m keeps its bar\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mplain.\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mBold wrapped in a blockquote\e[22m\e[39m\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[1mThis bold sentence runs long enough to wrap onto a second\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[1mline of the quote.\e[22m\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mInline code in a link and in strikethrough\e[22m\e[39m
+
+The pads around inline code are shaded, but neither
+underlined nor struck: see \e[4m\e[38;5;4m\e[38;2;250;189;47m\e[48;2;60;58;54m\e[24m \e[4m\e]8;;https://docs.github.com/en/actions\apull_request\e]8;;\a\e[24m \e[4m\e[38;5;4m\e[49m\e[24m\e[39m
+\e[2m(https://docs.github.com/en/actions)\e[22m and \e[9m\e[38;2;250;189;47m\e[48;2;60;58;54m\e[29m \e[9mold_name\e[29m \e[9m\e[39m\e[49m\e[29m.
+
+\e[2m## \e[22m\e[1m\e[38;5;6mNested bullets\e[22m\e[39m
+
+\e[2m• \e[22mone
+  \e[2m• \e[22mtwo
+    \e[2m• \e[22mthree
+
+\e[2m## \e[22m\e[1m\e[38;5;6mTight and loose lists\e[22m\e[39m
+
+\e[2m• \e[22mtight one
+\e[2m• \e[22mtight two
+
+After a tight list.
+
+\e[2m• \e[22mloose one
+
+\e[2m• \e[22mloose two
+  
+  \e[2m• \e[22mnested tight a
+  \e[2m• \e[22mnested tight b
+
+\e[2m• \e[22mloose three
+
+\e[2m## \e[22m\e[1m\e[38;5;6mTable in a list item\e[22m\e[39m
+
+\e[2m• \e[22mA table:
+  
+  \e[2m┌─────────────────────────────────────┬──────────────────┐\e[22m
+  \e[2m│\e[22m \e[1mEvent\e[22m                               \e[2m│\e[22m \e[1mRuns on conflict\e[22m \e[2m│\e[22m
+  \e[2m├─────────────────────────────────────┼──────────────────┤\e[22m
+  \e[2m│\e[22m \e[38;2;250;189;47m\e[48;2;60;58;54m \e[4m\e]8;;https://docs.github.com/en/actions\apull_request\e]8;;\a\e[24m \e[4m\e[38;5;4m\e[49m\e[24m\e[39m                      \e[2m│\e[22m no               \e[2m│\e[22m
+  \e[2m│\e[22m \e[2m(https://docs.github.com/en/actions\e[0m \e[2m│\e[22m                  \e[2m│\e[22m
+  \e[2m│\e[22m \e[2m)\e[22m                                   \e[2m│\e[22m                  \e[2m│\e[22m
+  \e[2m├─────────────────────────────────────┼──────────────────┤\e[22m
+  \e[2m│\e[22m \e[38;2;250;189;47m\e[48;2;60;58;54m pull_request_target \e[39m\e[49m               \e[2m│\e[22m yes              \e[2m│\e[22m
+  \e[2m└─────────────────────────────────────┴──────────────────┘\e[22m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mTable in a blockquote\e[22m\e[39m\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m┌─────┬─────┐\e[22m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m│\e[22m \e[1ma\e[22m   \e[2m│\e[22m \e[1mb\e[22m   \e[2m│\e[22m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m├─────┼─────┤\e[22m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m│\e[22m c   \e[2m│\e[22m d   \e[2m│\e[22m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m└─────┴─────┘\e[22m\e[0m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mCode block in a blockquote\e[22m\e[39m\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[39m\e[48;2;60;58;54m\e[2m\e[38;2;250;189;47msh\e[22m\e[39m\e[K\e[0m
+\e[38;2;146;131;116m  \e[39m\e[48;2;60;58;54m\e[38;2;142;192;124mjust\e[38;2;251;241;199m test\e[38;2;251;241;199m\e[K\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[39m\e[48;2;60;58;54m\e[0m\e[48;2;60;58;54m\e[K\e[0m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mCode block in a tight list item\e[22m\e[39m
+
+\e[2m• \e[22mstep one
+  \e[48;2;60;58;54m\e[2m\e[38;2;250;189;47msh\e[22m\e[39m\e[K\e[0m
+  \e[48;2;60;58;54m\e[38;2;142;192;124mjust\e[38;2;251;241;199m test\e[38;2;251;241;199m\e[K\e[0m
+  \e[48;2;60;58;54m\e[0m\e[48;2;60;58;54m\e[K\e[0m
+\e[2m• \e[22mstep two
