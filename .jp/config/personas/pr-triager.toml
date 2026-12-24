@@ -16,9 +16,6 @@ extends = [
     "../skill/pr-review.toml",
 ]
 
-[style]
-reasoning.display = "timer"
-
 [conversation.tools]
 # The triager replies to existing review threads. Replies and comments are
 # posted to the pending draft review without a prompt; the user curates the
