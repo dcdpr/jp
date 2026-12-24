@@ -58,3 +58,14 @@ set explicitly.
 Hidden.
 The dropped action is invisible in stdout, in the exit status, and in the
 conversation.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-15T19:35:16Z
+
+T-23cvvwr (filed from W-0r53c6k) includes recording the finish reason on the
+turn, as proposed here, among the options for reporting turn endings alongside
+exit status and JSON output.

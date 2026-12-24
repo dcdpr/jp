@@ -122,6 +122,13 @@ could compromise safety or security:
 
 Additional paths will be added as they are identified.
 
+> [!TIP]
+> W-0r53c6k suggests additional candidates based on the principle that a loop
+> should not rewrite its own instructions: `conversation.tools.*.run` (removing
+> another tool's permission prompt), `conversation.tools.*.command` (changing
+> what a tool executes), and `assistant.system_prompt` and
+> `assistant.instructions` (rewriting the rules a turn runs under).
+
 **Wildcard semantics.** `*` is a single-segment wildcard that matches any key at
 that position.
 For example, `conversation.tools.*.access` matches

@@ -61,3 +61,23 @@ Picking either threshold is guesswork until per-turn usage is recorded
 about.
 
 Findings and the rest of the proposals: T-0n0nwz3.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-15T19:35:16Z
+
+W-0r53c6k (loop-engineering sources, measured against the `jp` binary) revisits
+this ticket from the perspective of a program that invokes `jp query`
+unattended.
+Without built-in bounds, the caller's only guard is an external process timeout.
+
+Two additions from the page:
+
+- A third trigger beside the cycle cap and the streak: a spend ceiling per turn,
+  once T-0n0pgw6 records usage.
+  Cycle count and cost diverge when a single cycle carries a large context.
+- Callers need to detect when a bound ended the turn.
+  T-23cvvwr covers how `jp query` reports turn endings, including bounded turns.

@@ -45,3 +45,19 @@ turn loop need a dedicated prompt kind.
 
 Related: RFD 049 (non-interactive prompt policy), D60 (the reverse direction: a
 plugin asking the host), D18.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-15T19:35:16Z
+
+T-23cvvws (filed from W-0r53c6k) bears on the "Declining" point above.
+A declined prompt falls back to RFD 049's detached policy, which can refuse,
+answer for the user, or take a default.
+T-23cvvws proposes a fourth outcome: defer the prompt and resume the turn when
+someone answers.
+If that lands, a plugin's `decline`, or its timeout, could defer instead of
+refusing, which suits a chat bridge whose user answers hours later.
+The response payload should leave room for this outcome.

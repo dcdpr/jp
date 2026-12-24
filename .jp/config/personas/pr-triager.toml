@@ -3,9 +3,6 @@
 
 extends = ["../skill/pr-triage.toml"]
 
-[style]
-reasoning.display = "timer"
-
 [conversation.tools]
 # PR reviews are already in the attached `gh:pull/N/reviews` resource.
 github_pr_reviews.enable = false

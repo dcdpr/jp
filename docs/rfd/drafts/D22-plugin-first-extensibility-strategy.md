@@ -357,6 +357,18 @@ automated reply to steer the main LLM.
 Each judge runs as an independent plugin with its own model configuration and
 system prompt, enabled per-workspace or per-conversation in config.
 
+> [!TIP]
+> W-0r53c6k collects what practitioners report about checks of this kind.
+> A reviewer that shares no context with the writer finds more bugs, and the
+> writer has to weigh those findings against what the user asked for, or the two
+> loop.
+> A check says nothing when it passes, and formats failures as actionable
+> instructions.
+> None of the sources measured the effect.
+> A tool whose command the user wrote can already carry its own check, so
+> `tool_call.after` is mainly needed for tools the user cannot wrap, such as MCP
+> server tools.
+
 ### Interceptors
 
 An interceptor monitors `response.chunk` or `response.complete` events during
