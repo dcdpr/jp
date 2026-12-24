@@ -22,7 +22,7 @@ The work on images in tool call responses reordered the RFDs around content:
 | ----- | ------- | ---------------------------------------------------------------------- |
 | 1     | RFD 144 | Stored format compatibility rule and the `format` entry                |
 | 1     | RFD 149 | Shared content model: the types, the crate, the superset rule          |
-| 2     | RFD 065 | Attachments as resources; requires 149 and 144                         |
+| 2     | RFD 065 | Attachments as resources; requires 149                                 |
 | 3     | RFD 066 | Blob store; requires 149, 144, and 065                                 |
 | 4     | RFD 143 | `ToolCallResponse` records content blocks; requires 149, 066, 144, 065 |
 | 5     | RFD 148 | Image validation and delivery; requires 143                            |
@@ -100,10 +100,12 @@ T-1r5myt3 (a tool for ranking RFDs).
 ## Decided
 
 - [x] Stored format compatibility: RFD 144 holds the rule, and RFDs 066, 143,
-      065, and 147 name their requirements (`blobs`, `response-blocks`,
-      `request-blocks`, `resource-compaction`)
-- [x] RFD 065 requires only 149 and 144; RFDs 066 and 143 require 065 and each
-      take over attached resources in a phase of their own
+      and 147 name their requirements (`blobs`, `response-blocks`,
+      `resource-compaction`).
+      RFD 065 names none: its array form shipped before any version of `jp` read
+      `format` entries (T-24t2b2p)
+- [x] RFD 065 requires only 149; RFDs 066 and 143 require 065 and each take over
+      attached resources in a phase of their own
 - [x] RFD 065: attached resources are stored as content blocks in the request's
       `content`, with no `resources` key, so an older build fails to load such a
       request and cannot drop them on save

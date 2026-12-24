@@ -4,26 +4,26 @@
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-08-26
-- **Summary**: Hands config changes made in a running conversation to providers
-  in position, so a provider can append them.
+- **Extended by**: [RFD 152]
+- **Summary**: Derives mid-conversation config changes as positioned operator
+  directives so providers can append them without rewriting the request prefix.
 
 ## Summary
 
 JP derives **operator directives** (changes to system content, tool
-availability, and request parameters) from the config deltas in the conversation
-stream, and hands them to providers at the position where they took effect.
-A provider either appends a change to its request or sends the current state, as
-every provider does today.
-This RFD defines the directives and the provider boundary.
-Every provider starts by sending the current state, so requests stay as they are
-until a provider opts in.
+availability, and request parameters) from `ConfigDelta` entries in the
+conversation stream and passes them to providers at the stream position where
+each change takes effect.
+A provider either appends each directive in place or sends the final resolved
+state at the start of the request.
+All providers initially send the final state, so existing wire requests stay
+unchanged until a provider opts in to appending.
 
 ## Motivation
 
-JP builds every request from the final merged config, and system content, the
-tool list, and request parameters all sit ahead of the messages.
-So each of these, run in a running conversation, rewrites the start of the
-request:
+JP builds every request from the final merged config, placing system content,
+the tool list, and request parameters ahead of the messages.
+Running any of the following mid-conversation rewrites the request prefix:
 
 - `jp config set --conversation assistant.system_prompt_sections...`
 - `--cfg` overrides on a query, including a config file that adds instructions
@@ -31,53 +31,46 @@ request:
 - `jp q -r low` / `-r max`
 - Access grant revocation ([RFD 076]) and tool config mutation ([RFD 078])
 
-For a provider that builds its context anew on every request, that is free.
-Local models are served this way, and nothing in this RFD changes it.
+Local model servers rebuild context on every request, so rewriting the prefix
+has no cost.
+Hosted APIs penalize prefix rewrites in two ways:
 
-Two hosted APIs charge for it:
+- **Prompt cache invalidation.** A prompt cache reuses earlier work only up to
+  the first byte that differs from a previous request, so rewriting the prefix
+  triggers a full cache miss.
+- **Replayed reasoning invalidation.** Claude models with preserved thinking
+  bind each replayed `thinking` block to the preceding `system`, `tools`, and
+  messages ([prefix checks][anthropic-prefix]), and Claude Fable 5.2 rejects
+  mismatches so JP omits subsequent reasoning (T-1p4mce7).
+  From GPT-6.2 onward, OpenAI drops every replayed reasoning item after an edit
+  ([keep the prefix unchanged][openai-prefix]).
 
-- **The prompt cache.** A cache reuses earlier work only up to the first byte
-  that differs from an earlier request.
-  A rewritten start costs a full cache miss on a conversation that may be dozens
-  of turns long.
-- **Replayed reasoning.** Claude models with preserved thinking bind each
-  replayed `thinking` block to the `system`, `tools`, and messages before it
-  ([prefix checks][anthropic-prefix]).
-  Claude Fable 5.2 rejects a request that fails that check, and JP's repair
-  omits the reasoning after the change from the conversation (T-1p4mce7).
-  From GPT-6.2 on, OpenAI removes every replayed reasoning item that follows an
-  edit ([keep the prefix unchanged][openai-prefix]).
+Anthropic and OpenAI both support appending mid-conversation changes without
+mutating earlier messages.
+Anthropic, for example, accepts system instructions and tool additions or
+removals inside `messages` ([mid-conversation system
+messages][anthropic-midconv]).
+Wire shapes, placement rules, and model support differ per provider, but every
+provider needs the same input from JP: what changed and where in the
+conversation it took effect.
 
-Both APIs offer forms that add a change at a point in the conversation and leave
-everything before it as it was.
-Anthropic, for example, accepts system instructions and tool additions and
-removals inside `messages` ([anthropic-midconv]).
-The forms differ per provider in wire shape, placement rules, and model support.
-What they share is position: a change applies from a point in the conversation
-onward.
-
-JP already stores configuration by position: `ConfigDelta` entries sit between
-events in the conversation stream ([RFD 054]).
-What is missing is a boundary that carries that position to providers.
-`ThreadParts` hands them `system_parts` rendered from the final config, and
-`ChatQuery::tools` holds only the tools enabled at the end; the struct's own
-`TODO` asks whether tools should come from the stream instead.
-
-Without a shared boundary, each provider that adopts such a form reads the
-config stream itself and derives the changes its own way.
+JP stores configuration by position through `ConfigDelta` entries between events
+in the conversation stream ([RFD 054]), but the provider boundary drops that
+position.
+`ThreadParts` passes `system_parts` rendered from the final config, and
+`ChatQuery::tools` holds only the tools enabled at the end of the conversation.
+Without a shared boundary, each adopting provider would have to read the config
+stream and derive mid-conversation changes independently.
 
 ## Design
 
-### What the user sees
+`jp_conversation` derives directives at request time from `ConfigDelta` entries
+in the conversation stream without changing the on-disk conversation format.
+Deciding *what* changed and *where* happens once in `jp_conversation`.
+Each provider decides *how* to send it, either by sending the final resolved
+state or by appending directives in place.
 
-Nothing.
-Every provider sends the current state, as it does today.
-A provider-specific RFD turns on appending for that provider.
-
-Nothing is added to the stored conversation.
-Directives are derived from the config deltas the stream already holds.
-
-### Operator directive
+### Operator directives
 
 An **operator directive** is a change to operator-level state that takes effect
 at a specific position in the conversation stream.
@@ -86,354 +79,488 @@ Operator-level state has three kinds:
 | Kind               | Config source                                                                           |
 | ------------------ | --------------------------------------------------------------------------------------- |
 | System content     | `assistant.system_prompt`, `assistant.system_prompt_sections`, `assistant.instructions` |
-| Tool availability  | `conversation.tools` enablement ([RFD 081])                                         |
+| Tool availability  | `conversation.tools`: enablement ([RFD 081]) and tool definitions                   |
 | Request parameters | `assistant.model.parameters`                                                            |
 
-A directive is derived, not stored.
-Operator state at any stream position is a function of the merged config at that
-position, and the difference between consecutive positions is the directive.
-`ConversationStream::iter()` already yields the accumulated `PartialAppConfig`
-per event.
+Operator state at any stream position is derived from the merged config at that
+position, and a directive is the difference between consecutive positions.
 
-A directive is anchored where its `ConfigDelta` sits: after the preceding event
-and before the following event.
+Each directive is anchored at its `ConfigDelta` position, between the preceding
+and following provider-visible events.
 Consecutive deltas with no provider-visible event between them collapse into one
 directive.
-Derivation runs on the projected, provider-visible stream, so an internal event
-between two deltas never splits them into two adjacent directives.
-A delta that changes no operator state yields none.
+Because derivation runs on the projected, provider-visible stream, an internal
+event between two deltas never splits them into adjacent directives.
+Deltas after the last provider-visible event form a directive at the end of the
+thread.
+A delta that produces no state change, or only reorders system units, emits no
+directive (see [System units](#system-units)).
 
-Anchoring reports where a change happened, not where it may be sent.
-Placement rules are API-specific, so moving a directive to a position the API
-accepts is the provider's job.
+A directive applies to every response generated after its anchor.
+That includes the next response of the same turn when a tool changes the config
+between a tool result and that response ([RFD 078]).
+
+Anchoring reports where a change took effect, not where it must appear on the
+wire.
+Placement rules are API-specific, so each provider moves directives to valid
+wire positions.
 
 ### System units
 
 System content is compared in **units**: `assistant.system_prompt` is one unit,
-and each section and each instruction is one.
+and each section and instruction is one unit.
 
 ```rust
 /// One rendered unit of system content.
 pub struct SystemUnit {
-    /// The unit's tag, when it has one.
+    /// Tag for this unit. Appending providers use it to identify a removed
+    /// unit.
     pub tag: Option<String>,
-    /// The unit's title, when it has one.
+    /// Title for this unit. Identifies a removed unit when `tag` is unset.
     pub title: Option<String>,
-    /// The text sent to the model.
+    /// Rendered text sent to the model, and the equality key for diffing.
     pub text: String,
 }
 ```
 
-Two units are the same when their text is the same.
-Editing a unit is a removal plus an addition.
-A removed unit carries its tag, title, and text, so a provider that appends can
-name what was removed.
+Two units are equal when their `text` is equal.
+Editing a unit produces a removal followed by an addition.
+A removed unit retains its `tag`, `title`, and `text` so an appending provider
+can identify what was removed.
 
-The units of a state are in the order JP renders them today:
-`assistant.system_prompt` first, then the sections and instructions sorted by
-their `position`.
-A change can therefore put a new unit between two existing ones, or reorder
-units without changing any text.
+`assistant.system_prompt` is one unit, so any edit to it removes the old prompt
+and adds the new one, including a config file that appends to it.
+The stream records the merged prompt, which does not say whether text was
+appended or replaced.
+An appending provider sends the whole prompt again after an append (see
+[Replacing the system prompt string with a list of
+entries](#replacing-the-system-prompt-string-with-a-list-of-entries)).
+
+Units are ordered with `assistant.system_prompt` first, followed by sections and
+instructions sorted by `position`.
+`position` determines two things: the order of the units in a full state
+(`initial` and `current()`), and the order of the units that one directive adds.
+
+A config change that only reorders existing units is not a directive.
+A provider that sends the current state renders the updated order.
+An appending provider sends nothing.
+Units already sent stay in place, and a unit added later follows them regardless
+of its `position`.
 
 ### Operator state and directives
 
 ```rust
 /// Operator-level state at one position in the stream.
-pub struct OperatorState {
-    /// System content units, in the order they are rendered.
+///
+/// `D` is the tool definition type; derivation only compares values of `D` for
+/// equality.
+pub struct OperatorState<D> {
+    /// System content units in render order.
     pub system: Vec<SystemUnit>,
-    /// Names of the tools offered to the model.
-    pub tools: BTreeSet<String>,
-    /// Request parameters, resolved from the config at this position.
+    /// Offered tools keyed by name, preserving `conversation.tools` order.
+    pub tools: IndexMap<String, D>,
+    /// Resolved request parameters; cleared fields are unset.
     pub parameters: ParametersConfig,
 }
 
-/// The change in operator state at one position.
-pub struct Directive {
-    /// Operator state from this position on.
-    pub state: OperatorState,
-    /// Units in `state.system` that were absent from the preceding state, in order.
+/// Change in operator state at one stream position.
+pub struct Directive<D> {
+    /// Resulting operator state from this position onward.
+    pub state: OperatorState<D>,
+    /// Units added to `state.system`, in render order.
     pub system_added: Vec<SystemUnit>,
-    /// Units from the preceding state that are absent from `state.system`, in order.
+    /// Units removed from the preceding `system`, in their prior render order.
     pub system_removed: Vec<SystemUnit>,
-    /// Tools in `state.tools` that were absent from the preceding state.
+    /// Names of tools added to `state.tools`.
     pub tools_offered: Vec<String>,
-    /// Tools from the preceding state that are absent from `state.tools`.
+    /// Names of tools removed from the preceding `tools`.
     pub tools_withdrawn: Vec<String>,
+    /// Names of tools present in both states whose definition changed.
+    pub tools_changed: Vec<String>,
 }
 ```
 
-One directive carries every kind that changed at its position.
-It is not shaped after any provider's wire format: a provider splits it into
-whatever messages or blocks its API needs, including sending different kinds in
-different places.
+One directive carries every kind that changed at its position, independent of
+provider wire formats.
+A provider splits the directive into whatever messages or blocks its API
+requires, including placing different kinds in different parts of the request.
 
-A directive carries the state it leads to as well as the changes, because the
-changes alone lose two things:
+A directive carries the resulting `state` alongside the diff lists because the
+diff lists alone lose two pieces of information:
 
-- **Order.** `system_added` does not say where a unit sits among the others, and
-  a change of `position` alone adds and removes nothing.
+- **Unit order.** `system_added` does not record where a new unit sits among
+  existing ones.
   `state.system` holds the resulting order.
-- **A cleared parameter.** A partial config cannot tell a field that a delta
-  cleared from one it left alone.
-  In `state.parameters` a cleared `max_tokens` reads as unset.
+- **Cleared parameters.** A partial config cannot distinguish a field cleared by
+  a delta from one left unchanged.
+  In `state.parameters`, a cleared `max_tokens` reads as unset.
 
-Parameters therefore have no change list.
-A provider that appends a parameter compares `state.parameters` with the
-preceding state, so supporting a new appendable parameter in a provider requires
-no boundary change.
+Parameters have no separate diff list.
+An appending provider compares `state.parameters` against the preceding state,
+so supporting a new appendable parameter requires no boundary change.
 
 ### Provider boundary
 
 ```rust
-pub struct ThreadParts {
-    /// Operator state at the first event.
-    ///
-    /// Under a summary that opens the conversation, the state at the end of
-    /// the turns it covers.
-    pub initial: OperatorState,
-    /// Events, with the directives anchored between them.
-    pub items: Vec<ThreadItem>,
-    pub attachments: Vec<Attachment>,
+pub struct ThreadParts<D> {
+    /// Operator state at the first event, or after the summarized turns when a
+    /// leading summary opens the conversation.
+    pub initial: OperatorState<D>,
+    /// Provider-visible events with directives anchored between them.
+    pub items: Vec<ThreadItem<D>>,
 }
 
-pub enum ThreadItem {
-    /// An event, with the config in effect when it was recorded.
+pub enum ThreadItem<D> {
+    /// Event paired with the config active when it was recorded.
     Event(ConversationEventWithConfig),
-    Directive(Directive),
+    /// Operator-state change applying to responses after this position.
+    Directive(Directive<D>),
 }
 
-impl ThreadParts {
-    /// The state of the last directive, or `initial` when there is none.
-    pub fn current(&self) -> &OperatorState;
+impl<D> ThreadParts<D> {
+    /// Operator state at the end of the stream.
+    ///
+    /// Matches `state` on the last directive (or `initial` when there are no
+    /// directives), with `system` ordered by the final config.
+    pub fn current(&self) -> &OperatorState<D>;
 }
 ```
 
-An event keeps the config it was recorded under, as the events of `ThreadParts`
-do today.
-A provider reads more from that config than operator state.
-The Anthropic provider, for example, reads each event's model to decide whether
-its reasoning can be sent back, which a conversation continued after a turn from
-another provider depends on.
+Each event retains the config active when it was recorded because providers read
+non-operator fields from it.
+For example, the Anthropic provider checks the model on each event to decide
+whether replayed reasoning is valid when continuing a conversation from another
+provider.
 
-`ChatQuery::tools` becomes the **catalogue**: every tool configured for the
-conversation, enabled or not, with its definition.
-Which tools are offered, and from where, comes from `initial.tools` and the
+#### Tool resolution
+
+Providers read tools from `OperatorState::tools`, and `ChatQuery::tools` is
+removed.
+Each state holds only the tools offered at its position, so a provider never
+receives the definition of a disabled tool.
+Each tool definition combines three sources:
+
+| Definition source        | Resolved from                   |
+| ------------------------ | ------------------------------- |
+| Conversation tool config | Merged config at that position  |
+| Built-in tool defaults   | Running JP binary               |
+| MCP tool metadata        | Current MCP server tool listing |
+
+Providers instantiate `D` with `ToolDefinition` from `jp_tool`.
+Because `jp_conversation` does not depend on `jp_tool` or live tool sources, the
+caller supplies a resolver callback that maps a tool name and its config at a
+position to `D`.
+
+If a tool definition cannot be resolved at a position (for example, due to an
+invalid schema or a stopped MCP server), JP logs a warning and omits the tool
+from that state.
+A failure at one position does not hide the tool later.
+The tool is offered from the first position where its definition resolves.
+
+JP starts only the MCP servers required by tools offered at the end of the
+stream, and starts no server solely to resolve an earlier state.
+As a result, `current()` holds the same active tools as a non-appending request.
+An earlier state omits the tools of a server that no longer runs (see [Tool
+definition reproducibility](#tool-definition-reproducibility)).
+
+A forced tool choice can target a disabled tool (unless it is locked off) that
+no `OperatorState` offers.
+That tool definition belongs only to the single request forcing the tool, not to
+any stream state.
+`ChatQuery` carries it in a dedicated field so providers declare it for that
+request only.
+
+#### Non-turn requests
+
+Some requests read a conversation without being one of its turns.
+
+A tool inquiry derives its state from the stream in the same way as the turn it
+belongs to.
+It clones the conversation stream, appends a config delta with the assistant
+settings for the inquiry, and appends the inquiry prompt.
+When those settings leave system content and tools unchanged, `initial` and the
+directives match the turn, so the inquiry shares a prefix with the turn and
+reads its prompt cache.
+
+A compaction summary, a title, and a turn summary supply their own operator
+state.
+Each brings its own instructions and no tools, and shares no prefix with the
+turns, so `initial` is the caller-supplied state and the thread has no
 directives.
-Names that are absent from the catalogue, such as tools of an MCP server that
-failed to start, are removed from every state and every directive before a
-provider sees them, and logged.
+An inquiry whose settings override system content supplies its state the same
+way.
 
-Deciding *what* changed and *where* happens once, in `jp_conversation`.
-Deciding *how* to send it is each provider's choice.
+### Leading conversation summaries
 
-> [!TIP]
-> [RFD 065] records attached resources on the `ChatRequest` of the turn that
-> attached them, and removes `attachments` from `ThreadParts`.
-
-### A summary that opens the conversation
-
-A summary ([RFD 064]) replaces the turns it covers with one synthetic request
-and response.
-`projection::apply` inserts that pair at the first event of the range and passes
-the config deltas of the range through after it, so their directive is anchored
+A compaction summary ([RFD 064]) replaces the turns it covers with a single
+synthetic request and response, placing the config deltas from that range
 directly after the summary.
 
-When the summary covers the conversation from its first turn, that directive is
-folded into `initial`.
-The state a provider starts from is then the state at the end of the summarized
-turns, and the changes made in those turns are not emitted individually.
-The directive also holds a change recorded for the first turn kept after the
-summary, since a delta is recorded before its turn's first event.
+When a summary covers the conversation from its first turn, that post-summary
+directive is folded into `initial`.
+Providers start from the operator state at the end of the summarized turns
+instead of replaying individual changes from those turns.
+Because a config delta is recorded before the first event of its turn, the
+folded directive also includes any change recorded for the first turn kept after
+the summary.
 
-For a provider that appends, this is where its top-level values catch up with
-the config, and where removed system text is dropped from the request.
-It costs replayed reasoning nothing beyond what the summary costs: the summary
-rewrites the conversation from its first message, so the reasoning of the turns
-kept after it no longer matches either way.
-The top-level values are cached again once.
+For an appending provider, folding into `initial` lets top-level request fields
+catch up to the current config and drops previously removed system text.
+Because a leading summary already rewrites the conversation from the first
+message, replayed reasoning after the summary is invalidated regardless, and the
+updated prefix is cached once.
 
-A summary that starts at a later turn folds nothing, and neither does a
-compaction that only strips reasoning or tool calls.
+Summaries starting at a later turn, and compactions that only strip reasoning or
+tool calls, do not fold into `initial`.
 
-### Two ways to send a kind
+### Delivery modes
 
-A provider sends each kind in one of two ways.
-
-**It sends the current state.** `current()` is what providers send today:
-
-| Kind       | Sent as                                           |
-| ---------- | ------------------------------------------------- |
-| System     | `current().system` in the provider's system field |
-| Tools      | The catalogue filtered to `current().tools`       |
-| Parameters | `current().parameters` as request fields          |
-
-A provider that appends nothing calls `current()` once and ignores directives.
-All eight providers start there, and a provider whose API has no use for
-position stays there.
-
-**It appends.** The provider takes the kind's top-level values from `initial`,
-and renders each directive at or after its anchor.
-Four rules keep an appended request an extension of the one before it:
-
-1. The provider chooses per kind from the model, its settings, and `initial`.
-   These stay the same from one request to the next; `initial` changes only with
-   a summary that opens the conversation, which rewrites the start of the
-   request anyway.
-   It never chooses from the directives in the thread: a later change must not
-   alter how an earlier one was sent.
-2. A provider that appends a kind renders every addition to it and every removal
-   from it.
-   A change its API has no form for, such as the removal of system text, is
-   stated in text.
-   A change of order alone has no content to append, and is not rendered.
-   The provider never retracts or mutates previously sent content.
-3. The top-level values come from `initial`, not `current()`.
-   Otherwise the start of the request changes anyway.
-4. What the provider sends for a directive depends only on that directive and
-   preceding states.
-   A later directive never changes the wording or the place of an earlier one.
-
+A provider handles each operator-state kind in one of two modes.
 There is no shared capability registry.
 Each provider checks its own model and header gates.
-Revisit that when two providers share a gate.
+
+#### Sending the current state
+
+A provider calls `ThreadParts::current()` once, ignores directives, and sends
+the final state at the top level of the request:
+
+| Kind       | Sent as                                          |
+| ---------- | ------------------------------------------------ |
+| System     | `current().system` in the top-level system field |
+| Tools      | `current().tools`                                |
+| Parameters | `current().parameters` as request fields         |
+
+All providers start in this mode, and providers whose APIs do not support
+mid-conversation updates remain here.
+
+#### Appending directives
+
+An appending provider renders each directive at or after its anchor and before
+the first response that follows the anchor, while keeping each request a
+prefix-preserving extension of the previous one.
+Four rules enforce that invariant:
+
+1. **Choose the mode from stable inputs.** Decide per kind using only the model,
+   model settings, and `initial`, never inspecting directives in the thread so a
+   later change cannot alter earlier turns.
+2. **Populate top-level fields from `initial`.** Reading from `current()` would
+   rewrite the request prefix whenever config changes.
+3. **Append every addition, removal, and changed definition.** Render each
+   change without retracting or mutating earlier content, and express removals
+   that lack a native wire format (such as removed system text) as text.
+4. **Render directives causally.** Derive the wire output for a directive only
+   from that directive, preceding states, and events up to its placement, so
+   later directives and events never alter earlier output.
 
 ## Drawbacks
 
-**A larger boundary for no change yet.** Eight providers cross it, and until a
-provider opts in, all eight only send the current state.
+### Upfront boundary change
 
-**The catalogue includes tools the user did not enable.** Building it can mean
-listing tools from MCP servers whose tools are all disabled.
+Every provider crosses the updated `ThreadParts` and tool boundary even though
+none appends directives initially.
 
-**Derivation on every request.** Directives are recomputed from the stream each
-time.
-The cost is linear in the number of config deltas, which is small next to
-rendering the events themselves.
+### Tools of a server that no longer runs
 
-**An appended change stays.** A provider that appends keeps every earlier change
-in its request, including text that a later change removed, and keeps units in
-the order it sent them.
-Only a summary that opens the conversation clears both.
-That is the provider's trade, and each provider RFD weighs it.
+When the last enabled tool of an MCP server is disabled, JP stops starting that
+server, so earlier states can no longer resolve its tools and an appending
+provider rewrites the prefix once (see [Tool definition
+reproducibility](#tool-definition-reproducibility)).
+
+### Per-request derivation
+
+Directives are recomputed from the conversation stream on every request.
+The cost is linear in the number of config deltas, which is small compared to
+rendering the events.
+
+### Retained history in appended requests
+
+An appending provider keeps earlier changes in its request, including removed
+system text and the original unit order, until a leading summary folds state
+into `initial` (see [Leading conversation
+summaries](#leading-conversation-summaries)).
+Each provider RFD weighs that trade-off separately.
 
 ## Alternatives
 
-**Each provider reads the config stream itself.** Anthropic's `convert_events`
-already reads per-event config.
-Rejected: every adopting provider derives the same changes again, with its own
-anchoring bugs.
+### Per-provider stream derivation
 
-**Directive blocks shaped after one provider's wire format.** An enum of `Text`,
-`ToolAddition`, and `ToolRemoval` mirrors Anthropic's content blocks.
-Rejected: Anthropic's own effort change does not fit it, since it sits on the
-message and not in `content`, so every new form would change the boundary.
+Letting each provider read per-event configs from the stream directly would
+avoid changing `ThreadParts`.
+Rejected because every adopting provider would reimplement config diffing and
+anchoring independently.
 
-**Typed per-parameter items** (`Effort(ReasoningEffort)`).
-Simpler to match on.
-Rejected for the same reason.
-Revisit if two parameter fields ever need different anchoring.
+### Wire-shaped directive blocks
 
-**A directive that carries only what changed.** The added and removed units, the
-offered and withdrawn tools, and a partial config for parameters.
-Rejected: the changes do not say where a new unit sits among the others, or that
-a parameter was cleared, so the current state cannot be rebuilt from them.
+Defining a directive enum around Anthropic's `content` blocks (such as `Text`,
+`ToolAddition`, and `ToolRemoval`) would map directly to that provider.
+Rejected because even within Anthropic, effort changes sit on the message rather
+than inside `content`, so every new wire shape would force a boundary change.
 
-**Append a kind only when every change in the thread can be appended.** A
-provider would look at all directives of a kind, and send the current state for
-the whole request as soon as one of them has no native form.
+### Typed per-parameter directives
+
+Expressing parameter changes as typed variants (such as
+`Effort(ReasoningEffort)`) would simplify matching.
+Rejected because each newly appendable parameter would require a boundary
+change.
+Revisit if two parameter fields ever need distinct anchoring rules.
+
+### Diff-only directives
+
+Omitting `Directive::state` and carrying only added/removed lists plus a partial
+parameter config was rejected because it loses unit order and cannot distinguish
+cleared parameters from unchanged ones (see [Operator state and
+directives](#operator-state-and-directives)).
+
+### Falling back when a directive lacks a native format
+
+Inspecting all directives for a kind and falling back to `current()` whenever
+one lacks a native wire format was rejected for two reasons.
+First, a later config change would remove messages already sent in earlier
+turns, invalidating replayed reasoning on APIs that verify the prefix.
+Second, system-text removal commonly lacks a native wire format, so falling back
+would force prefix rewrites whenever system text is removed.
+
+### Full configured tool catalogue
+
+Passing providers every tool configured for the conversation, enabled or not,
+with tool names per state, lets a provider declare all tools up front and switch
+them by name.
 Rejected for two reasons.
-A later change would remove messages the provider already sent, and on an API
-that checks replayed reasoning that invalidates the reasoning after them.
-Furthermore, removing system text is the change APIs most often lack a native
-form for; falling back to the current state would force every conversation that
-removes system text to rewrite its prefix.
+The definition of a disabled tool would reach the provider, which a user who
+disabled the tool does not expect.
+A single definition per tool also cannot express a tool whose definition changes
+mid-conversation without rewriting the request prefix.
 
-**System content as first-class stream events.** An `EventKind::SystemMessage`
-would make ordering intrinsic.
-Rejected: it duplicates config as a source of truth for the same content,
-changes the durable on-disk format, and collides with `jp config set
---conversation`.
+### Concrete tool definition type
 
-**Remove `assistant.system_prompt` in favor of sections.** As a single unit, any
-edit to the prompt is a removal plus an addition, so a config file that appends
-one paragraph to it sends the whole prompt again.
-Finer units would send only what changed.
-This needs a config migration, so it is deferred.
-Deferring costs tokens in the request, not correctness.
+Using `ToolDefinition` from `jp_tool` in the state types would remove the type
+parameter `D`.
+Rejected because `jp_conversation` would then depend on `jp_tool`, the crate
+tool authors build against, a dependency [RFD 149] keeps out of
+`jp_conversation`.
+Revisit if `jp_conversation` gains that dependency for another reason.
+
+### Sending only the text appended to `assistant.system_prompt`
+
+When the new prompt starts with the old prompt, a directive could emit only the
+suffix.
+Because the stream records the merged string, a rewrite that keeps the opening
+words looks identical to an append and would leave the old sentence in force
+followed by a fragment.
+Restricting the rule to paragraph boundaries would make it sound, but it is a
+special case for one config field.
+Replacing the prompt string with a list of entries handles appends without a
+prefix heuristic (see [Replacing the system prompt string with a list of
+entries](#replacing-the-system-prompt-string-with-a-list-of-entries)).
+
+### System content as stream events
+
+Adding an `EventKind::SystemMessage` variant would make ordering intrinsic to
+the stream.
+Rejected because it duplicates config as a source of truth, changes the durable
+on-disk format, and conflicts with `jp config set --conversation`.
+
+### Replacing the system prompt string with a list of entries
+
+Configuring `assistant.system_prompt` as a list of entries would make each
+appended fragment its own unit, avoiding resending the full prompt on an append.
+That change requires a config migration and is a separate design.
+Until it lands, appending to the prompt duplicates its tokens once per append
+without affecting correctness, and nothing in this boundary depends on it.
 
 ## Non-Goals
 
-- **Appending for any provider.** Each provider gets its own RFD.
-- **Changing models mid-conversation.** The model is not a request parameter,
-  and caches are per model anyway.
-- **Inputs that belong to one request.** A forced tool call (`jp q -u`) and a
-  response schema are not operator state, and yield no directive.
-- **Attachments.** [RFD 065] keeps them out of the first user message.
-- **Tool discovery.** A third enablement state (in the catalogue, permitted, not
-  offered until the model asks) is its own design.
+- **Provider appending implementations.** Each provider enables appending in its
+  own RFD.
+- **Mid-conversation model changes.** The model is not a request parameter, and
+  prompt caches are scoped per model.
+- **Single-request inputs.** A forced tool choice and a response schema are not
+  operator state and produce no directives.
+- **Attachments.** Attached resources live on each `ChatRequest` ([RFD 065]), so
+  they are not operator state and stay out of the first user message.
+- **Tool discovery.** A third enablement state (permitted, not offered until the
+  model asks) is its own design.
 
 ## Risks and Open Questions
 
-**Catalogue reproducibility.** A provider that sends the catalogue ahead of its
-messages needs the catalogue to remain identical across requests.
-Tool definitions come from three tiers:
+### Tool definition reproducibility
 
-| Source    | Definition lives in                                    | Reproducible from stream?  |
-| --------- | ------------------------------------------------------ | -------------------------- |
-| `local`   | `ToolConfig`, durable in `base_config.json` and deltas | Yes                        |
-| `builtin` | `ToolConfig`, defaults from the JP binary              | For a given binary version |
-| `mcp`     | Fetched from the server each turn                      | No                         |
+An appending provider sends each tool definition where the tool was offered, and
+relies on resolving the same definition for that position on every later
+request.
+Tool definitions come from three sources:
 
-An MCP server that is offline, slow, or returns tools in a different order
-changes the catalogue.
-This RFD does not record definitions, so providers own the consequences.
+| Source    | Definition lives in                                    | Same at an earlier position?                          |
+| --------- | ------------------------------------------------------ | ----------------------------------------------------- |
+| `local`   | `ToolConfig`, durable in `base_config.json` and deltas | Yes                                                   |
+| `builtin` | `ToolConfig`, defaults from the JP binary              | Until a JP release changes it                         |
+| `mcp`     | Fetched from the server each turn                      | While the server runs and its definition is unchanged |
 
-**Anchoring under compaction.** `projection::apply` passes `ConfigDelta` through
-verbatim and in position, and `assign_turn_indices` gives it the current turn
-index without opening a turn, so a directive survives compaction ([RFD 064]).
-A delta inside a range that a summary replaces lands after the summary, as [A
-summary that opens the conversation](#a-summary-that-opens-the-conversation)
-describes.
-The invariant to test: absent a new compaction, repeated derivations are
-identical.
+Unrecorded definition changes (from a JP upgrade or an MCP server update) alter
+the resolved definition at every earlier position, silently rewriting the prefix
+of prior turns.
+Stopping an MCP server has the same effect because its tools drop out of earlier
+states.
+Recording MCP tool definitions in the conversation when a tool is enabled would
+prevent both for MCP tools, and is deferred to follow-up work (T-256gv0n).
 
-**Unit identity.** System units are compared by their text.
-If a section's rendering ever depends on anything but its config, every request
-sees a removal plus an addition.
+### Anchoring under compaction
+
+Compaction ([RFD 064]) preserves `ConfigDelta` entries in position without
+opening a turn, so directives survive compaction (see [Leading conversation
+summaries](#leading-conversation-summaries)).
+The invariant to test is that repeated derivations without a new compaction
+produce identical directives.
+
+### Unit identity
+
+System units are compared by text.
+If the rendered text of a section ever depends on runtime state outside config,
+every request will see a removal and an addition.
 
 ## Implementation Plan
 
-**Phase 1: System and parameter directives.** `SystemUnit`, `OperatorState`,
-`Directive`, `ThreadItem`, and `ThreadParts::current()` in `jp_conversation`;
-derive system and parameter directives.
-`build_sections` moves from `jp_cli` to `jp_conversation`, so the state at each
-position comes from the function that builds the system content today.
-All eight providers send `current()`.
-Requests are byte-identical.
-Before the providers move, tests pin today's requests for four cases: a unit
-inserted between two others, a change of `position` alone, a parameter that is
-set and later cleared, and a conversation with turns from two providers.
+### Phase 1: System and parameter directives
+
+Add `SystemUnit`, `OperatorState`, `Directive`, `ThreadItem`, and
+`ThreadParts::current()` in `jp_conversation`, and derive system and parameter
+directives.
+Move system-section rendering into `jp_conversation` so derivation reuses the
+existing rendering order.
+Update all providers to read `current()` while keeping wire requests
+byte-identical.
+Before switching providers, add regression tests pinning existing wire requests
+for four cases: inserting a unit between two others, reordering via `position`,
+setting and later clearing a parameter, and continuing a conversation across two
+providers.
+Pin the requests of a tool inquiry, a compaction summary, a title, and a turn
+summary as well.
 Independently mergeable.
 
-**Phase 2: Tool catalogue and tool directives.** `ChatQuery::tools` carries the
-catalogue; derive tool directives; remove names absent from the catalogue.
-Providers filter the catalogue to `current().tools`.
-Requests are byte-identical.
+### Phase 2: Tool definitions and tool directives
+
+Resolve definitions for offered tools per position, derive tool directives, and
+omit a tool from each state where its definition cannot be resolved.
+Replace `ChatQuery::tools` with the definition of a forced tool that no state
+offers, and update providers to send `current().tools` and that definition while
+keeping wire requests byte-identical.
 Depends on phase 1.
 
-**Phase 3: Derivation tests.** Anchoring, collapse of consecutive deltas, deltas
-that change nothing, and stability across compaction and turn pruning.
-A config change inside a summarized range is tested twice: under a summary that
-opens the conversation, and under one that starts at a later turn.
+### Phase 3: Derivation tests
+
+Add tests covering anchoring, a delta after the last event, collapsing
+consecutive deltas, no-op and order-only deltas, and stability across compaction
+and turn pruning.
+Test a config change inside a summarized range under both a leading summary and
+a mid-conversation summary.
 Can land alongside either phase.
 
 ## References
 
-- [Mid-conversation system messages and tool changes][anthropic-midconv]: an
-  example of forms that append
-- [Prefix checks on thinking blocks][anthropic-prefix]: what a rewritten start
-  costs on Claude models with preserved thinking
+- [Mid-conversation system messages and tool changes][anthropic-midconv]:
+  mid-conversation system and tool updates on Anthropic
+- [Prefix checks on thinking blocks][anthropic-prefix]: why prefix rewrites
+  break preserved thinking on Claude models
 - [Keep the prefix unchanged][openai-prefix]: what OpenAI counts as an edit
 - [RFD 054]: config deltas positioned in the conversation stream
 - [RFD 064]: compaction projection
@@ -441,6 +568,7 @@ Can land alongside either phase.
 - [RFD 076]: access grant revocation as a mid-conversation tool change
 - [RFD 078]: tool config mutation as a mid-conversation tool change
 - [RFD 081]: tool enablement state
+- [RFD 149]: why `jp_conversation` does not depend on `jp_tool`
 
 [RFD 054]: 054-split-conversation-config-and-events.md
 [RFD 064]: 064-non-destructive-conversation-compaction.md
@@ -448,6 +576,8 @@ Can land alongside either phase.
 [RFD 076]: 076-tool-access-grants.md
 [RFD 078]: 078-tool-config-mutation.md
 [RFD 081]: 081-decompose-tool-enable-into-state-and-allow_toggle.md
+[RFD 149]: 149-shared-content-model.md
+[RFD 152]: 152-anthropic-mid-conversation-directives.md
 [anthropic-midconv]: https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
 [anthropic-prefix]: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
 [openai-prefix]: https://developers.openai.com/api/docs/guides/keep-prefix-unchanged

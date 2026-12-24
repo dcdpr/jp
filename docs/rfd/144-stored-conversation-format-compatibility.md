@@ -4,97 +4,98 @@
 - **Category**: Decision
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-11-24
-- **Required by**: [RFD 066], [RFD 143], [RFD 065]
-- **Summary**: Requires stored-stream changes to keep old conversations
-  loadable, never drop data on save, and name required additions in `format`
-  entries.
+- **Required by**: [RFD 066], [RFD 143]
+- **Summary**: Sets compatibility rules for stored conversation streams: keep
+  existing conversations loadable, never drop unrecognized data, and declare
+  required features.
 
 ## Summary
 
-A change to the stored conversation stream keeps every existing conversation
-loadable without a migration, and never lets a build save a conversation with
-less than it loaded.
-Each addition to the format is declared required or optional, and a conversation
-names the required additions it uses in a `format` stream entry.
+Changes to the stored conversation stream must keep every existing conversation
+loadable without a migration, and JP must never drop unrecognized data on save.
+Each format addition is classified as required or optional, and a conversation
+declares the required features it uses in a `format` stream entry.
 
 ## Context
 
-A conversation is a set of files that outlive the build that wrote them.
-They are committed to Git, opened from other checkouts and machines, and read by
-builds of different ages, by command plugins, and by the macOS app.
+Different versions of `jp`, command plugins, and the macOS app read and write
+the same conversation files.
+Because conversations are committed to Git and opened across checkouts and
+machines, files written by one version of `jp` are often opened by an older or
+newer one.
 
-JP has no rule for changing what `events.json` holds.
-A build that encounters something it does not know does one of three things,
-depending on where it encounters it:
+JP has no policy for evolving `events.json`.
+When JP encounters unrecognized data, its behavior depends on where that data
+appears:
 
-| A build encounters                                   | It                                       | When it saves                       |
-| ---------------------------------------------------- | ---------------------------------------- | ----------------------------------- |
-| An entry with a `type` it does not know              | Keeps the raw JSON and ignores the entry | The entry is written back unchanged |
-| A `chat_response` with no content key it knows       | The same                                 | The same                            |
-| An overlay with a matcher or action it does not know | Fails to load the conversation           | Nothing is saved                    |
-| A field it does not know on an entry it does know    | Ignores the field                        | The field is gone                   |
+| Unrecognized input                                   | On load                                  | On save                         |
+| ---------------------------------------------------- | ---------------------------------------- | ------------------------------- |
+| Entry with an unrecognized `type` tag                | Preserves raw JSON and ignores the entry | Writes the entry back unchanged |
+| `chat_response` with no recognized content key       | Preserves raw JSON and ignores the entry | Writes the entry back unchanged |
+| Event overlay with an unrecognized matcher or action | Fails to load the conversation           | None (load failed)              |
+| Unrecognized field on a known entry                  | Ignores the field                        | Drops the field                 |
 
-The last row is how the format has grown so far: `author` on a chat request is
-an optional field, and a build from before it drops it on save.
-That loss is silent.
+The last row causes silent data loss.
+For example, an older version of JP ignores `author` on `chat_request` on load
+and drops it on save.
 
-Several RFDs change the stream.
-[RFD 143] records content blocks in tool call responses, [RFD 066] moves
-payloads to a blob store, and [RFD 065] records attached resources on requests.
-Each had to decide on its own what an older build does with the new data.
+Several RFDs extend the stream: [RFD 065] records attached resources on chat
+requests, [RFD 066] moves payloads to a blob store, and [RFD 143] records
+content blocks in tool call responses.
+Without a shared policy, authors have to decide for each RFD how older versions
+of JP handle its additions.
 
 ## Decision
 
-These rules cover the conversation stream: the entries in `events.json` and the
-blobs they reference.
+These rules govern the stored conversation stream: the entries in `events.json`
+and any blobs they reference.
+Stored configuration (`base_config.json`, config deltas) and `metadata.json` are
+out of scope and keep their existing schema-stripping recovery until a separate
+RFD addresses them.
 
 ### 1. Existing conversations always load
 
-A build loads every form of the stream that an earlier build wrote.
-No migration step and no command is needed before a conversation can be used.
+Every version of JP loads every on-disk format written by earlier versions
+without a migration step.
+The stream reader keeps accepting an older format until a later change
+explicitly removes it with a migration path.
+JP may rewrite stored data into a newer format on save, as long as loading does
+not require converting the file first.
 
-A reader keeps an older form until an RFD removes that form by name and says how
-existing conversations are converted.
-A change may rewrite stored data into a newer form when a conversation is next
-written; it may not require that before loading.
+### 2. Never drop unrecognized data on save
 
-### 2. A build never saves less than it loaded
+When JP encounters unrecognized data in a conversation stream, it must do one of
+two things:
 
-A build that encounters stored data it does not understand does one of two
-things:
+- **Preserve**: retain the raw JSON without interpreting it and write it back
+  unchanged on save.
+- **Refuse**: fail to load the conversation so it cannot be overwritten.
 
-- **Preserve**: keep the data unread, and write it back unchanged.
-- **Refuse**: fail to load the conversation, so that it cannot save it.
+JP must never load a conversation, discard unrecognized data, and write the
+reduced stream back to disk.
 
-It never loads the conversation, drops the data, and saves.
+### 3. Classify every addition as required or optional
 
-### 3. Every addition is required or optional
+Every RFD that extends the stored stream classifies each addition as
+**required** or **optional**:
 
-An RFD that adds to the stored stream says which kind the addition is:
+| Kind         | When to use                                                                                  | Older versions | Storage                                           |
+| ------------ | -------------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------- |
+| **Required** | Ignoring it causes misinterpretation or corruption (model input, blob references)            | Refuse         | Any format, declared in a `format` entry (rule 4) |
+| **Optional** | Older versions can process the conversation without it (display data, cached results, hints) | Preserve       | New entry `type` or a key in the `metadata` map   |
 
-| Kind         | Meaning                                                                   | Examples                                     | A build without it |
-| ------------ | ------------------------------------------------------------------------- | -------------------------------------------- | ------------------ |
-| **Required** | A build that does not understand it would act wrongly on the conversation | Content the model received, a blob reference | Refuses            |
-| **Optional** | A build can work on the conversation correctly without it                 | Display data, cached results, hints          | Preserves          |
+Older versions preserve both optional forms by retaining unrecognized entry
+`type` values as raw JSON and keeping `metadata` as an open map.
+Optional additions must not add a field directly to an existing entry, because
+older versions drop unrecognized fields on save.
+A new field on an existing entry is allowed only for derived data that JP
+regenerates when missing, or for a required addition declared in a `format`
+entry.
 
-### 4. How each kind is stored
+### 4. Declare required features in a `format` entry
 
-| Kind     | Stored as                                             |
-| -------- | ----------------------------------------------------- |
-| Optional | A new entry `type`, or a key in an event's `metadata` |
-| Required | Named in a `format` entry (rule 5)                    |
-
-Both optional forms are preserved by every build today: an unknown entry `type`
-is kept as raw JSON, and `metadata` is an open map.
-
-A new field on an existing entry is neither optional form.
-A build without it ignores the field and drops it on save.
-Such a field is allowed for data JP rebuilds when it is missing, or as a
-required addition, named in a `format` entry so that a build without it refuses.
-
-### 5. The `format` entry
-
-A conversation names the required additions it uses in a stream entry:
+A conversation declares the required features it uses in a `format` stream
+entry:
 
 ```json
 {
@@ -106,84 +107,78 @@ A conversation names the required additions it uses in a stream entry:
 }
 ```
 
-- **Names.** The RFD that makes a required addition names it, with a short
-  lowercase word or hyphenated phrase.
+Each required feature gets a short lowercase name, either a single word or a
+hyphenated phrase such as `blobs`.
+The required features for a stream are the union of all its `format` entries,
+regardless of position.
+A stream with no `format` entry requires no features, matching all existing
+conversations.
+`format` entries are global and are never removed when a turn is pruned.
 
-- **Reading.** A build reads every `format` entry in a stream before any other
-  entry.
-  If one names a requirement the build does not implement, the build stops and
-  says which:
+On load, JP reads every `format` entry before parsing any other entry.
+If any `format` entry lists an unsupported feature, JP refuses to load the
+conversation and reports the missing feature:
 
-  ```txt
-  This conversation needs `blobs`, which this build of jp does not support.
-  It was written by a newer jp.
-  ```
+```txt
+This conversation requires `blobs`, which this version of JP does not support.
+Upgrade to a newer version of JP to open it.
+```
 
-- **Writing.** When a conversation is written, JP works out which requirements
-  its content uses and appends a `format` entry for any the stream does not name
-  yet.
+On save, JP computes which required features the stream uses and appends a
+`format` entry for any feature not yet declared.
 
-- **Position.** Where the entry sits does not matter, and a stream's
-  requirements are the union of its `format` entries.
-  The entries are never removed with a turn.
+`format` entries list feature names rather than a monotonic version number
+because JP is developed across parallel branches.
+Two branches can introduce features without colliding on the next version
+number, and a version of JP can support one feature without implementing
+another.
 
-- **Absence.** A stream with no `format` entry requires nothing, which is every
-  conversation that exists today.
+### 5. Initial required additions also change a parsed field type
 
-A build from before this RFD preserves the entry, as it does any entry `type` it
-does not know.
+Versions of JP without `format` support preserve `format` entries as
+unrecognized entries instead of refusing the conversation.
+To ensure those versions fail to load rather than drop data, initial required
+additions ([RFD 065], [RFD 066], and [RFD 143]) must also change the JSON type
+of a field that older versions parse, such as [RFD 143] changing tool call
+response `content` from a string to an array.
+[RFD 065] changes the field type without declaring a `format` requirement,
+because it shipped before any version of `jp` read `format` entries.
+Once versions without `format` support are no longer in use, later proposals can
+rely on the `format` entry alone.
 
-Requirements are names and not a version number because JP is developed on
-parallel branches.
-Two branches can each add a requirement without both claiming the next number,
-and a build can implement one without the other.
+### 6. Keep a fixture for every supported format
 
-### 6. The first required additions also change a field's form
-
-A build from before this RFD does not read `format` entries.
-For that build to refuse, a required addition also has to make the stream fail
-to parse: it changes the form of a field the build reads, the way [RFD 143]
-turns a response's `content` from a string into an array.
-
-[RFD 066], [RFD 143], and [RFD 065] do both.
-A later RFD may rely on the `format` entry alone, and says why builds from
-before this RFD are no longer a concern when it does.
-
-### 7. Stored forms have fixtures
-
-An RFD that changes a stored form adds a fixture of the form as it was stored
-before the change, with a test that it loads.
-A fixture stays for as long as the reader accepts its form.
+Any change to a stored format must include a test fixture for the previous
+format and a test verifying that the stream reader loads it.
+Each fixture stays in the test suite for as long as the stream reader accepts
+that format.
 
 ## Consequences
 
-- **Older forms accumulate.** The reader carries every form until an RFD removes
-  one.
-- **An older build stops on a newer conversation.** The user sees an error and
-  has to upgrade.
-  JP prefers that to an older build continuing on part of a conversation.
-- **Optional data is less convenient to add.** It is an entry or a `metadata`
-  key, where a struct field would have been shorter.
-- **RFDs that add a field to an existing entry are revised.** [RFD 011] adds a
-  `notifications` field to chat requests and tool call responses; it chooses one
-  of the forms in rule 4.
-- **Fields that already shipped stay.** `author` remains an optional field that
-  older builds drop.
-- **Stored configuration is not covered.** `jp_conversation::compat` recovers a
-  stored config by removing what the current schema does not have, which is the
-  load-drop-save that rule 2 forbids for the stream.
-  `base_config.json`, config deltas, and `metadata.json` keep their own rules
-  until an RFD takes them up.
+- **Older formats accumulate.** The stream reader keeps deserialization paths
+  for every previous format until a later change explicitly removes one.
+- **Older versions refuse newer conversations.** Users on older versions of JP
+  get an error and must upgrade instead of operating on an incomplete
+  conversation.
+- **Optional data is more verbose on disk.** Storing optional data in a separate
+  entry or `metadata` key is less compact than adding a field to an existing
+  entry.
+- **Pending RFDs that add fields to existing entries need revision.** [RFD 011]
+  adds a `notifications` field to chat requests and tool call responses, so it
+  must follow rule 3.
+- **Existing optional fields stay as-is.** `author` on `chat_request` remains an
+  optional field that older versions drop on save.
 
 ## Implementation
 
-1. **Read `format` entries.** Recognize the entry, check its names against the
-   requirements this build implements (none yet), and report the error above.
-   This ships first and alone: the sooner builds read `format` entries, the
-   fewer builds depend on rule 6.
-2. **Write `format` entries.** Compute a conversation's requirements when it is
-   written.
-   This arrives with the first RFD that names a requirement.
+1. **Read `format` entries.** Recognize `format` entries, check each listed
+   feature against the set of supported features (initially empty), and fail
+   with the unsupported-feature error when any feature is missing.
+   Ship this first on its own so deployed versions stop depending on rule 5
+   sooner.
+2. **Write `format` entries.** Compute the required features for a conversation
+   on save and append a `format` entry for any undeclared feature.
+   Ship this with the first RFD that introduces a required feature.
 
 ## References
 
@@ -192,11 +187,11 @@ A fixture stays for as long as the reader accepts its form.
 - [RFD 066]: The blob store.
 - [RFD 097]: Stable identifiers for every stream entry.
 - [RFD 143]: Content blocks in tool call responses.
-- `crates/jp_conversation/src/stream/entry.rs`: how unknown entries are
-  preserved.
-- `crates/jp_conversation/src/patch.rs`: overlays, which fail the load on an
-  unknown matcher or action.
-- `crates/jp_conversation/src/compat.rs`: recovery of stored configuration.
+- `crates/jp_conversation/src/stream/entry.rs`: Preservation of unrecognized
+  stream entries.
+- `crates/jp_conversation/src/patch.rs`: Event overlays, which fail to load on
+  an unrecognized matcher or action.
+- `crates/jp_conversation/src/compat.rs`: Recovery of stored configuration.
 
 [RFD 011]: 011-system-notification-queue.md
 [RFD 065]: 065-typed-resource-model-for-attachments.md

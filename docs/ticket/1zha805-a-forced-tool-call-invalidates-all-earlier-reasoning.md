@@ -6,19 +6,25 @@
 - **Label**: domain=llm
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
-- **Label**: relevant-rfd=D71
+- **Label**: relevant-rfd=152
 - **Label**: type=bug
 - **Parent**: T-1zgtyw6
 
-RFD D71, phase 5.
+RFD 152, phase 5.
 
 **Starts**: after the fork accepts system messages (T-1zgv8kp) and the models
 are flagged (T-1zgv8kq).
 
 **Not at the same time as** other work in `anthropic.rs`.
 
-`jp query -u <tool>` on a Claude model with preserved thinking is rejected once,
-and the repair removes all of the conversation's earlier reasoning.
+A forced tool call on a Claude model with preserved thinking is answered without
+any of the conversation's earlier reasoning, and the reasoning of that answer is
+dropped from every later request.
+Since T-1xtdncy the API drops the blocks that fail its check; before it, the
+request was rejected and repaired.
+
+The tool is forced through `assistant.tool_choice`.
+`jp query -u` does not reach the provider today (T-1z1pqeb).
 
 These models reject a forced `tool_choice` while thinking, so `create_request`
 sends `tool_choice: auto` and adds an instruction (`IMPORTANT: You MUST call the
@@ -62,6 +68,10 @@ one did.
 - [ ] Add a test with the helper of T-1zgv8kt: a request with a forced tool
       extends the one before it, apart from its last message
 - [ ] Send the instruction as the last system message on a flagged model
+- [ ] Once RFD 105 phase 2 carries the definition of a forced tool that no state
+      offers, define that tool in a `tool_addition` block of the same message,
+      and record a request that forces a disabled tool: the form has not been
+      sent to the API
 - [ ] Record the reasoning of the answer and of each retry without its signature
 - [ ] Record on Fable 5.2: a turn with thinking, a forced tool call with its
       tool result, and a next turn, with no rejected request

@@ -6,7 +6,7 @@
 - **Label**: domain=llm
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
-- **Label**: relevant-rfd=D71
+- **Label**: relevant-rfd=152
 - **Label**: type=bug
 - **Parent**: T-1xt7t6v
 
@@ -112,7 +112,7 @@ unknown whether the API accepts A there.
 - [x] Re-record the scenario and verify there is no rejected request and no
       dropped block
 
-RFD D71 describes the rule for a continued response under "Text JP adds for one
+RFD 152 describes the rule for a continued response under "Text JP adds for one
 request".
 Add this case to it with the fix.
 
@@ -186,7 +186,7 @@ Two things to know:
   conversation`, and "it no longer matches the original response" is `cannot be
   modified`.
 
-RFD D71 describes the case under "A response that starts over", and says it is
+RFD 152 describes the case under "A response that starts over", and says it is
 not yet checked against the API.
 
 -----
@@ -237,4 +237,4 @@ Two items are removed from the checklist:
 - **"If the patch cannot be made to work [...]"** The patch works, so B keeps
   its signature and no `[A, tool_use]` request was recorded.
 
-RFD D71 has the checked requests under "A response that starts over".
+RFD 152 has the checked requests under "A response that starts over".

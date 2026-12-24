@@ -6,18 +6,18 @@
 - **Date**: 2026-03-20
 - **Required by**: [RFD 067], [RFD 135], [RFD 145], [RFD 147], [RFD 066], [RFD
   143]
-- **Requires**: [RFD 149], [RFD 144]
+- **Requires**: [RFD 149]
 - **Summary**: Replaces opaque attachments with typed MCP-aligned `Resource`
   snapshots, recorded as content blocks of the user message that attached them.
 
 ## Summary
 
-This RFD replaces the opaque `Attachment` type with the typed `Resource` of [RFD
-149], which carries a canonical URI, a MIME type, and MCP annotations.
-An attached resource is recorded once, as a content block of the user message of
-the turn where it is attached, instead of being resolved again for the start of
-every request.
-A snapshot is refreshed by attaching the resource again.
+Attached resources use the typed `Resource` of [RFD 149] (carrying a canonical
+URI, a MIME type, and MCP annotations) instead of the opaque `Attachment` type.
+Each attached resource is recorded once as a content block on the user message
+of the turn where it is attached, instead of being resolved again at the start
+of every request.
+Attaching a resource again records a fresh snapshot.
 
 ## Motivation
 
@@ -66,7 +66,7 @@ This has four consequences:
    ([prefix checks][anthropic-prefix]), and the first user message precedes all
    of them.
    Claude Fable 5.2 answers a changed attachment with a 400, and JP retries
-   without the conversation's earlier reasoning (T-1p4mce7).
+   without earlier reasoning from the conversation (T-1p4mce7).
    Anthropic's advice is to build the first message once and to store any
    context added to a message with that message.
    [RFD 105] removes the same cause for `system` and `tools`.
@@ -109,9 +109,9 @@ original handler.
 
 ### MCP-compatible superset
 
-[RFD 149] defines the content types, `Resource` among them, and the rule they
-follow: every type is constructible from the fields MCP provides alone, and a
-field JP adds is optional.
+[RFD 149] defines the content types, including `Resource`, under one rule: every
+type is constructible from MCP fields alone, and every JP extension field is
+optional.
 Attachment handlers and local tools may fill in the fields JP adds when they
 have the data.
 
@@ -121,15 +121,14 @@ Handlers return `Vec<Resource>` instead of `Vec<Attachment>`.
 `Resource` is the type [RFD 149] defines: a URI, content as text or bytes, a
 MIME type, MCP annotations, and the optional JP fields `name`, `title`,
 `description`, and `formatted`.
-This RFD says how attachment handlers fill it in.
 
 `Resource` is the single canonical type for resource content across JP:
 `ChatRequest.resources` carries `Vec<Resource>` for attachments, and
 `ContentBlock::Resource` wraps `Resource` for tool responses.
-The `name` field replaces `Attachment.source`, and `uri` gives a resolved
-resource the identifier it lacks today.
+The `name` field replaces `Attachment.source`, and `uri` gives every resolved
+resource a canonical identifier.
 
-Following [RFD 149]'s superset rule, the fields split into two tiers:
+Following the superset rule in [RFD 149], the fields split into two tiers:
 
 - **MCP core (`uri`, `content`, `mime_type`, `annotations`):** Sufficient to
   construct a `Resource` from any MCP tool response or resource read.
@@ -139,7 +138,7 @@ Following [RFD 149]'s superset rule, the fields split into two tiers:
   and `formatted`), and local tools may set `formatted`.
 
 Because a single type serves all resource paths without separate stripped-down
-variants, [RFD 067]'s content tagging works identically regardless of source: it
+variants, content tagging ([RFD 067]) works identically regardless of source: it
 uses the same URI space, computes checksums against raw `content` rather than
 `formatted`, and applies the same matching algorithm.
 
@@ -149,34 +148,40 @@ An attachment has two distinct identifiers:
 
 | Identifier      | Names                                   | Computed by                               |
 | --------------- | --------------------------------------- | ----------------------------------------- |
-| Declaration URL | One entry of `conversation.attachments` | `Handler::canonical`, without I/O         |
+| Declaration URL | One entry in `conversation.attachments` | `Handler::canonical`, without I/O         |
 | Resource URI    | One resolved resource                   | The handler, when it resolves the content |
 
 The two are often not one to one.
 A glob pattern or a directory resolves to one resource per file.
 A Bear search resolves to one `bear://get/<id>` resource per note, none of which
-carries the search's URL.
+carries the search URL.
 A declaration can also resolve to no resource at all.
 
-**The declaration URL** is the canonical form of the entry, which
-`Handler::canonical` returns today.
+#### Declaration URL
+
+The declaration URL is the canonical form of the entry returned by
+`Handler::canonical`.
 Equivalent spellings of a declaration give one URL, and computing it reads no
 content, starts no process, and makes no network request.
 A file declaration is rooted at the workspace (`file:///src/main.rs`), so its
 URL is the same in every checkout.
 The [resolution logic](#resolution-logic) identifies a declaration by this URL.
 
-**The resource URI** identifies the content.
+#### Resource URI
+
+The resource URI identifies the resolved content.
 Each handler produces it, with the metadata for its scheme:
 
 - **File handler:** A `file:///` URI rooted at the workspace, like its
-  declarations, with `.` and `..` segments resolved, and the MIME type inferred
-  from the file extension.
+  declarations, with `.` and `..` segments resolved.
 - **HTTP handler:** The normalized URL (lowercase scheme and host, resolved
-  path), the `Content-Type` header for the MIME type, and `annotations` from
-  `Last-Modified` when present.
+  path).
 - **Command handler:** The original `cmd://...` URL.
 - **Bear handler:** `bear://get/<id>` for each note.
+
+A resource that holds text carries no MIME type.
+A binary resource carries the type detected for its content, which a provider
+needs to deliver an image or a PDF.
 
 Handlers are expected to populate `name` with the most human-readable identifier
 for their scheme (relative path for files, URL for HTTP, note title for Bear,
@@ -190,7 +195,7 @@ into the conversation ([RFD 149]).
 For an attachment the user declares, that is the user message of the turn where
 it is attached.
 
-`ChatRequest` holds the message's text and its resource blocks:
+`ChatRequest` holds the message text and its resource blocks:
 
 ```rust
 pub struct ChatRequest {
@@ -217,10 +222,10 @@ blocks.
 
 ### Stored format
 
-A request's resources are stored in its `content`, which takes two forms.
+Resources on a request are stored in `content`, which takes two forms.
 
-A request without resources is written in the **string form**, as every request
-is today:
+A request without resources is written in the **string form**, as a plain JSON
+string:
 
 ```json
 {
@@ -245,7 +250,7 @@ block JSON of [RFD 149].
       "type": "resource",
       "resource": {
         "uri": "file:///src/main.rs",
-        "mimeType": "text/x-rust",
+        "name": "src/main.rs",
         "text": "<base64 text>"
       },
       "_meta": {
@@ -262,30 +267,35 @@ block JSON of [RFD 149].
 - Each resource block names the declarations it was resolved for, by their URLs,
   in `_meta` under `computer.jp/attachments`.
   [RFD 149] puts JP data that has no field of its own there.
-- The message text is stored as it is today.
+- `name`, `title`, `description`, and `formatted` are keys of the `resource`
+  object, beside `uri`, and each is omitted when unset.
+- The message text is stored as plain text.
   Resource text is base64-encoded at rest, as tool response text is, so the
   contents of attached files stay out of text searches.
+  `formatted` text is encoded the same way.
 - Resource content is stored inline, binary content as base64.
-- An array in any other layout fails to load.
+- An array in any other layout fails to load, as does a resource block
+  containing an unrecognized key.
 
 > [!TIP]
 > [RFD 066] moves payloads selected by its rules (by default, content over 4
 > KiB) to a blob store, leaving a reference in the stored block.
-> [RFD 143] stores a tool call response's `content` in the same two forms.
+> [RFD 143] stores `content` on a tool call response in the same two forms.
 
 ### Compatibility
 
-**Existing conversations need no migration.** Every request stored today is a
-valid string-form request.
-It loads with no resources and is written back as it was.
+Existing conversations need no migration.
+Every existing string-form request loads with no resources and is written back
+unchanged.
 
-**An older build refuses a request that has resources.** Attached resources are
-a required addition under [RFD 144], named `request-blocks`.
-A conversation that has them names `request-blocks` in a `format` entry, and a
-build that does not implement it stops with a message that says so.
-A build from before [RFD 144] fails on the array instead: it cannot read
-`content` as a string.
-Either way, it cannot write the conversation back without the snapshots.
+An older version of `jp` cannot load a request with resources.
+It reads `content` as a string and fails on the array, so it cannot write the
+conversation back without the snapshots.
+
+Attached resources are a required addition under [RFD 144], though no `format`
+entry names them.
+Every version of `jp` that reads `format` entries also reads the array form, so
+a `format` entry would never trigger a refusal.
 
 ### Snapshot semantics
 
@@ -306,7 +316,7 @@ This model provides four guarantees:
 - **Stable dynamic resources.** A `cmd://git status` snapshot at turn 3 captures
   the status at turn 3 instead of re-running on every subsequent turn.
 
-This reverses a premise in [RFD 015]'s motivation, which set aside freezing
+This reverses a premise in the motivation of [RFD 015], which set aside freezing
 content at attachment time because the LLM would work on stale content.
 Here a snapshot is what the user's message referred to, and refreshing content
 is an explicit action.
@@ -328,11 +338,11 @@ same file does not stand in for the attachment.
 The rule reads the stored stream, not a compacted view of it (see [Interaction
 with conversation compaction](#interaction-with-conversation-compaction)).
 
-An explicit `--attach` always resolves, because the user asked for the current
-content, and records a `ConfigDelta` as before.
-The planner therefore receives two sets: the effective
-`conversation.attachments`, into which the command line's values are already
-merged, and the declarations passed to `--attach` in this invocation.
+An explicit `--attach` always resolves because the user asked for the current
+content, and it records a `ConfigDelta`.
+The planner receives two sets: the effective `conversation.attachments` (with
+command-line values already merged in) and the declarations passed to `--attach`
+in this invocation.
 Without the second set, attaching a declaration that a recorded resource already
 names would be skipped.
 
@@ -367,6 +377,10 @@ The rule gives:
   so their declarations stay named.
   A fork that omits the turns carrying a resource resolves the declaration on
   its first query.
+- **A replayed request:** `jp query --replay`, and `--no-edit` when it resends
+  the trailing request, replace a request that holds resources.
+  The declarations named by those resources are resolved again, as if attached
+  explicitly, and the new snapshots replace the old ones.
 
 The file handler's exclude patterns produce no resource of their own.
 They narrow what the patterns resolved in the same invocation match.
@@ -383,7 +397,8 @@ pattern, and a `jp://` attachment whose conversation was archived or removed.
 > `jp query` reuses it without resolving the attachment again.
 
 > [!TIP]
-> [RFD 145] adds an `add_attachment` tool with which the assistant attaches.
+> [RFD 145] adds an `add_attachment` tool that lets the assistant attach
+> resources.
 > The tool returns the resource in its tool call response, which is the message
 > that brings it into the conversation, and declares the attachment in
 > `conversation.attachments` as `--attach` does.
@@ -404,6 +419,9 @@ a follow-up query continues to record a `ConfigDelta` that adds the declaration:
 - `jp attachment print` resolves a resource and prints its content.
 - `jp attachment rm` removes the declaration and leaves content already in the
   stream untouched.
+  When a recorded resource names the removed declaration, `jp attachment rm`
+  informs the user that the recorded content stays in the conversation and is
+  still sent.
 - `jp conversation fork` carries the declarations forward.
 
 ### Refreshing resources
@@ -436,54 +454,57 @@ left to [RFD 067] and to compaction.
 
 #### Resolving selected declarations
 
-Handlers resolve every URL they hold in one call today.
+A handler resolves every URL it holds in one call.
 The resolution logic resolves only the declarations that no recorded resource
-names, so the handler trait must support resolving a selected set of
-declarations.
-A declaration can resolve to several resources or to none, so the method returns
-a list.
-For the current trait, this means adding a method:
+names, so it gives each of them a handler of its own and resolves them
+concurrently.
+The handler trait gains no method for this.
+A declaration can resolve to several resources or to none, so each handler
+returns a list.
 
-```rust
-async fn resolve_one(
-    &self,
-    uri: &Url,
-    cwd: &Utf8Path,
-) -> Result<Vec<Resource>>;
-```
-
-For the [RFD 015] trait, which already takes `&[Url]`, passing the slice of
-selected declarations to `resolve()` is sufficient.
+The file handler applies an exclude pattern to the patterns it holds itself.
+Exclude declarations are added to the handler for every resolved file
+declaration.
 
 > [!TIP]
-> [RFD 015] currently defines the handler return type as `Vec<Attachment>`.
-> It will land first without the `Resource` change.
-> Once this RFD is accepted, the handler return type should be updated to
-> `Vec<Resource>` as a follow-up.
+> [RFD 015] redesigns the handler trait and shows `Vec<Attachment>` as its
+> return type.
+> Handlers return `Vec<Resource>` since Phase 2 of this RFD, so the redesigned
+> trait returns it as well.
 
 ### Provider delivery
 
-Each provider handles attachments in its request building today: it receives
-them as `ThreadParts::attachments` and prepends them to the first user message.
-With resources in the user message, a provider renders the resources of each
-`ChatRequest` in that request's message, in the form it uses for attachments
-today:
+Each provider renders the resources of a `ChatRequest` in that request's
+message, using the provider's native attachment format.
+Resources precede the request text in the wire message, following Anthropic's
+recommendation to place documents above the question ([long context
+prompting][anthropic-long-context]).
+The stored layout puts the text first, while request ordering belongs to each
+provider.
 
-- **Anthropic:** A `MessageContent::Text` for the user's query followed by one
-  `document` block per resource, titled with the resource's `name`.
-  A PDF and an image keep the forms they have today.
-  The cache breakpoint on the last attachment of the first message goes away
-  with that block: resources are cached with the message history.
-- **The other providers:** The XML `<documents>` wrapper they build with
-  `text_attachments_to_xml`, once per request that has text resources, and their
-  current handling of binary resources.
+- **Anthropic:** One `document` block per resource, titled with the resource
+  `name`, followed by a `MessageContent::Text` for the user query.
+  PDFs and images use their standard Anthropic content blocks.
+  Resources are cached with the message history rather than pinned to a
+  dedicated breakpoint on the first user message.
+- **Other providers:** One XML `<documents>` wrapper built with
+  `text_attachments_to_xml` per request that has text resources, alongside their
+  standard handling of binary resources.
 
-`Thread` and `ThreadParts` lose the `attachments` field.
+`Thread` and `ThreadParts` have no `attachments` field.
 
-`LlmInquiryBackend` carries its own copy of the attachments today and counts
-their size in its fixed overhead.
-It reads the resources from the requests of the stream it clones instead, so an
-inquiry sees the context the turn sees.
+`LlmInquiryBackend` reads resources from the requests in the cloned stream
+instead of carrying a separate attachment list, so an inquiry sees the same
+context as its turn.
+
+Two other readers of a conversation treat resources in their own way:
+
+- **Title generation** omits resources from its request.
+  A title describes what was said, and fitting a request to the context window
+  drops the oldest events first, so the opening request would be dropped to make
+  room for its own attachments.
+- **The context-window estimate** counts resource text on the request that
+  carries it, rather than treating attachments as fixed overhead.
 
 > [!TIP]
 > [RFD 143] delivers a request's resources through each provider's content
@@ -506,9 +527,9 @@ inquiry sees the context the turn sees.
 - **Breaking change to provider implementations.** Every provider's request
   building changes because attachments arrive on `ChatRequest` events instead of
   in a separate `Vec`.
-- **An older build cannot load a conversation that has attached resources.** A
-  build from before [RFD 144] reports a type error on `content`, which does not
-  say that a newer `jp` wrote the file.
+- **An older version of `jp` cannot load a conversation with attached
+  resources.** It reports a type error on `content`, which does not say that a
+  newer `jp` wrote the file.
 - **A snapshot goes stale.** Users accustomed to attachments always showing the
   latest content will find that attached files are frozen at attachment time.
   A `cmd://date` attachment tells the model the day the conversation started,
@@ -525,9 +546,8 @@ inquiry sees the context the turn sees.
 - **A pattern is resolved once.** A file that starts matching a declared glob
   pattern or directory later is not attached until the user attaches the pattern
   again.
-  Today it is picked up on the next invocation.
-- **A declaration that resolves to nothing is resolved on every invocation**,
-  until it yields a resource.
+- **A declaration that resolves to nothing is resolved on every invocation.** It
+  keeps running on each turn until it yields a resource.
 - **The declaration URL decides what is resolved.** If a release changes what
   `Handler::canonical` returns for a declaration, no recorded resource names the
   new URL, and the declaration is resolved once more.
@@ -542,8 +562,7 @@ to `Attachment` so deduplication works without refactoring providers.
 **Rejected because:** Adding a resource at turn 30 still modifies turn 0, which
 invalidates the cache for the entire conversation and, on Claude models with
 preserved thinking, the reasoning in it.
-Fixing the insertion point is a primary motivator for this RFD, not just adding
-metadata.
+Fixing the insertion point is a primary goal of this design.
 
 ### Separate `AttachmentResolved` event type
 
@@ -563,10 +582,11 @@ Store resources in an optional `resources` field beside `content`, the way
 `schema` is stored.
 
 **Rejected because:** `ChatRequest` ignores fields it does not know.
-A build without this RFD would load a request that has `resources` and drop the
-field when it writes the conversation back.
-The snapshot is lost without an error, and the next query from a newer build
-resolves the attachment again, at a later turn and possibly with other content.
+An older version of `jp` would load a request that has `resources` and drop the
+field when writing the conversation back.
+The snapshot would be lost without an error, and the next query from a newer
+version of `jp` would resolve the attachment again, at a later turn and possibly
+with different content.
 
 ### Identify a declaration by the URI of its resource
 
@@ -605,16 +625,15 @@ layer.
 
 ## Non-Goals
 
-- **Attaching by the assistant.** This RFD covers attachments the user declares.
+- **Attaching by the assistant.** Only user-declared attachments are in scope.
   [RFD 145] adds a tool with which the assistant attaches.
 - **Automatic resource refresh.** JP does not re-resolve attached resources or
   check for staleness; a snapshot is refreshed by attaching the resource again.
-- **Resource deduplication logic.** This RFD establishes the shared identity
-  model (`Resource`, canonical URIs, MIME types); [RFD 067] defines the
-  deduplication algorithm.
+- **Resource deduplication logic.** Deduplication builds on the shared identity
+  model (`Resource`, canonical URIs, MIME types) defined here; [RFD 067] defines
+  the deduplication algorithm.
 - **Handler trait redesign.** [RFD 015] redesigns the handler trait structure.
-  This RFD changes the return type from `Attachment` to `Resource`, and adds
-  resolving selected declarations.
+  Only the return type changes here, from `Attachment` to `Resource`.
 - **Attachment config syntax changes.** The `conversation.attachments` config
   field and `--attach` CLI flag are unchanged; only resolution timing and
   placement change.
@@ -674,7 +693,7 @@ Existing conversations have no resources recorded on their requests: attachments
 were prepended to turn 0 without being stored.
 If the conversation config still declares those attachments, no recorded
 resource names them, and the resolution logic resolves them on the next turn.
-The first message of that conversation's requests loses its attachments at the
+The first message of that conversation loses its prepended attachments at the
 same time, which changes the start of the request once.
 The conversation keeps working: the prompt cache is rebuilt, and on Claude
 models with preserved thinking the earlier reasoning is omitted from subsequent
@@ -682,11 +701,14 @@ requests.
 
 ## Implementation Plan
 
+Phases 1 to 3 are implemented (T-24t2b2p).
+Phase 4 is open.
+
 ### Phase 1: The shared `Resource` type
 
 Use `Resource` from `jp_content` ([RFD 149]) in `jp_attachment` and
 `jp_conversation`.
-This RFD defines no type of its own.
+No new type is defined in those crates.
 
 This phase introduces no behavioral changes.
 Depends on [RFD 149] Phase 1.
@@ -694,9 +716,7 @@ Depends on [RFD 149] Phase 1.
 ### Phase 2: Handler return type migration
 
 Update the handler trait to return `Vec<Resource>` instead of `Vec<Attachment>`,
-and update all built-in handlers to produce resource URIs and MIME types.
-Add resolving selected declarations (`resolve_one`, or a slice to `resolve` if
-[RFD 015] has landed), which returns every resource a declaration resolves to.
+and update all built-in handlers to produce resource URIs.
 Providers keep reading `ThreadParts::attachments`, filled from the resources.
 
 Depends on Phase 1 and can be merged independently.
@@ -705,10 +725,8 @@ Depends on Phase 1 and can be merged independently.
 
 Add `resources: Vec<Resource>` to `ChatRequest`, and read and write both stored
 forms of `content`.
-Write the `request-blocks` requirement ([RFD 144]) with the first request that
-has resources.
-Before the type changes, add fixtures of requests as they are stored today, with
-tests that they load and are written back byte for byte.
+Before the type changes, add fixtures of string-form requests, with tests that
+they load and are written back byte for byte.
 
 Implement the resolution logic, with the merged and the explicit set of
 declarations, and record the resolved resources on the current `ChatRequest`,
@@ -721,13 +739,13 @@ separate `Vec<Attachment>`.
 Update all providers to render the resources of each `ChatRequest` in its
 message, and remove `attachments` from `Thread` and `ThreadParts`.
 Read the inquiry backend's resources from its stream.
-The providers move in the same phase as the recording: a request that records
-its resources no longer fills the list the providers read today.
+The providers move in the same phase as the recording: once requests record
+their own resources, `ThreadParts::attachments` is no longer populated.
 
 Done when a conversation with a `cmd://date` attachment, continued on a later
 day, sends a first user message identical to the one it sent on the first day.
 
-Depends on Phase 2 and on reading `format` entries ([RFD 144], step 1).
+Depends on Phase 2.
 
 ### Phase 4: Remove `Attachment` type
 
@@ -771,8 +789,8 @@ Depends on all previous phases.
   content mapping that later delivers a request's resources.
 - [RFD 144: Stored Conversation Format Compatibility][RFD 144]: The rules the
   stored form of a request follows.
-- [RFD 145: Built-in add_attachment Tool][RFD 145]: The tool with which the
-  assistant attaches.
+- [RFD 145: Built-in add_attachment Tool][RFD 145]: The tool the assistant uses
+  to attach resources.
 - [RFD 147: Resource Compaction Policy][RFD 147]: How compaction treats a
   recorded resource.
 
@@ -791,4 +809,5 @@ Depends on all previous phases.
 [RFD 145]: 145-built-in-add_attachment-tool.md
 [RFD 147]: 147-resource-compaction-policy.md
 [RFD 149]: 149-shared-content-model.md
+[anthropic-long-context]: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#long-context-prompting
 [anthropic-prefix]: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks

@@ -6,20 +6,17 @@
 - **Label**: domain=llm
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
-- **Label**: relevant-rfd=D71
+- **Label**: relevant-rfd=152
 - **Label**: type=task
 - **Parent**: T-1zgtyw6
 
-RFD D71, phase 1.
+RFD 152, phase 1.
 
 **Starts**: once the RFD is Accepted.
 Needs nothing else.
 
-**Not at the same time as** T-1xtdncy's fork change: both edit
-`crates/contrib/async-anthropic/src/types.rs`.
-
 - [ ] Add `MessageRole::System`
-- [ ] Add `tool_addition` and `tool_removal` content blocks that name a tool
-      with a `tool_reference`
-- [ ] Add `defer_loading` to `Tool`
+- [ ] Add a `tool_addition` content block that carries a tool's definition
+      (`tool_definition`) or names a tool (`tool_reference`)
+- [ ] Add a `tool_removal` content block that names a tool (`tool_reference`)
 - [ ] Test that each serializes to the JSON Anthropic documents

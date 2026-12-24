@@ -6,7 +6,7 @@
 - **Label**: domain=llm
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
-- **Label**: relevant-rfd=D71
+- **Label**: relevant-rfd=152
 - **Label**: type=bug
 - **Parent**: T-1xt7t6v
 
@@ -30,7 +30,7 @@ Later turns then replay thinking that fails Anthropic's prefix check.
 `Continuation::apply` runs in `Anthropic::send`, which the ACP route does not
 reach, so the fix belongs where JP turns ACP events into stored events.
 
-RFD D71 lists the subscription route as a non-goal for appended directives.
+RFD 152 lists the subscription route as a non-goal for appended directives.
 This ticket covers only the continuation case.
 
 Found in review of #1496.

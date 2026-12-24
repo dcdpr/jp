@@ -281,7 +281,7 @@ makes this route write directive records.
   Both are cached and both were followed.
   Anthropic gives a system message the operator's priority and reads text in a
   user message as the end user's ([mid-conversation system messages]), and the
-  HTTP route sends system messages (RFD D71).
+  HTTP route sends system messages (RFD 152).
 - **Removing it now changes nothing a user sees.** Until this route writes
   directive records, the switch only moves Claude Code's own `# Environment`
   text between the two forms.
@@ -297,7 +297,7 @@ What the route can carry (fifth checklist item):
 | Change                   | Carried | How                                                                                                     |
 | ------------------------ | ------- | ------------------------------------------------------------------------------------------------------- |
 | System text added        | Yes     | A `prefix_delta` record with the text, written after the reply that precedes the prompt it applies from |
-| System text removed      | As text | The same record, holding the sentence RFD D71 uses for a removal                                        |
+| System text removed      | As text | The same record, holding the sentence RFD 152 uses for a removal                                        |
 | Tool enabled or disabled | No      | Claude Code rewrites `tools` from what the `jp` server lists (T-1va4c21#6)                              |
 | Reasoning effort         | No need | A change costs neither the cache nor reasoning                                                          |
 

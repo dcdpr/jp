@@ -13,9 +13,10 @@ Filed before the RFD is accepted, so its first step is ready to hand off; work
 starts once RFD 144 is Accepted.
 
 Step 1 has a ticket of its own under this one.
-RFD 065 phase 3 depends on it, which makes it part of T-1xt7t6v.
+Nothing waits for it: RFD 065 phase 3 stores attached resources without a
+`format` entry (T-24t2b2p).
 
 - [ ] Step 2: write `format` entries, computing a conversation's requirements
       when it is written.
-      This arrives with the first RFD that names a requirement, which is RFD 065
-      phase 3 (`request-blocks`) unless RFD 066 or RFD 143 lands first.
+      This arrives with the first RFD that names a requirement: RFD 066 or RFD
+      143, whichever lands first.
