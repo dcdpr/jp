@@ -1211,17 +1211,7 @@ fn list(tickets: &Tickets<'_>, args: &Arguments<'_>, call: &ToolCall) -> Answer 
             && under.is_none_or(|under| ticket.metadata.parent == Some(under))
     });
 
-    // Label filters match raw ticket metadata, so an undefined label can still
-    // match tickets carrying a removed label; only report undefined labels when
-    // no tickets match. Ignore a broken vocabulary instead of failing the list.
-    let undefined_notes = if found.is_empty() && !selectors.is_empty() {
-        tickets
-            .options
-            .vocabulary()
-            .map_or_default(|vocabulary| describe_undefined_labels(&selectors, &vocabulary))
-    } else {
-        vec![]
-    };
+    let undefined_notes = empty_listing_notes(&found, &selectors, tickets.options);
 
     let laid_out = match order {
         ListOrder::Board => in_board_order(&found, &board_order(tickets, &mut unreadable)),
@@ -1247,6 +1237,28 @@ fn list(tickets: &Tickets<'_>, args: &Arguments<'_>, call: &ToolCall) -> Answer 
     });
 
     Ok(render_list(shown, &undefined_notes, footer.as_deref(), &unreadable).into())
+}
+
+/// Notes explaining an empty listing: one for each label in `selectors` the
+/// board doesn't define.
+///
+/// Empty when `found` holds any ticket, since label filters match raw ticket
+/// metadata and a label the board no longer defines can still find tickets
+/// carrying it.
+/// Also empty when the vocabulary fails to load, so a broken label
+/// configuration doesn't fail the listing.
+fn empty_listing_notes(
+    found: &[(TicketId, &Ticket)],
+    selectors: &[Selector],
+    options: &Options,
+) -> Vec<String> {
+    if !found.is_empty() || selectors.is_empty() {
+        return vec![];
+    }
+
+    options
+        .vocabulary()
+        .map_or_default(|vocabulary| describe_undefined_labels(selectors, &vocabulary))
 }
 
 /// Return one diagnostic sentence for each selector whose key or value is not
