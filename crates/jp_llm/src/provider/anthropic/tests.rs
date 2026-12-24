@@ -3539,7 +3539,26 @@ fn test_map_event_schema_enforcement_failed_is_an_error() {
         error.message(),
         "The model's response did not match the requested output schema or a strict tool schema"
     );
-    assert!(!error.is_retryable());
+    assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
+        retryable: true
+    });
+}
+
+/// A response that fills the context window is truncated, so it must not end in
+/// `FinishReason::Completed` when the following `message_stop` arrives.
+#[test]
+fn test_map_message_delta_context_window_exceeded() {
+    let delta: types::MessageDelta = serde_json::from_value(serde_json::json!({
+        "stop_reason": "model_context_window_exceeded",
+    }))
+    .unwrap();
+
+    assert_eq!(
+        map_message_delta(&delta),
+        Some(Event::Finished(FinishReason::Other(
+            "model_context_window_exceeded".into()
+        )))
+    );
 }
 
 /// An uncategorized refusal (no `stop_details`) still maps to `Refused`, with

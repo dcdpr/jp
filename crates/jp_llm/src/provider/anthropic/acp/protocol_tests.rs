@@ -754,7 +754,9 @@ fn schema_enforcement_failure_is_not_reported_as_completion() {
         error.message(),
         "The model's response did not match the requested output schema or a strict tool schema"
     );
-    assert!(!error.is_retryable());
+    assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
+        retryable: true
+    });
     assert_eq!(state.final_events, None);
 }
 
@@ -777,7 +779,9 @@ fn a_structured_turn_without_output_is_an_error() {
     let error = state.sdk(notification(json!({"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","structured_output":null,"result":"I couldn't return this through `StructuredOutput`."}))).unwrap_err();
 
     assert_eq!(error.message(), "Claude Code returned no structured output");
-    assert!(!error.is_retryable());
+    assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
+        retryable: false
+    });
     assert_eq!(state.final_events, None);
 }
 

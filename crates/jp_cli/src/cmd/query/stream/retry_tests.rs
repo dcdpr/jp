@@ -582,6 +582,73 @@ async fn partial_content_flushed_on_abort() {
     );
 }
 
+/// The rejected response is announced on stderr, because its text stays on the
+/// terminal while the answer starts over.
+#[tokio::test]
+async fn unusable_response_is_announced_and_resent_once() {
+    let mut retry_state = make_retry_state(3);
+
+    let (first, stderr) = handle_error(
+        StreamError::unusable_response("schema not matched"),
+        &mut retry_state,
+    )
+    .await;
+    // The resent response starts streaming before it is rejected too.
+    retry_state.reset();
+    let (second, _) = handle_error(
+        StreamError::unusable_response("schema not matched"),
+        &mut retry_state,
+    )
+    .await;
+
+    assert!(matches!(first, StreamErrorOutcome::Retry), "{first:?}");
+    assert_eq!(
+        stderr,
+        "⚠ Unusable response, discarded. Sending the request again.\n"
+    );
+    assert!(matches!(second, StreamErrorOutcome::Fatal(_)), "{second:?}");
+    assert_eq!(retry_state.consecutive_failures, 0);
+}
+
+/// A provider that already exhausted its own retries marks the response as not
+/// retryable.
+#[tokio::test]
+async fn unusable_response_is_not_resent_when_not_retryable() {
+    let mut retry_state = make_retry_state(3);
+
+    let (outcome, stderr) = handle_error(
+        StreamError::new(
+            StreamErrorKind::UnusableResponse { retryable: false },
+            "no structured result",
+        ),
+        &mut retry_state,
+    )
+    .await;
+
+    assert!(
+        matches!(outcome, StreamErrorOutcome::Fatal(_)),
+        "{outcome:?}"
+    );
+    assert_eq!(stderr, "");
+}
+
+#[tokio::test]
+async fn unusable_response_is_not_resent_when_retries_are_disabled() {
+    let mut retry_state = make_retry_state(0);
+
+    let (outcome, stderr) = handle_error(
+        StreamError::unusable_response("schema not matched"),
+        &mut retry_state,
+    )
+    .await;
+
+    assert!(
+        matches!(outcome, StreamErrorOutcome::Fatal(_)),
+        "{outcome:?}"
+    );
+    assert_eq!(stderr, "");
+}
+
 #[tokio::test]
 async fn retry_without_partial_content_still_works() {
     let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
