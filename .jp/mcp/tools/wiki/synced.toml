@@ -9,15 +9,16 @@
 # `add_labels`. `list` also gets retired ones, and a bare key per facet, which is
 # how a filter asks for any value under it.
 #
-# A vocabulary with a key that takes any value gets no label lists: a list holds
-# only the values it names, so it would refuse that key's. Its labels are
-# described in words instead.
+# A vocabulary with an open key (taking any value) cannot use a JSON Schema
+# `enum`, because an `enum` would reject unlisted values. A key declaring
+# `values_hint` also suppresses `enum` so its values are not enumerated. In
+# either case, labels are described in prose instead, grouped by key.
 
 [conversation.tools.wiki_create.parameters.labels.items]
-summary = "One `key=value` label: domain=conversation, domain=llm, domain=mcp, domain=plugins, domain=storage, domain=tooling, or relevant-rfd=<value> with any value."
+summary = "One `key=value` label. domain: conversation, llm, mcp, plugins, storage, tooling; relevant-rfd: any value."
 
 [conversation.tools.wiki_edit.parameters.add_labels.items]
-summary = "One `key=value` label: domain=conversation, domain=llm, domain=mcp, domain=plugins, domain=storage, domain=tooling, or relevant-rfd=<value> with any value."
+summary = "One `key=value` label. domain: conversation, llm, mcp, plugins, storage, tooling; relevant-rfd: any value."
 
 [conversation.tools.wiki_list.parameters.labels.items]
-summary = "One `key=value` label, or a bare `key` for any value under it: domain, domain=conversation, domain=llm, domain=mcp, domain=plugins, domain=storage, domain=tooling, relevant-rfd, or relevant-rfd=<value> with any value."
+summary = "One `key=value` label, or a bare `key` for any value under it. domain: conversation, llm, mcp, plugins, storage, tooling; relevant-rfd: any value."

@@ -44,9 +44,11 @@ const SYNCED_NOTES: &str = "\
 # beside the lists of `create` and `edit`, and `create` requires labels when a
 # key needs one, so the assistant knows before its first call.
 #
-# A board with a key that takes any value gets no lists at all: a list holds
-# only the values it names, so it would refuse that key's. Its labels are
-# described in words instead.
+# A board with an open key (taking any value) cannot use a JSON Schema `enum`,
+# because an `enum` would reject unlisted values. A key declaring `values_hint`
+# also suppresses `enum` so its values are not enumerated. In either case,
+# labels are described in prose instead, grouped by key with each key's bounds
+# and uniqueness constraints beside it.
 #
 # `list` is also offered the orders it accepts: `board`, `filed`, and each
 # label key the board can sort by, with `:desc` to reverse it.

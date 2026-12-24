@@ -77,6 +77,23 @@
 //!
 //! [`Vocabulary::sort_key`] returns a [`SortKey`] for comparing two items.
 //!
+//! A key taking values can set `values_hint` to describe them in prose for
+//! consumers that prefer not to enumerate every value up front, such as tool
+//! schemas:
+//!
+//! ```json
+//! {
+//!   "package": {
+//!     "description": "The crate the work lands in.",
+//!     "values": ["jp_cli", "jp_config"],
+//!     "values_hint": "a workspace crate name, such as `jp_cli`"
+//!   }
+//! }
+//! ```
+//!
+//! The hint does not affect validation; a rejected label still lists every
+//! accepted value.
+//!
 //! A key can also be held to one item across a collection, with `unique`:
 //! `"key"` lets one item carry the key at all, and `"key-value"` lets one item
 //! carry each of its values.
@@ -137,6 +154,8 @@ struct Entry {
     value_type: Option<ValueType>,
     #[serde(default)]
     ordered: bool,
+    #[serde(default)]
+    values_hint: Option<String>,
 }
 
 /// How much of a key one item of a collection holds on its own.
@@ -181,6 +200,7 @@ pub struct Facet {
     /// Active values followed by retired values in declaration order, when
     /// `ordered` is set.
     ranked: Option<Vec<String>>,
+    values_hint: Option<String>,
 }
 
 impl Facet {
@@ -257,6 +277,13 @@ impl Facet {
         bound(self.min, self.max)
     }
 
+    /// Prose description of this key's accepted values, used instead of
+    /// enumerating them, or `None` if `values_hint` is not set.
+    #[must_use]
+    pub fn values_hint(&self) -> Option<&str> {
+        self.values_hint.as_deref()
+    }
+
     /// Whether `ordered` is set on this key, ranking its values in declaration
     /// order.
     #[must_use]
@@ -320,6 +347,9 @@ fn check(facet: &Facet) -> Result<(), Unmeetable> {
     }
     if facet.is_bare() && facet.is_bounded() {
         return Err(Unmeetable::BoundOnBareKey);
+    }
+    if facet.is_bare() && facet.values_hint.is_some() {
+        return Err(Unmeetable::HintOnBareKey);
     }
 
     let min = facet.min;
@@ -469,6 +499,7 @@ impl Vocabulary {
                 ranked: entry
                     .ordered
                     .then(|| declared_order(&declared, &entry.retired)),
+                values_hint: entry.values_hint,
             };
             check(&facet).map_err(|problem| Error::Unmeetable {
                 key: key.clone(),
@@ -896,6 +927,8 @@ pub enum Error {
 pub enum Unmeetable {
     /// `min` or `max` on a key that takes no value.
     BoundOnBareKey,
+    /// `values_hint` on a key that takes no value.
+    HintOnBareKey,
     /// `max = 0`, which no item carrying the key could meet.
     ZeroMax,
     /// `min` above `max`.
@@ -917,6 +950,7 @@ impl fmt::Display for Unmeetable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BoundOnBareKey => f.write_str("takes no value, so it has no `min` or `max`."),
+            Self::HintOnBareKey => f.write_str("takes no value, so it has no `values_hint`."),
             Self::ZeroMax => f.write_str(
                 "has `max = 0`, which no item carrying it meets; retire its values instead.",
             ),
@@ -953,7 +987,8 @@ impl fmt::Display for Error {
             Self::Malformed(reason) => write!(
                 f,
                 "The label vocabulary is not a map of each key to a `description`, `values`, and \
-                 the optional `retired`, `min`, `max`, `unique`, `type`, and `ordered`: {reason}"
+                 the optional `retired`, `min`, `max`, `unique`, `type`, `ordered`, and \
+                 `values_hint`: {reason}"
             ),
             Self::Name(error) => write!(f, "The label vocabulary is unusable: {error}."),
             Self::EmptyValue { key } => {
