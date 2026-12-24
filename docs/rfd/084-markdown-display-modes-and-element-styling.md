@@ -5,6 +5,7 @@
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-05-12
 - **Extends**: [RFD 004]
+- **Extended by**: [RFD 154]
 - **Summary**: Styles terminal markdown source by default, adds a rendered
   display mode, and adds `style.markdown.elements.*` for per-element styling.
 
@@ -548,6 +549,11 @@ markdown config needs only the syntax axis.
   links, images, raw/HTML inline and block content, front matter, and escaped
   tags are written as source, unstyled, in both modes.
 
+> [!TIP]
+> [RFD 154] makes markdown follow the terminal by default, and replaces
+> `style.markdown.theme` with `style.markdown.elements.theme` and
+> `style.markdown.elements.code_block.theme`.
+
 ## Risks and Open Questions
 
 - **Config key naming.** `style.markdown.elements` was chosen over
@@ -655,4 +661,5 @@ Depends on Phase 2.
 [RFD 004]: 004-streaming-markdown-parser-and-terminal-renderer-in-jp_md.md
 [RFD 089]: 089-streaming-paragraph-rendering.md
 [RFD 096]: 096-terminal-output-sanitization-for-untrusted-content.md
+[RFD 154]: 154-markdown-colors-follow-the-terminal-by-default.md
 [glamour]: https://github.com/charmbracelet/glamour
