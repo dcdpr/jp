@@ -232,10 +232,10 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
 ///
 /// Use this for tools that act as a user (`create_issue_*`, `pr_review_*`,
 /// `pr_edit`).
-/// The check requests `GET /user`, which rejects GitHub App installation
-/// tokens, such as the `GITHUB_TOKEN` of a GitHub Actions job.
-/// A read-only tool whose endpoint refuses anonymous requests should instead
-/// check [`read_token`] and call [`auth_optional`].
+/// Verification calls `GET /user`, which rejects GitHub App installation tokens
+/// (such as `GITHUB_TOKEN` in GitHub Actions).
+/// For a read-only tool whose endpoint requires authentication, check
+/// [`read_token`] and call [`auth_optional`] instead.
 async fn auth() -> Result<()> {
     let token = read_token().ok_or(
         "unable to get auth token. Set `JP_GITHUB_TOKEN` or `GITHUB_TOKEN` to a valid token.",

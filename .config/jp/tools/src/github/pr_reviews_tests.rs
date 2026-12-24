@@ -179,7 +179,7 @@ fn a_file_level_thread_is_located_by_its_path_alone() {
     let mut file = thread(1, vec![]);
     file.is_file_level = true;
 
-    assert_eq!(location(&file), "src/lib.rs");
+    assert_eq!(format_thread_location(&file), "src/lib.rs");
 }
 
 #[test]

@@ -344,8 +344,8 @@ impl PullsHandler {
     /// Fetch every inline review comment on a pull request, including pending
     /// review comments authored by the current user.
     ///
-    /// Returns the comments of [`Self::fetch_review_threads`] as one flat list,
-    /// with at most the first 100 comments of each thread.
+    /// Flattens the comments from [`Self::fetch_review_threads`] into a single
+    /// list, with at most the first 100 comments per thread.
     pub async fn fetch_review_comments(
         &self,
         number: u64,
@@ -360,12 +360,10 @@ impl PullsHandler {
     ///
     /// Uses GraphQL `pullRequest.reviewThreads`, which requires an
     /// authenticated client.
-    /// REST does not expose threads or their resolved state, and returns null
-    /// line anchors for pending comments.
     ///
-    /// Each thread carries at most its first 100 comments.
-    /// Compare [`ReviewThread::comments_count`] with the number of returned
-    /// comments to detect a longer thread.
+    /// Each thread contains at most its first 100 comments.
+    /// Compare [`ReviewThread::comments_count`] with `comments.len()` to detect
+    /// truncated threads.
     ///
     /// [`ReviewThread::comments_count`]: models::pulls::ReviewThread::comments_count
     pub async fn fetch_review_threads(
@@ -392,8 +390,8 @@ impl PullsHandler {
     /// Fetch the raw GraphQL response for up to 100 review threads following
     /// the `after` cursor.
     async fn review_threads_page(&self, number: u64, after: Option<&str>) -> Result<Value> {
-        // `opener` selects the diff hunk of the first comment only: every reply
-        // repeats the same hunk.
+        // `opener` fetches `diffHunk` from the first comment only because every
+        // reply in a thread repeats the same hunk.
         let query = indoc::indoc! {"
             query Reviews($owner: String!, $name: String!, $number: Int!, $after: String) {
               repository(owner: $owner, name: $name) {
@@ -824,7 +822,7 @@ fn parse_review_comment_node(
         .unwrap_or_default()
         .to_owned();
     // The thread-level `isOutdated` is canonical; the per-comment `outdated`
-    // field should agree, but fall back to the thread if it is somehow missing.
+    // field should agree, but fall back to `thread_outdated` if it is missing.
     let outdated = comment
         .get("outdated")
         .and_then(Value::as_bool)

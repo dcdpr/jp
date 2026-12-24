@@ -7,17 +7,19 @@ use crate::{Result, to_xml};
 /// Review threads per page of tool output.
 const THREADS_PER_PAGE: usize = 20;
 
-/// Number of trailing diff hunk lines shown for an outdated thread.
+/// Number of trailing diff hunk lines included for an outdated thread.
 ///
-/// GitHub ends a comment's hunk at the commented line, so the tail holds the
-/// code the thread is about.
+/// GitHub ends each diff hunk at the commented line, so the trailing lines
+/// contain the commented code.
 const HUNK_LINES: usize = 8;
 
-/// Review threads are only available through GraphQL, which refuses anonymous
-/// requests.
-const REVIEWS_NEED_TOKEN: &str = "Reading a pull request's reviews needs a GitHub token: set \
-                                  `JP_GITHUB_TOKEN` or `GITHUB_TOKEN`. GitHub refuses anonymous \
-                                  requests for review threads, even on a public repository.";
+/// Error returned when no GitHub token is configured.
+///
+/// Review threads are fetched via GraphQL, which requires authentication.
+const MISSING_TOKEN_ERROR: &str = "Reading pull request reviews requires a GitHub token. Set \
+                                   `JP_GITHUB_TOKEN` or `GITHUB_TOKEN`. GitHub rejects \
+                                   unauthenticated requests for review threads, even on public \
+                                   repositories.";
 
 pub(crate) async fn github_pr_reviews(
     repository: Option<String>,
@@ -27,15 +29,15 @@ pub(crate) async fn github_pr_reviews(
     let (owner, repo) = parse_repo(repository)?;
 
     if read_token().is_none() {
-        return Err(REVIEWS_NEED_TOKEN.into());
+        return Err(MISSING_TOKEN_ERROR.into());
     }
     auth_optional().await?;
 
     let client = jp_github::instance();
     let pulls = client.pulls(&owner, &repo);
 
-    // GraphQL reports a missing pull request as a generic error with status
-    // 200, so the REST request goes first to produce a clear message.
+    // GraphQL reports a missing pull request as a generic error with HTTP 200,
+    // so the REST request runs first to return a clear 404 error.
     let reviews = pulls
         .list_reviews(number)
         .await
@@ -73,7 +75,7 @@ struct ThreadXml {
     outdated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     original_code: Option<String>,
-    /// Set when the thread has more comments than were fetched.
+    /// Set only when the thread has more comments than were fetched.
     #[serde(skip_serializing_if = "Option::is_none")]
     omitted_comments_count: Option<u64>,
     comment: Vec<CommentXml>,
@@ -85,7 +87,7 @@ struct CommentXml {
     author: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     created_at: Option<DateTime<Utc>>,
-    /// Set on a comment in a review its author has not submitted.
+    /// Set to `Some(true)` for comments in an unsubmitted draft review.
     #[serde(skip_serializing_if = "Option::is_none")]
     pending: Option<bool>,
     body: String,
@@ -122,10 +124,11 @@ fn format_reviews(
     })
 }
 
-/// Convert `review`, or return `None` for a `COMMENTED` review without a body.
+/// Convert `review` to [`ReviewXml`], returning `None` for an empty `COMMENTED`
+/// review.
 ///
-/// GitHub creates such a review for every inline comment or reply posted on its
-/// own, and the comment itself is already listed in its thread.
+/// GitHub creates an empty `COMMENTED` review for each standalone inline
+/// comment or reply, and the comment already appears in its thread.
 fn review_xml(review: Review) -> Option<ReviewXml> {
     let body = review.body.filter(|body| !body.trim().is_empty());
     if body.is_none() && review.state == ReviewState::Commented {
@@ -144,7 +147,7 @@ fn thread_xml(thread: ReviewThread) -> ThreadXml {
     let omitted = thread.comments_count.saturating_sub(fetched);
 
     ThreadXml {
-        location: location(&thread),
+        location: format_thread_location(&thread),
         resolved: thread.is_resolved,
         outdated: thread.is_outdated,
         original_code: thread
@@ -166,11 +169,11 @@ fn comment_xml(comment: ReviewComment) -> CommentXml {
     }
 }
 
-/// Format the thread's anchor, such as `src/lib.rs:4-9 (RIGHT)`.
+/// Format the thread anchor, such as `src/lib.rs:4-9 (RIGHT)`.
 ///
-/// Uses the original anchor when GitHub no longer reports a current one, and
-/// only the path for a thread on a whole file.
-fn location(thread: &ReviewThread) -> String {
+/// Falls back to `original_line` when `line` is `None`, and returns the file
+/// path alone for file-level threads.
+fn format_thread_location(thread: &ReviewThread) -> String {
     let anchor = match thread.line {
         Some(line) => Some((line, thread.start_line)),
         None => thread

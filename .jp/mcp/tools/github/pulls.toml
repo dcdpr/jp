@@ -38,9 +38,9 @@ Walk further into a long comment thread:
 {"repository": "Swatinem/rust-cache", "number": 37, "page": 2}
 ```
 
-`github_pulls` only returns metadata and conversation. To inspect a PR's
-actual code changes, use `github_pr_diff`. To read its reviews and inline
-review threads, use `github_pr_reviews`.
+`github_pulls` returns only metadata and conversation comments. Use
+`github_pr_diff` to inspect code changes, and `github_pr_reviews` to read
+reviews and inline review threads.
 """
 
 [conversation.tools.github_pulls.style]
@@ -80,7 +80,7 @@ summary = "1-indexed page to fetch. Defaults to 1."
 description = """
 When `number` is set, selects a page of conversation comments (10 per
 page); the response includes `comments_count` (total) so you can tell
-when the thread is exhausted. Reviews and inline review comments are not
+when the thread is exhausted. Reviews and inline review threads are not
 included; use `github_pr_reviews` to read them.
 
 When `number` is unset, selects a page of pull requests (100 per page).
