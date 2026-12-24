@@ -118,13 +118,16 @@ impl InquiryError {
     /// Return `true` if the model could not be reached, as opposed to returning
     /// an invalid response or being cancelled.
     ///
-    /// Responses truncated by an output token or byte limit reached the model
-    /// and are treated as response errors rather than connectivity failures.
+    /// Responses truncated by an output token or byte limit, or rejected by the
+    /// provider as unusable, reached the model and are treated as response
+    /// errors rather than connectivity failures.
     fn is_unreachable(&self) -> bool {
         match self {
             Self::Provider(jp_llm::Error::Stream(error)) => !matches!(
                 error.kind,
-                StreamErrorKind::OutputLimit | StreamErrorKind::MaxOutputTokens
+                StreamErrorKind::OutputLimit
+                    | StreamErrorKind::MaxOutputTokens
+                    | StreamErrorKind::UnusableResponse { .. }
             ),
             Self::Provider(_) | Self::ModelUnusable { .. } => true,
             _ => false,

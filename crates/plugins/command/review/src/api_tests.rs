@@ -1,10 +1,14 @@
 use std::fs::{self, File};
 
 use camino_tempfile::Utf8TempDir;
+use jp_review_api::ReadQuery;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
-use super::*;
+use super::{
+    progress::{approve, read_until, unapprove, unread},
+    *,
+};
 use crate::{
     model::{self, Verdict},
     pass::{Ended, NewPass, Outcome},
@@ -824,6 +828,51 @@ fn a_resolved_comment_is_opened_again() {
     );
 }
 
+/// A sent comment moved to another line shows where it was; a draft moved shows
+/// nothing of it.
+#[test]
+fn a_moved_comment_records_where_it_was_once_sent() {
+    let (_tmp, workspace) = workspace();
+    let id = started(&workspace);
+    let line = |range: &str| json!({ "version": 1, "path": "docs/a.md", "range": range });
+    comment(&workspace.context(), id, new_comment(&line("3"), "Sent.")).unwrap();
+    let pass = send(&workspace, id);
+    end(&workspace, id);
+    drop(pass);
+    comment(&workspace.context(), id, new_comment(&line("3"), "Draft.")).unwrap();
+    let (sent, draft) = (
+        CommentRef {
+            review: id,
+            number: 1,
+        },
+        CommentRef {
+            review: id,
+            number: 2,
+        },
+    );
+
+    let moved = body(&move_comment(&workspace.context(), sent, place(&line("4"))).unwrap());
+    let redrafted = body(&move_comment(&workspace.context(), draft, place(&line("4"))).unwrap());
+
+    assert_eq!(moved["anchor"]["range"], "4");
+    assert_eq!(moved["moves"][0]["path"], "docs/a.md");
+    assert_eq!(moved["moves"][0]["range"], "3");
+    assert_eq!(moved["moves"][0]["version"], 1);
+    assert_eq!(moved["moves"][0]["after"], 0);
+    assert_eq!(redrafted["anchor"]["range"], "4");
+    assert_eq!(redrafted.get("moves"), None);
+    assert_eq!(
+        move_comment(
+            &workspace.context(),
+            sent,
+            place(&json!({ "path": "docs/a.md" }))
+        ),
+        Err(ApiError::invalid(
+            "Only range-anchored comments can be moved, and only to another range."
+        ))
+    );
+}
+
 /// The assistant answering a running pass could no longer write its replies.
 #[test]
 fn a_review_with_a_pass_running_is_not_closed() {
@@ -939,7 +988,8 @@ fn an_approval_is_outdated_once_a_line_of_its_passage_changes() {
                 "version": 2,
                 "range": "3",
                 "bytes": [9, 29],
-                "text": "First line, changed."
+                "text": "First line, changed.",
+                "was": "First line."
             }
         })
     );
@@ -1004,7 +1054,8 @@ fn an_outdated_comment_names_the_lines_that_replaced_its_text() {
                 "pass": 1,
                 "range": "5-6",
                 "bytes": [28, 57],
-                "text": "The second line.\nAnd a third."
+                "text": "The second line.\nAnd a third.",
+                "was": "Second line."
             }
         })
     );
@@ -1093,13 +1144,34 @@ fn a_reply_carries_where_its_change_was_made() {
     );
 }
 
+/// The pass rewrote the line before the comment's text in the same change as
+/// the comment's line, so the card compares both lines on both sides, rather
+/// than the comment's word against two rewritten lines.
+#[test]
+fn an_outdated_comment_carries_both_sides_of_the_change_to_its_text() {
+    let (_tmp, workspace, id) =
+        rewritten_by_a_pass("# Title\n\nFirst line, rewritten.\nThe second line.\n");
+
+    assert_eq!(
+        shown(&workspace, id)["comments"][0]["anchor"]["replaced"],
+        json!({
+            "version": 2,
+            "pass": 1,
+            "range": "3-4",
+            "bytes": [9, 48],
+            "text": "First line, rewritten.\nThe second line.",
+            "was": "First line.\nSecond line."
+        })
+    );
+}
+
 #[test]
 fn an_outdated_comment_whose_text_was_removed_names_where_it_was() {
     let (_tmp, workspace, id) = rewritten_by_a_pass("# Title\n\nFirst line.\n");
 
     assert_eq!(
         shown(&workspace, id)["comments"][0]["anchor"]["replaced"],
-        json!({ "version": 2, "pass": 1, "bytes": [21, 21] })
+        json!({ "version": 2, "pass": 1, "bytes": [21, 21], "was": "Second line." })
     );
 }
 

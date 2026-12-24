@@ -140,6 +140,12 @@ pub(super) struct Attempt {
     /// over multiple credentials before sending reports every switch.
     pub switches: Vec<Switch>,
 
+    /// Notices about the selected credential that do not stop it from serving
+    /// the request, such as an unqualified ACP runtime.
+    ///
+    /// Each is a standing condition, shown once per provider.
+    pub warnings: Vec<String>,
+
     /// Chain entries this request has already tried and had fail.
     ///
     /// Resolution skips them.
@@ -161,15 +167,21 @@ impl Attempt {
             selected: None,
             notices: vec![],
             switches: vec![],
+            warnings: vec![],
             tried: HashSet::new(),
         }
     }
 
     /// Drain and return the notices to surface for this attempt.
     ///
+    /// Warnings come first, deduplicated against `seen`.
     /// See [`SeenNotices::report`] for which skips are shown.
     pub(super) fn take_notices(&mut self, seen: &SeenNotices) -> Vec<String> {
-        seen.report(mem::take(&mut self.notices), mem::take(&mut self.switches))
+        let warnings = mem::take(&mut self.warnings)
+            .into_iter()
+            .filter(|warning| seen.first(&format!("warning:{warning}")));
+        let reported = seen.report(mem::take(&mut self.notices), mem::take(&mut self.switches));
+        warnings.chain(reported).collect()
     }
 
     /// Log and drain this attempt's notices as warnings without marking them as
@@ -179,13 +191,14 @@ impl Attempt {
     /// subsequent stream request on the same provider still emits any skip
     /// notices to the user.
     pub(super) fn log_notices(&mut self) {
+        let warnings = mem::take(&mut self.warnings);
         let skips = mem::take(&mut self.notices)
             .into_iter()
             .map(|skip| skip.text);
         let switches = mem::take(&mut self.switches)
             .into_iter()
             .map(|switch| switch.text);
-        for notice in skips.chain(switches) {
+        for notice in warnings.into_iter().chain(skips).chain(switches) {
             warn!("{notice}");
         }
     }
@@ -268,6 +281,7 @@ fn resolve_skipping(
         selected: Some(selected),
         notices,
         switches: vec![],
+        warnings: vec![],
         tried,
     })
 }

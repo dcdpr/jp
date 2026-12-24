@@ -1,6 +1,7 @@
 inherit = false
 
 extends = [
+    "../knowledge/voice.toml",
     "../knowledge/project-structure.toml",
     "../skill/read-files.toml",
     "../skill/project-discourse.toml",

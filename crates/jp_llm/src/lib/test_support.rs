@@ -940,8 +940,12 @@ impl Session<'_> {
     ) -> Option<(TestRequest, Arc<PartialAppConfig>)> {
         let mut request = resolve(request, self.provider_id, &transcript.history)?;
 
+        // Only apply the route's default model when the request has not overridden it.
         if let Some(model) = &self.route_model
-            && matches!(&request, TestRequest::Chat { .. })
+            && let TestRequest::Chat {
+                model: requested, ..
+            } = &request
+            && requested.id == test_model_details(self.provider_id).id
         {
             request = request.model(model.id.clone()).model_details(model.clone());
         }

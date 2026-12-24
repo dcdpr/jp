@@ -13,6 +13,8 @@ version.workspace = true
 
 [dependencies]
 comrak = { workspace = true }
+syntect = { workspace = true, features = ["regex-fancy", "default-themes", "default-syntaxes", "html"] }
+two-face = { workspace = true, features = ["syntect-fancy"] }
 
 [dev-dependencies]
 indoc = { workspace = true }

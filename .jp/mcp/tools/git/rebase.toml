@@ -1,7 +1,8 @@
 [conversation.tools.git_rebase]
 enable = "explicit"
 run = "ask"
-style.inline_results = "full"
+style.inline_results = "off"
+style.results_file_link = "off"
 
 source = "local"
 command = "just serve-tools {{context}} {{tool}}"
@@ -116,7 +117,8 @@ description = """
 - `"start"`: replay the current branch commits onto `upstream` (or onto `onto` when set).
 - `"continue"`: commit resolved conflicts and continue the rebase.
 - `"skip"`: skip the current commit and continue replaying the remaining commits.
-- `"abort"`: abort the rebase and restore the branch and any uncommitted changes to their pre-rebase state.
+- `"abort"`: abort the rebase and restore the branch and any uncommitted changes to their \
+pre-rebase state.
 """
 
 [conversation.tools.git_rebase.parameters.upstream]
@@ -150,7 +152,8 @@ summary = "Action to apply to the commit."
 description = """
 - `"pick"`: replay the commit unchanged.
 - `"reword"`: replay the commit with `message` as its new commit message.
-- `"squash"`: combine into the previous commit, using `message` if given or joining both messages if omitted.
+- `"squash"`: combine into the previous commit, using `message` if given or joining both messages \
+if omitted.
 - `"fixup"`: combine into the previous commit, keeping the previous commit's message.
 - `"drop"`: drop the commit.
 """

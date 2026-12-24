@@ -476,6 +476,8 @@ If cycle 100 fails, cycles 1-99 are already persisted and unaffected.
 - Timeouts — retry N times
 - Empty responses — retry with modified prompt
 - Transient network errors — retry
+- Unusable responses (the provider rejected its own response, such as one that
+  failed schema validation): discard the response, then resend the request once
 
 **Propagates (does not retry):**
 
@@ -1855,6 +1857,7 @@ RateLimit(retry_after)   Sleep, retry
 Timeout                  Retry (up to max_retries)
 Empty response           Append hint, retry
 Connection error         Retry (up to max_retries)
+Unusable response        Discard the response, retry once if retryable
 Auth error               Propagate immediately
 Unknown model            Propagate immediately
 Quota exhausted          Propagate immediately

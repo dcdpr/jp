@@ -2564,6 +2564,40 @@ fn test_map_model_opus_5_5() {
     assert!(!details.supports_prefill());
 }
 
+/// Opus 5.6 always thinks and preserves thinking across turns.
+#[test]
+fn test_map_model_opus_5_6() {
+    let model = adaptive_api_model("claude-opus-5-6", "Claude Opus 5.6", true, true);
+
+    let details = map_model(model).unwrap();
+
+    assert_eq!(
+        details.id,
+        (PROVIDER, "claude-opus-5-6").try_into().unwrap()
+    );
+    assert_eq!(details.display_name.as_deref(), Some("Claude Opus 5.6"));
+    assert_eq!(details.context_window, Some(1_000_000));
+    assert_eq!(details.max_output_tokens, Some(128_000));
+    assert_eq!(
+        details.knowledge_cutoff,
+        NaiveDate::from_ymd_opt(2026, 10, 1)
+    );
+    assert_eq!(
+        details.reasoning,
+        Some(ReasoningDetails::adaptive(true, true).always_on())
+    );
+    assert_eq!(details.structured_output, Some(true));
+    assert_eq!(details.deprecated, Some(ModelDeprecation::Active));
+    assert_eq!(details.features, vec![
+        "interleaved-thinking",
+        "context-editing",
+        "adaptive-thinking",
+        PRESERVED_THINKING,
+    ]);
+    assert!(!details.supports_disabling_thinking());
+    assert!(!details.supports_prefill());
+}
+
 #[test]
 fn model_override_ids_are_unique() {
     assert_eq!(MODEL_OVERRIDES.duplicate_id(), None);
@@ -2627,21 +2661,50 @@ fn test_map_model_sonnet_5_5() {
     assert!(!details.supports_prefill());
 }
 
-/// A query against Claude Sonnet 5.5 with the given reasoning config and tool
-/// choice, built from the model as `map_model` reports it.
-fn sonnet_5_5_request(
+/// Sonnet 5.6 always thinks and rejects `between_tools`.
+#[test]
+fn test_map_model_sonnet_5_6() {
+    let model = adaptive_api_model("claude-sonnet-5-6", "Claude Sonnet 5.6", true, true);
+
+    let details = map_model(model).unwrap();
+
+    assert_eq!(
+        details.id,
+        (PROVIDER, "claude-sonnet-5-6").try_into().unwrap()
+    );
+    assert_eq!(details.display_name.as_deref(), Some("Claude Sonnet 5.6"));
+    assert_eq!(details.context_window, Some(1_000_000));
+    assert_eq!(details.max_output_tokens, Some(128_000));
+    assert_eq!(
+        details.knowledge_cutoff,
+        NaiveDate::from_ymd_opt(2026, 10, 1)
+    );
+    assert_eq!(
+        details.reasoning,
+        Some(ReasoningDetails::adaptive(true, true).always_on())
+    );
+    assert_eq!(details.structured_output, Some(true));
+    assert_eq!(details.deprecated, Some(ModelDeprecation::Active));
+    assert_eq!(details.features, vec![
+        "interleaved-thinking",
+        "context-editing",
+        "adaptive-thinking",
+        PRESERVED_THINKING,
+    ]);
+    assert!(!details.supports_disabling_thinking());
+    assert!(!details.supports_prefill());
+}
+
+/// A query against the adaptive model `id` with the given reasoning config and
+/// tool choice, built from the model as `map_model` reports it.
+fn adaptive_request(
+    id: &str,
     reasoning: PartialReasoningConfig,
     tool_choice: ToolChoice,
 ) -> (types::CreateMessagesRequest, Option<ForcedToolFallback>) {
     use jp_tool::{ToolDefinition, ToolDocs};
 
-    let model = map_model(adaptive_api_model(
-        "claude-sonnet-5-5",
-        "Claude Sonnet 5.5",
-        true,
-        true,
-    ))
-    .unwrap();
+    let model = map_model(adaptive_api_model(id, id, true, true)).unwrap();
 
     let mut events = ConversationStream::new_test().with_turn("test");
     let mut delta = jp_config::PartialAppConfig::empty();
@@ -2681,7 +2744,11 @@ fn sonnet_5_5_request(
 /// no `display`, which `between_tools` also rejects.
 #[test]
 fn test_sonnet_5_5_reasoning_off_sends_between_tools() {
-    let (request, fallback) = sonnet_5_5_request(PartialReasoningConfig::Off, ToolChoice::Auto);
+    let (request, fallback) = adaptive_request(
+        "claude-sonnet-5-5",
+        PartialReasoningConfig::Off,
+        ToolChoice::Auto,
+    );
 
     assert_eq!(
         request.thinking,
@@ -2691,6 +2758,74 @@ fn test_sonnet_5_5_reasoning_off_sends_between_tools() {
     assert!(fallback.is_none());
 }
 
+/// A model that always thinks and has no `between_tools` setting cannot turn
+/// thinking off, so with reasoning off the request omits `thinking` and asks
+/// for the lowest effort instead of the API default.
+#[test]
+fn test_always_on_reasoning_off_sends_the_lowest_effort() {
+    for id in [
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-opus-5-5",
+        "claude-fable-5-2",
+    ] {
+        let (request, fallback) =
+            adaptive_request(id, PartialReasoningConfig::Off, ToolChoice::Auto);
+
+        assert_eq!(request.thinking, None, "{id}");
+        assert_eq!(
+            request.output_config,
+            Some(OutputConfig {
+                effort: Some(Effort::Low),
+                format: None,
+            }),
+            "{id}"
+        );
+        assert!(fallback.is_none(), "{id}");
+    }
+}
+
+/// A model that can disable thinking gets `thinking: disabled` with reasoning
+/// off, and no effort.
+#[test]
+fn test_disableable_reasoning_off_sends_no_effort() {
+    let (request, _) = adaptive_request(
+        "claude-opus-5",
+        PartialReasoningConfig::Off,
+        ToolChoice::Auto,
+    );
+
+    assert_eq!(request.thinking, Some(types::ExtendedThinking::Disabled));
+    assert_eq!(request.output_config, None);
+}
+
+/// Sonnet 5.6 and Opus 5.6 reject `tool_choice` `any` and `tool`, so a forced
+/// call soft-forces with escalating nudges instead of the hard retry.
+#[test]
+fn test_claude_5_6_forced_tool_soft_forces_with_reasoning_off() {
+    for id in ["claude-sonnet-5-6", "claude-opus-5-6"] {
+        let (request, fallback) = adaptive_request(
+            id,
+            PartialReasoningConfig::Off,
+            ToolChoice::Function("my_tool".into()),
+        );
+
+        assert_matches!(
+            request.tool_choice,
+            Some(types::ToolChoice::Auto { .. }),
+            "{id}"
+        );
+        let fallback = fallback.expect("Expected an escalating-nudge fallback");
+        assert_matches!(
+            fallback.strategy,
+            ForceStrategy::EscalatingNudge {
+                remaining: SOFT_FORCE_MAX_RETRIES
+            },
+            "{id}"
+        );
+    }
+}
+
 /// With reasoning on, Sonnet 5.5 takes adaptive thinking with a summarized
 /// display, so the progress updates it writes between tool calls arrive with
 /// their text rather than empty.
@@ -2698,7 +2833,8 @@ fn test_sonnet_5_5_reasoning_off_sends_between_tools() {
 /// blocks that no longer match.
 #[test]
 fn test_sonnet_5_5_reasoning_on_uses_summarized_adaptive_thinking() {
-    let (request, _) = sonnet_5_5_request(
+    let (request, _) = adaptive_request(
+        "claude-sonnet-5-5",
         PartialReasoningConfig::Custom(PartialCustomReasoningConfig {
             effort: Some(ReasoningEffort::Max),
             exclude: Some(false),
@@ -2723,7 +2859,8 @@ fn test_sonnet_5_5_reasoning_on_uses_summarized_adaptive_thinking() {
 /// fallback never takes the disable-thinking hard retry.
 #[test]
 fn test_sonnet_5_5_forced_tool_soft_forces_with_reasoning_off() {
-    let (request, fallback) = sonnet_5_5_request(
+    let (request, fallback) = adaptive_request(
+        "claude-sonnet-5-5",
         PartialReasoningConfig::Off,
         ToolChoice::Function("my_tool".into()),
     );
@@ -2780,7 +2917,13 @@ fn sampling_request(id: &str) -> types::CreateMessagesRequest {
 /// so configured values are dropped rather than sent.
 #[test]
 fn test_sampling_parameters_dropped_for_models_that_reject_them() {
-    for id in ["claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-4-7"] {
+    for id in [
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+        "claude-opus-4-7",
+    ] {
         let request = sampling_request(id);
 
         assert_eq!(request.temperature, None, "{id}");
@@ -3370,6 +3513,52 @@ fn test_map_message_delta_refusal() {
             if category.as_deref() == Some("cyber")
                 && explanation.as_deref() == Some("This request was declined.")
     ));
+}
+
+/// A response that could not match its structured output or strict tool schema
+/// arrives with `stop_reason: "schema_enforcement_failed"` and no
+/// `stop_details`.
+/// It fails the request, so the `message_stop` that follows cannot report the
+/// response as completed.
+#[test]
+fn test_map_event_schema_enforcement_failed_is_an_error() {
+    let event: types::MessagesStreamEvent = serde_json::from_value(serde_json::json!({
+        "type": "message_delta",
+        "delta": {
+            "stop_reason": "schema_enforcement_failed",
+            "stop_details": null,
+        },
+    }))
+    .unwrap();
+
+    let mut mapped = map_event(event, true);
+    let error = mapped.remove(0).unwrap_err();
+
+    assert!(mapped.is_empty());
+    assert_eq!(
+        error.message(),
+        "The model's response did not match the requested output schema or a strict tool schema"
+    );
+    assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
+        retryable: true
+    });
+}
+
+/// A response that fills the context window is truncated, so it must not end in
+/// `FinishReason::Completed` when the following `message_stop` arrives.
+#[test]
+fn test_map_message_delta_context_window_exceeded() {
+    let delta: types::MessageDelta = serde_json::from_value(serde_json::json!({
+        "stop_reason": "model_context_window_exceeded",
+    }))
+    .unwrap();
+
+    assert_eq!(
+        map_message_delta(&delta),
+        Some(Event::Finished(FinishReason::Other(
+            "model_context_window_exceeded".into()
+        )))
+    );
 }
 
 /// An uncategorized refusal (no `stop_details`) still maps to `Refused`, with

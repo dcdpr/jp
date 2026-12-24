@@ -272,7 +272,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01Gm71tXr4SdHdLNnNjT8Tx6",
+      "id": "toolu_017YJdKwXGSwxhf5w5FEdQWn",
       "name": "run_me",
       "arguments": {
         "bar": "Zm9v"
@@ -281,14 +281,14 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01Gm71tXr4SdHdLNnNjT8Tx6",
+      "id": "toolu_017YJdKwXGSwxhf5w5FEdQWn",
       "content": "d29ya2luZyE=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "I ran the tool with `bar` set to `\"foo\"`, using the default for `foo`. It returned \"working!\""
+      "message": "I ran the tool with `bar` set to `\"foo\"` (leaving `foo` at its default). It returned: \"working!\""
     }
   ]
 }

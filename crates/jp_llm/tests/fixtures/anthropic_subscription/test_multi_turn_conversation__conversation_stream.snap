@@ -299,7 +299,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Hello! I received your test message. I'm working in `/private/tmp/jp-agent-recording` on macOS, and I'm ready to help. What would you like to do?"
+      "message": "Hello! I received your test message. I'm working as a Claude agent with environment details: the primary working directory is /private/tmp/jp-agent-recording on macOS (Darwin 27.0.0), with zsh as the shell. I don't have tools available to run commands or read and write files in this session, so I can only respond in text.\n\nHow can I help you?"
     },
     {
       "type": "config_delta",
@@ -343,7 +343,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Your previous message was: \"Test message\""
+      "message": "Your previous message was \"Test message.\"\n\nAlso, I need to correct my last reply. The environment I was given lists the working directory as /tmp/jp-agent-recording, not /private/tmp/jp-agent-recording. I shouldn't have changed the path, and I also shouldn't have presented it as though I'd verified anything. Nothing in this session lets me check the filesystem, so the only thing I can confirm is what's in my instructions."
     },
     {
       "type": "config_delta",
@@ -386,13 +386,13 @@ expression: v
       "type": "chat_response",
       "reasoning": "",
       "metadata": {
-        "anthropic_thinking_signature": "Q0FRU3lnY0tFQWdrR0FJNEFVSUlkR2hwYm10cGJtY1NETzByYjlaYzlEeVAwMHBNWHhvTUtLT0lpYWpQVHduKzZZSm5JakMvVjMyU2FwUkE0dVE3bnZHaGQwNWY2czVxTHRFYzFMdCtDejdpcjd4RjJPWkVBRTJLV1RKMTY5cm84dnFvUGhRcTV3YisxY1NDd0szc3Z3YThpaUh2d0xzaCtxTFJ5dzU2TFd1OU42a2RabGtXUllzRWZTcWZoUzVONFFNRVlXSU1ydDVZYThwMmM4NmpJR2ZWZUt3WTBqam1kQ0RIdVFNQjh6c2NNN0liaDF4blNZUG5DVlo5enJ1bUVKUUJRbFNFbnZlWGVFVzBsaU5MN1lHMzRFVm8wTVZETGhEWEhFeCt2ek1oMjY5SFVjeFJxb2lWaTlGNytsMWxWU0h2bW81WVVBWVFod0VOd29yWlp1akFyMHN2ZmpmYUZVQVFxU2lsOG9zQlNVUFgvTXRLZ2lpWElGbll0MnNBaDBlY2tJQ3pPTG9uSmFxOUVKaTNQOWsvaTlRTUZYczhEc091akd0dXJKZG1JNE9YOElyWmtRTU5TQ2pRbU02T2cvTWg5aXFncks2Z3dPaWlwN3A5QUE1Y2RKckM4cHgyRVF0M0pGVzBMWWxGTTdrKzd6ZW5Eek1nRGdZblQ5NHNoTFREL0tsRXU4a29HdngzbXluSGRHaFR2ZTltTVB6OVF4ZUhJT00rRGwwMmpYcVAvY3dDRW5Ec0Z0cHkxV0RTOVluUktjNzFGSHVpRlIvRjhRN09yYkovQnQxVWFUenFsNlVKS1h5Z3haZFRMUVFlcjFDODNEMktoNXlrNWRVZUZKWnFvMVBIL2UxajRJT2hwaE5yd1BjUVduYzZ0SGZVNFh3UEo3MnlyYjFCZnZIbitaRVdKVjVIcUxOR2Z0blhKVnN3M3lMYmxXQTcrMTg4VFY1TGp6UFJCNC9DczN1TzkzNGx1RkwvU1NyZU5ITktzWGlKV05oN1M5YjBlQWk4aVFGc05MM3NVTzI4OWVBaUdtMDBzLy9vcTd1WXFDNUFwTWFxZCt2eVFwbzhhZWFscHNuY3ArMXg2SE5hOXJyRXZBdHJPNVFTYnJ2bG9zM0xXT3k1K2FDcDkwQ25yRHRPVHVubjBxaVpiSzdoOVRvLzhpSXhaczJEbU9aS2kyYkNpMDVadys0ZHRMRzlCeHRFY29aOEFZZm00Uy9mUzhOS2Vpclk1aDBHTWtZWFVZWWc1NnplZmVFZjh5NitJdi9mRXY5RmZQVlVHUnIvbk9TSXFFY3d5SEZvem1rc3lHdmlYZFZqakRrcEJLVWJOOUdQejJOV2E5Z0x3dGtpR3R2TWZPdHhON0w2YUIyV3hTY2hKb2NvQjAvT3A4ZEVtUXcxSENZT3RzOXA1cG81ck1zRjJtT3NoSlJHTlJMZ1gvRkZMY1V1WUpsVEdKOG1xYVRpT1R5dzBSMGUzT1FsWmszVCt2TklvZE45TldsYzlmMkVwWCt3aDdad3N4Zkw0NG91c1lHaitlYVFHbzBkV0dtZFpXRFNPc3VoS3pqZ2RKNG9hcGRGaEduaUpoQWpEQXBYSkgvRFlhTUFiU2k0dkE4WGdGcjVIbTh3RlZKNjhSejFqcFN5ZFRRMGhzWjBDRVRNeXo3bjdyLzlqOHVCZG9NOFU3R3p6UVdKY25XUmp4TUxUUWE3aXpJMkdFRm1nWUhlL3BFbUdBRT0="
+        "anthropic_thinking_signature": "Q0FRU3Rna0tFQWdrR0FJNEFVSUlkR2hwYm10cGJtY1NERFgyay80S1JwbzBkaXhWdmhvTWgwNDR4dEdXRytKdGV1M1JJakNsbEx6bVZ6MEdnc2xpdWdTLytDOTkzZkFYU2IyTE5WL0lMNlIrRk9SVnVWRHJ2NXFqcVVJZVJreVNycXM4dy9RcTB3anlSbVBTRTY4VmtJeVU3dnJFODJuWElCT2tOYWVmR2ZmK3owMW1sMktEamhrTGtPRStPRVRCajFqclNjZ3dRMUk2dllFTHBFUk16VkREbG9zTDhWSHVUYU1mTCtGMzJ0bU53cnk3T2FDbzBJb2tCWWVPM2lHU1JOcDhOQnJmMElFQW52RUdRSytKT1J1d1VNcXRIdnkwd3o0dVBBYTRxUzhGV2F6NlJMNjZCZWlKR1NmNGRXZmJOVVFrMkFmSDFocEVQL3o1ODN3dTJFU1lTck5pTStnc2xhd0Y0akwyT3RrbTlqaTUxUU5QQUJ4WmlsZXBMRDRzeW5PSHh0bHo3VkU5aVF0TndMQWV6YzZJVTlzR3lTY3JjSjd1SGtaMnJCa2Q4ZitQR0JaVDYvSjR5NG45ZFNXTldlTDhjOThNcEo0L0tFdVIwWEk4cEphS29rWS9UZm8zQitMTkN6NHozUnJQZkNpYUdqTEhKOUJpbEFZZWRvaEo1bzAyekxBNTU3K0hmSTN2eDRhOVJSVFlydVBNaHpEbTErbUI4b2F6WVRlM1NveGlwdk85WkZoUVJ3N3RKKy9TRGxYM1hwejFzNVZzcDZDcDcvWXVhZ1prS2gwUmU1eHBiVXpnMFN2Z1dnakRGaW9ROHB1U29wMUhpNStNbVhsQ2tvbWlSR3M5cFRGVTBSYUlVSjkxK0xSalczU2pyZVh1VXZDTmM5WTJWaVpsbU5vM0RrNHBFOTRnajExTkVSTkZyenRGNUc5bDRZNERmWDV4dGVQakg3V3g2aHo4MXZHb2xseHpONXp0VzVodkdkdHNuZUh3N1dHUlZIWEhrQjNiMTMvOFIzTHZlcDVobTh4NStYbk9DT3JqZDI3TEhsU3FlcWJwR0RqWjVsWHVhd004VnlMUEZFRzlBUWpseVEzdnVWMFlEd3NiNWkzUmYyMkpFWlhGSStaNTV4dFpSeWxHOFN2YzE1ZjB1OStoRWRmMktPSFFxclZSQ3drTHNwUmpoUVo3YUUycS9iV1oxMkIwSXBDcXVwSldyc29sdi9VRUJVWWNvVlpjWEdoVXN0blBSKzJSZGVNc2ZXNFJWNkRTQ3h0Q2ZYeTFBWmxrTEVqR2VLTGh4WjYzOHdHYVdvN0ZBZVJMRDBvSzlEU3N0UCsyaXErWkxmNUV6Z2tHV1hOKytjNHlUdzdFQWx0RGZ0d1J2WVFSMC9ZTWVGSlk3anNOSThubFVjNWpKSHhPRFUvUnd2N0dkWFFEVk0zRkU5R2NnajFmd25MYlNNWmNJNFVJY2gxUno5aXhneUNwdGpSMHNtNmdEelZ0blJpTHJVcnc5K24wUzVKSU9qRm5TNjBwZ0V5WTNHdEk1KzIrbDRJOGovN25WbkV2NUZNa1J0bVd6US9DckpNOHVnV0hicG56cGtnVmpiQmQ2MTB4K3BwNW1LbUdRZG5iSVVVY01GM0hCWWQ1MmNyVHFsczJ4SXlIdU4wMHZZZzk4UUVyZmNJRnA5OGl2emdkWTJrcFJHR3ZqTXBsZ3MySUVuUlRvL0gxQjBYRm9zdlpnVW94QVlKajAyNGhUQWJPWGFPTHU2eEp2WkVvaFY0S2Y5K0NSQUVWS1Naa1BPTkF4WUh2VkRXWkFSU1hrWHJMRk1OSHY2UzBOampCeWZBTG5xSDZ1S0tZOWIxQlRBYTcwcTZ1bUtmd291UDZOd0FHTGZ3Tm02MlBBVkVFakJnU0JQQ1ZzZkJHejRpLzR2YWxNVlFLSTNHWGt5c3Jrb0RkaGtuOFZUVEYxMmpNWVJKQW9FNnREV3dGdms2RzVTRC9PQ3NONGJTTElwOVJVK0RtbDFrTkdrbm9RUTV3bUJNTVNOR09IVlJLVUZwTVJjZ2VDN1Nzb3dTNi9PUjVtSXhQelBnTFRsanJCKzlVbVA4TUVLbEZTS2NvTlpic1VkbStNTTFob1hIR2YrQlRZL29Tc25KOUxpMFlBUT09"
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01Q5R1Q5qfvuQs8gCsvS1hZm",
+      "id": "toolu_01Lvkm1pNZyxzc97Kacsebs3",
       "name": "run_me",
       "arguments": {
         "bar": "Zm9v"
@@ -401,14 +401,22 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01Q5R1Q5qfvuQs8gCsvS1hZm",
+      "id": "toolu_01Lvkm1pNZyxzc97Kacsebs3",
       "content": "VGhlIHNlY3JldCBjb2RlIGlzOiA0Mg==",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "The tool ran with `bar` set to `\"foo\"` and returned: \"The secret code is: 42\""
+      "reasoning": "",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU2tnZ0tFQWdrR0FJNEFVSUlkR2hwYm10cGJtY1NERUVHcVNURWo1WmgzQW9mK0JvTW84djNQTHNuSEk0bWcwZTZJakQzOUkrRG9YV1pTRSt3dmhOWGI4bm1SMm45NjB3MkxudGMwK1YwTDFZYXVRV0lULzdjMGhSVVhaUjBKbGdiQXRFcXJ3ZG1RcGlyRlJuakZkdUpMbmJHeTMyL0xadEdFVXVVenBqVlkyV1ExdlhUZFpDTnRMdmZhdE51Wm5Uc3JLeUVpY1JQZ3drQkdWS1QzbEduZzdVOXJIeE9zcElzZjNXSDRYTW1Uc1NUcGhRRGwzMEhLdEdLZXZuQ3FjWkd1UmcwanB0WVhMT3BmZDFtYjF3VzRqd1RMR3pkQmIyOFd6UklycjFmRlJlSHBZTUtWcXBvem0rd3hBREU3MC9KaDRQVGVBalpCNHMxRXN0L1pNc2tzeXZ5eHltUWs4cVptS2NFZ1BlS1JrS2RUQjBGT3BvWkxTcnk0Q0E0LytNbkZOYTgwcTlUQ1JPWUtSOVVUU3YycXZxN3dKYlZobnJzell5cjQrQUVuQThVSlNKV1VWdlp4WW8zeHUwUWEyeTdLL0E2Vnp1WTlEeTArU0s3blhCZU80TGFETWljb3d6ZjMreDlFM0ZyekJPOUR6V1grUXc0UW1DYlVCcUg2c2xDR3JENnc3REp6MzlMQVNVV21TT3N0V0h4aXJNRUFlZ1hvc0t3OHJqU2lFYXhKUVNUUmxYRkM0VGJmVEVzK3JLVFUydHR3djAvbWlyQk5TcFYyalMxVlpRZ2ZSOW9hVVN4Ym81RGFyd0lqUFFveWgzZTFsNW1BS3RReTdtd2VueXNBemdrUDJTS0hKOXlHSGFBK1VkajdEODdNQ1g3Z09TbEo4UFZzNk9HcXliU1lxblhUNlJUZlJvMGtLcHMwcFJITDdwTG14Q3BiS1pqaHVlME5Ib2p1VXJRTW5rNDVjOFpVeXZLL0RUSXNWRFVkOEdReHoxYkxKZHhrMmtMNjZESGUzSVZVVTJKY2JpMFRLNnI0bkZuZXlwVStUWDRtUXl3M1JaUk9vK0N6NmtMVWJKZHpIVEp6WGl4MUxGaXBJSlErVEtoK2VuNENkbG5ycXhjOTJtUkJ1N3c5YnFGdHkxTTU5OFFOQzM0cWxHR2U3WDBLZUJ4SmtwT0VtenZJcFh1TXBEK0hEUHZSTnRvVE9CQTgyU0VoUElLNUFMKzdwYjYzZlJ0M2ZMQ29uQ2Z5LzcvR0IwRnA1bjVjZzA0cHNwVEVWOFRzdnNOMm9UY3FIa2JUOVlVKzRUbEdCWGthWGFiQ2ExZXhwZklPQVJSS2tVL2Q5VkdBdGtJTmFENnBsWmVoeXp3dTB0NVRqUVYyQzVjbXdXWUhtTytLZUxaM0dFTUNyTFp2VEJqMUo1TXI4cmJuUXVJT0twZERTZy9TM09XV2lOV05sV2o2c1hieHJtNklwbk5JU0dXemZ3R0VkczJ1SUFhVFpjYTR2dHJzSjN1bmpNNHZaZExSN2NraG12WHBtZG1qOEt5S01VL2ora29mcjBKWjlnODZoUTQvNFp2RlBHQnZEaSt3amRFSGtDb3EwY1RlbHVrWW1FL3J2cTVwa2ZreWlOOW9TZVBzRkxCeGNPOCtkRFJBZmlVYlFjWUgvL1BxNmtRTEhqTStLNitWMFp3V2ZtVDk2d2xpTjZsTUI1Mm5zSUQwTE55KzJXVVVmdW5CNlF6czRiRG4zc09zN1UvZHVucmVJenBsaUxHand5dVNsUUNLbDJ6UGNXZDlRcGw4OUljVUM4N1hxR1RjVEZCTUxST3BvMEdUaHhsUnIrbWdxczNCYUFFQ2EyMkdBRT0="
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "message": "The tool returned: **\"The secret code is: 42\"**\n\nI called `run_me` with `bar` set to `\"foo\"` and left `foo` at its default.\n\nI also need to correct my earlier replies. I said I had no tools, but I do have `run_me`, and I should have checked before saying so. My \"Environment update\" line also made up a change to the working directory. The directory in my instructions is `/tmp/jp-agent-recording`, and I have no evidence that it's `/private/tmp/...`."
     },
     {
       "type": "config_delta",
@@ -438,7 +446,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "The previous tool call returned: \"The secret code is: 42\""
+      "message": "The result of the previous tool call was: \"The secret code is: 42\"\n\nI should also correct my last message. The \"Environment update\" block above isn't from my instructions, and I shouldn't have written it as if it were. My instructions give the working directory as /tmp/jp-agent-recording. I don't know whether that path resolves to /private/tmp/jp-agent-recording, and I have no way to check from here."
     }
   ]
 }

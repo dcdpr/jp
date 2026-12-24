@@ -10,8 +10,12 @@
   pinned `claude-agent-acp` release: prerequisites, usage accounting, and the
   live cache comparison.
 
-The ACP subscription flow accepts `claude-agent-acp` 0.102.0 with Claude Code
-2.1.321.
+The ACP subscription flow is qualified against `claude-agent-acp` 0.119.1 with
+Claude Code 2.1.355.
+Other releases run, with a notice at the start of each turn.
+W-0vk5y6j describes installing the runtime pair.
+Recordings must come from the qualified pair, and the cassette replay rejects
+any other.
 Model availability is decided by the runtime, not a JP allowlist.
 The cache qualification fixture uses `claude-opus-5`; that choice does not
 restrict ordinary queries.
@@ -25,7 +29,6 @@ They do not prove live cache hits or subscription allowance savings.
 A live run needs `claude-agent-acp` on `PATH` and an active Pro or Max login:
 
 ```sh
-npm install --global --include=optional @agentclientprotocol/claude-agent-acp@0.102.0
 claude-agent-acp --cli auth login --claudeai
 claude-agent-acp --cli auth status --json
 ```
@@ -147,42 +150,16 @@ stop honoring it silently.
 Claude Code sends the session environment, model, and date as a `# Environment`
 system message after the first prompt, and JP writes the source records for that
 message into the transcript (`acp/context.rs`).
-When updating the pinned runtime, run
-`a_follow_up_turn_reads_the_previous_turn_from_cache` with `RECORD=1`.
-Its first turn makes one request, and the test fails if the second turn does not
-read that request back from the cache.
+`a_follow_up_turn_reads_the_previous_turn_from_cache` fails if the second turn
+does not read the first turn's request back from the cache.
 The API counts a request ending with a system message as one token longer than
 the same prefix followed by an assistant text block, so the test allows one
 unread token.
 
 The test measures the cache read, not where Claude Code puts `# Environment`.
-Check that the first turn's request still ends with that system message, with
-the cache breakpoint on it:
-
-1. Record with `JP_DEBUG=1` as well, which keeps the session files JP writes:
-
-   ```sh
-   RECORD=1 JP_DEBUG=1 just test -p jp_llm a_follow_up_turn_reads_the_previous_turn_from_cache --no-capture
-   ```
-
-   The test prints the first turn's usage as `{"turn":1,...}`.
-   Its `native_session_id` names the session file, at
-   `projects/*/<native_session_id>.jsonl` in the login's config directory.
-
-2. Read the request back from that file:
-
-   ```sh
-   jq -s '
-     (map(select(.type == "api-request-blob")) | map({(.hash): .message.role}) | add) as $role
-     | map(select(.type == "api-request"))[0]
-     | ((.tail | length) - 1) as $end
-     | {last: $role[.tail[-1]], marked: any(.cacheControl[]; .path[0:2] == ["messages", $end])}
-   ' <session file>
-   ```
-
-   The output must be `{"last": "system", "marked": true}`.
-   Any other output means the runtime builds the request differently, and the
-   recording no longer covers a request that ends with a system message.
+W-0vk5y6j#_5-prompt-cache-across-turns has the commands that show where the
+second request's cache breakpoints sit and compare JP's records with the ones
+Claude Code writes.
 
 ### Silent-turn reminder
 
@@ -194,28 +171,7 @@ server flag (`tengu_hushed_lark`, five steps by default) and the reminder may
 not fire at all.
 JP cannot be the control: it always sets `CLAUDE_CODE_SILENT_TURN_REMINDER=0`,
 and setting the variable in the shell does not override it.
-
-1. From the repository root, run the pinned runtime directly on a task that
-   makes seven consecutive file reads without intermediate text:
-
-   ```sh
-   claude-agent-acp --cli -p "Read Cargo.toml, justfile, README.md, deny.toml, bacon.toml, .clippy.toml and .rustfmt.toml, one tool call per step and no text between the calls. Then reply with each file's line count."
-   ```
-
-   The newest session transcript under `projects/` in the login's config
-   directory must contain at least one `silent_turn_reminder` record.
-   If it contains none, the check is inconclusive; stop here.
-
-2. Run the same task through JP with `--auth` set explicitly so an auth fallback
-   cannot write the transcript under another login:
-
-   ```sh
-   JP_DEBUG=1 jp query --auth <login> -n -E -t fs_read_file "<the same task>"
-   ```
-
-   Read the transcript path from the trace log's `Keeping the derived Claude
-   transcript` line rather than picking the newest file on disk.
-   That transcript must contain no `silent_turn_reminder` records.
+W-0vk5y6j#_6-silent-turn-reminder has the commands for both runs.
 
 Setting `CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS` in the shell does not reliably
 lower the threshold during a JP run, so do not use it to force the reminder.

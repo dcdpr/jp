@@ -268,16 +268,8 @@ expression: v
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
-      "type": "chat_response",
-      "reasoning": "",
-      "metadata": {
-        "anthropic_thinking_signature": "Q0FRU3dBWUtFQWdrR0FJNEFVSUlkR2hwYm10cGJtY1NEQmY2eU1IOEZENE9WUmU1WnhvTUVGelY0T3plUG5PSHRyTGtJakJuV0pwdDR1MUo1cWFRUFBkaThiL2xBYXBmbzhwWHlBSzRJWUlOWFYrMVBZZ1B0RktBNXBHNDlpNFVXcDVlVmhRcTNRWGhZTUxWNmoyb3dseDNDQkxxYk42ZklBMzB5VzhYTTZLVk1xM2FVb1c5LzJGS1FFZXdqbHZuaUNtamJnUS9TNlUwY2hkVGFiVFZrSUIvTDZOSkcxTTNVbXQ2bGF0ZWFkUEZjczNFLzN0ZGpvd0pkZUR3c3VLeEVyVmt5K0J4enlSTjM5dGpzbE4yZlZmaFFLRGhuampFR1doV0dlOVdiZVRGVi9ZamdzRjdNZnJUVEJyTkx6RGdqcjgzSW1wVVVOUkY0TjVMZFd0ZDJ0NkdZTCtZWndZTDZNZG1uNTJhSVpGL0J6VmlzY01UY3dPTzYvSWtJZFpBY0Zrb1Ivb1JwYmFHOERqVlFoUHdnZmdJRUdzTzNWRy95MkNhbzgyd2I5c0dVU3YzOURGYUUrS0JjWEJGaHV5NzBPTGtWekcxTVp4WGJYNVpqU3BPZVNVNnJxMkRBTDEvVjNaeHhFVFpWQ0J0SktQVzVlVENqNnB4TFRtSk5KOUtOclNPSTJDMzE3bkpiK3lIbkhaN01YaU1hQUJ2ZmFtMGtWMzJpc1lMdVpEUzF3SjVjelM3THVNVmJOK1NnTjRYeGFobTIvVlNudHpBSEZvQlpyekFmQkNEd2o1cElJV09PeFdKak9YYU5id3Z2bU1xUk5pSlBYdXBuckhFK05QckVsWFdZMVAvRlRoTkZsR3NvQ3hUUTcydG9mSVhORW4zTmxZMFBlNEQ3OEx6YzYxV1RVdm93N0U5QzBqNE9aVENYN1NZVkxvL2J0REhZQXZpeEdXRDZmbXVReEllVEMrRkhiNC9JbG0wQnlIUlp4Nkp1elNqd053VkErVkpsS3A4SDE5K3NDUW5VeFF0RzM0djhCNDh0b25LaElVbzJLQzduWDVhNjlMb3ViYTg4djgvaVBGWDBKR0dFL2hneE5MazUvd3lBcGRTRXdBTWFPRmIweE5QQkRTS3ZHQm91Tk9STTNkdnFkRU1QTzVmVWc5TUduV2dsVWJ5NXpuM3F3bjBmTDRPR3RtRER3bGo0dy9qSXNqTlU5UG5udk5JUjBqNnJMcXdVYnRPUWRUMEVWYUg1S3hPQlpTK1Q5cUl0UkEwd3o1VlVGTmlldHJCMmFWdXcyckRwZ3FaM3RGUnE3eTJFd09EVTRHc0RjUzFBeDltTk1xem83Qm5NVkVFVDhxbEpqU3pMZ2krbnFzYk5Ka3RrUUF1QSt3SVFPV1NDUHhXcmFTUUJwc2NpRFpSZjJRd2tOWlpwa1o5SWdqUzR2WUdlM1p3RHBBOTl2b2ZnRVRzaTdkczJqVUpSaDJoR0FFPQ=="
-      }
-    },
-    {
-      "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01Sz2yZNYAsRdwEmkSGjaMkJ",
+      "id": "toolu_01EFQ5imu17TnePZEUnJt2L5",
       "name": "run_me",
       "arguments": {
         "bar": "Zm9v"
@@ -286,14 +278,14 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01Sz2yZNYAsRdwEmkSGjaMkJ",
+      "id": "toolu_01EFQ5imu17TnePZEUnJt2L5",
       "content": "d29ya2luZyE=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "I ran the tool with `bar` set to `\"foo\"` and left `foo` at its default. It returned `working!`."
+      "message": "I ran the tool with `bar` set to `\"foo\"`, and it returned \"working!\"."
     }
   ]
 }

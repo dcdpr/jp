@@ -15,6 +15,12 @@
 //! Both pages carry the name of the workspace the server serves, in a
 //! `jp-workspace` meta tag, which the UI compares with the name each API answer
 //! carries.
+//!
+//! `/ui/theme.css` serves syntax highlighting rules generated from the
+//! `style.markdown` theme configuration ([`theme_css`]).
+
+use jp_md::theme;
+use serde_json::Value;
 
 include!(concat!(env!("OUT_DIR"), "/ui.rs"));
 
@@ -75,6 +81,47 @@ fn shell(workspace: &str, head: &str) -> String {
     SHELL
         .replace("{head}", head)
         .replace("{workspace}", &escape(workspace))
+}
+
+/// Generate the `/ui/theme.css` stylesheet from the workspace `config`
+/// ([`theme_names`]).
+///
+/// When a single theme is configured for both light and dark modes, code blocks
+/// also use that theme's background color so its foreground remains legible.
+pub(crate) fn theme_css(config: &Value) -> String {
+    let [light, dark] = theme_names(config);
+    let use_theme_background = light == dark;
+
+    md_html::highlight_css(
+        &theme::resolve(Some(&light)),
+        &theme::resolve(Some(&dark)),
+        use_theme_background,
+    )
+}
+
+/// Resolve the `[light, dark]` syntax theme names from `style.markdown` in
+/// `config`.
+///
+/// Returns `[theme, theme]` when `style.markdown.theme` names an explicit theme
+/// (anything other than `"auto"`); otherwise returns `theme_light` and
+/// `theme_dark`, falling back to JP's defaults.
+pub(crate) fn theme_names(config: &Value) -> [String; 2] {
+    let setting = |key: &str| {
+        config
+            .pointer(&format!("/style/markdown/{key}"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+    };
+    if let Some(both) = setting("theme").filter(|name| !name.eq_ignore_ascii_case("auto")) {
+        return [both.to_owned(), both.to_owned()];
+    }
+
+    [("theme_light", true), ("theme_dark", false)].map(|(key, light)| {
+        setting(key)
+            .unwrap_or(theme::default_name(light))
+            .to_owned()
+    })
 }
 
 /// The content type of the bundle's file `name`; `None` for a name that is no

@@ -356,6 +356,83 @@ fn a_reply_is_refused_on_a_draft_or_a_missing_comment() {
     assert_eq!(reply(9), error(&format!("No comment {id}#9.")));
 }
 
+/// The assistant's edit carried the sentence the comment is on down a line, and
+/// it moves the comment after it, counting lines in the file as it is now.
+#[test]
+fn the_assistant_moves_a_sent_comment_to_where_its_text_went() {
+    let (root, id, _pass) = reviewed();
+    fs::write(
+        root.path().join("docs/a.md"),
+        "# Title\n\nBy default.\nThe server binds to every interface.\n",
+    )
+    .unwrap();
+
+    let outcome = run_call(
+        root.path(),
+        "move",
+        json!({ "comment": format!("{id}#1"), "lines": "4", "quote": "every interface" }),
+    );
+
+    assert_eq!(
+        outcome,
+        success(&format!("Moved {id}#1 to docs/a.md:4:21-4:36."))
+    );
+    let review = stored(root.path(), id);
+    let comment = comment_of(&review, 1);
+    assert_eq!(comment.content.anchor, Anchor {
+        version: 2,
+        target: Target::Range("docs/a.md".to_owned(), "4:21-4:36".parse().unwrap()),
+    });
+    assert_eq!(
+        comment
+            .moves
+            .iter()
+            .map(|found| (found.role, found.author.as_str(), found.from.version))
+            .collect::<Vec<_>>(),
+        [(Role::Assistant, "assistant", 1)]
+    );
+}
+
+#[test]
+fn the_assistant_does_not_move_a_draft() {
+    let (root, id, _pass) = reviewed();
+    Store::new(root.path().join(".user/review"))
+        .update(id, |review, _| {
+            review
+                .add_comment(NewComment {
+                    role: Role::Reviewer,
+                    author: "Jane".to_owned(),
+                    created_at: now(),
+                    content: Content {
+                        anchor: Anchor {
+                            version: 1,
+                            target: Target::Range("docs/a.md".to_owned(), "4".parse().unwrap()),
+                        },
+                        body: "Later.".to_owned(),
+                        suggestion: None,
+                        question: false,
+                    },
+                })
+                .map_err(|refusal| refusal.message(id))
+        })
+        .unwrap();
+
+    let outcome = run_call(
+        root.path(),
+        "move",
+        json!({ "comment": format!("{id}#2"), "lines": "3" }),
+    );
+
+    assert_eq!(outcome, error(&format!("{id}#2 is a draft, not yet sent.")));
+    assert_eq!(
+        comment_of(&stored(root.path(), id), 2)
+            .content
+            .anchor
+            .target,
+        Target::Range("docs/a.md".to_owned(), "4".parse().unwrap())
+    );
+}
+
 #[test]
 fn a_body_longer_than_max_chars_is_refused() {
     let (root, id, _pass) = reviewed();
@@ -537,7 +614,7 @@ fn an_unknown_tool_and_a_preview_are_refused() {
     assert_eq!(
         run_call(root.path(), "resolve", json!({})),
         error(
-            "`jp review` serves no tool named `resolve`. It serves: apply, comment, diff, \
+            "`jp review` serves no tool named `resolve`. It serves: apply, comment, diff, move, \
              propose, reply, show, start."
         )
     );

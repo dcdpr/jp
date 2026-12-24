@@ -9,10 +9,13 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01FZ6SnT4RxT5rZnim3TQfWQ",
+                        id: "toolu_019Nw2GVRvojmwghv5PQLcBB",
                         name: "run_me",
                         arguments: {
-                            "bar": String("foo"),
+                            "bar": Array [
+                                String("foo"),
+                            ],
+                            "foo": String("foo"),
                         },
                     },
                 ),
@@ -27,7 +30,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "I ran the tool with `bar` set to `\"foo\"` and left `foo` at its default. It returned \"working!\".",
+                        message: "I ran the tool with `bar` set to `[\"foo\"]` and `foo` set to `\"foo\"`. It returned \"working!\".",
                     },
                 ),
                 metadata: {},

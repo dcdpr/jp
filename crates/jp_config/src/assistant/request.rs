@@ -34,6 +34,11 @@ pub struct RequestConfig {
     /// transient server errors (5xx).
     /// Set to 0 to disable retries.
     ///
+    /// A response rejected by the provider for failing an output or tool schema
+    /// is discarded and retried at most once, regardless of how high
+    /// `max_retries` is (setting `max_retries` to `0` disables this retry as
+    /// well).
+    ///
     /// Non-retryable errors (auth failures, unknown models, invalid requests)
     /// are never retried regardless of this setting.
     ///

@@ -18,6 +18,7 @@ use crate::{
     anchor::{Anchor, Target},
     delegation::{Delegations, Proposal, Proposed},
     id::{CommentRef, ReviewId},
+    moves::Move,
     pass::Passes,
     progress::Progress,
 };
@@ -105,6 +106,11 @@ pub struct Comment {
 
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replies: Vec<Reply>,
+
+    /// Moves recorded for this comment after it was sent, in chronological
+    /// order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<Move>,
 
     /// Pending reviewer reply to be sent in the next pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -271,6 +277,9 @@ pub enum Refusal {
 
     /// No approval carries this number.
     Approval(u32),
+
+    /// Only range-anchored comments can be moved, and only to another range.
+    MoveWithoutRange,
 }
 
 /// What about a comment stands in the way of a change.
@@ -321,6 +330,10 @@ pub enum Why {
     /// The comment was a proposed reply, which a pass sent as a reply in the
     /// thread of the comment with this number.
     SentInto(u32),
+
+    /// Suggestions cannot be moved because their replacement text applies to
+    /// the original range.
+    Suggestion,
 }
 
 impl Refusal {
@@ -371,6 +384,9 @@ impl Refusal {
                 "An approval is of a range of a file: lines, or a span within them.".to_owned()
             }
             Self::Approval(number) => format!("{id} has no approval {number}."),
+            Self::MoveWithoutRange => {
+                "Only range-anchored comments can be moved, and only to another range.".to_owned()
+            }
         }
     }
 }
@@ -435,6 +451,10 @@ impl Why {
                 review: comment.review,
                 number: thread,
             }),
+            Self::Suggestion => format!(
+                "{comment} is a suggestion and cannot be moved; reply with a new suggestion, or \
+                 resolve it and open a new comment."
+            ),
         }
     }
 }
@@ -555,6 +575,7 @@ impl Review {
             content: new.content,
             pass,
             replies: vec![],
+            moves: vec![],
             draft_reply: None,
             resolved_at: None,
             proposal: None,

@@ -9,11 +9,11 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Reasoning {
-                        reasoning: "I need to run the tool with whatever arguments the user wants. The schema makes \"bar\" required and limits it to \"foo\", so I'll set bar to \"foo\" and leave foo at its default of \"foo\".\n\n",
+                        reasoning: "I'm comparing 17×23 (391) with 19×21 (399), and 19×21 comes out larger. I won't bring that up in my reply. I'll make the tool call directly, with no text before it.\n\n",
                     },
                 ),
                 metadata: {
-                    "anthropic_thinking_signature": String("CAQSpwYKEAgkGAI4AUIIdGhpbmtpbmcSDPFFZ3QtkjmAfIQfLxoML2AxL4H06WtFSHMbIjAGAAdD0PCMFrBlmTHTkLhZ5gLx2K16NEuWeZKafU+/h13SO//5yiqzJOcS6CDUw1UqxAUuFymqSPSySsq1S7+czXvUrLrmhttZs04ep2g94ZOTPPEzJodzRQoN6QrvcyV0Tz5J4Z9MLpySx9rc0ViBSutqPLs7egCh47A3ju8Dv7Fw+hO9YSc/0TS5nHxK0hMy7bnCkriNINtM7T8vlRG4HQ09+L7Ix+3NjRzs7STTqubxzZjEMm0QfnzDmaoZb0XNBDC7jKEeBoQkVsZ6BX/ZVVa6yp0/CbJ5vM5uBgySfRBcARZS+iNbeXi9w+SXWfeei6gXIKbP+vIhfr6rqukYP2J+CUq+53rkqEM3nEmUNn6UE68fsDnLAuv1ugMudjKzI5Vl1LDgUPXP8FAGbe4QvYwVf+FzJmjSL53LbZ6Fy0xwNEp2fMjl/DFugTKzR88pyRNw7qWzcKuv8VCZ9g0cBJfAlOInCTTmpdHM39uU0qJ3o1Qc9K9/jQvdIeM3pMPBujUd+V6Q2GoLysCywEhZBZro5V+L36GCN69JIXeliV09eMyfgY+B6BnjWomZp6fO64TBCMpkmMSK5evhzZirt9PU8fmKUZDQBAS47lwTWMapRgWm1xnPwy+HRtAHQEQAUx6Q7VelsOTbZgVKb8nX4H2M/pydvGFO0xsM426SJy0S2NTPTdsChi98L+2sovxwkvNMCtvGr8dYUcF4R1dP1Z589YEG2lNeXW5D6A1aK8MhucIVVyv5vUX1A818jegG0fYt4UY58/v9/D4fbdTWibzdRZAkyxvmRX4q292zfJ9Qw3M7crzCuZ6vWWn8ABH3Xt6FNLjAq2Ps6oV5eF91Bgj1Co/xIH/pNOMsmMLBszR4tB8G5XsplIMN/mv/EYnz4JhjDV49cFTvo3UMuGrKcRxzMpYhC3XunJjz7VOHMXTFMNhg7JopXZqimKs9uNKG5d6XOaNmNxPlUE0pmre8FtVnmIQxzS7NyG4zEsqCvMP7Zz93NZwYAQ=="),
+                    "anthropic_thinking_signature": String("CAIS1AQK9wIIJBgCKkDTFdULc4Nl0bm4bbzq95WGwWVi3NuCbLPz8h9DQxF0ffecHQDAFjKxHo2/QpETBYjYbSxwKgy5RYdapIULhR1OMg1jbGF1ZGUtb3B1cy01OAFCCHRoaW5raW5nUhRNWUNST19NT0RFTF9IRURHRUhPR1okNzk2MTdlOWEtMmE3YS00ZDkyLWI0NGMtODkzMGEwNmY3MGZkchC3m+D057kEmz10zvrymkVqiAEBmgEPCg1jbGF1ZGUtb3B1cy01qAHs0KnZBrABAsIBQwgHEAAaFQE77QFe/QI0PQNPNwUR1BHOSAQmrSADMgQScc8lOgRe8TD8QgS8ncxrSgQEYFxdUAFaBNkF4VZgAmgBcALaAWAKFnByZWZpeF9iZWZvcmVfYmxvY2tfdjESIOwfrDCQ/bYjmvxqmKjSK87mIeBoDuUI9vl+txjyruS4IgAyIMLAE8hqnJLiL5ZvPYYXdo+LekTJAq3MCXv6HgmK+04fSAkSDIVez8pNdpastt4XihoM6onUdTglLNf5ejepIjBQ76MaHM/Q4qAeCsjKVJkmx9zrq3bRKpVOdo2c8RDX5nev+mso/HJvLZVgLLuN0+AqiQFXjyaUa4gXKValMtVJtkKZCbSz8npKumOTP3QZtYMHAr6CGPmUIfqKw3f90dZZ5eZMJse+D4po37hUk+KRk7JWraPiSxp3JRZrg4WkDZOxWO4mZmvsdLF1E+AWs0n+oE+kE2K5JtX8a8RZKx8aXJbcQ2Cza9RvZjNPPr0A3BM+elt7M/ZAgIa/yRgB"),
                 },
             },
         ),
@@ -22,7 +22,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01Uy9S486WwLPCusPA8Pvn8W",
+                        id: "toolu_014kJmAP4ijSTceCun18qJDM",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),
@@ -40,7 +40,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "I ran the tool with `bar=\"foo\"` and left `foo` at its default value. It returned \"working!\".",
+                        message: "The tool returned \"working!\".",
                     },
                 ),
                 metadata: {},

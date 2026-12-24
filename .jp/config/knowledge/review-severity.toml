@@ -25,8 +25,8 @@ another process acts at that instant, is a construction, not an input.
 
 Answer it inside the finding. "A tool that returns more output than the buffer \
 expects" is a named input. "A value constructed to hit this branch" is a \
-construction, not an input — if that is the best you can do, say so plainly and \
-label the finding accordingly.
+construction, not an input. If that is the best you can do, say so plainly and \
+label the finding as theoretical.
 
 The point is not to suppress findings. Post them. The point is that whoever \
 triages has to be able to tell, without re-deriving it, which findings gate the \
@@ -57,6 +57,6 @@ output is.
 That second category is where review threads go to die. Each round finds a \
 narrower case than the last, each fix is small in isolation, and the tests \
 quietly grow past the code they cover. Contained and visible means the user gets \
-a worse result and can tell — that is an acceptable outcome, not a defect to \
+a worse result and can tell. That is an acceptable outcome, not a defect to \
 chase to perfection.
 """

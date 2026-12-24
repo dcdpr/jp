@@ -229,8 +229,8 @@ cfg = ["personas/rfd-reviewer", "review/delegate"]
 [providers.llm.aliases]
 # Anthropic aliases
 fable = "anthropic/claude-fable-5-2"
-opus = "anthropic/claude-opus-5-5"
-sonnet = "anthropic/claude-sonnet-5-5"
+opus = "anthropic/claude-opus-5-6"
+sonnet = "anthropic/claude-sonnet-5-6"
 haiku = "anthropic/claude-haiku-5-5"
 anthropic = "sonnet"
 claude = "sonnet"

@@ -1,6 +1,6 @@
 # A comment's change diff compares unlike ranges
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-17
 - **Label**: domain=plugins
@@ -32,11 +32,11 @@ both as added.
 
 Compare matching ranges: diff the full lines from the original version against
 the lines that replaced them.
-The server already has both sides of the hunk (`LineMap` holds the diff ops), so
-`wire::Replaced` can include the original lines alongside `text`, and the
-reply's change anchor can map back to its original-version counterpart the same
-way.
+`LineMap::predecessor` widens the comment's lines to each modified or deleted
+hunk overlapping the anchor (the old-version counterpart of
+`LineMap::successor`), and `wire::Replaced::was` carries that text.
+The card diffs `was` against `text`, regardless of the reply's change range.
 
-- [ ] Failing test with a comment on part of a hunk that also changed
+- [x] Failing test with a comment on part of a hunk that also changed
       neighboring lines
-- [ ] Both sides of the card's diff cover the same hunk
+- [x] Both sides of the card's diff cover the same hunk

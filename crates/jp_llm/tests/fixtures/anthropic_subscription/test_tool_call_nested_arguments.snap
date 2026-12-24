@@ -9,7 +9,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01KEqyBePTZDAGbqAJuH4Hjz",
+                        id: "toolu_01NdheZrrhYu35k4hQ73hVDF",
                         name: "read_files",
                         arguments: {
                             "ops": Array [
@@ -34,7 +34,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "Here's what each file contains:\n\n- **a.txt** contains the single word `alpha`.\n- **b.txt** contains the single word `beta`.",
+                        message: "Here's what each file contains:\n\n- **`a.txt`** contains the single word `alpha`.\n- **`b.txt`** contains the single word `beta`.",
                     },
                 ),
                 metadata: {},

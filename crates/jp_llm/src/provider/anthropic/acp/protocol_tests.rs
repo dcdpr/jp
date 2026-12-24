@@ -744,6 +744,60 @@ fn exhausted_runtime_output_limit_is_not_a_generic_or_retryable_error() {
     assert!(!error.is_retryable());
 }
 
+/// Claude Code ends a turn whose structured output or strict tool call failed
+/// its schema with the API's stop reason, whatever its `subtype`.
+#[test]
+fn schema_enforcement_failure_is_not_reported_as_completion() {
+    let mut state = state();
+    let error = state.sdk(notification(json!({"type":"result","subtype":"success","is_error":true,"stop_reason":"schema_enforcement_failed"}))).unwrap_err();
+    assert_eq!(
+        error.message(),
+        "The model's response did not match the requested output schema or a strict tool schema"
+    );
+    assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
+        retryable: true
+    });
+    assert_eq!(state.final_events, None);
+}
+
+/// Claude Code validates structured output through its `StructuredOutput` tool
+/// and, after exhausting its own retries, ends the turn as a success with no
+/// structured output.
+#[test]
+fn a_structured_turn_without_output_is_an_error() {
+    let mut state = State::new("claude-opus-5".parse().unwrap(), std::iter::empty(), true);
+    state.session = Some("session-fixed".into());
+    state.authenticated = true;
+    state.live = true;
+    state
+        .sdk(notification(
+            json!({"type":"system","subtype":"init","tools":["StructuredOutput"]}),
+        ))
+        .unwrap();
+    state.partial_messages_seen = true;
+
+    let error = state.sdk(notification(json!({"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","structured_output":null,"result":"I couldn't return this through `StructuredOutput`."}))).unwrap_err();
+
+    assert_eq!(error.message(), "Claude Code returned no structured output");
+    assert_eq!(error.kind, StreamErrorKind::UnusableResponse {
+        retryable: false
+    });
+    assert_eq!(state.final_events, None);
+}
+
+/// A tool call still streaming when its schema check fails never finishes, so
+/// its preview is retracted.
+#[test]
+fn schema_enforcement_failure_retracts_an_unfinished_tool_preview() {
+    let mut state = state();
+    state.sdk(notification(json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"unmatched","name":"mcp__jp__lookup","input":{}}}}))).unwrap();
+    let events = state.sdk(notification(json!({"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"schema_enforcement_failed"}}}))).unwrap();
+    assert_eq!(events, vec![Event::ToolCallPendingEnd {
+        id: "unmatched".into()
+    }]);
+    assert!(!state.has_tool_activity());
+}
+
 #[test]
 fn token_limit_is_not_reported_as_completion() {
     let mut state = state();

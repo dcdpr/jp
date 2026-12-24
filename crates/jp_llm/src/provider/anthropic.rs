@@ -7,6 +7,7 @@ mod http;
 mod quota;
 pub mod resolve;
 mod resources;
+mod schema_gate;
 mod thinking_off;
 mod thinking_repair;
 
@@ -47,6 +48,7 @@ use self::{
     block_binding::{PRESERVED_THINKING, block_binding, log_input_transformations},
     continuation::{Continuation, continue_trailing_assistant},
     resolve::Route,
+    schema_gate::{checks_schemas_late, withhold_until_accepted},
     thinking_repair::thinking_repair,
 };
 use super::{
@@ -72,6 +74,13 @@ use crate::{
 };
 
 static PROVIDER: ProviderId = ProviderId::Anthropic;
+
+/// Stop reason of a response whose structured output or strict tool call never
+/// matched its schema.
+///
+/// See:
+/// <https://platform.claude.com/docs/en/build-with-claude/structured-outputs/output-that-never-matches>
+const SCHEMA_ENFORCEMENT_FAILED: &str = "schema_enforcement_failed";
 
 /// Anthropic limits the number of explicit cache breakpoints to 4 per request,
 /// returning an API error if the request exceeds this limit.
@@ -304,6 +313,9 @@ impl Anthropic {
     ///
     /// `max_tokens` is the configured output limit; when set, a response that
     /// reaches it is not chained with another request.
+    /// If a response can fail schema validation when it ends, its tool calls
+    /// and structured output are withheld until the response completes (see
+    /// [`schema_gate`]).
     /// When the conversation ends with an assistant message, the response
     /// stream is transformed by [`Continuation::apply`].
     fn send(
@@ -340,6 +352,7 @@ impl Anthropic {
             "Request payload."
         );
 
+        let withhold = checks_schemas_late(model, &request);
         let events = call(
             client,
             request,
@@ -349,6 +362,15 @@ impl Anthropic {
             quota::QuotaWatch::new(self.store.as_ref(), attempt.selected.as_ref())
                 .with_seen(self.seen_notices.clone()),
         );
+
+        // The keep-alive treats an unflushed tool call as still streaming, so
+        // it must see tool-call flushes before the gate withholds them.
+        let events = with_tool_call_keepalive(events, TOOL_CALL_KEEPALIVE_INTERVAL);
+        let events = if withhold {
+            withhold_until_accepted(events)
+        } else {
+            events
+        };
 
         Ok(match continuation {
             Some(continuation) => continuation.apply(events),
@@ -386,16 +408,21 @@ impl Anthropic {
     ///
     /// Marks each skipped login for re-login so later requests skip it without
     /// re-checking.
+    /// Any notices returned by the login check, such as an unqualified runtime
+    /// version, are appended to `attempt.warnings`.
     /// HTTP attempts are returned unchanged.
-    /// Returns the check error on adapter or version failures, rejections that
-    /// re-login cannot fix, or an exhausted credential chain.
+    /// Returns the check error on adapter failures, rejections that re-login
+    /// cannot fix, or an exhausted credential chain.
     async fn usable(&self, mut attempt: resolve::Attempt, model: &str) -> Result<resolve::Attempt> {
         loop {
             let Route::Acp(directory) = &attempt.route else {
                 return Ok(attempt);
             };
             let error = match (self.check_login)(directory.clone()).await {
-                Ok(()) => return Ok(attempt),
+                Ok(warnings) => {
+                    attempt.warnings.extend(warnings);
+                    return Ok(attempt);
+                }
                 Err(error) if error.needs_relogin() => error,
                 Err(error) => return Err(error.into()),
             };
@@ -733,10 +760,7 @@ impl Provider for Anthropic {
             }
         });
 
-        Ok(with_tool_call_keepalive(
-            Box::pin(stream),
-            TOOL_CALL_KEEPALIVE_INTERVAL,
-        ))
+        Ok(Box::pin(stream))
     }
 }
 
@@ -1807,13 +1831,15 @@ fn create_request(
         // No effort is sent here, and the API default (`high`) is the highest
         // level `between_tools` accepts.
         builder.thinking(types::ExtendedThinking::BetweenTools);
+    } else if supports_thinking && !model.supports_disabling_thinking() {
+        // Reasoning is off on a model that always thinks. Omitting `thinking`
+        // lets it think adaptively, the only mode it supports, and `low` is the
+        // lowest effort every adaptive model accepts. Without an effort the
+        // API default applies, which is `medium` or `high`.
+        effort = Some(Effort::Low);
     } else if supports_thinking && !thinking_active {
         // Reasoning is off and the model can disable thinking, so disable it
         // explicitly to prevent thinking by default.
-        //
-        // Models that always think never reach here (`thinking_active` stays
-        // true for them); omitting the field lets them think adaptively, the
-        // only mode they support.
         builder.thinking(types::ExtendedThinking::Disabled);
     } else if model.reasoning.is_none()
         && matches!(parameters.reasoning, Some(ReasoningConfig::Off))
@@ -2032,6 +2058,12 @@ struct ModelOverrides {
     /// `thinking` blocks against the preceding prefix.
     preserved_thinking: bool,
 
+    /// Whether the model enforces strict tool and structured-output schemas
+    /// during generation, as Claude 5.5 and earlier do.
+    /// Later models validate schemas only when the response ends and can reject
+    /// it then.
+    guarantees_schemas: bool,
+
     /// Snapshot of capabilities from `/v1/models/{id}`, used when the live
     /// model lookup fails or times out.
     reported: Option<Reported>,
@@ -2061,6 +2093,7 @@ impl ModelOverrides {
             always_on: false,
             between_tools: false,
             preserved_thinking: false,
+            guarantees_schemas: false,
             reported: None,
         }
     }
@@ -2111,6 +2144,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 always_on: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-fable-5-2")
             },
         },
@@ -2121,6 +2155,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 always_on: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-fable-5-1")
             },
         },
@@ -2130,7 +2165,18 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2026, 1),
                 always_on: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-fable-5")
+            },
+        },
+        Entry {
+            aliases: &[],
+            value: ModelOverrides {
+                knowledge_cutoff: cutoff(2026, 10),
+                always_on: true,
+                preserved_thinking: true,
+                reported: adaptive(true, true),
+                ..ModelOverrides::new("claude-opus-5-6")
             },
         },
         Entry {
@@ -2140,6 +2186,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 always_on: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-5-5")
             },
         },
@@ -2148,7 +2195,20 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 5),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-5")
+            },
+        },
+        // Rejects both `thinking: disabled` and `between_tools`, so adaptive
+        // thinking is its lowest setting.
+        Entry {
+            aliases: &[],
+            value: ModelOverrides {
+                knowledge_cutoff: cutoff(2026, 10),
+                always_on: true,
+                preserved_thinking: true,
+                reported: adaptive(true, true),
+                ..ModelOverrides::new("claude-sonnet-5-6")
             },
         },
         // Rejects `thinking: disabled` and forced `tool_choice`, like Opus 5.5,
@@ -2161,6 +2221,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 between_tools: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-5-5")
             },
         },
@@ -2169,6 +2230,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 1),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-5")
             },
         },
@@ -2178,6 +2240,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-haiku-5-5")
             },
         },
@@ -2186,6 +2249,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 1),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-8")
             },
         },
@@ -2194,6 +2258,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 1),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-7")
             },
         },
@@ -2203,6 +2268,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2025, 8),
                 sampling: true,
                 reported: adaptive(false, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-4-6")
             },
         },
@@ -2212,6 +2278,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2025, 8),
                 sampling: true,
                 reported: adaptive(false, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-6")
             },
         },
@@ -2222,6 +2289,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 prefill: true,
                 sampling: true,
                 reported: budgetted(200_000),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-5")
             },
         },
@@ -2232,6 +2300,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 prefill: true,
                 sampling: true,
                 reported: budgetted(200_000),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-haiku-4-5")
             },
         },
@@ -2242,6 +2311,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 prefill: true,
                 sampling: true,
                 reported: budgetted(200_000),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-4-5")
             },
         },
@@ -2255,6 +2325,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 ),
                 prefill: true,
                 sampling: true,
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-1")
             },
         },
@@ -2410,6 +2481,11 @@ fn map_event(
             vec![Ok(map_content_delta(delta, index, is_structured))]
         }
         ContentBlockStop { index } => vec![Ok(Event::flush(index))],
+        MessageDelta { delta, .. }
+            if delta.stop_reason.as_deref() == Some(SCHEMA_ENFORCEMENT_FAILED) =>
+        {
+            vec![Err(schema_enforcement_error())]
+        }
         MessageDelta { delta, .. } => map_message_delta(&delta).into_iter().map(Ok).collect(),
         // `message_stop` is Anthropic's terminal event. Emit `Finished` here so
         // the stream carries its own completion signal: a stream that ends
@@ -2981,9 +3057,25 @@ fn map_content_delta(delta: types::ContentBlockDelta, index: usize, is_structure
     }
 }
 
+/// Build the error for a response that ended with
+/// [`SCHEMA_ENFORCEMENT_FAILED`].
+///
+/// The response is unusable, including any tool calls that finished before it
+/// ended.
+fn schema_enforcement_error() -> StreamError {
+    StreamError::unusable_response(
+        "The model's response did not match the requested output schema or a strict tool schema",
+    )
+}
+
 fn map_message_delta(delta: &types::MessageDelta) -> Option<Event> {
     match delta.stop_reason.as_deref()? {
         "max_tokens" => Some(Event::Finished(FinishReason::MaxTokens)),
+        // The response filled the context window and was truncated; raising
+        // `max_tokens` or requesting a continuation cannot fix it.
+        reason @ "model_context_window_exceeded" => {
+            Some(Event::Finished(FinishReason::Other(reason.into())))
+        }
         // A safety classifier declined the request. `stop_details` carries the
         // category and explanation; both are absent for an uncategorized
         // refusal.

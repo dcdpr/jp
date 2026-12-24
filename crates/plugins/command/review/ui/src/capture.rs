@@ -153,16 +153,23 @@ pub fn hit(
 
 /// Whether one of the boxes the text of `range` is drawn in holds `at`; text
 /// that wraps is drawn in a box per line.
+///
+/// Each box is expanded vertically by its line leading to match how the browser
+/// paints highlights, so points between two lines of a passage still hit it.
 fn drawn_under(range: &Range, at: Point) -> bool {
     let Some(boxes) = range.get_client_rects() else {
+        return false;
+    };
+    let Ok(start) = range.start_container() else {
         return false;
     };
 
     (0..boxes.length())
         .filter_map(|index| boxes.item(index))
         .any(|drawn| {
+            let grown = leading(&start, drawn.height());
             (drawn.left()..=drawn.right()).contains(&at.x)
-                && (drawn.top()..=drawn.bottom()).contains(&at.y)
+                && (drawn.top() - grown..=drawn.bottom() + grown).contains(&at.y)
         })
 }
 

@@ -269,7 +269,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01EohtNBhT9pAsrTRbNA1uJr",
+      "id": "toolu_01Qm35g5WaYU29qLoBbhmzMs",
       "name": "get_weather",
       "arguments": {
         "city": "UGFyaXM="
@@ -278,7 +278,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01VuhcD6MYbT6ybmw4h618QM",
+      "id": "toolu_015vsszCdhKLUdbXanPgZ786",
       "name": "get_weather",
       "arguments": {
         "city": "VG9reW8="
@@ -287,21 +287,21 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01EohtNBhT9pAsrTRbNA1uJr",
+      "id": "toolu_01Qm35g5WaYU29qLoBbhmzMs",
       "content": "MTggZGVncmVlcyBhbmQgc3Vubnk=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01VuhcD6MYbT6ybmw4h618QM",
+      "id": "toolu_015vsszCdhKLUdbXanPgZ786",
       "content": "MTggZGVncmVlcyBhbmQgc3Vubnk=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Here's the weather:\n\n- **Paris:** 18 degrees and sunny\n- **Tokyo:** 18 degrees and sunny"
+      "message": "Here's the current weather:\n\n- **Paris:** 18 degrees and sunny\n- **Tokyo:** 18 degrees and sunny\n\nThe tool didn't specify units, so the temperature is shown as returned."
     }
   ]
 }

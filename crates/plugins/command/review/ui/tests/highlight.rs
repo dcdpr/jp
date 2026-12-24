@@ -292,6 +292,52 @@ fn a_point_off_every_passage_hits_nothing() {
     assert_eq!(hits, Vec::<(u32, [usize; 2])>::new());
 }
 
+/// The browser draws a highlight as tall as its lines, so a passage over two
+/// lines is drawn without a gap between them, though its letters are only about
+/// 12 pixels tall in lines of 30: a point between the letters of the two lines
+/// is on the passage.
+#[wasm_bindgen_test]
+fn a_point_between_two_lines_of_a_passage_hits_it() {
+    let html = concat!(
+        r#"<p style="margin:0;font-size:10px;line-height:30px">"#,
+        r#"<span data-s="0" data-e="3">one</span><br>"#,
+        r#"<span data-s="4" data-e="7">two</span></p>"#,
+    );
+    let source = "one\ntwo";
+    let pane = pane(html, "");
+    let one = text_in(&pane, ".jp-text [data-s]", 0);
+    let letters = range(&one, 0, &one, 3).get_bounding_client_rect();
+    let paragraph = pane
+        .query_selector("p")
+        .unwrap()
+        .unwrap()
+        .get_bounding_client_rect();
+    // The line between the two lines of text, and a point to the right of
+    // both, where no text is.
+    let between = Point {
+        x: f64::midpoint(letters.left(), letters.right()),
+        y: paragraph.top() + 30.0,
+    };
+    let beside = Point {
+        x: letters.right() + 40.0,
+        y: paragraph.top() + 30.0,
+    };
+    assert!(
+        letters.bottom() < between.y - 4.0,
+        "the letters end short of the line: {}",
+        letters.bottom()
+    );
+
+    assert_eq!(capture::hit(&pane, source, &[(1, [0, 7])], between), [(
+        1,
+        [0, 7]
+    )]);
+    assert_eq!(
+        capture::hit(&pane, source, &[(1, [0, 7])], beside),
+        Vec::<(u32, [usize; 2])>::new()
+    );
+}
+
 /// Whether two lengths in CSS pixels are the same, to the pixel.
 ///
 /// A browser places the letters' box on a fraction of a pixel, which the line

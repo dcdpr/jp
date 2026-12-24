@@ -1,0 +1,36 @@
+#!/usr/bin/env sh
+# Cargo runner for browser crate tests. Invokes `wasm-bindgen-test-runner` on
+# the compiled test binary.
+#
+# Test binaries named `phone*.rs` run in Chrome mobile emulation using
+# `phone.json` next to this script; all other tests use whichever browser the
+# runner selects. Mobile emulation requires Chrome's WebDriver, so without
+# Chrome the phone tests are skipped (CI runs Chrome and executes them).
+#
+# Configure Cargo with an absolute path in array form so spaces in the checkout
+# path are preserved (as `just test-web-ci` and the `cargo_test` tool do):
+#
+#     cargo --config "target.wasm32-unknown-unknown.runner=['sh', '$PWD/.config/webdriver/run']" test ...
+set -eu
+
+case "$(basename "$1")" in
+phone*)
+    # Respect an explicitly configured non-Chrome WebDriver.
+    other="${GECKODRIVER:-}${SAFARIDRIVER:-}${MSEDGEDRIVER:-}"
+    other="$other${GECKODRIVER_REMOTE:-}${SAFARIDRIVER_REMOTE:-}${MSEDGEDRIVER_REMOTE:-}"
+    if [ -z "$other" ] && [ -z "${CHROMEDRIVER:-}${CHROMEDRIVER_REMOTE:-}" ]; then
+        CHROMEDRIVER=$(command -v chromedriver || true)
+        if [ -n "$CHROMEDRIVER" ]; then
+            export CHROMEDRIVER
+        fi
+    fi
+    if [ -n "$other" ] || [ -z "${CHROMEDRIVER:-}${CHROMEDRIVER_REMOTE:-}" ]; then
+        echo "Skipped phone tests in $(basename "$1"): Chrome mobile emulation requires chromedriver."
+        exit 0
+    fi
+    WASM_BINDGEN_TEST_WEBDRIVER_JSON="$(cd "$(dirname "$0")" && pwd)/phone.json"
+    export WASM_BINDGEN_TEST_WEBDRIVER_JSON
+    ;;
+esac
+
+exec wasm-bindgen-test-runner "$@"

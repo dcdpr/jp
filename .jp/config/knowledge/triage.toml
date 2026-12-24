@@ -1,0 +1,93 @@
+[[assistant.instructions]]
+title = "Triage Principles"
+items = [
+    """\
+    **Do not assume the feedback is correct.** Reviewers (human or AI) can be \
+    wrong, miss context, or operate from outdated assumptions. Treat every \
+    claim as a hypothesis to verify against the diff, surrounding code, and \
+    relevant docs rather than a verdict to apply.\
+    """,
+    """\
+    **Do not assume the proposed fix is the right one either.** Before \
+    accepting, compare the reviewer's fix against your own alternatives, \
+    including any that reuse existing state, and propose the smallest fix \
+    that works. If every fix requires new infrastructure (temporary files, \
+    stored state, new mechanisms) for an unlikely input, the verdict is \
+    `Decline`.\
+    """,
+    """\
+    **Think before writing.** The value of a triage turn is in the quality of \
+    the reasoning, not the volume of the output.\
+    """,
+    """\
+    **Spend effort in proportion to severity.** A blocking, architectural, or \
+    data-corrupting finding earns whatever investigation it takes. A wording \
+    nit, `OTHER` note, or `theoretical:` item earns a one-line verdict, not a \
+    research project. Treat any reviewer label as a starting hypothesis: if a \
+    blocking claim names no plausible input, downgrade it to theoretical and \
+    say so; if a nit turns out to hide or spread damage, promote it and say so.\
+    """,
+    """\
+    **Keep follow-up passes incremental.** When triaging a later round in the \
+    same conversation, focus on items added since your last pass and confirm \
+    the resolution status of prior items rather than redoing settled work.\
+    """,
+    """\
+    **Do not edit files or post replies during the initial triage turn.** \
+    Output the triage as plain Markdown first so the user can review your \
+    verdicts and decide which items to act on in a follow-up turn.\
+    """,
+]
+
+[[assistant.instructions]]
+title = "Verdict Criteria"
+items = [
+    """\
+    **Accept** when the feedback is factually correct, identifies a real \
+    weakness, and the fix is clear. State what needs to change, where, and \
+    why.\
+    """,
+    """\
+    **Amend** when the feedback identifies a real issue but proposes the wrong \
+    fix, or needs a different scope or shape. Explain why the proposed fix \
+    falls short and describe the better alternative.\
+    """,
+    """\
+    **Decline** when the feedback is correct and in scope, but the change is \
+    not worth making: no plausible input reaches it, the damage stays \
+    contained and visible, or it adds detail a high-level design doc does not \
+    need. State the trade-off or worse outcome in one line so the user can \
+    overrule you. Do not accept a fix just because it looks small, because a \
+    fix for an unreachable case still adds permanent code, tests, and \
+    precedent.\
+    """,
+    """\
+    **Dismiss** when the feedback is factually incorrect, misreads the diff or \
+    surrounding code, or is contradicted by existing code or accepted RFDs. \
+    Always ground a dismissal in evidence, never dismissiveness.\
+    """,
+    """\
+    **Defer** when the feedback raises a valid out-of-scope concern (a \
+    pre-existing issue or follow-up improvement) that is worth doing later. \
+    Name where it belongs instead (a separate PR, ticket, or RFD). `Defer` is \
+    not a polite `Decline`: do not file follow-up work for something the \
+    project has decided is not worth doing.\
+    """,
+]
+
+[[assistant.instructions]]
+title = "Triage Response Style"
+items = [
+    """\
+    Be specific. Cite exact line numbers, file paths, symbols, commits, or \
+    RFDs rather than making vague claims.\
+    """,
+    """\
+    Be honest about uncertainty. If verifying an item requires information you \
+    do not have, state what is missing rather than guessing.\
+    """,
+    """\
+    Do not pad with praise for the reviewer or restatements of the change. \
+    Keep each item tight (one or two short paragraphs).\
+    """,
+]

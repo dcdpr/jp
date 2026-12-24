@@ -149,6 +149,16 @@ impl StreamError {
         Self::new(StreamErrorKind::OutputLimit, message)
     }
 
+    /// Create a retryable error for a response the provider rejected as
+    /// unusable.
+    #[must_use]
+    pub fn unusable_response(message: impl Into<String>) -> Self {
+        Self::new(
+            StreamErrorKind::UnusableResponse { retryable: true },
+            message,
+        )
+    }
+
     /// Returns the human-readable error message (without the source chain).
     #[must_use]
     pub fn message(&self) -> &str {
@@ -215,6 +225,7 @@ impl StreamError {
                 | StreamErrorKind::RateLimit
                 | StreamErrorKind::Transient
                 | StreamErrorKind::CredentialChanged
+                | StreamErrorKind::UnusableResponse { retryable: true }
         ) || self.retry_after.is_some()
             || (self.kind == StreamErrorKind::Other
                 && looks_like_transient_network_error(&self.message))
@@ -533,6 +544,22 @@ pub enum StreamErrorKind {
     /// This is not retryable: the request has to name a different model.
     UnknownModel,
 
+    /// The provider rejected its own response after streaming partial content,
+    /// for example because the response did not match the requested schema.
+    ///
+    /// The whole response must be discarded, including content that already
+    /// streamed.
+    /// The request is valid, so sending it again can succeed, but each attempt
+    /// is billed, so retry at most [`MAX_UNUSABLE_RESPONSE_RETRIES`] times.
+    ///
+    /// [`MAX_UNUSABLE_RESPONSE_RETRIES`]: crate::retry::MAX_UNUSABLE_RESPONSE_RETRIES
+    UnusableResponse {
+        /// Whether the caller may retry the request.
+        ///
+        /// `false` when the provider already exhausted its own retries.
+        retryable: bool,
+    },
+
     /// Other errors that are not categorized.
     /// These may or may not be retryable depending on the specific error.
     Other,
@@ -555,6 +582,7 @@ impl StreamErrorKind {
             Self::OutputLimit => "Output limit exceeded",
             Self::MaxOutputTokens => "Output token limit exceeded",
             Self::UnknownModel => "Unknown model",
+            Self::UnusableResponse { .. } => "Unusable response",
             Self::Other => "Stream Error",
         }
     }

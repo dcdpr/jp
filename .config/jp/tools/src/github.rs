@@ -13,6 +13,7 @@ mod pr_checks;
 mod pr_commits;
 mod pr_diff;
 mod pr_edit;
+mod pr_reviews;
 mod pulls;
 mod repo;
 mod review;
@@ -26,6 +27,7 @@ use pr_checks::github_pr_checks;
 use pr_commits::github_pr_commits;
 use pr_diff::github_pr_diff;
 use pr_edit::github_pr_edit;
+use pr_reviews::github_pr_reviews;
 use pulls::github_pulls;
 use repo::{github_code_search, github_list_files, github_read_file};
 use review::{github_pr_review_add_comment, github_pr_review_add_reply};
@@ -159,6 +161,14 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         .await
         .map(Into::into),
 
+        "pr_reviews" => github_pr_reviews(
+            t.opt_or_empty("repository")?,
+            t.req("number")?,
+            t.opt("page")?,
+        )
+        .await
+        .map(Into::into),
+
         "commit" => github_commit(
             t.opt_or_empty("repository")?,
             t.req("ref")?,
@@ -220,9 +230,12 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
 
 /// Initialize the GitHub client with a token, verifying it works.
 ///
-/// Use this for tools that modify state (`create_issue_*`, `pr_review_*`,
-/// `pr_edit`) or that hit endpoints which always require auth (GraphQL,
-/// search).
+/// Use this for tools that act as a user (`create_issue_*`, `pr_review_*`,
+/// `pr_edit`).
+/// Verification calls `GET /user`, which rejects GitHub App installation tokens
+/// (such as `GITHUB_TOKEN` in GitHub Actions).
+/// For a read-only tool whose endpoint requires authentication, check
+/// [`read_token`] and call [`auth_optional`] instead.
 async fn auth() -> Result<()> {
     let token = read_token().ok_or(
         "unable to get auth token. Set `JP_GITHUB_TOKEN` or `GITHUB_TOKEN` to a valid token.",
