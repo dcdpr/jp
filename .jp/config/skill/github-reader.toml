@@ -11,6 +11,7 @@ The following tools help you with this:
 - github_code_search: Search through the project's codebase.
 - github_issues: Search through the project's issues.
 - github_pulls: Search through the project's pull requests (metadata and conversation).
+- github_pr_reviews: Read the reviews and inline review threads of a pull request.
 - github_pr_diff: Inspect the files changed in a pull request.
 - github_pr_commits: List the commits that make up a pull request.
 - github_pr_checks: Read a pull request's CI status, the errors its jobs reported, and a job's log.
@@ -22,6 +23,7 @@ The following tools help you with this:
 github_code_search = { enable = true, run = "allow", result = "allow", style.inline_results = "off", style.results_file_link = "off" }
 github_issues = { enable = true, run = "allow", result = "allow", style.inline_results = "off", style.results_file_link = "off" }
 github_pulls = { enable = true, run = "allow", result = "allow", style.inline_results = "off", style.results_file_link = "off" }
+github_pr_reviews = { enable = true, run = "allow", result = "allow", style.inline_results = "off", style.results_file_link = "off" }
 github_pr_diff = { enable = true, run = "allow", result = "allow", style.inline_results = "off", style.results_file_link = "off" }
 github_pr_commits = { enable = true, run = "allow", result = "allow", style.inline_results = "off", style.results_file_link = "off" }
 github_pr_checks = { enable = true, run = "allow", result = "allow", style.inline_results = "off", style.results_file_link = "off" }

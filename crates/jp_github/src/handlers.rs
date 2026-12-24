@@ -344,34 +344,80 @@ impl PullsHandler {
     /// Fetch every inline review comment on a pull request, including pending
     /// review comments authored by the current user.
     ///
-    /// Uses GraphQL `pullRequest.reviewThreads` so each returned
-    /// [`ReviewComment`] carries the thread-level [`Side`], GitHub's
-    /// authoritative `outdated` flag, and file-line anchors that are reliable
-    /// even for pending comments where REST returns null.
-    ///
-    /// Caps at the first 100 threads, each with up to 100 comments.
-    /// Larger PRs are silently truncated for now; pagination can be added if it
-    /// becomes a real limit.
-    ///
-    /// [`ReviewComment`]: models::pulls::ReviewComment
-    /// [`Side`]: models::pulls::Side
+    /// Flattens the comments from [`Self::fetch_review_threads`] into a single
+    /// list, with at most the first 100 comments per thread.
     pub async fn fetch_review_comments(
         &self,
         number: u64,
     ) -> Result<Vec<models::pulls::ReviewComment>> {
+        let threads = self.fetch_review_threads(number).await?;
+
+        Ok(threads.into_iter().flat_map(|t| t.comments).collect())
+    }
+
+    /// Fetch every review thread on a pull request, including resolved and
+    /// outdated threads, and pending comments authored by the current user.
+    ///
+    /// Uses GraphQL `pullRequest.reviewThreads`, which requires an
+    /// authenticated client.
+    ///
+    /// Each thread contains at most its first 100 comments.
+    /// Compare [`ReviewThread::comments_count`] with `comments.len()` to detect
+    /// truncated threads.
+    ///
+    /// [`ReviewThread::comments_count`]: models::pulls::ReviewThread::comments_count
+    pub async fn fetch_review_threads(
+        &self,
+        number: u64,
+    ) -> Result<Vec<models::pulls::ReviewThread>> {
+        let mut threads = vec![];
+        let mut cursor = None;
+
+        loop {
+            let response = self.review_threads_page(number, cursor.as_deref()).await?;
+            let page = response.pointer("/data/repository/pullRequest/reviewThreads");
+
+            let nodes = page.and_then(|p| p.get("nodes")).and_then(Value::as_array);
+            threads.extend(nodes.into_iter().flatten().map(parse_review_thread_node));
+
+            cursor = page.and_then(next_cursor);
+            if cursor.is_none() {
+                return Ok(threads);
+            }
+        }
+    }
+
+    /// Fetch the raw GraphQL response for up to 100 review threads following
+    /// the `after` cursor.
+    async fn review_threads_page(&self, number: u64, after: Option<&str>) -> Result<Value> {
+        // `opener` fetches `diffHunk` from the first comment only because every
+        // reply in a thread repeats the same hunk.
         let query = indoc::indoc! {"
-            query Reviews($owner: String!, $name: String!, $number: Int!) {
+            query Reviews($owner: String!, $name: String!, $number: Int!, $after: String) {
               repository(owner: $owner, name: $name) {
                 pullRequest(number: $number) {
-                  reviewThreads(first: 100) {
+                  reviewThreads(first: 100, after: $after) {
+                    pageInfo { hasNextPage endCursor }
                     nodes {
+                      path
+                      subjectType
+                      isResolved
                       isOutdated
+                      line
+                      startLine
+                      originalLine
+                      originalStartLine
                       diffSide
                       startDiffSide
+                      opener: comments(first: 1) {
+                        nodes { diffHunk }
+                      }
                       comments(first: 100) {
+                        totalCount
                         nodes {
                           fullDatabaseId
                           path
+                          state
                           outdated
                           line
                           startLine
@@ -397,38 +443,11 @@ impl PullsHandler {
                 "owner": self.owner,
                 "name": self.repo,
                 "number": number,
+                "after": after,
             },
         });
 
-        let response: Value = self.client.graphql(&body).await?;
-
-        let mut out = Vec::new();
-        let threads = response
-            .pointer("/data/repository/pullRequest/reviewThreads/nodes")
-            .and_then(|v| v.as_array());
-
-        for thread in threads.into_iter().flatten() {
-            let thread_side = parse_diff_side(thread.get("diffSide"));
-            let thread_start_side = parse_diff_side(thread.get("startDiffSide"));
-            let thread_outdated = thread
-                .get("isOutdated")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-
-            let comments = thread.pointer("/comments/nodes").and_then(|v| v.as_array());
-            for comment in comments.into_iter().flatten() {
-                if let Some(rc) = parse_review_comment_node(
-                    comment,
-                    thread_side,
-                    thread_start_side,
-                    Some(thread_outdated),
-                ) {
-                    out.push(rc);
-                }
-            }
-        }
-
-        Ok(out)
+        self.client.graphql(&body).await
     }
 
     #[must_use]
@@ -711,6 +730,66 @@ const fn side_to_str(side: models::pulls::Side) -> &'static str {
     }
 }
 
+/// Return the cursor of the page following a GraphQL `connection`, or `None`
+/// when `connection` is the last page.
+fn next_cursor(connection: &Value) -> Option<String> {
+    let info = connection.get("pageInfo")?;
+    if !info.get("hasNextPage")?.as_bool()? {
+        return None;
+    }
+
+    info.get("endCursor")?.as_str().map(str::to_owned)
+}
+
+/// Parse one GraphQL `PullRequestReviewThread` node into a [`ReviewThread`].
+///
+/// Comments without a parseable `fullDatabaseId` are skipped with a warning,
+/// but still counted in [`ReviewThread::comments_count`].
+///
+/// [`ReviewThread::comments_count`]: models::pulls::ReviewThread::comments_count
+/// [`ReviewThread`]: models::pulls::ReviewThread
+fn parse_review_thread_node(thread: &Value) -> models::pulls::ReviewThread {
+    let flag = |key| thread.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let line = |key| thread.get(key).and_then(Value::as_u64);
+
+    let side = parse_diff_side(thread.get("diffSide"));
+    let start_side = parse_diff_side(thread.get("startDiffSide"));
+    let is_outdated = flag("isOutdated");
+
+    let nodes = thread.pointer("/comments/nodes").and_then(Value::as_array);
+    let comments: Vec<_> = nodes
+        .into_iter()
+        .flatten()
+        .filter_map(|c| parse_review_comment_node(c, side, start_side, is_outdated))
+        .collect();
+
+    models::pulls::ReviewThread {
+        path: thread
+            .get("path")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        is_file_level: thread.get("subjectType").and_then(Value::as_str) == Some("FILE"),
+        is_resolved: flag("isResolved"),
+        is_outdated,
+        line: line("line"),
+        start_line: line("startLine"),
+        original_line: line("originalLine"),
+        original_start_line: line("originalStartLine"),
+        side,
+        start_side,
+        diff_hunk: thread
+            .pointer("/opener/nodes/0/diffHunk")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        comments_count: thread
+            .pointer("/comments/totalCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(comments.len() as u64),
+        comments,
+    }
+}
+
 /// Parse one GraphQL `PullRequestReviewComment` node into a [`ReviewComment`].
 ///
 /// `side` / `start_side` come from the enclosing thread; `thread_outdated` is
@@ -725,7 +804,7 @@ fn parse_review_comment_node(
     comment: &Value,
     side: Option<models::pulls::Side>,
     start_side: Option<models::pulls::Side>,
-    thread_outdated: Option<bool>,
+    thread_outdated: bool,
 ) -> Option<models::pulls::ReviewComment> {
     let Some(id) = parse_full_database_id(comment.get("fullDatabaseId")) else {
         tracing::warn!(node = %comment, "Skipping review comment with no parseable fullDatabaseId");
@@ -743,12 +822,11 @@ fn parse_review_comment_node(
         .unwrap_or_default()
         .to_owned();
     // The thread-level `isOutdated` is canonical; the per-comment `outdated`
-    // field should agree, but fall back to the thread (when one applies) if it
-    // is somehow missing.
+    // field should agree, but fall back to `thread_outdated` if it is missing.
     let outdated = comment
         .get("outdated")
         .and_then(Value::as_bool)
-        .unwrap_or(thread_outdated.unwrap_or(false));
+        .unwrap_or(thread_outdated);
     let line = comment.get("line").and_then(Value::as_u64);
     let start_line = comment.get("startLine").and_then(Value::as_u64);
     let original_line = comment.get("originalLine").and_then(Value::as_u64);
@@ -785,6 +863,7 @@ fn parse_review_comment_node(
         user,
         created_at,
         outdated,
+        pending: comment.get("state").and_then(Value::as_str) == Some("PENDING"),
     })
 }
 
