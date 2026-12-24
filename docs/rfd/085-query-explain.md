@@ -260,6 +260,13 @@ A provider-specific wire preview can be added separately (for example, as
   `jp a print <url>` to inspect attachment contents.
 - **Wire-format preview.** Out of scope (see Alternatives).
 
+> [!TIP]
+> T-23cvvwv proposes adding a token count for each system prompt section, tool,
+> and attachment in the `--explain` output.
+> W-0r53c6k notes the motivation: every request carries the token cost of
+> configured instructions, and without per-section counts users cannot see what
+> to trim.
+
 ## Risks and Open Questions
 
 - **JSON schema stability.** Downstream scripts will depend on the JSON field

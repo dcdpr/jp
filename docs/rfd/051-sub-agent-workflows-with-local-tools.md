@@ -552,6 +552,12 @@ reasoning.display = "hidden"
 tool_call.show = false
 ```
 
+> [!TIP]
+> W-0r53c6k finds that the best-supported multi-agent arrangement matches this
+> guide: one agent writes and the others read.
+> It suggests adding a third profile: a reviewer given only the diff, without
+> the writer's conversation.
+
 ### The `NONE` boundary
 
 The `--cfg=NONE` flag ([RFD 038]) resets all configuration to defaults before

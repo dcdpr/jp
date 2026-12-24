@@ -86,6 +86,17 @@ no notice, and no record in the conversation.
 A tool call dropped mid-build is worse, because the prose that survives reads as
 if the assistant chose not to act.
 
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-15T19:35:16Z
+
+T-23cvvwr (filed from W-0r53c6k) treats the first position above as a design
+question: a single set of turn endings, including truncated turns, reported
+where callers can read them.
+
 [D15]: ../rfd/drafts/D15-structured-logging-infrastructure.md
 [D32]: ../rfd/drafts/D32-jp-tracing-infrastructure.md
 [PR \#1088]: https://github.com/dcdpr/jp/pull/1088

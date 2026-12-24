@@ -69,3 +69,34 @@ Gaps in the bash harness for the plugin to close, from the review of PR #1286:
   blocks would cover interrupt handling, the exit status, and discarding an
   iteration.
   The bash harness has none.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-15T19:35:16Z
+
+W-0r53c6k compares "Principles of Loop Engineering" and related sources with the
+`jp` binary, and cites `run.sh` as an example of the workarounds a caller of
+`jp` currently needs.
+For the question above of what belongs in core `jp`:
+
+- **Why a run failed.** `jp` already names the cause: a stream error carries an
+  entry `["kind", "<name>"]` in the `metadata` array of the error record on
+  stderr under `-F json` (a list of pairs, not an object, so `.metadata.kind`
+  doesn't find it).
+  `turn_hit_a_limit` and `turn_hit_transient` grep the text output instead.
+  The entry carries the `Debug` name of a Rust enum without a stability
+  contract; T-23cvvwr and RFD D34 will settle that.
+- **How a run that exited 0 ended.** Not reported: T-23cvvwr.
+- **Which conversation `--new` created.** Not reported.
+  RFD 050 (in discussion) adds `jp conversation new`, which prints the ID.
+- **What a run spent.** Not reported: T-0n0pgw6.
+- **A bound inside a turn.** None: T-0n0pmyh.
+- **A prompt nobody answers.** Under `--no-interactive`, `jp` runs `ask` tools
+  as if approved and has the inquiry model answer for the user.
+  T-23cvvws proposes deferring the prompt and resuming the turn later.
+
+The page also records that every source caps a loop by what its reviewer has
+cleared, usually open pull requests per loop.
+A plugin that schedules unattended runs needs to define what backpressure check
+it enforces before starting a run.

@@ -84,3 +84,15 @@ could see them.
 Usage tracking for Chat Completions providers must read usage-only chunks with
 empty `choices`, and should not assume `stream_options.include_usage` is
 required to receive usage data.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-15T19:35:16Z
+
+W-0r53c6k (loop-engineering sources, measured against the `jp` binary) adds
+another consumer for this event: a program that invokes `jp query` repeatedly.
+`jp` reports nothing about what a run spent, so such a program can budget only
+by wall-clock time or by counting runs.
+T-0n0pmyh also adds a per-turn spend ceiling based on the same snapshot, which
+depends on this event.
