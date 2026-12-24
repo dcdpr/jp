@@ -45,6 +45,7 @@ fn comment(role: Role, body: &str) -> NewComment {
             },
             body: body.to_owned(),
             suggestion: None,
+            question: false,
         },
     }
 }
@@ -80,6 +81,8 @@ fn answer(review: &mut Review, number: u32) {
             verdict: Some(Verdict::Accept),
             pass: None,
             change: None,
+            reference: None,
+            proposed: None,
         })
         .unwrap();
 }

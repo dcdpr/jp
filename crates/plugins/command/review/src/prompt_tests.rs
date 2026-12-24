@@ -52,6 +52,7 @@ fn on(
             anchor: Anchor { version, target },
             body: body.to_owned(),
             suggestion: suggestion.map(ToOwned::to_owned),
+            question: false,
         },
     }
 }
@@ -80,6 +81,8 @@ fn reply(role: Role, verdict: Option<Verdict>, body: &str) -> Reply {
         verdict,
         pass: None,
         change: None,
+        reference: None,
+        proposed: None,
     }
 }
 
@@ -231,6 +234,50 @@ Too long.
 }
 
 #[test]
+fn a_question_includes_question_in_its_heading() {
+    let mut review = Review::new(
+        "Review".to_owned(),
+        "Jane Doe <jane@example.com>".to_owned(),
+        at(0),
+        vec!["docs/a.md".to_owned()],
+    );
+    review.record(version("first"), None, at(0));
+    let mut question = on(
+        Role::Reviewer,
+        1,
+        range("docs/a.md", "3:1-3:6"),
+        "Why first?",
+        None,
+    );
+    question.content.question = true;
+    review.add_comment(question).unwrap();
+    review.submit(new_pass(1, None)).unwrap();
+
+    assert_eq!(
+        message_of(&review, 1),
+        "# Review R-1h4k2m9, pass 1
+
+## docs/a.md (version 1)
+
+```
+1 | # Title
+2 |
+3 | First line.
+4 | Second line.
+```
+
+## Comments
+
+### R-1h4k2m9#1 at docs/a.md:3:1-3:6, question
+
+> First
+
+Why first?
+"
+    );
+}
+
+#[test]
 fn a_later_pass_carries_what_changed_and_what_the_assistant_has_not_answered() {
     let review = second_pass();
     assert_eq!(review.passes.get(2).unwrap().comments, [1, 2, 4, 5]);
@@ -262,7 +309,8 @@ This includes your own edits from that pass.
 
 After the heading.
 
-### R-1h4k2m9#2 at docs/a.md:4 in version 1, outdated since version 2, suggestion
+### R-1h4k2m9#2 at docs/a.md:4 in version 1, outdated since version 2, replaced by docs/a.md:4, \
+         suggestion
 
 ```diff
 -Second line.
@@ -309,6 +357,144 @@ fn a_pass_with_only_a_message_carries_only_the_message() {
     assert_eq!(
         message_of(&review, 2),
         "# Review R-1h4k2m9, pass 2\n\nCarry on.\n"
+    );
+}
+
+/// A comment the reviewer moved after the assistant answered it says where it
+/// was, once a reply sends it again.
+#[test]
+fn a_moved_comment_says_where_it_was() {
+    let mut review = first_pass();
+    review.passes.created(1, "jp-c17629384710");
+    for number in [1, 2, 3] {
+        review
+            .answer(number, reply(Role::Assistant, Some(Verdict::Ask), "Where?"))
+            .unwrap();
+    }
+    review.passes.end(1, Ended {
+        outcome: Outcome::Completed,
+        at: at(4),
+        version: Some(1),
+        error: None,
+        answer: None,
+    });
+    let to = Anchor {
+        version: 1,
+        target: range("docs/a.md", "4"),
+    };
+    review
+        .move_comment(1, to, (Role::Reviewer, "Jane".to_owned()), at(5))
+        .unwrap();
+    review
+        .reply(1, "Jane".to_owned(), at(5), "Here.".to_owned())
+        .unwrap();
+    review.submit(new_pass(1, None)).unwrap();
+
+    assert_eq!(
+        message_of(&review, 2),
+        concat!(
+            "# Review R-1h4k2m9, pass 2\n",
+            "\n## Comments\n",
+            "\n### R-1h4k2m9#1 at docs/a.md:4\n",
+            "\n> Second line.\n",
+            "\nMoved here from docs/a.md:3:1-3:6 in version 1 by Jane, 2026-11-17T10:05:00Z.\n",
+            "\n#### Reply\n\nHere.\n",
+        )
+    );
+}
+
+/// A pass that failed before its turn ran never delivered its move notes, so
+/// the next pass that sends the comment reports the move again.
+#[test]
+fn a_move_a_failed_pass_reported_is_reported_again() {
+    let mut review = first_pass();
+    review.passes.created(1, "jp-c17629384710");
+    for number in [1, 2, 3] {
+        review
+            .answer(number, reply(Role::Assistant, Some(Verdict::Ask), "Where?"))
+            .unwrap();
+    }
+    review.passes.end(1, Ended {
+        outcome: Outcome::Completed,
+        at: at(4),
+        version: Some(1),
+        error: None,
+        answer: None,
+    });
+    let to = Anchor {
+        version: 1,
+        target: range("docs/a.md", "4"),
+    };
+    review
+        .move_comment(1, to, (Role::Reviewer, "Jane".to_owned()), at(5))
+        .unwrap();
+    review
+        .reply(1, "Jane".to_owned(), at(5), "Here.".to_owned())
+        .unwrap();
+    review.submit(new_pass(1, None)).unwrap();
+    review.passes.end(2, Ended {
+        outcome: Outcome::Failed,
+        at: at(6),
+        version: None,
+        error: Some("The provider refused the request.".to_owned()),
+        answer: None,
+    });
+
+    review.submit(new_pass(1, None)).unwrap();
+
+    assert_eq!(
+        message_of(&review, 3),
+        concat!(
+            "# Review R-1h4k2m9, pass 3\n",
+            "\n## Comments\n",
+            "\n### R-1h4k2m9#1 at docs/a.md:4\n",
+            "\n> Second line.\n",
+            "\nMoved here from docs/a.md:3:1-3:6 in version 1 by Jane, 2026-11-17T10:05:00Z.\n",
+            "\n#### Reply\n\nHere.\n",
+        )
+    );
+}
+
+/// When the reviewer moves a comment while pass 1 is already running, pass 1's
+/// prompt did not include the move, so the next pass reports it.
+#[test]
+fn a_comment_moved_during_a_pass_says_where_it_was_in_the_next() {
+    let mut review = first_pass();
+    review.passes.created(1, "jp-c17629384710");
+    let to = Anchor {
+        version: 1,
+        target: range("docs/a.md", "4"),
+    };
+    review
+        .move_comment(1, to, (Role::Reviewer, "Jane".to_owned()), at(3))
+        .unwrap();
+    for number in [1, 2, 3] {
+        review
+            .answer(number, reply(Role::Assistant, Some(Verdict::Ask), "Where?"))
+            .unwrap();
+    }
+    review.passes.end(1, Ended {
+        outcome: Outcome::Completed,
+        at: at(4),
+        version: Some(1),
+        error: None,
+        answer: None,
+    });
+    review
+        .reply(1, "Jane".to_owned(), at(5), "Here.".to_owned())
+        .unwrap();
+    review.submit(new_pass(1, None)).unwrap();
+
+    assert_eq!(
+        message_of(&review, 2),
+        concat!(
+            "# Review R-1h4k2m9, pass 2\n",
+            "\n## Comments\n",
+            "\n### R-1h4k2m9#1 at docs/a.md:4\n",
+            "\n> Second line.\n",
+            "\nMoved here from docs/a.md:3:1-3:6 in version 1 by Jane, 2026-11-17T10:03:00Z.\n",
+            "\n#### Reply\n\nHere.\n",
+        )
     );
 }
 

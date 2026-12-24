@@ -1,4 +1,4 @@
-use jp_review_api::Running;
+use jp_review_api::{RunKind, Running};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -69,6 +69,10 @@ fn the_write_endpoints_name_the_review_and_comment() {
         "/api/reviews/R-1h4k2m9/comments/3/resolve"
     );
     assert_eq!(
+        move_url("R-1h4k2m9", 3),
+        "/api/reviews/R-1h4k2m9/comments/3/move"
+    );
+    assert_eq!(
         withdraw_url("R-1h4k2m9", 3, Draft::Reply),
         "/api/reviews/R-1h4k2m9/comments/3?draft=reply"
     );
@@ -123,6 +127,7 @@ fn an_answer_carries_its_value_or_the_reason_it_was_refused() {
     assert_eq!(
         read::<Running>(200, r#"{"number":2,"stoppable":true}"#),
         Ok(Running {
+            kind: RunKind::Pass,
             number: 2,
             conversation: None,
             stoppable: true,

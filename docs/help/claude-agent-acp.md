@@ -9,12 +9,13 @@ Requests billed to an API key don't need it.
 
 ## Install
 
-JP requires a specific release of the adapter, which bundles its matching Claude
-Code release, so you do not need to install Claude Code separately.
+JP is tested against a specific release of the adapter, which bundles its
+matching Claude Code release, so you do not need to install Claude Code
+separately.
 Node.js 22 or later is required.
 
 ```sh
-npm install --global @agentclientprotocol/claude-agent-acp@0.102.0
+npm install --global @agentclientprotocol/claude-agent-acp@0.119.1
 ```
 
 If npm is configured to omit optional dependencies, add `--include=optional`.
@@ -22,8 +23,8 @@ If npm is configured to omit optional dependencies, add `--include=optional`.
 Check the result:
 
 ```sh
-claude-agent-acp --version        # 0.102.0
-claude-agent-acp --cli --version  # 2.1.321 (Claude Code)
+claude-agent-acp --version        # 0.119.1
+claude-agent-acp --cli --version  # 2.1.355 (Claude Code)
 ```
 
 ### Not on PATH
@@ -32,7 +33,7 @@ If npm's global prefix requires root or is not on your `PATH`, install under
 your home directory instead:
 
 ```sh
-npm install --global --prefix "$HOME/.local" @agentclientprotocol/claude-agent-acp@0.102.0
+npm install --global --prefix "$HOME/.local" @agentclientprotocol/claude-agent-acp@0.119.1
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -43,9 +44,14 @@ On Windows, npm installs `claude-agent-acp.cmd`; make sure its directory is on
 
 ### Unsupported version
 
-JP verifies both the adapter and bundled Claude Code versions before using the
-adapter, and rejects any other release.
-Run the install command above to replace an unsupported version.
+JP checks the adapter and bundled Claude Code versions before using the adapter.
+Any other release still runs, and each turn opens with a notice naming it:
+
+```text
+WARN using unsupported claude-agent-acp version 0.110.0, see https://jp.computer/help/claude-agent-acp
+```
+
+Run the install command above to move to the tested release.
 
 ## Next
 

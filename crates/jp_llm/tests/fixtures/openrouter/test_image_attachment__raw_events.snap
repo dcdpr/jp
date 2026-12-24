@@ -4,21 +4,13 @@ expression: v
 ---
 [
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Reasoning(
                 "",
             ),
-            metadata: {
-                "openai_encrypted_content": String("gAAAAABqiG2ytZJqvw0eA7fwkqGVOPXN2lz1iRptVTytV2GsmBLAIfUXbL7wMqi0iJmJtoiFPFJer-JJ0eRYFwBUWsDibQwF1e58GvP9Skf4y3FD5dQgP6Iozd2k8Lf57K8iCDXsAmyCvUpw88b8A4JCgvdWPnWBMdy2n7JpIzmo2hdDy_5Cbt3Xo2l5-Jx5PZBrBxdKL-I6g4--2jkz1ekSMwZK6pZX51MD8wFC5jg2t3quW6txHsZlvra7rl0mNXqKv_GZAu4rrxXT8SsT98Tskso51JzcvSUHpOYjMUp6a7SbbyT20Qa8cN4k9eftKtFQoZdzHxcLuetIcGNd7r11kMnWFYv3U5tte6-3X_7xWxuu2pJ7pIo7GfoEVJxgsFiktxOYU-NEwyF6d9tN3YrOFoMEJF14kkdIv2NgqanWD8HafaosorbUdJ7TGKI7hDOHT4PygoFd0aS-bhzusZ9MXtqfLKv13Ct4hW7ma9q9iRABPcftnJQevao_IRv87mSIb0uq5H2LuvS3448PyP1u6w-E1KRRUQi43DkD-gbfsscz1S8myH5CEkjPaZjfacGguCqPo711RfGSXdDRJOoxUB2Rg6wf9nvdET-Dh5LOjsTzprP2Y0RagqeD668k84uY2RAk2qzeKe-XtPmt-zxdeJTqhQzh8IDvdrTH81QvR2Ag-fS965ohv1iOM16WkCuUzrF0AvafMUAxFL554f0lngXKpLjPPhKhvJ4T0Q7y_kDiIWEEyB7jBVuMHwkOBQanKhbI1gTNRMxBIvHb69QSThswEBsdpNL0Jjfc04iOZF9stevR9lIgHtiv8HNBWLwV3aaMKuDb9Y9uKF-YWeQbSJTMUMsqmhmCkc6dQlVG2KTwP49Yb0xJYvJKqF32FuOSjBXICrer6XWIO9gg5xDbRCUL1NT1mmhCMSiG7RlVZcvWmLe0L93RiqxHps7OEA5XjqvVPS6_SXiRBL0TUS35aJ2-t8I58uq56wjAn8sH8c9g8VtbZY7RP93JrCbpUUN2qPxxoWRU6b51GwEXy5WXp8xa_QKKAhdSH9_7s7If7Xtb4Lu_yxkgYAPa46yO0lqTNg1bLwzzTaj1PyH1Ao8J2rGdodo1U6UqrdKMKJU2tEOMdNk4TY86_FG-G2j-48mx_xKcgIEVTc9-HGaffZbV8Da__k2G0vpf5Uz1G-vBNS1KxGD2qLDrnIgfbEQbYKhqjhGDDTMT396CZk93EEUwJ2HQnfy4nqnmhfd8X8XsClCpBd-ZLzyKWsgS-NxYc9z2pANZED7QlQ4A_EFRAddeEvIYOPJ3sgtTJuhhh_NtAhku3MNpNcoieQRjU81-QM9m_zTiy94G7Q0cL8OINlXGxLZjk_5CSOWirDYuY5--Ao9sahvjOP7xrf1bWAqpBDyBzgJGWt5V6ak_O-Dlw2FlUUDo9wi2zg==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC01LW1pbmktMjAyNS0wOC0wN3xvcGVuYWkifQ"),
-                "openrouter_metadata": Array [
-                    Object {
-                        "id": String("rs_0c26250bb9f5b059016a886db1fd5c87d190b324a231c6e893"),
-                        "index": Number(0),
-                        "field": String("openai_encrypted_content"),
-                    },
-                ],
-            },
+            metadata: {},
         },
         Part {
             index: 1,

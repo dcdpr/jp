@@ -29,7 +29,7 @@ fan_out = true
 
 [conversation.tools.rfd_show.style]
 parameters = "function_call"
-inline_results = "full"
+inline_results = false
 results_file_link = "off"
 
 [conversation.tools.rfd_show.parameters.id]
@@ -40,4 +40,5 @@ summary = "The RFD: a number such as `42` or `042`, or a draft id such as `D05`.
 [conversation.tools.rfd_show.parameters.body]
 type = "boolean"
 required = false
+default = false
 summary = "Add the document's sections after its metadata."

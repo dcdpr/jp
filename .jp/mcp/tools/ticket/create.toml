@@ -72,11 +72,13 @@ summary = "One-line summary of the work, at most 60 characters. Becomes the head
 
 [conversation.tools.ticket_create.parameters.body]
 type = "string"
+default = ""
 required = false
 summary = "The description, as markdown. Omit for a ticket whose title says everything."
 
 [conversation.tools.ticket_create.parameters.parent]
 type = "string"
+default = ""
 required = false
 summary = "The ticket to file this one under, such as `T-02wt0kx`."
 description = """

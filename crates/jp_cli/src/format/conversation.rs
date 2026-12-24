@@ -4,11 +4,15 @@ use chrono::{DateTime, Utc};
 use crossterm::style::Stylize as _;
 use jp_conversation::ConversationId;
 use jp_storage::validate::{StorageLocation, ValidationError};
-use jp_term::table::{DetailItem, DetailRow, Details, details};
+use jp_term::table::{DetailItem, DetailList, DetailRow, Details, details};
 use serde_json::json;
 
 use super::datetime::DateTimeFmt;
 use crate::load_failure::failure_json;
+
+/// Maximum line width (in columns) for multi-column lists, regardless of
+/// terminal width.
+const LIST_MAX_WIDTH: usize = 120;
 
 pub struct DetailsFmt {
     /// The ID of the conversation.
@@ -56,11 +60,14 @@ pub struct DetailsFmt {
     /// Display the timestamp of conversation expiration.
     pub expires_at: Option<DateTime<Utc>>,
 
-    /// Labels attached to the conversation.
+    /// Labels attached to the conversation, one item per value.
     pub labels: Vec<DetailItem>,
 
     /// Attachments associated with the conversation.
     pub attachments: Vec<DetailItem>,
+
+    /// Names of the tools enabled in the conversation.
+    pub tools: Vec<String>,
 
     /// Compactions applied to the conversation.
     pub compactions: Vec<DetailItem>,
@@ -73,6 +80,12 @@ pub struct DetailsFmt {
 
     /// Pretty-print the output.
     pub pretty: bool,
+
+    /// Target terminal width in columns.
+    ///
+    /// Caps the width of multi-column lists.
+    /// When `None`, each list uses its configured maximum width.
+    pub width: Option<usize>,
 }
 
 impl DetailsFmt {
@@ -94,10 +107,12 @@ impl DetailsFmt {
             expires_at: None,
             labels: vec![],
             attachments: vec![],
+            tools: vec![],
             compactions: vec![],
             status: None,
             locations: vec![],
             pretty: true,
+            width: None,
         }
     }
 
@@ -140,6 +155,12 @@ impl DetailsFmt {
     #[must_use]
     pub fn with_attachments(mut self, attachments: Vec<DetailItem>) -> Self {
         self.attachments = attachments;
+        self
+    }
+
+    #[must_use]
+    pub fn with_tools(mut self, tools: Vec<String>) -> Self {
+        self.tools = tools;
         self
     }
 
@@ -216,6 +237,15 @@ impl DetailsFmt {
         Self { pretty, ..self }
     }
 
+    /// Set the target terminal width in columns for [`Display`], or `None` when
+    /// unknown.
+    ///
+    /// [`Display`]: fmt::Display
+    #[must_use]
+    pub fn with_width(self, width: Option<usize>) -> Self {
+        Self { width, ..self }
+    }
+
     /// The line rendered above the rows, if any.
     #[must_use]
     pub fn heading(&self) -> Option<&str> {
@@ -252,6 +282,7 @@ impl DetailsFmt {
                 .iter()
                 .map(|item| item.json.clone())
                 .collect::<Vec<_>>(),
+            "tools": self.tools,
             "compactions": self
                 .compactions
                 .iter()
@@ -357,7 +388,7 @@ impl DetailsFmt {
         if !self.labels.is_empty() {
             rows.push(DetailRow::list(
                 self.styled_label("Labels"),
-                self.labels.clone(),
+                DetailList::new(self.labels.clone()).in_columns(LIST_MAX_WIDTH),
             ));
         }
 
@@ -368,15 +399,25 @@ impl DetailsFmt {
             ));
         }
 
+        if !self.tools.is_empty() {
+            let items = self.tools.iter().map(DetailItem::plain).collect();
+            rows.push(DetailRow::list(
+                self.styled_label("Tools"),
+                DetailList::new(items).in_columns(LIST_MAX_WIDTH),
+            ));
+        }
+
+        // Numbered: `jp conversation compact --reset` selects compactions by
+        // these numbers.
         if !self.compactions.is_empty() {
             rows.push(DetailRow::list(
                 self.styled_label("Compactions"),
-                self.compactions.clone(),
+                DetailList::new(self.compactions.clone()).numbered(),
             ));
         }
 
         if !self.locations.is_empty() {
-            let items = self
+            let items: Vec<_> = self
                 .locations
                 .iter()
                 .map(|location| DetailItem::new(location.as_str(), location.as_str().into()))
@@ -403,7 +444,7 @@ impl DetailsFmt {
 
 impl fmt::Display for DetailsFmt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", details(self.heading(), self.rows()))
+        write!(f, "{}", details(self.heading(), self.rows(), self.width))
     }
 }
 

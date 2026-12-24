@@ -33,7 +33,9 @@ fn comment(range: Option<&str>, suggestion: Option<&str>, draft_reply: Option<&s
         body: "Name it.".to_owned(),
         body_html: "<p>Name it.</p>\n".to_owned(),
         suggestion: suggestion.map(ToOwned::to_owned),
+        question: false,
         replies: vec![],
+        moves: vec![],
         draft_reply: draft_reply.map(|body| Reply {
             role: Role::Reviewer,
             author: "Jane".to_owned(),
@@ -43,9 +45,34 @@ fn comment(range: Option<&str>, suggestion: Option<&str>, draft_reply: Option<&s
             verdict: None,
             pass: None,
             change: None,
+            reference: None,
+            proposal: None,
         }),
         resolved_at: None,
+        proposal: None,
+        reply_to: None,
     }
+}
+
+/// A delegated review's message goes to the profile the composer was opened
+/// for, and may be empty.
+#[test]
+fn a_delegated_review_starts_under_its_profile() {
+    let draft = Draft::delegate("rfd".to_owned(), "RFD review".to_owned());
+
+    assert_eq!(draft.kind.title(), "Review with RFD review");
+    assert_eq!(draft.kind.save(), "Start");
+    assert_eq!(problem(&draft), None);
+    assert_eq!(
+        call("R-1h4k2m9", &draft),
+        Call::post(
+            "/api/reviews/R-1h4k2m9/delegations".to_owned(),
+            &DelegationRequest {
+                profile: Some("rfd".to_owned()),
+                message: None,
+            }
+        )
+    );
 }
 
 /// A suggestion starts from the raw source the range covers, Markdown syntax
@@ -103,6 +130,63 @@ fn comments_on_the_review_and_a_file_carry_no_suggestion() {
     );
 }
 
+/// A question draft omits any stray `replacement` when serialized.
+#[test]
+fn a_question_on_a_range_suggests_nothing() {
+    let draft = Draft {
+        body: "Why bold?".to_owned(),
+        replacement: Some("stray".to_owned()),
+        ..Draft::question(range())
+    };
+
+    assert_eq!(call("R-1h4k2m9", &draft), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/comments".to_owned(),
+        body: Some(
+            r#"{"anchor":{"version":2,"path":"docs/a.md","bytes":[4,13]},"body":"Why bold?","question":true}"#
+                .to_owned()
+        ),
+    });
+}
+
+/// Editing a draft always sends `question` so a question can be toggled back to
+/// a regular comment.
+#[test]
+fn an_edit_keeps_or_changes_whether_it_is_a_question() {
+    let question = Comment {
+        question: true,
+        ..comment(Some("4"), None, None)
+    };
+    let asked = Draft::edit(&question).unwrap();
+    let unasked = Draft {
+        question: false,
+        ..asked.clone()
+    };
+
+    assert!(asked.question);
+    assert_eq!(
+        call("R-1h4k2m9", &asked).body.as_deref(),
+        Some(r#"{"body":"Name it.","question":true,"draft":"comment"}"#)
+    );
+    assert_eq!(
+        call("R-1h4k2m9", &unasked).body.as_deref(),
+        Some(r#"{"body":"Name it.","question":false,"draft":"comment"}"#)
+    );
+}
+
+#[test]
+fn only_a_comment_suggesting_nothing_can_be_a_question() {
+    assert!(Draft::comment(range()).can_ask());
+    assert!(Draft::edit(&comment(None, None, None)).unwrap().can_ask());
+    assert!(!Draft::suggestion(range()).can_ask());
+    assert!(
+        !Draft::edit(&comment(Some("4"), Some("is bold"), None))
+            .unwrap()
+            .can_ask()
+    );
+    assert!(!Draft::reply(&comment(None, None, None)).unwrap().can_ask());
+}
+
 #[test]
 fn an_edit_patches_the_draft_comment() {
     let draft = Draft::edit(&comment(Some("4:1-4:9"), Some("is bold"), None)).unwrap();
@@ -114,7 +198,10 @@ fn an_edit_patches_the_draft_comment() {
     assert_eq!(call("R-1h4k2m9", &draft), Call {
         method: Method::Patch,
         url: "/api/reviews/R-1h4k2m9/comments/3".to_owned(),
-        body: Some(r#"{"body":"Name it.","suggestion":"is bold","draft":"comment"}"#.to_owned()),
+        body: Some(
+            r#"{"body":"Name it.","suggestion":"is bold","question":false,"draft":"comment"}"#
+                .to_owned()
+        ),
     });
 }
 
@@ -178,6 +265,10 @@ fn a_draft_needs_something_to_say_before_it_saves() {
         "a bare suggestion"
     );
     assert_eq!(
+        problem(&Draft::question(range())),
+        Some("Write a question.")
+    );
+    assert_eq!(
         problem(&Draft::reply(&comment(None, None, None)).unwrap()),
         Some("Write a reply.")
     );
@@ -198,7 +289,78 @@ fn a_draft_round_trips_through_storage() {
     );
     assert_eq!(decode(&stored), Some(draft));
     assert_eq!(decode(r#"{"kind":"poem"}"#), None);
+
+    let question = Draft {
+        body: "Why?".to_owned(),
+        ..Draft::question(Target::Review)
+    };
+    let stored = encode(&question);
+    assert_eq!(
+        stored,
+        r#"{"kind":{"comment":{"on":"review"}},"body":"Why?","question":true}"#
+    );
+    assert_eq!(decode(&stored), Some(question));
     assert_eq!(key("R-1h4k2m9"), "jp-review:composer:R-1h4k2m9");
+}
+
+/// An answer to a proposal sends its note when there is one, and only a
+/// dismissal can be shared: an endorsement goes with the next pass anyway.
+#[test]
+fn an_answer_to_a_proposal_sends_its_note_and_shares_only_a_dismissal() {
+    let proposal = comment(None, None, None);
+    let dismissal = Draft {
+        body: "  ".to_owned(),
+        share: true,
+        ..Draft::answer(&proposal, false).unwrap()
+    };
+    let endorsement = Draft {
+        body: "And say why.".to_owned(),
+        share: true,
+        ..Draft::answer(&proposal, true).unwrap()
+    };
+
+    assert_eq!(problem(&dismissal), None, "a note may be empty");
+    assert_eq!(call("R-1h4k2m9", &dismissal), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/comments/3/dismiss".to_owned(),
+        body: Some(r#"{"share":true}"#.to_owned()),
+    });
+    assert_eq!(call("R-1h4k2m9", &endorsement), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/comments/3/endorse".to_owned(),
+        body: Some(r#"{"note":"And say why."}"#.to_owned()),
+    });
+    assert_eq!(dismissal.kind.title(), "Dismiss #3");
+    assert_eq!(endorsement.kind.save(), "Endorse");
+}
+
+/// Answering every listed proposal names them, with the note on each, and
+/// shares only a dismissal.
+#[test]
+fn answering_listed_proposals_names_them_with_the_note() {
+    let dismissal = Draft {
+        body: "Out of scope.".to_owned(),
+        share: true,
+        ..Draft::settle(vec![3, 5], false)
+    };
+    let endorsement = Draft {
+        share: true,
+        ..Draft::settle(vec![4], true)
+    };
+
+    assert_eq!(call("R-1h4k2m9", &dismissal), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/proposals/dismiss".to_owned(),
+        body: Some(r#"{"comments":[3,5],"note":"Out of scope.","share":true}"#.to_owned()),
+    });
+    assert_eq!(call("R-1h4k2m9", &endorsement), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/proposals/endorse".to_owned(),
+        body: Some(r#"{"comments":[4]}"#.to_owned()),
+    });
+    assert_eq!(dismissal.kind.title(), "Dismiss 2 proposals");
+    assert_eq!(endorsement.kind.title(), "Endorse 1 proposal");
+    assert_eq!(dismissal.kind.save(), "Dismiss all");
 }
 
 /// A composer opened and left empty, as the Send button's is until the reviewer
@@ -237,8 +399,16 @@ fn only_a_draft_something_was_written_in_is_kept() {
 #[test]
 fn the_composer_says_what_it_writes() {
     assert_eq!(
-        Kind::Comment { on: range() }.title(),
+        Draft::comment(range()).title(),
         "Comment on a passage of docs/a.md, version 2"
+    );
+    assert_eq!(
+        Draft::question(range()).title(),
+        "Ask about a passage of docs/a.md, version 2"
+    );
+    assert_eq!(
+        Draft::question(Target::Review).title(),
+        "Ask about the review"
     );
     assert_eq!(Kind::Reply { number: 3 }.title(), "Reply to #3");
     assert_eq!(Kind::Pass.save(), "Send");

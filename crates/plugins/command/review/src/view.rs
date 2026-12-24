@@ -17,8 +17,10 @@ use serde::Serialize;
 
 use crate::{
     anchor::{Anchor, Target},
+    delegation::{Delegation, Proposal},
     id::{CommentRef, ReviewId},
     model::{Comment, Reply, Review, Role, Status, Version},
+    moves::Move,
     pass::{Ended, Pass},
     progress::{Approval, ReadUntil},
     text::{self, LineMap, Range, Successor, Text, hunks},
@@ -45,9 +47,11 @@ pub(crate) fn summary(id: ReviewId, review: &Review) -> wire::Summary {
     let mut comments = wire::Counts::default();
     for comment in &review.comments {
         match comment.status() {
+            Status::Proposed => comments.proposed += 1,
             Status::Draft => comments.draft += 1,
             Status::Open => comments.open += 1,
             Status::Resolved => comments.resolved += 1,
+            Status::Dismissed => comments.dismissed += 1,
         }
     }
 
@@ -71,6 +75,7 @@ pub(crate) fn detail(id: ReviewId, review: &Review, shown: u32, texts: &Texts) -
         versions: review.versions.iter().map(version).collect(),
         conversation: review.passes.conversation.clone(),
         passes: review.passes.list.iter().map(pass).collect(),
+        delegations: review.delegations.list.iter().map(delegation).collect(),
         comments: review
             .comments
             .iter()
@@ -113,6 +118,19 @@ pub(crate) fn pass(pass: &Pass) -> wire::Pass {
     }
 }
 
+pub(crate) fn delegation(delegation: &Delegation) -> wire::Delegation {
+    wire::Delegation {
+        number: delegation.number,
+        profile: delegation.profile.clone(),
+        author: delegation.author.clone(),
+        created_at: delegation.created_at,
+        version: delegation.version,
+        message: delegation.message.clone(),
+        conversation: delegation.conversation.clone(),
+        ended: delegation.ended.as_ref().map(ended),
+    }
+}
+
 fn ended(ended: &Ended) -> wire::Ended {
     wire::Ended {
         outcome: ended.outcome,
@@ -150,16 +168,51 @@ pub(crate) fn comment(
         body: content.body.clone(),
         body_html: html(&content.body),
         suggestion: content.suggestion.clone(),
+        question: content.question,
         replies: found
             .replies
             .iter()
             .map(|sent| reply(review, sent, shown, texts))
             .collect(),
+        moves: found.moves.iter().filter_map(move_view).collect(),
         draft_reply: found
             .draft_reply
             .as_ref()
             .map(|draft| reply(review, draft, shown, texts)),
         resolved_at: found.resolved_at,
+        proposal: found
+            .proposal
+            .as_ref()
+            .map(|proposal| proposal_view(review, proposal)),
+        reply_to: found.reply_to,
+    }
+}
+
+/// Project a stored [`Move`] into its API response type.
+pub(crate) fn move_view(entry: &Move) -> Option<wire::Move> {
+    let Target::Range(path, range) = &entry.from.target else {
+        return None;
+    };
+
+    Some(wire::Move {
+        path: path.clone(),
+        range: range.to_string(),
+        version: entry.from.version,
+        role: entry.role,
+        author: entry.author.clone(),
+        created_at: entry.created_at,
+        after: entry.after,
+    })
+}
+
+/// Where a proposal came from, as the API names its profile.
+fn proposal_view(review: &Review, proposal: &Proposal) -> wire::Proposal {
+    wire::Proposal {
+        delegation: proposal.delegation,
+        profile: review.proposed_by(proposal).unwrap_or_default().to_owned(),
+        endorsed_at: proposal.endorsed_at,
+        dismissed_at: proposal.dismissed_at,
+        shared: proposal.shared,
     }
 }
 
@@ -215,7 +268,9 @@ fn replaced(
         .map(|version| version.number)
         .find(|number| *number > stood)?;
 
-    let (range, bytes, text) = match LineMap::new(&old, &new).successor(*range) {
+    let map = LineMap::new(&old, &new);
+    let was = old.excerpt(map.predecessor(*range)).map(ToOwned::to_owned);
+    let (range, bytes, text) = match map.successor(*range) {
         Successor::Lines(lines) => {
             let bytes = new.bytes(lines)?;
             let text = new.excerpt(lines).map(ToOwned::to_owned);
@@ -233,6 +288,7 @@ fn replaced(
         range,
         bytes,
         text,
+        was,
     })
 }
 
@@ -321,9 +377,14 @@ fn read_line(
     })
 }
 
-/// Convert `found` into a [`wire::Reply`], projecting its change anchor onto
-/// version `shown`.
+/// Convert `found` into a [`wire::Reply`], projecting its change and reference
+/// anchors onto version `shown`.
 fn reply(review: &Review, found: &Reply, shown: u32, texts: &Texts) -> wire::Reply {
+    let site = |anchor: &Anchor| wire::ReplySite {
+        anchor: anchor_view(review, anchor, shown, texts),
+        excerpt: excerpt(review, anchor, texts).map(ToOwned::to_owned),
+    };
+
     wire::Reply {
         role: found.role,
         author: found.author.clone(),
@@ -332,10 +393,12 @@ fn reply(review: &Review, found: &Reply, shown: u32, texts: &Texts) -> wire::Rep
         body_html: html(&found.body),
         verdict: found.verdict,
         pass: found.pass,
-        change: found.change.as_ref().map(|change| wire::ChangeSite {
-            anchor: anchor_view(review, change, shown, texts),
-            excerpt: excerpt(review, change, texts).map(ToOwned::to_owned),
-        }),
+        change: found.change.as_ref().map(site),
+        reference: found.reference.as_ref().map(site),
+        proposal: found
+            .proposed
+            .as_ref()
+            .map(|proposed| proposal_view(review, &proposed.proposal)),
     }
 }
 
@@ -356,13 +419,13 @@ pub(crate) fn blobs_needed(review: &Review, shown: u32) -> BTreeSet<&str> {
 }
 
 /// Return the blob hashes required by [`comment`] to project `found` and its
-/// replies' change anchors onto version `shown`.
+/// replies' change and reference anchors onto version `shown`.
 pub(crate) fn blobs_of<'a>(review: &'a Review, found: &Comment, shown: u32) -> Vec<&'a str> {
     let changes = found
         .replies
         .iter()
-        .filter_map(|reply| reply.change.as_ref())
-        .flat_map(|change| anchor_blobs(review, change, shown));
+        .flat_map(|reply| reply.change.iter().chain(&reply.reference))
+        .flat_map(|anchor| anchor_blobs(review, anchor, shown));
 
     anchor_blobs(review, &found.content.anchor, shown)
         .into_iter()

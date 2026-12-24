@@ -255,6 +255,42 @@ Checked against `claude-fable-5-2` on 2026-12-08, with `prefix_mismatch_behavior
 | The same turn, without it                                             | 200                                     |
 | The next turn, in both cases                                          | 200, with thinking, and nothing dropped |
 
+### A response that starts over
+
+A stream can fail after a `thinking` block is complete and before the response
+stores anything else, for example while tool call arguments are streaming.
+The conversation then ends with an assistant message that holds only that
+thinking.
+Anthropic rejects thinking in a message that is being continued, so JP omits the
+message, and the retry sends the same input as the request that failed.
+No text is added, and the response starts over.
+
+The new response is generated without thinking from the failed attempt.
+A later request that replays both attempts sends the new thinking after a block
+that did not precede it, so that thinking fails the prefix check from then on.
+
+When the new response produces its first content, JP removes the signature from
+thinking in the failed attempt with a patch overlay, the same mechanism thinking
+repair uses.
+Later requests then replay only the new response, which is what they would have
+sent had the first attempt never happened.
+Reasoning from the failed attempt is still stored and displayed.
+A retry that fails before producing content leaves the signature in place.
+
+Checked against `claude-fable-5-2` on 2026-12-18, with `prefix_mismatch_behavior
+= "error"`:
+
+| Request                                                   | Answer                                  |
+| --------------------------------------------------------- | --------------------------------------- |
+| The retry, without the thinking of the failed attempt     | 200, with thinking                      |
+| The next turn, with only the thinking of the new response | 200, with thinking, and nothing dropped |
+| The turn after that                                       | 200, and nothing dropped                |
+
+A request that replays the thinking of both attempts was not sent.
+Anthropic documents the rule it breaks: each thinking block in a request, apart
+from the first, must follow the same thinking block as when it was produced
+([prefix checks][anthropic-prefix]).
+
 ### What still changes an earlier part of the request
 
 | Change                                                              | Effect on Fable 5.2                            |
@@ -348,6 +384,13 @@ Rejected: later requests would also have to omit the reasoning the interrupted
 response completed, as the continuation request does, so the marker trades one
 block for another.
 
+**Record the reasoning of a restarted response without its signature**, as for a
+continued response.
+Rejected: later requests would replay reasoning from the failed attempt instead
+of reasoning behind the actual answer, right before a tool call or text it did
+not produce.
+Whether the API accepts that thinking block is unknown.
+
 **Define every tool by value in a `tool_addition` block.** Rejected for tools
 known at the first request: Anthropic recommends declaring them up front.
 It is the form for tools whose definition can change, which is future work.
@@ -381,14 +424,17 @@ conversation whose catalogue tools are all enabled, before choosing.
 
 ### A system message that ends a request
 
-An open report ([anthropics/anthropic-sdk-python#2080]) shows that a `role:
-system` message that ends a request right after a user text message is not read
-back from the cache on the next request.
-The same report shows the entry is reused when the system message follows a
-`tool_result`.
-A change made with a new chat request is in that position, so the next request
-writes that message and the messages after it to the cache again.
-The miss covers one turn, not the conversation; Phase 3 measures it.
+A change made with a new chat request puts a `role: system` message at the end
+of the request, right after a user text message.
+In November 2026, subscription-route measurements showed that the next turn did
+not read such a request back from the cache (T-1s7kt7k).
+Later runs on 2026-12-18 and 2026-12-19, using both an API key and the
+subscription route, did read it back, losing at most one token when the reply
+starts with text (T-1va4c21).
+If the miss returns, the next request rewrites that message and the messages
+after it to the cache.
+The miss affects one turn rather than the whole conversation, and Phase 3
+measures it.
 
 ### A system message after a tool result
 
@@ -448,8 +494,8 @@ model with the flag, and the reasoning of the answer and of its retries recorded
 without a signature.
 Depends on phases 1 and 2.
 
-The same rule for a continued response needs none of these phases, and is fixed
-as a bug of its own.
+The same rule for a continued response, and the patch for a response that starts
+over, need none of these phases, and each is fixed as a bug of its own.
 
 ## References
 
@@ -463,8 +509,6 @@ as a bug of its own.
 - [RFD 065]: attachments recorded on the turn that attached them
 - [RFD 078]: tool config mutation, a source of config changes inside a turn
 - [RFD 105]: operator directives and the provider boundary
-- [anthropics/anthropic-sdk-python#2080]: a system message that ends a request
-  is not read back on the next turn
 
 [RFD 064]: ../064-non-destructive-conversation-compaction.md
 [RFD 065]: ../065-typed-resource-model-for-attachments.md
@@ -474,4 +518,3 @@ as a bug of its own.
 [anthropic-fix]: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/fix-bound-to-a-different-conversation
 [anthropic-midconv]: https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
 [anthropic-prefix]: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
-[anthropics/anthropic-sdk-python#2080]: https://github.com/anthropics/anthropic-sdk-python/issues/2080

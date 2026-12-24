@@ -7,6 +7,9 @@ expression: turn
     "system": "session_title_changed"
   },
   {
+    "system": "ui_invalidate"
+  },
+  {
     "system": "status"
   },
   {

@@ -3,6 +3,7 @@
 - **Status**: Todo
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-11-23
+- **Label**: package=jp-review
 - **Label**: tracking-rfd=140
 - **Label**: type=tracking
 

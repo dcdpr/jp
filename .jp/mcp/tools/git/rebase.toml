@@ -1,0 +1,163 @@
+[conversation.tools.git_rebase]
+enable = "explicit"
+run = "ask"
+style.inline_results = "off"
+style.results_file_link = "off"
+
+source = "local"
+command = "just serve-tools {{context}} {{tool}}"
+summary = "Rebase the current branch onto an upstream, optionally rewriting its commits, and continue, skip, or abort a rebase in progress."
+description = """
+Starting a rebase fetches the remote for `upstream` and `onto` first, so \
+remote-tracking refs like `origin/main` are up to date before replaying. Local \
+branches and commits are used as-is. If the fetch fails, the repository is not \
+modified.
+
+Uncommitted changes are committed as WIP commits, marked with a \
+`Jp-Rebase-Wip: true` trailer, which the rebase replays last: one for staged \
+changes and one for unstaged changes. When the rebase finishes or is aborted, \
+the WIP commits are reset, restoring staged changes to the index and unstaged \
+changes to the working tree (with new files marked intent-to-add). Untracked \
+files remain untouched, except files that the upstream also adds, which are \
+included in the unstaged WIP commit so checkout does not fail. While the \
+rebase is stopped on an earlier commit, the working tree holds only that \
+commit and its conflicts.
+
+A rebase refuses to start while a merge, cherry-pick, or revert is in \
+progress, while paths have unresolved conflicts, or when the upstream adds a \
+path that exists locally as a git-ignored file (which checkout would \
+overwrite).
+
+The `<outcome>` field reports the rebase state and the next step. The rebase \
+can stop on conflicts in two places, and both are handled the same way: resolve \
+each `<conflict>` path, mark it with `git_resolve`, then call this tool with \
+`action` set to `continue`.
+
+- While replaying a commit. Continuing commits the resolved commit with its \
+original message and may stop again on a later commit.
+- While replaying a WIP commit, which reapplies the uncommitted changes. \
+Here `ours` is the rebased branch and `theirs` is the uncommitted changes. An \
+add/add conflict (where both the upstream and the uncommitted changes add the \
+same path) also stops here. A WIP commit cannot be skipped, because skipping \
+it would discard the uncommitted changes.
+
+Conflicts use `diff3` markers showing the common ancestor (`<<<<<<<`, \
+`|||||||`, `=======`, `>>>>>>>`). Calling `abort` at any point restores the \
+branch to its pre-rebase commit and restores any uncommitted changes to the \
+index and working tree.
+
+Because this tool uses git's native rebase state, the user can also continue \
+or abort the rebase outside this tool. If a WIP commit remains at `HEAD` \
+afterward, calling `continue` or `abort` resets it.
+
+Commits whose changes are already in the upstream are skipped automatically. \
+When the current branch was created from another branch that later landed \
+upstream in a different form (squashed or rewritten), set `upstream` to the old \
+base and `onto` to the new base so only commits after the old base are replayed.
+
+Set `todo` to rewrite the branch's commits (reorder, reword, squash, or drop). \
+List every commit after `upstream` exactly once, oldest first, in the desired \
+order. Omitting a commit is rejected; use `drop` to remove one. Use `git_log` \
+to inspect the commits first. A `todo` is rejected if the replayed range \
+includes a merge commit, because `todo` cannot preserve merges. Editing commit \
+content mid-rebase is not supported.
+"""
+
+# Fetch the remote for `upstream` and `onto` before starting a rebase.
+# Set to `false` to rebase onto existing local remote-tracking refs without
+# fetching.
+options.fetch = true
+
+examples = """
+Rebase the current branch onto `origin/main`:
+```json
+{"upstream": "origin/main"}
+```
+
+Rebase a branch created from `feature-b` onto `origin/main` after `feature-b` \
+was squash-merged:
+```json
+{"upstream": "feature-b", "onto": "origin/main"}
+```
+
+Rewrite the three commits on top of `origin/main` while rebasing onto it:
+```json
+{"upstream": "origin/main", "todo": [
+  {"commit": "a1b2c3d", "action": "reword", "message": "feat: add the parser"},
+  {"commit": "e4f5a6b", "action": "fixup"},
+  {"commit": "c7d8e9f", "action": "drop"}
+]}
+```
+
+Rewrite commits in place, without moving the branch, by naming its base:
+```json
+{"upstream": "HEAD~2", "todo": [
+  {"commit": "HEAD~1", "action": "pick"},
+  {"commit": "HEAD", "action": "squash", "message": "fix: handle empty input"}
+]}
+```
+
+Continue after resolving the conflicts:
+```json
+{"action": "continue"}
+```
+
+Abort the rebase and restore the branch and working tree:
+```json
+{"action": "abort"}
+```
+"""
+
+[conversation.tools.git_rebase.parameters.action]
+type = "string"
+enum = ["start", "continue", "skip", "abort"]
+default = "start"
+summary = "Rebase action to perform."
+description = """
+- `"start"`: replay the current branch commits onto `upstream` (or onto `onto` when set).
+- `"continue"`: commit resolved conflicts and continue the rebase.
+- `"skip"`: skip the current commit and continue replaying the remaining commits.
+- `"abort"`: abort the rebase and restore the branch and any uncommitted changes to their \
+pre-rebase state.
+"""
+
+[conversation.tools.git_rebase.parameters.upstream]
+type = "string"
+default = ""
+summary = "Branch or revision to replay onto, such as `origin/main`. With `onto`, this is the old base and only commits after it are replayed. Required for `start`; rejected for other actions."
+
+[conversation.tools.git_rebase.parameters.onto]
+type = "string"
+default = ""
+summary = "Target branch or revision to replay onto when it differs from `upstream`. Only valid for `start`."
+
+[conversation.tools.git_rebase.parameters.todo]
+type = "array"
+default = []
+summary = "Ordered list of commit actions (oldest first) to rewrite the branch during `start`."
+
+[conversation.tools.git_rebase.parameters.todo.items]
+type = "object"
+
+[conversation.tools.git_rebase.parameters.todo.items.properties.commit]
+type = "string"
+required = true
+summary = "Commit to act on, as a SHA or any git revision (such as `HEAD~2`)."
+
+[conversation.tools.git_rebase.parameters.todo.items.properties.action]
+type = "string"
+enum = ["pick", "reword", "squash", "fixup", "drop"]
+required = true
+summary = "Action to apply to the commit."
+description = """
+- `"pick"`: replay the commit unchanged.
+- `"reword"`: replay the commit with `message` as its new commit message.
+- `"squash"`: combine into the previous commit, using `message` if given or joining both messages \
+if omitted.
+- `"fixup"`: combine into the previous commit, keeping the previous commit's message.
+- `"drop"`: drop the commit.
+"""
+
+[conversation.tools.git_rebase.parameters.todo.items.properties.message]
+type = "string"
+summary = "New commit message. Required for `reword`, optional for `squash`, and rejected for other actions."

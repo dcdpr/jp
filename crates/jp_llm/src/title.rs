@@ -149,10 +149,12 @@ pub async fn generate(
     // the event list by the time it runs.
     events.apply_projection();
 
-    // The request carries no system prompt and no attachments, so the
-    // instruction sections are the only fixed overhead sharing the window.
+    remove_resources(&mut events);
+
+    // The request carries no system prompt and no tools, so the instruction
+    // sections are the only fixed overhead sharing the window.
     if let Some(context_window) = details.context_window {
-        let overhead = window::estimate_overhead_chars(None, &sections, &[], &[]);
+        let overhead = window::estimate_overhead_chars(None, &sections, &[]);
         window::truncate_to_fit(&mut events, context_window, overhead);
     }
 
@@ -168,6 +170,7 @@ pub async fn generate(
             "Generate titles for this conversation.".into()
         },
         schema: Some(title_schema(count)),
+        resources: vec![],
         author: None,
     });
 
@@ -184,6 +187,20 @@ pub async fn generate(
     Ok(event_builder::structured_data(events)
         .as_ref()
         .map_or_default(extract_titles))
+}
+
+/// Remove the resources attached to every chat request in `events`.
+///
+/// A title describes what was said.
+/// A resource attached to a request can be far larger than the messages around
+/// it, and fitting the window drops the oldest events first, so the opening
+/// request would be dropped to make room for its own attachments.
+fn remove_resources(events: &mut ConversationStream) {
+    for event in events.iter_mut() {
+        if let Some(request) = event.as_chat_request_mut() {
+            request.resources.clear();
+        }
+    }
 }
 
 /// Rebuild `events` so `model` is the only assistant model the request sees.

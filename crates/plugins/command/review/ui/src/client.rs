@@ -95,6 +95,12 @@ pub fn resolve_url(id: &str, number: u32) -> String {
     format!("{}/resolve", comment_url(id, number))
 }
 
+/// `POST /api/reviews/{id}/comments/{number}/move`.
+#[must_use]
+pub fn move_url(id: &str, number: u32) -> String {
+    format!("{}/move", comment_url(id, number))
+}
+
 /// `POST /api/reviews/{id}/comments/{number}/reopen`.
 #[must_use]
 pub fn reopen_comment_url(id: &str, number: u32) -> String {
@@ -135,6 +141,31 @@ pub fn reopen_url(id: &str) -> String {
 #[must_use]
 pub fn passes_url(id: &str) -> String {
     format!("/api/reviews/{}/passes", encode(id))
+}
+
+/// `POST /api/reviews/{id}/delegations`.
+#[must_use]
+pub fn delegations_url(id: &str) -> String {
+    format!("/api/reviews/{}/delegations", encode(id))
+}
+
+/// `POST /api/reviews/{id}/comments/{number}/endorse`, or `/dismiss` when
+/// `endorse` is `false`.
+#[must_use]
+pub fn answer_url(id: &str, number: u32, endorse: bool) -> String {
+    format!("{}/{}", comment_url(id, number), answer(endorse))
+}
+
+/// `POST /api/reviews/{id}/proposals/endorse`, or `/dismiss` when `endorse` is
+/// `false`.
+#[must_use]
+pub fn proposals_url(id: &str, endorse: bool) -> String {
+    format!("/api/reviews/{}/proposals/{}", encode(id), answer(endorse))
+}
+
+/// The path segment that answers a proposal.
+fn answer(endorse: bool) -> &'static str {
+    if endorse { "endorse" } else { "dismiss" }
 }
 
 /// `POST /api/reviews/{id}/stop`.

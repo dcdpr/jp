@@ -37,9 +37,11 @@ fn a_listing_names_its_workspace_and_its_reviews() {
                 latest: 3,
                 base: Some(1),
                 comments: Counts {
+                    proposed: 0,
                     draft: 1,
                     open: 2,
                     resolved: 0,
+                    dismissed: 0,
                 },
                 running: Some(2),
             }],
@@ -59,7 +61,7 @@ fn a_listing_names_its_workspace_and_its_reviews() {
 }
 
 /// A poll by a caller holding the revision carries no review, and still says
-/// who runs a pass and whether the files changed.
+/// who runs a pass, whether the files changed, and which profiles there are.
 #[test]
 fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
     pinned(
@@ -67,17 +69,25 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
             workspace: "jp".to_owned(),
             revision: 4,
             running: Some(Running {
+                kind: RunKind::Pass,
                 number: 2,
                 conversation: Some("jp-c17629384710".to_owned()),
                 stoppable: true,
             }),
             working_tree_changed: false,
+            profiles: vec![Profile {
+                name: "rfd".to_owned(),
+                label: "RFD review".to_owned(),
+                default: true,
+            }],
             review: None,
         },
         concat!(
             r#"{"workspace":"jp","revision":4,"#,
-            r#""running":{"number":2,"conversation":"jp-c17629384710","stoppable":true},"#,
-            r#""working_tree_changed":false}"#,
+            r#""running":{"kind":"pass","number":2,"conversation":"jp-c17629384710","#,
+            r#""stoppable":true},"#,
+            r#""working_tree_changed":false,"#,
+            r#""profiles":[{"name":"rfd","label":"RFD review","default":true}]}"#,
         ),
     );
     pinned(
@@ -86,6 +96,7 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
             revision: 4,
             running: None,
             working_tree_changed: true,
+            profiles: vec![],
             review: None,
         },
         r#"{"workspace":"jp","revision":4,"running":null,"working_tree_changed":true}"#,
@@ -102,7 +113,82 @@ fn draft_thanks() -> Reply {
         verdict: None,
         pass: None,
         change: None,
+        reference: None,
+        proposal: None,
     }
+}
+
+/// A reply a delegated review proposed says where it came from.
+#[test]
+fn a_delegates_reply_says_where_it_came_from() {
+    let proposal = Proposal {
+        delegation: 2,
+        profile: "rfd".to_owned(),
+        endorsed_at: Some(at("2026-12-08T10:05:00Z")),
+        dismissed_at: None,
+        shared: false,
+    };
+
+    pinned(
+        &Reply {
+            role: Role::Reviewer,
+            author: "RFD review".to_owned(),
+            created_at: at("2026-12-08T10:00:00Z"),
+            body: "Still wrong.".to_owned(),
+            body_html: "<p>Still wrong.</p>\n".to_owned(),
+            verdict: None,
+            pass: Some(2),
+            change: None,
+            reference: None,
+            proposal: Some(proposal),
+        },
+        concat!(
+            r#"{"role":"reviewer","author":"RFD review","created_at":"2026-12-08T10:00:00Z","#,
+            r#""body":"Still wrong.","body_html":"<p>Still wrong.</p>\n","pass":2,"#,
+            r#""proposal":{"delegation":2,"profile":"rfd","endorsed_at":"2026-12-08T10:05:00Z"}}"#,
+        ),
+    );
+}
+
+#[test]
+fn a_reply_carries_the_passage_it_refers_to() {
+    pinned(
+        &Reply {
+            role: Role::Assistant,
+            author: "jp".to_owned(),
+            created_at: at("2026-11-17T10:04:00Z"),
+            body: "It binds there.".to_owned(),
+            body_html: "<p>It binds there.</p>\n".to_owned(),
+            verdict: Some(Verdict::Answered),
+            pass: Some(1),
+            change: None,
+            reference: Some(ReplySite {
+                anchor: AnchorView {
+                    version: 3,
+                    path: Some("docs/notes.md".to_owned()),
+                    range: Some("7".to_owned()),
+                    projected: Some(Placed {
+                        version: 3,
+                        range: Some("7".to_owned()),
+                        bytes: Some([80, 120]),
+                    }),
+                    outdated: false,
+                    resolved: None,
+                    replaced: None,
+                },
+                excerpt: Some("bind = \"127.0.0.1\"".to_owned()),
+            }),
+            proposal: None,
+        },
+        concat!(
+            r#"{"role":"assistant","author":"jp","created_at":"2026-11-17T10:04:00Z","#,
+            r#""body":"It binds there.","body_html":"<p>It binds there.</p>\n","#,
+            r#""verdict":"answered","pass":1,"#,
+            r#""reference":{"anchor":{"version":3,"path":"docs/notes.md","range":"7","#,
+            r#""projected":{"version":3,"range":"7","bytes":[80,120]},"outdated":false},"#,
+            r#""excerpt":"bind = \"127.0.0.1\""}}"#,
+        ),
+    );
 }
 
 #[test]
@@ -116,7 +202,7 @@ fn a_reply_carries_where_it_says_the_change_was_made() {
             body_html: "<p>Done.</p>\n".to_owned(),
             verdict: Some(Verdict::Accept),
             pass: Some(1),
-            change: Some(ChangeSite {
+            change: Some(ReplySite {
                 anchor: AnchorView {
                     version: 3,
                     path: Some("docs/notes.md".to_owned()),
@@ -132,6 +218,8 @@ fn a_reply_carries_where_it_says_the_change_was_made() {
                 },
                 excerpt: Some("every interface".to_owned()),
             }),
+            reference: None,
+            proposal: None,
         },
         concat!(
             r#"{"role":"assistant","author":"jp","created_at":"2026-11-17T10:04:00Z","#,
@@ -180,6 +268,7 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
             }],
             conversation: Some("jp-c17629384710".to_owned()),
             passes: vec![completed_pass()],
+            delegations: vec![],
             comments: vec![Comment {
                 id: "R-1h4k2m9#1".to_owned(),
                 status: Status::Open,
@@ -203,6 +292,7 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                 body: "Name it.".to_owned(),
                 body_html: "<p>Name it.</p>\n".to_owned(),
                 suggestion: Some("Opening".to_owned()),
+                question: false,
                 replies: vec![Reply {
                     role: Role::Assistant,
                     author: "jp".to_owned(),
@@ -212,9 +302,22 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                     verdict: Some(Verdict::Accept),
                     pass: Some(1),
                     change: None,
+                    reference: None,
+                    proposal: None,
+                }],
+                moves: vec![Move {
+                    path: "docs/notes.md".to_owned(),
+                    range: "2".to_owned(),
+                    version: 1,
+                    role: Role::Reviewer,
+                    author: "Jane".to_owned(),
+                    created_at: at("2026-11-17T10:04:30Z"),
+                    after: 1,
                 }],
                 draft_reply: Some(draft_thanks()),
                 resolved_at: None,
+                proposal: None,
+                reply_to: None,
             }],
             approvals: vec![],
             read_until: vec![],
@@ -239,6 +342,9 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
             r#""suggestion":"Opening","#,
             r#""replies":[{"role":"assistant","author":"jp","created_at":"2026-11-17T10:04:00Z","#,
             r#""body":"Done.","body_html":"<p>Done.</p>\n","verdict":"accept","pass":1}],"#,
+            r#""moves":[{"path":"docs/notes.md","range":"2","version":1,"role":"reviewer","#,
+            r#""author":"Jane","#,
+            r#""created_at":"2026-11-17T10:04:30Z","after":1}],"#,
             r#""draft_reply":{"role":"reviewer","author":"Jane","created_at":"2026-11-17T10:05:00Z","#,
             r#""body":"Thanks.","body_html":"<p>Thanks.</p>\n"}}]}"#,
         ),
@@ -264,11 +370,12 @@ fn an_outdated_anchor_carries_what_took_its_texts_place() {
             range: Some("3-4".to_owned()),
             bytes: [9, 30],
             text: Some("Opening line\nAnd more.".to_owned()),
+            was: Some("First line".to_owned()),
         }),
         concat!(
             r#"{"version":2,"path":"docs/notes.md","range":"3:1-3:6","outdated":true,"#,
             r#""replaced":{"version":3,"pass":1,"range":"3-4","bytes":[9,30],"#,
-            r#""text":"Opening line\nAnd more."}}"#,
+            r#""text":"Opening line\nAnd more.","was":"First line"}}"#,
         ),
     );
     pinned(
@@ -278,6 +385,7 @@ fn an_outdated_anchor_carries_what_took_its_texts_place() {
             range: None,
             bytes: [9, 9],
             text: None,
+            was: None,
         }),
         concat!(
             r#"{"version":2,"path":"docs/notes.md","range":"3:1-3:6","outdated":true,"#,
@@ -485,10 +593,19 @@ fn the_pass_actions_answer_what_they_did() {
     pinned(
         &Stopping {
             review: "R-1h4k2m9".to_owned(),
+            kind: RunKind::Delegation,
             number: 2,
             stopping: true,
         },
-        r#"{"review":"R-1h4k2m9","number":2,"stopping":true}"#,
+        r#"{"review":"R-1h4k2m9","kind":"delegation","number":2,"stopping":true}"#,
+    );
+    pinned(
+        &Settled {
+            review: "R-1h4k2m9".to_owned(),
+            endorsed: vec![4],
+            dismissed: vec![],
+        },
+        r#"{"review":"R-1h4k2m9","endorsed":[4],"dismissed":[]}"#,
     );
     pinned(
         &Recorded {
@@ -510,6 +627,69 @@ fn an_error_is_its_message() {
     );
 }
 
+/// A delegated review, and a comment it proposed, as a detail carries them, and
+/// a profile a server offers.
+#[test]
+fn a_detail_carries_delegated_reviews_profiles_and_proposals() {
+    pinned(
+        &Delegation {
+            number: 1,
+            profile: "rfd".to_owned(),
+            author: "Jane".to_owned(),
+            created_at: at("2026-12-08T10:00:00Z"),
+            version: 3,
+            message: Some("Security.".to_owned()),
+            conversation: Some("jp-c17650000000".to_owned()),
+            ended: None,
+        },
+        concat!(
+            r#"{"number":1,"profile":"rfd","author":"Jane","created_at":"2026-12-08T10:00:00Z","#,
+            r#""version":3,"message":"Security.","conversation":"jp-c17650000000"}"#,
+        ),
+    );
+    pinned(
+        &Profile {
+            name: "rfd".to_owned(),
+            label: "RFD review".to_owned(),
+            default: true,
+        },
+        r#"{"name":"rfd","label":"RFD review","default":true}"#,
+    );
+    pinned(
+        &Proposal {
+            delegation: 1,
+            profile: "rfd".to_owned(),
+            endorsed_at: None,
+            dismissed_at: None,
+            shared: false,
+        },
+        r#"{"delegation":1,"profile":"rfd"}"#,
+    );
+    pinned(
+        &Proposal {
+            delegation: 1,
+            profile: "rfd".to_owned(),
+            endorsed_at: None,
+            dismissed_at: Some(at("2026-12-08T10:05:00Z")),
+            shared: true,
+        },
+        concat!(
+            r#"{"delegation":1,"profile":"rfd","dismissed_at":"2026-12-08T10:05:00Z","#,
+            r#""shared":true}"#,
+        ),
+    );
+    pinned(
+        &Counts {
+            proposed: 2,
+            draft: 0,
+            open: 0,
+            resolved: 0,
+            dismissed: 1,
+        },
+        r#"{"proposed":2,"draft":0,"open":0,"resolved":0,"dismissed":1}"#,
+    );
+}
+
 /// A client reads what a newer server adds without failing.
 #[test]
 fn an_answer_with_a_field_this_crate_doesnt_know_still_reads() {
@@ -517,6 +697,7 @@ fn an_answer_with_a_field_this_crate_doesnt_know_still_reads() {
         serde_json::from_str(r#"{"number":2,"stoppable":false,"since":"later"}"#).unwrap();
 
     assert_eq!(running, Running {
+        kind: RunKind::Pass,
         number: 2,
         conversation: None,
         stoppable: false,
@@ -527,8 +708,11 @@ fn an_answer_with_a_field_this_crate_doesnt_know_still_reads() {
 fn the_vocabulary_is_written_in_snake_case() {
     pinned(&State::Closed, r#""closed""#);
     pinned(&Status::Resolved, r#""resolved""#);
+    pinned(&Status::Proposed, r#""proposed""#);
+    pinned(&RunKind::Delegation, r#""delegation""#);
     pinned(&Role::Assistant, r#""assistant""#);
     pinned(&Verdict::Defer, r#""defer""#);
+    pinned(&Verdict::Answered, r#""answered""#);
     pinned(&Outcome::Interrupted, r#""interrupted""#);
     pinned(&Change::Deleted, r#""deleted""#);
     pinned(&Draft::Comment, r#""comment""#);

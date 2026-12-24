@@ -38,5 +38,6 @@ parameters = "function_call"
 
 [conversation.tools.markdown_format.parameters.paths]
 type = "array"
+default = []
 items.type = "string"
 summary = "Markdown files or directories to format. Directories are walked recursively. If omitted, every Markdown file in the workspace is formatted."

@@ -83,22 +83,6 @@ pub struct MarkdownConfig {
     #[setting(default = 40)]
     pub table_max_column_width: usize,
 
-    /// Whether wrapped rows in `source` tables mark continuation lines with
-    /// `┆` instead of `|`.
-    ///
-    /// Defaults to `true`.
-    /// Set to `false` to draw every line of a row alike.
-    ///
-    /// A cell wrapped over several lines otherwise reads as several one-line
-    /// rows, since nothing distinguishes the start of a row from the middle of
-    /// one.
-    /// Only the opening `|` changes, so a table copied out of the terminal into
-    /// a markdown document still splits into the right columns.
-    /// Rendered tables draw horizontal borders between rows and do not use
-    /// continuation markers.
-    #[setting(default = true)]
-    pub table_continuation_edge: bool,
-
     /// Syntax highlighting theme for code.
     ///
     /// Defaults to `auto`, which selects `style.markdown.theme_light` on a
@@ -106,8 +90,14 @@ pub struct MarkdownConfig {
     /// when terminal colors cannot be detected).
     ///
     /// Set to any `bat` / `syntect` theme name (such as `"Monokai Extended"`,
-    /// `"OneHalfDark"`, or `"base16"`) to use that theme regardless of the
-    /// terminal's color scheme.
+    /// `"OneHalfDark"`, or `"base16"`), or to `"github-light"` or
+    /// `"github-dark"`, to use that theme regardless of the terminal's color
+    /// scheme.
+    ///
+    /// The review UI (`jp review serve`) also uses these settings:
+    /// `theme_light` in light mode, `theme_dark` in dark mode, or `theme` in
+    /// both when set to an explicit theme name.
+    ///
     /// Run `jp config show --themes` to list available themes.
     #[setting(default = "auto")]
     pub theme: Option<String>,
@@ -189,16 +179,12 @@ pub struct MarkdownConfig {
 }
 
 impl AssignKeyValue for PartialMarkdownConfig {
-    // qual:allow(complexity, max_cyclomatic=11) reason: "flat match mapping each config key to its field"
     fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
         match kv.key_string().as_str() {
             "" => kv.try_merge_object(self)?,
             "wrap_width" => self.wrap_width = kv.try_some_number_or_from_str()?,
             "table_max_column_width" => {
                 self.table_max_column_width = kv.try_some_number_or_from_str()?;
-            }
-            "table_continuation_edge" => {
-                self.table_continuation_edge = kv.try_some_from_str()?;
             }
             "theme" => self.theme = kv.try_some_from_str()?,
             "theme_light" => self.theme_light = kv.try_some_from_str()?,
@@ -221,10 +207,6 @@ impl PartialConfigDelta for PartialMarkdownConfig {
                 self.table_max_column_width.as_ref(),
                 next.table_max_column_width,
             ),
-            table_continuation_edge: delta_opt(
-                self.table_continuation_edge.as_ref(),
-                next.table_continuation_edge,
-            ),
             theme: delta_opt(self.theme.as_ref(), next.theme),
             theme_light: delta_opt(self.theme_light.as_ref(), next.theme_light),
             theme_dark: delta_opt(self.theme_dark.as_ref(), next.theme_dark),
@@ -240,10 +222,6 @@ impl PartialConfigDelta for PartialMarkdownConfig {
             table_max_column_width: delta_opt(
                 self.table_max_column_width.as_ref(),
                 next.table_max_column_width,
-            ),
-            table_continuation_edge: delta_opt(
-                self.table_continuation_edge.as_ref(),
-                next.table_continuation_edge,
             ),
             theme: delta_opt(self.theme.as_ref(), next.theme),
             theme_light: delta_opt(self.theme_light.as_ref(), next.theme_light),
@@ -266,9 +244,6 @@ impl FillDefaults for PartialMarkdownConfig {
             table_max_column_width: self
                 .table_max_column_width
                 .or(defaults.table_max_column_width),
-            table_continuation_edge: self
-                .table_continuation_edge
-                .or(defaults.table_continuation_edge),
             theme: self.theme.or(defaults.theme),
             theme_light: self.theme_light.or(defaults.theme_light),
             theme_dark: self.theme_dark.or(defaults.theme_dark),
@@ -288,10 +263,6 @@ impl ToPartial for MarkdownConfig {
             table_max_column_width: partial_opt(
                 &self.table_max_column_width,
                 defaults.table_max_column_width,
-            ),
-            table_continuation_edge: partial_opt(
-                &self.table_continuation_edge,
-                defaults.table_continuation_edge,
             ),
             theme: partial_opts(self.theme.as_ref(), defaults.theme),
             theme_light: partial_opt(&self.theme_light, defaults.theme_light),

@@ -1,6 +1,6 @@
 # Create the jp_content crate
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-08
 - **Label**: domain=tooling
@@ -12,8 +12,8 @@
 
 RFD 149, phase 1.
 
-**Starts**: once RFD 149 is Accepted.
-Needs nothing else, and can run in parallel with any other item of T-1xt7t6v.
+**Starts**: now, as step 1 on the T-24t2b2p branch.
+It does not wait for RFD 149 to be accepted.
 
 Create the leaf crate `jp_content`, and move the content types that do not
 depend on `jp_tool` out of `jp_tool::content` into it.
@@ -31,12 +31,12 @@ It moves in phase 2, once questions are out of it.
 RFD 065 phase 3 stores resources as `resource` blocks, so this phase adds the
 form.
 
-- [ ] Create `jp_content` with `Resource`, `ResourceContent`, `ImageContent`,
+- [x] Create `jp_content` with `Resource`, `ResourceContent`, `ImageContent`,
       `ResourceLink`, `Annotations`, `Role`, and their supporting types
-- [ ] Re-export the types from `jp_tool`
-- [ ] Give `Resource` the JSON form of an MCP `resource` block, with JP's fields
+- [x] Re-export the types from `jp_tool`
+- [x] Give `Resource` the JSON form of an MCP `resource` block, with JP's fields
       omitted when absent
-- [ ] Test that the form matches what `jp_mcp::server::result` writes for the
+- [x] Test that the form matches what `jp_mcp::server::result` writes for the
       same resource
 
 RFD 065 phases 1 and 2 use `Resource` from this crate.

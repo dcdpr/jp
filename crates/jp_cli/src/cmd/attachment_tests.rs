@@ -2,6 +2,7 @@ use std::{fs, sync::Arc};
 
 use camino_tempfile::{Utf8TempDir, tempdir};
 use indexmap::IndexMap;
+use jp_attachment::Resource;
 use jp_clock::ManualClock;
 use jp_config::{
     AppConfig, PartialAppConfig,
@@ -9,7 +10,7 @@ use jp_config::{
     types::json_value::JsonValue,
     util::build,
 };
-use jp_conversation::{Conversation, ConversationId};
+use jp_conversation::{Conversation, ConversationId, event::ChatRequest};
 use jp_printer::{OutputFormat, Printer, SharedBuffer};
 use jp_storage::backend::FsStorageBackend;
 use jp_workspace::Workspace;
@@ -77,46 +78,6 @@ fn an_empty_listing_is_still_an_array_in_json() {
         parsed.get("message").is_none(),
         "an outcome sentence would mean the prose shortcut ran: {parsed}"
     );
-}
-
-#[test]
-fn load_conversation_attachments_resolves_a_repeated_url_once() {
-    let tmp = tempdir().unwrap();
-    fs::create_dir(tmp.path().join("docs")).unwrap();
-    fs::write(tmp.path().join("docs/notes.md"), "hello").unwrap();
-    let workspace = Workspace::in_memory(tmp.path().to_path_buf());
-    let (printer, _out, _err) = Printer::memory(OutputFormat::Text);
-    let runtime = Runtime::new().unwrap();
-    let ctx = Ctx::new(
-        crate::bootstrap::ExecutionContext::for_workspace(&workspace),
-        workspace,
-        None,
-        Runtime::new().unwrap(),
-        Globals::default(),
-        AppConfig::new_test(),
-        None,
-        printer,
-        Arc::new(ManualClock::default()),
-    );
-    // Include an exact duplicate and an alternate `file://` spelling where
-    // `Url::parse` places `docs` in the host component.
-    let urls = [
-        "file:docs/notes.md",
-        "file:docs/notes.md",
-        "file://docs/notes.md",
-    ]
-    .map(|url| Url::parse(url).unwrap())
-    .to_vec();
-
-    let groups = runtime
-        .block_on(load_conversation_attachments(&ctx, urls))
-        .unwrap();
-
-    let sources: Vec<Vec<&str>> = groups
-        .iter()
-        .map(|group| group.iter().map(|a| a.source.as_str()).collect())
-        .collect();
-    assert_eq!(sources, [vec!["docs/notes.md"], vec![], vec![]]);
 }
 
 fn persisted_ctx(
@@ -653,6 +614,56 @@ fn rm_removes_another_spelling_of_the_url() {
     assert_eq!(*err.lock(), "");
 }
 
+/// Removing a declaration leaves the content it already attached in the
+/// conversation, and the message says so rather than implying it is gone.
+#[test]
+fn rm_of_an_attachment_with_recorded_content_says_the_content_stays() {
+    let id = make_id(1_700_000_036);
+    let mut config = AppConfig::new_test();
+    config.conversation.attachments = vec![
+        AttachmentConfig::Url(Url::parse(DIFF_URL).unwrap()),
+        AttachmentConfig::Url(Url::parse(REVIEWS_URL).unwrap()),
+    ];
+    let (mut ctx, out, err, _tmp) = persisted_ctx(id, config);
+    let rt = ctx.handle().clone();
+
+    // Only the diff was ever resolved into a resource.
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let lock = ctx.workspace.test_lock(handle);
+    let mut request = ChatRequest::from("Review this.");
+    request.attach(
+        attachment_identity(&Url::parse(DIFF_URL).unwrap()).as_str(),
+        Resource::text(DIFF_URL, "diff --git a/x b/x"),
+    );
+    lock.as_mut()
+        .update_events(|events| events.start_turn(request));
+    drop(lock);
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let rm = rm::Rm {
+        attachments: vec![url_arg(DIFF_URL), url_arg(REVIEWS_URL)],
+        target: FlagIds::default(),
+    };
+    rt.block_on(rm.run(&mut ctx, vec![handle])).unwrap();
+    ctx.printer.flush();
+
+    assert_eq!(stored_urls(&ctx, &id), Vec::<String>::new());
+    assert_eq!(
+        *out.lock(),
+        format!(
+            "Removed {DIFF_URL} from conversation {id}\nRemoved {REVIEWS_URL} from conversation \
+             {id}\n"
+        )
+    );
+    assert_eq!(
+        *err.lock(),
+        format!(
+            "Content attached earlier from {DIFF_URL} stays in conversation {id} and is still \
+             sent.\n"
+        )
+    );
+}
+
 const RETIRED_MCP_URL: &str = "mcp+github-mcp-server+repo://owner/name";
 
 /// A retired MCP resource URI is refused before anything is recorded, since a
@@ -739,42 +750,6 @@ fn register_attachment_returns_typed_missing_for_unknown_conversation() {
             assert_eq!(missing_uri, uri);
         }
         other => panic!("expected AttachmentConversationMissing, got {other:?}"),
-    }
-}
-
-#[test]
-fn load_conversation_attachments_skips_missing_references() {
-    let (ctx, runtime) = empty_ctx();
-    let first = Url::parse(&format!("jp://{}", make_id(1_700_000_002))).unwrap();
-    let second = Url::parse(&format!("jp://{}", make_id(1_700_000_003))).unwrap();
-
-    let groups = runtime
-        .block_on(load_conversation_attachments(&ctx, vec![first, second]))
-        .expect("missing references should not propagate as errors");
-
-    // Both URLs point at conversations the workspace doesn't know about, so
-    // both get warn-and-skipped. A skipped reference still holds its slot, so
-    // the groups stay aligned with the URLs and carry no attachments.
-    assert_eq!(groups.len(), 2);
-    assert!(groups.iter().all(Vec::is_empty), "got {groups:?}");
-}
-
-#[test]
-fn load_conversation_attachments_propagates_other_errors() {
-    let (ctx, runtime) = empty_ctx();
-    let id = make_id(1_700_000_004);
-    // An invalid selector fails before the workspace lookup runs, so the
-    // error is structural (not a missing-conversation condition) and must
-    // surface to the caller.
-    let bad_uri = Url::parse(&format!("jp://{id}?select=zzz")).unwrap();
-
-    let err = runtime
-        .block_on(load_conversation_attachments(&ctx, vec![bad_uri.clone()]))
-        .expect_err("structural attachment errors should not be silently skipped");
-
-    match err {
-        Error::AttachmentFailed { uri, .. } => assert_eq!(uri, bad_uri),
-        other => panic!("expected AttachmentFailed, got {other:?}"),
     }
 }
 

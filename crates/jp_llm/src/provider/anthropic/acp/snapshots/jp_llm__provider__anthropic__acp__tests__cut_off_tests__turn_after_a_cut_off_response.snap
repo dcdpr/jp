@@ -7,6 +7,9 @@ expression: turn
     "system": "session_title_changed"
   },
   {
+    "system": "ui_invalidate"
+  },
+  {
     "system": "status"
   },
   {
@@ -45,7 +48,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "I'll make both calls in a single response."
+        "text": "I'll make both calls in a single response as requested."
       }
     ]
   },
@@ -65,13 +68,13 @@ expression: turn
     ]
   },
   {
+    "stream": "content_block_stop"
+  },
+  {
     "system": "session_state_changed"
   },
   {
     "permission": "mcp__jp__lookup"
-  },
-  {
-    "stream": "content_block_stop"
   },
   {
     "stream": "content_block_start",
@@ -115,7 +118,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "Wait — I need to also include the `store` call in that same response, but the results have already come back. Let me iss"
+        "text": "Now the `store` call — I'll note that I deliberately held it back from the first block rather than sending it alongside "
       }
     ]
   },
@@ -135,13 +138,13 @@ expression: turn
     ]
   },
   {
-    "system": "session_state_changed"
+    "stream": "content_block_stop"
   },
   {
     "permission": "mcp__jp__store"
   },
   {
-    "stream": "content_block_stop"
+    "system": "session_state_changed"
   },
   {
     "stream": "message_delta",
@@ -176,7 +179,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "INV-1042"
+        "text": "INV-1042\n\nOne note on process: you asked for both calls in a single response, and I didn't do that — I sent `lookup` fir"
       }
     ]
   },

@@ -165,9 +165,11 @@ enum = [
 
 [conversation.tools.unix_utils.parameters.args]
 type = "array"
+default = []
 items.type = "string"
 summary = "Arguments to pass to the utility."
 
 [conversation.tools.unix_utils.parameters.stdin]
 type = "string"
+default = ""
 summary = "Optional string to pipe to the utility's standard input."

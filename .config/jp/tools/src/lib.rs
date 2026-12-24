@@ -8,6 +8,7 @@ mod debug_jp;
 mod fs;
 mod git;
 mod github;
+mod ios;
 mod markdown;
 mod plan;
 mod swift;
@@ -37,6 +38,7 @@ pub async fn run(ctx: Context, t: Tool) -> util::ToolResult {
         s if s.starts_with("code_") => code::run(ctx, t),
         s if s.starts_with("markdown_") => markdown::run(ctx, t),
         s if s.starts_with("unix_") => unix::run(ctx, t),
+        s if s.starts_with("ios_") => ios::run(ctx, t).await,
         "bash" => bash::run(ctx, t),
         "plan" => plan::run(ctx, t),
         _ => util::unknown_tool(t),
@@ -77,13 +79,15 @@ impl Tool {
         }
     }
 
+    /// Read an optional argument, treating an empty string (`""`) or empty
+    /// array (`[]`) as omitted.
+    ///
+    /// Absent, `null`, `""`, and `[]` all return `None`.
     fn opt_or_empty<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
-        match self.opt(key) {
-            opt @ Ok(_) => opt,
-            err @ Err(_) => match self.req::<String>(key) {
-                Ok(v) if v.is_empty() => Ok(None),
-                _ => err,
-            },
+        match self.arguments.get(key) {
+            Some(Value::String(value)) if value.is_empty() => Ok(None),
+            Some(Value::Array(values)) if values.is_empty() => Ok(None),
+            _ => self.opt(key),
         }
     }
 

@@ -217,7 +217,7 @@ fn sync_describes_the_rules_in_terms_of_a_page() {
 required = true
 
 [conversation.tools.wiki_create.parameters.labels.items]
-summary = "One `key=value` label: type=note, type=study, or relevant-rfd=<value> with any value. A page carries exactly one label under `type`."
+summary = "One `key=value` label. relevant-rfd: any value; type (exactly one label): note, study."
 "#;
     let written = fs::read_to_string(dir.path().join(SYNCED_FILE)).unwrap();
     assert_eq!(

@@ -676,7 +676,6 @@ impl<'a> Scenario<'a> {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true,
-            &[],
             &lock,
             ToolChoice::Auto,
             &definitions,
@@ -691,6 +690,7 @@ impl<'a> Scenario<'a> {
             PendingStreamTrim::default(),
             self.router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 

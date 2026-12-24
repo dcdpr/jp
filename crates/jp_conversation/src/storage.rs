@@ -1,8 +1,9 @@
 //! Base64 encoding/decoding for storage-persisted event fields.
 //!
 //! This module encodes select content fields (tool arguments, tool response
-//! content, metadata) so that raw conversation text doesn't appear in plain
-//! text on disk - keeping it out of `grep` and editor search results.
+//! content, the text of attached resources, metadata) so that raw conversation
+//! text doesn't appear in plain text on disk - keeping it out of `grep` and
+//! editor search results.
 //!
 //! The encoding is applied during `InternalEvent` serialization and reversed
 //! during deserialization.
@@ -36,6 +37,12 @@ enum Field {
 
     /// Base64-encode all string values within a JSON map, recursively.
     Map(&'static str),
+
+    /// Base64-encode the `text` and `formatted` strings of each `resource`
+    /// block in an array of content blocks.
+    ///
+    /// Plain string values and other block keys are left untouched.
+    ResourceText(&'static str),
 }
 
 impl Field {
@@ -50,6 +57,11 @@ impl Field {
             Self::Map(key) => {
                 if let Some(v) = value.get_mut(*key) {
                     encode_map_strings(v);
+                }
+            }
+            Self::ResourceText(key) => {
+                if let Some(v) = value.get_mut(*key) {
+                    for_each_resource_text(v, encode_string);
                 }
             }
         }
@@ -79,8 +91,8 @@ pub fn encode_event(value: &mut Value, kind: &EventKind) {
     let fields: &[Field] = match kind {
         EventKind::ToolCallRequest(_) => &[Field::Map("arguments")],
         EventKind::ToolCallResponse(_) => &[Field::String("content")],
+        EventKind::ChatRequest(_) => &[Field::ResourceText("content")],
         EventKind::TurnStart(_)
-        | EventKind::ChatRequest(_)
         | EventKind::ChatResponse(_)
         | EventKind::InquiryRequest(_)
         | EventKind::InquiryResponse(_) => &[],
@@ -119,9 +131,40 @@ pub fn decode_event_value(value: &mut Value) {
                 decode_string(v);
             }
         }
-        // All other event types (turn_start, chat_request, chat_response,
-        // inquiry_*, config_delta, etc.) have no base64 fields.
+        "chat_request" => {
+            if let Some(v) = obj.get_mut("content") {
+                for_each_resource_text(v, decode_string);
+            }
+        }
+        // All other event types (turn_start, chat_response, inquiry_*,
+        // config_delta, etc.) have no base64 fields.
         _ => {}
+    }
+}
+
+/// Apply `f` to the `text` and `formatted` fields of each `resource` block in a
+/// chat request's `content`.
+///
+/// Does nothing when `content` is a plain string (a request without resources).
+fn for_each_resource_text(content: &mut Value, f: fn(&mut Value)) {
+    let Value::Array(blocks) = content else {
+        return;
+    };
+
+    for block in blocks {
+        if block.get("type").and_then(Value::as_str) != Some("resource") {
+            continue;
+        }
+
+        let Some(resource) = block.get_mut("resource").and_then(Value::as_object_mut) else {
+            continue;
+        };
+
+        for key in ["text", "formatted"] {
+            if let Some(value) = resource.get_mut(key) {
+                f(value);
+            }
+        }
     }
 }
 

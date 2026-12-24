@@ -22,10 +22,22 @@ fn test_git_unstage_multiple_files() {
 
     let runner = MockProcessRunner::builder()
         .expect("git")
-        .args(&["restore", "--staged", "--", "file1.rs"])
+        .args(&[
+            "--literal-pathspecs",
+            "restore",
+            "--staged",
+            "--",
+            "file1.rs",
+        ])
         .returns_success("")
         .expect("git")
-        .args(&["restore", "--staged", "--", "file2.rs"])
+        .args(&[
+            "--literal-pathspecs",
+            "restore",
+            "--staged",
+            "--",
+            "file2.rs",
+        ])
         .returns_success("");
 
     let result = git_unstage_impl(

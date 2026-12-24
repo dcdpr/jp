@@ -7,7 +7,7 @@ native macOS app in `apps/macos`, which reads JP conversations through the `jp_f
 following tools help you with this:
 
 - swift_check: Build the app, reporting compiler diagnostics.
-- swift_test: Run the fast suites — the app's unit tests and the `jpdrive` package.
+- swift_test: Run the fast suites (the app's unit tests and the `jpdrive` package).
 - swift_test_ui: Run named UI tests, which drive the app through the screen. Stops at the first \
 failure unless `CI` is set.
 - swift_format: Format the app's Swift sources, or report violations without rewriting.
@@ -57,8 +57,8 @@ items = [
     """,
     """\
     Anything a UI test needs the app to do differently goes through `DebugState`, gated on \
-    `#if DEBUG` and off unless an environment variable says otherwise — the pasteboard and \
-    animations both work this way. A release build must have no way to reach the test behaviour.\
+    `#if DEBUG` and off unless an environment variable says otherwise (the pasteboard and \
+    animations both work this way). A release build must have no way to reach the test behaviour.\
     """,
     """\
     A new animation goes through `DebugState.animated(_:)`. XCUITest waits for the app to stop \

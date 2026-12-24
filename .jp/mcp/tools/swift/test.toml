@@ -41,8 +41,10 @@ parameters = "function_call"
 [conversation.tools.swift_test.parameters.testname]
 summary = "Restrict the run to a suite (`SuiteName`) or a single test (`SuiteName/testName()`), or a list of them. Runs everything when unspecified. A nested suite is named by its whole type path, and a swift-testing function keeps its trailing `()`. Pair this with `target`: a name that matches nothing in one of the suites fails the run, and a suite name almost never exists in both."
 type = ["string", "array"]
+default = []
 items.type = "string"
 
 [conversation.tools.swift_test.parameters.target]
 summary = "Which suites to run: `app` for the macOS app's unit tests, `drive` for the `jpdrive` accessibility driver package, or `all` for both. Defaults to `all`."
 type = "string"
+default = "all"

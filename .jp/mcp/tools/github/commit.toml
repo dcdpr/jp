@@ -41,6 +41,7 @@ parameters = "function_call"
 
 [conversation.tools.github_commit.parameters.repository]
 type = "string"
+default = ""
 summary = "Repository to read the commit from, in `owner/repo` form."
 description = """
 If unspecified, defaults to the current project's GitHub repository.
@@ -56,6 +57,7 @@ request, or pass a branch or tag name to read its tip commit.
 
 [conversation.tools.github_commit.parameters.files]
 type = "array"
+default = []
 items.type = "string"
 summary = "List of changed file paths to fetch patches for."
 description = """
@@ -70,6 +72,7 @@ present on the current `page` are returned in a `not_found` block; bump
 
 [conversation.tools.github_commit.parameters.page]
 type = "integer"
+default = 1
 summary = "1-indexed page of changed files. Defaults to 1."
 description = """
 Selects a page of changed files (100 per page). A commit that touches

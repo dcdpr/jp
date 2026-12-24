@@ -4,16 +4,20 @@
 //! then drops the oldest events from a stream until a char-based estimate of
 //! its size fits the budget derived from the model's context window.
 //! Callers measure the fixed overhead sharing that window (system prompt,
-//! instruction sections, attachments, tool definitions) with
-//! [`estimate_overhead_chars`] and pass it in.
+//! instruction sections, tool definitions) with [`estimate_overhead_chars`] and
+//! pass it in.
+//! Attached resources are not overhead: each is part of the chat request it was
+//! attached to, and is measured and dropped with that event.
 //!
 //! Estimation is deliberately crude: a fixed chars-per-token ratio with a
 //! safety margin absorbing the error.
 //! Everything here is pure — no provider calls, no tokenizer.
 
-use jp_attachment::Attachment;
 use jp_config::assistant::sections::SectionConfig;
-use jp_conversation::{ConversationEvent, ConversationStream, EventKind, event::ChatResponse};
+use jp_conversation::{
+    ConversationEvent, ConversationStream, EventKind,
+    event::{ChatRequest, ChatResponse},
+};
 use jp_tool::ToolDefinition;
 use tracing::info;
 
@@ -31,9 +35,9 @@ pub const CHARS_PER_TOKEN: usize = 2;
 /// by content type) and provider framing overhead (JSON wrapping, role tags,
 /// structured output injection, etc.).
 ///
-/// System prompt, sections, attachments, and tool definitions are measured
-/// explicitly via [`estimate_overhead_chars`], so this factor only needs to
-/// cover the remaining approximation error.
+/// System prompt, sections, and tool definitions are measured explicitly via
+/// [`estimate_overhead_chars`], so this factor only needs to cover the
+/// remaining approximation error.
 const OVERHEAD_FACTOR: usize = 90; // percent
 
 /// When truncation is needed, target this fraction of the context window.
@@ -43,14 +47,10 @@ const TARGET_FACTOR: usize = 80; // percent
 
 /// Char-based estimate of the fixed overhead that shares a model's context
 /// window with conversation events.
-///
-/// Binary attachments consume tokens too (base64 framing, image tiles) but
-/// can't be measured in chars; the module's safety margin absorbs them.
 #[must_use]
 pub fn estimate_overhead_chars(
     system_prompt: Option<&str>,
     sections: &[SectionConfig],
-    attachments: &[Attachment],
     tools: &[ToolDefinition],
 ) -> usize {
     let mut chars = 0;
@@ -61,12 +61,6 @@ pub fn estimate_overhead_chars(
 
     for section in sections {
         chars += section.render().len();
-    }
-
-    for attachment in attachments {
-        if let Some(text) = attachment.as_text() {
-            chars += text.len();
-        }
     }
 
     for tool in tools {
@@ -195,7 +189,7 @@ pub fn estimate_chars(events: &ConversationStream) -> usize {
 /// its contribution is decided here.
 fn estimate_event_chars(event: &ConversationEvent) -> usize {
     match &event.kind {
-        EventKind::ChatRequest(r) => r.content.len(),
+        EventKind::ChatRequest(r) => estimate_request_chars(r),
         EventKind::ChatResponse(ChatResponse::Message { message }) => message.len(),
         EventKind::ChatResponse(ChatResponse::Reasoning { reasoning }) => reasoning.len(),
         EventKind::ChatResponse(ChatResponse::Structured { data }) => data.to_string().len(),
@@ -208,6 +202,22 @@ fn estimate_event_chars(event: &ConversationEvent) -> usize {
         }
         EventKind::TurnStart(_) | EventKind::InquiryRequest(_) | EventKind::InquiryResponse(_) => 0,
     }
+}
+
+/// Char-based estimate of a chat request: its message and the text resources
+/// attached to it.
+///
+/// Binary resources consume tokens too (base64 framing, image tiles) but can't
+/// be measured in chars; the module's safety margin absorbs them.
+fn estimate_request_chars(request: &ChatRequest) -> usize {
+    let resources: usize = request
+        .resources
+        .iter()
+        .filter_map(|resource| resource.content.as_text())
+        .map(str::len)
+        .sum();
+
+    request.content.len() + resources
 }
 
 /// Chars available to conversation events before truncation kicks in.

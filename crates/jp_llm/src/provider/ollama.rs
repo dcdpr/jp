@@ -1,8 +1,6 @@
-use std::str::FromStr as _;
+use std::{future, str::FromStr as _};
 
-use base64::Engine as _;
 use futures::{StreamExt as _, TryStreamExt as _, stream};
-use jp_attachment::AttachmentContent;
 use jp_config::{
     assistant::tool_choice::ToolChoice,
     model::id::{ModelIdConfig, Name, ProviderId},
@@ -10,8 +8,7 @@ use jp_config::{
 };
 use jp_conversation::{
     ConversationStream,
-    event::{ChatResponse, EventKind},
-    thread::text_attachments_to_xml,
+    event::{ChatRequest, ChatResponse, EventKind},
 };
 use jp_tool::ToolDefinition;
 use ollama_rs::{
@@ -26,10 +23,15 @@ use ollama_rs::{
     models::{LocalModel, ModelOptions},
 };
 use serde_json::Value;
-use tracing::{debug, trace, warn};
+use tracing::{debug, trace};
 use url::Url;
 
-use super::{EventStream, ModelDetails, Provider, lookup::find_listed, trace_to_tmpfile};
+use super::{
+    EventStream, ModelDetails, Provider,
+    lookup::find_listed,
+    resources::{images, text_with_documents},
+    trace_to_tmpfile,
+};
 use crate::{
     error::{Error, Result, StreamError},
     event::{Event, FinishReason},
@@ -87,7 +89,7 @@ impl Provider for Ollama {
             Err(error) => return Err(error.into()),
         };
 
-        Ok(response
+        let events = response
             .map(|v| v.map_err(|()| StreamError::other("Ollama stream error")))
             .map_ok({
                 let mut reasoning_flushed = false;
@@ -99,7 +101,10 @@ impl Provider for Ollama {
                     )
                 }
             })
-            .try_flatten()
+            .try_flatten();
+
+        Ok(stream::once(future::ready(Ok(Event::ResponseStart)))
+            .chain(events)
             .boxed())
     }
 }
@@ -269,46 +274,8 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessage
 
     let parts = thread.into_parts();
 
-    let mut system_parts = parts.system_parts;
-    if let Some(xml) = text_attachments_to_xml(&parts.attachments)? {
-        system_parts.push(xml);
-    }
-
-    let mut messages: Vec<ChatMessage> = to_system_messages(system_parts).collect();
-
-    // Prepend binary image attachments as a user message with base64 images.
-    let images: Vec<_> = parts
-        .attachments
-        .iter()
-        .filter_map(|a| match &a.content {
-            AttachmentContent::Binary { data, media_type } if media_type.starts_with("image/") => {
-                Some(Image::from_base64(
-                    base64::engine::general_purpose::STANDARD.encode(data),
-                ))
-            }
-            AttachmentContent::Binary { media_type, .. } => {
-                warn!(
-                    source = %a.source,
-                    media_type,
-                    "Unsupported binary attachment media type for Ollama, skipping."
-                );
-                None
-            }
-            AttachmentContent::Text(_) => None,
-        })
-        .collect();
-
-    if !images.is_empty() {
-        messages.push(ChatMessage {
-            role: MessageRole::User,
-            content: String::new(),
-            tool_calls: vec![],
-            images: Some(images),
-            thinking: None,
-        });
-    }
-
-    messages.extend(convert_events(parts.events));
+    let mut messages: Vec<ChatMessage> = to_system_messages(parts.system_parts).collect();
+    messages.extend(convert_events(parts.events)?);
 
     if let Some(tool_choice) = tool_choice_to_system_message(&tool_choice) {
         messages.push(tool_choice);
@@ -469,23 +436,28 @@ fn to_system_messages(parts: Vec<String>) -> impl Iterator<Item = ChatMessage> {
 }
 
 /// Convert a conversation stream into a list of messages.
-fn convert_events(events: ConversationStream) -> Vec<ChatMessage> {
-    events
+///
+/// # Errors
+///
+/// Returns an error if the resources attached to a chat request cannot be
+/// serialized (see [`user_message`]).
+fn convert_events(events: ConversationStream) -> Result<Vec<ChatMessage>> {
+    let messages: Vec<ChatMessage> = events
         .into_iter()
         .filter_map(|event| match event.into_kind() {
-            EventKind::ChatRequest(request) => Some(ChatMessage::user(request.content)),
-            EventKind::ChatResponse(response) => match response {
-                ChatResponse::Message { message } => Some(ChatMessage::assistant(message)),
-                ChatResponse::Reasoning { reasoning, .. } => Some(ChatMessage {
+            EventKind::ChatRequest(request) => Some(user_message(request)),
+            EventKind::ChatResponse(response) => Some(Ok(match response {
+                ChatResponse::Message { message } => ChatMessage::assistant(message),
+                ChatResponse::Reasoning { reasoning, .. } => ChatMessage {
                     role: MessageRole::Assistant,
                     content: String::new(),
                     tool_calls: vec![],
                     images: None,
                     thinking: Some(reasoning),
-                }),
-                ChatResponse::Structured { data } => Some(ChatMessage::assistant(data.to_string())),
-            },
-            EventKind::ToolCallRequest(request) => Some(ChatMessage {
+                },
+                ChatResponse::Structured { data } => ChatMessage::assistant(data.to_string()),
+            })),
+            EventKind::ToolCallRequest(request) => Some(Ok(ChatMessage {
                 role: MessageRole::Assistant,
                 content: String::new(),
                 tool_calls: vec![ToolCall {
@@ -496,15 +468,19 @@ fn convert_events(events: ConversationStream) -> Vec<ChatMessage> {
                 }],
                 images: None,
                 thinking: None,
-            }),
+            })),
             EventKind::ToolCallResponse(response) => {
-                Some(ChatMessage::tool(match response.result {
+                Some(Ok(ChatMessage::tool(match response.result {
                     Ok(content) => content,
                     Err(error) => error,
-                }))
+                })))
             }
             _ => None,
         })
+        .collect::<Result<_>>()?;
+
+    Ok(messages
+        .into_iter()
         .fold(vec![], |mut messages, message| match messages.last_mut() {
             Some(last)
                 if last.role == message.role
@@ -518,7 +494,30 @@ fn convert_events(events: ConversationStream) -> Vec<ChatMessage> {
                 messages.push(message);
                 messages
             }
-        })
+        }))
+}
+
+/// Build the user message for a chat request and its attached resources.
+///
+/// Text resources precede the message text as an XML `<documents>` block (see
+/// [`text_with_documents`]), and image resources are attached to the same
+/// message.
+/// Other binary resources are skipped with a warning.
+fn user_message(request: ChatRequest) -> Result<ChatMessage> {
+    let ChatRequest {
+        content, resources, ..
+    } = request;
+
+    let attached: Vec<_> = images(&resources, "ollama")
+        .map(|image| Image::from_base64(image.data.into_owned()))
+        .collect();
+    let mut message = ChatMessage::user(text_with_documents(content, &resources)?);
+
+    if !attached.is_empty() {
+        message.images = Some(attached);
+    }
+
+    Ok(message)
 }
 
 impl From<OllamaError> for StreamError {

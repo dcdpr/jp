@@ -12,7 +12,6 @@ fn empty_query() -> ChatQuery {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test(),
         },
         tools: vec![],
@@ -35,7 +34,10 @@ async fn test_with_message() {
         .await
         .unwrap();
 
-    // First event: Part with message
+    let event = stream.next().await.unwrap().unwrap();
+    assert_eq!(event, Event::ResponseStart);
+
+    // First content event: Part with message
     let event = stream.next().await.unwrap().unwrap();
     assert!(matches!(event, Event::Part { index: 0, .. }));
 
@@ -61,6 +63,9 @@ async fn test_with_chunked_message() {
         .await
         .unwrap();
 
+    let event = stream.next().await.unwrap().unwrap();
+    assert_eq!(event, Event::ResponseStart);
+
     // Three Part events
     for _ in 0..3 {
         let event = stream.next().await.unwrap().unwrap();
@@ -85,6 +90,9 @@ async fn test_with_reasoning_and_message() {
         .chat_completion_stream(&model, empty_query())
         .await
         .unwrap();
+
+    let event = stream.next().await.unwrap().unwrap();
+    assert_eq!(event, Event::ResponseStart);
 
     // Reasoning part at index 0
     let event = stream.next().await.unwrap().unwrap();

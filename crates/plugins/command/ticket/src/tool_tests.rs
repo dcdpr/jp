@@ -1596,6 +1596,39 @@ fn a_date_order_ignores_an_unreadable_board_order() {
     );
 }
 
+/// Built-in orders (`board`, `filed`) do not depend on labels, so they still
+/// work when the label configuration is invalid.
+#[test]
+fn a_built_in_order_ignores_a_broken_label_configuration() {
+    let dir = Utf8TempDir::new().unwrap();
+    write_ticket_as(&dir, "T-02wt0k1", "Filed first");
+    let Value::Object(options) = json!({
+        "assistant": "jp",
+        "labels": { "type": "The type of ticket" }
+    }) else {
+        unreachable!("options are an object");
+    };
+    let options = Options::read(&options).unwrap();
+
+    for order in ["board", "filed", "filed:desc"] {
+        let call = ToolCall {
+            action: ToolAction::Run,
+            name: "list".to_owned(),
+            arguments: object(json!({ "order": order })),
+            answers: Map::new(),
+            options: Map::new(),
+            access: None,
+            conversation: "test".to_owned(),
+        };
+
+        assert_eq!(
+            Outcome::unwrap_content(run(&init(&dir), &call, &options)),
+            "T-02wt0k1 Todo         2026-08-05 Filed first\n",
+            "{order}"
+        );
+    }
+}
+
 #[test]
 fn list_orders_by_a_date_label_with_undated_tickets_last() {
     let dir = Utf8TempDir::new().unwrap();
@@ -2225,6 +2258,34 @@ fn list_narrows_to_tickets_carrying_every_label() {
     );
 }
 
+/// An empty listing reports any undefined label keys or values in the filter
+/// along with the accepted values.
+/// Known labels (including retired ones) that match no tickets produce no note.
+#[test]
+fn empty_listing_reports_undefined_filter_labels() {
+    let dir = Utf8TempDir::new().unwrap();
+    write_labelled(&dir, "T-02wt0k1", "Labelled", DATE, &["client=cli"]);
+
+    assert_eq!(
+        Outcome::unwrap_content(run_tool(
+            &dir,
+            "list",
+            json!({ "labels": ["package=jp_nope", "CLIENT=CLI", "team"] }),
+        )),
+        "No tickets match.\n`package=jp_nope` is not a label on this board: `package` takes \
+         jp_cli, jp_config, jp_legacy.\n`team` is not a label key on this board. Valid keys: \
+         client, package.\n"
+    );
+    assert_eq!(
+        Outcome::unwrap_content(run_tool(
+            &dir,
+            "list",
+            json!({ "labels": ["package=jp_legacy"] }),
+        )),
+        "No tickets match.\n"
+    );
+}
+
 /// Adding what a ticket carries changes nothing, so a retried call lands the
 /// same way twice; a bare key in `remove_labels` takes every label under it.
 #[test]
@@ -2781,6 +2842,32 @@ fn move_to_the_top_and_the_bottom_of_a_column() {
         board_file(&dir),
         "{\n  \"todo\": [\n    \"T-02wt0k1\",\n    \"T-02wt0k2\",\n    \"T-02wt0k3\"\n  ],\n  \
          \"in_progress\": [],\n  \"done\": []\n}\n"
+    );
+}
+
+#[test]
+fn move_treats_empty_arguments_as_omitted() {
+    let dir = Utf8TempDir::new().unwrap();
+    three_in_todo(&dir);
+
+    assert_eq!(
+        Outcome::unwrap_content(run_tool(
+            &dir,
+            "move",
+            json!({ "id": "T-02wt0k3", "before": "", "after": "", "position": "top" })
+        )),
+        "Moved T-02wt0k3:\n- place: 1 of 3 in Todo, at the top\n"
+    );
+}
+
+#[test]
+fn list_treats_empty_filters_as_omitted() {
+    let dir = Utf8TempDir::new().unwrap();
+    three_in_todo(&dir);
+
+    assert_eq!(
+        Outcome::unwrap_content(run_tool(&dir, "list", json!({ "under": "", "query": "" }))),
+        Outcome::unwrap_content(run_tool(&dir, "list", json!({}))),
     );
 }
 

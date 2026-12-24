@@ -78,9 +78,8 @@ fn backend(
         model,
         ..test_inquiry_config(MockProvider::new(vec![]))
     };
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices())
-            .with_fallback(fallback);
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices())
+        .with_fallback(fallback);
 
     (backend, main_requests)
 }
@@ -180,9 +179,8 @@ async fn response_exceeding_byte_limit_does_not_fall_back() {
         max_response_bytes: Some(10),
         ..test_inquiry_config(MockProvider::new(vec![]))
     };
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices())
-            .with_fallback(Some(fallback));
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices())
+        .with_fallback(Some(fallback));
 
     let error = ask(&backend, 1).await.unwrap_err();
 
@@ -196,6 +194,32 @@ async fn response_exceeding_byte_limit_does_not_fall_back() {
         ),
         "got: {error:?}"
     );
+    assert_eq!(main_requests.lock().unwrap().len(), 0);
+}
+
+/// When the provider rejects the inquiry model's response, the model was
+/// reached, so the inquiry fails instead of falling back.
+#[tokio::test]
+async fn unusable_response_does_not_fall_back() {
+    let kind = StreamErrorKind::UnusableResponse { retryable: true };
+    let (rejecting, requests) =
+        MockProvider::with_stream_error(kind, "schema not matched").capturing_requests();
+    let model = InquiryModel::known(Arc::new(rejecting), ModelDetails::empty(cheap_model()));
+    let (backend, main_requests) = backend(model, true);
+
+    let error = ask(&backend, 1).await.unwrap_err();
+
+    assert!(
+        matches!(
+            &error,
+            InquiryError::Provider(jp_llm::Error::Stream(StreamError {
+                kind: StreamErrorKind::UnusableResponse { .. },
+                ..
+            }))
+        ),
+        "got: {error:?}"
+    );
+    assert_eq!(requests.lock().unwrap().len(), 2);
     assert_eq!(main_requests.lock().unwrap().len(), 0);
 }
 

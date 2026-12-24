@@ -14,12 +14,13 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
+        ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01XuSTRQsC9VpLN5VQfitzvb",
+            id: "toolu_01NdheZrrhYu35k4hQ73hVDF",
             name: "read_files",
         },
+        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -36,7 +37,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01XuSTRQsC9VpLN5VQfitzvb",
+                    id: "toolu_01NdheZrrhYu35k4hQ73hVDF",
                     name: "read_files",
                     decoding: None,
                 },
@@ -70,8 +71,7 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
-        KeepAlive,
+        ResponseStart,
         KeepAlive,
         KeepAlive,
         Part {
@@ -85,7 +85,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "\n\n- **a.txt**",
+                "\n\n- **`",
             ),
             metadata: {},
         },
@@ -93,7 +93,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " contains the word",
+                "a.txt`** contains",
             ),
             metadata: {},
         },
@@ -101,7 +101,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " `",
+                " the single word",
             ),
             metadata: {},
         },
@@ -109,7 +109,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "alpha`.\n- **",
+                " `alpha`.\n-",
             ),
             metadata: {},
         },
@@ -117,7 +117,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "b.txt** contains the",
+                " **`b.txt`**",
             ),
             metadata: {},
         },
@@ -125,7 +125,15 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " word `beta`.",
+                " contains the single word `beta",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                "`.",
             ),
             metadata: {},
         },

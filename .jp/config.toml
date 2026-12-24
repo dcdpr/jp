@@ -83,12 +83,31 @@ type = "date"
 description = "An RFD this ticket's work belongs to."
 values = []
 
+# Tool schemas show `values_hint` instead of enumerating every crate name to
+# keep them short; an invalid `package` label is still rejected with the full
+# list of accepted values.
 [plugins.command.ticket.options.labels.package]
 description = "Any relevant packages"
+values_hint = "a crate name, such as `jp_llm` or `schematic`"
 values = [
+    "async-anthropic",
     "bookworm",
+    "build-registry",
     "comfort",
+    "dash",
+    "doc",
     "grizzly",
+    "jp-gui",
+    "jp-path",
+    "jp-review",
+    "jp-review-api",
+    "jp-review-ui",
+    "jp-rfd",
+    "jp-serve-chat",
+    "jp-serve-web",
+    "jp-ticket",
+    "jp-vite",
+    "jp-wiki",
     "jp_attachment",
     "jp_attachment_agentic_shepherd",
     "jp_attachment_bear_note",
@@ -99,9 +118,13 @@ values = [
     "jp_attachment_internal",
     "jp_attachment_mcp_resources",
     "jp_cli",
+    "jp_clock",
     "jp_config",
+    "jp_content",
     "jp_conversation",
+    "jp_credentials",
     "jp_editor",
+    "jp_ffi",
     "jp_github",
     "jp_id",
     "jp_inquire",
@@ -113,6 +136,8 @@ values = [
     "jp_openrouter",
     "jp_plugin",
     "jp_printer",
+    "jp_process",
+    "jp_pty",
     "jp_storage",
     "jp_task",
     "jp_term",
@@ -121,7 +146,17 @@ values = [
     "jp_tool",
     "jp_workspace",
     "json_edit",
+    "md-html",
+    "overwrite",
+    "qual",
     "schematic",
+    "schematic_macros",
+    "schematic_types",
+    "signal-filter",
+    "site-revision",
+    "test-layout",
+    "ticket",
+    "tool-definitions",
     "xct2cli",
 ]
 
@@ -185,11 +220,21 @@ branch = "main"
 assistant = "jp"
 cfg = ["skill/review"]
 
+# Delegated review profiles (RFD 150). `rfd` reviews an RFD using
+# `personas/rfd-reviewer`, filing each finding as a proposal for the reviewer to
+# endorse or dismiss.
+[plugins.command.review.options.delegate]
+default = "rfd"
+
+[plugins.command.review.options.delegate.profiles.rfd]
+label = "RFD review"
+cfg = ["personas/rfd-reviewer", "review/delegate"]
+
 [providers.llm.aliases]
 # Anthropic aliases
 fable = "anthropic/claude-fable-5-2"
-opus = "anthropic/claude-opus-5-5"
-sonnet = "anthropic/claude-sonnet-5-5"
+opus = "anthropic/claude-opus-5-6"
+sonnet = "anthropic/claude-sonnet-5-6"
 haiku = "anthropic/claude-haiku-5-5"
 anthropic = "sonnet"
 claude = "sonnet"
@@ -205,6 +250,7 @@ carbon = "google/gemini-4-carbon"
 argon = "google/gemini-4-argon"
 hydrogen = "google/gemini-4-hydrogen"
 neon = "google/gemini-4-neon"
+helium = "google/gemini-helium"
 flash = "google/gemini-3.8-flash"
 google = "flash"
 gemini = "flash"

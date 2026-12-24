@@ -1,7 +1,7 @@
 [conversation.tools.git_stage_patch_lines]
 enable = "explicit"
 run = "allow"
-style.inline_results = "full"
+style.inline_results = "off"
 
 source = "local"
 command = "just serve-tools {{context}} {{tool}}"

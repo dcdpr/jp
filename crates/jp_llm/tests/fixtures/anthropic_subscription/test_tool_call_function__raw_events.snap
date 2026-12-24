@@ -14,12 +14,13 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
+        ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01Df4bNfsjVNAFiWeEPQiB8T",
+            id: "toolu_01JJvfMF4xueXi87yDtTixWZ",
             name: "run_me",
         },
+        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -31,7 +32,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01Df4bNfsjVNAFiWeEPQiB8T",
+                    id: "toolu_01JJvfMF4xueXi87yDtTixWZ",
                     name: "run_me",
                     decoding: None,
                 },
@@ -64,14 +65,13 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
-        KeepAlive,
+        ResponseStart,
         KeepAlive,
         KeepAlive,
         Part {
             index: 2,
             part: Message(
-                "I ran the tool with",
+                "I",
             ),
             metadata: {},
         },
@@ -79,7 +79,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " `bar=\"",
+                " ran the tool with",
             ),
             metadata: {},
         },
@@ -87,7 +87,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "foo\"`,",
+                " `bar` set to `\"",
             ),
             metadata: {},
         },
@@ -95,7 +95,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " and it returned \"working!\"",
+                "foo\"` (",
             ),
             metadata: {},
         },
@@ -103,7 +103,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " The `",
+                "le",
             ),
             metadata: {},
         },
@@ -111,7 +111,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "foo` parameter was left",
+                "aving `foo` at its",
             ),
             metadata: {},
         },
@@ -119,7 +119,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " at its default value",
+                " default). It",
             ),
             metadata: {},
         },
@@ -127,7 +127,23 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                ".",
+                " returned:",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                " \"",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                "working!\"",
             ),
             metadata: {},
         },

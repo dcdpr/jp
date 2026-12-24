@@ -2,12 +2,16 @@
 pub mod acp;
 pub mod auth;
 mod block_binding;
+mod continuation;
 mod http;
 mod quota;
 pub mod resolve;
+mod resources;
+mod schema_gate;
+mod thinking_off;
 mod thinking_repair;
 
-use std::{env, mem, sync::LazyLock, time::Duration};
+use std::{env, sync::LazyLock, time::Duration};
 
 use async_anthropic::{
     Client,
@@ -18,11 +22,9 @@ use async_anthropic::{
     },
 };
 use async_stream::try_stream;
-use base64::Engine as _;
 use camino::Utf8PathBuf;
 use chrono::{NaiveDate, Utc};
 use futures::{StreamExt as _, TryStreamExt as _, pin_mut, stream};
-use jp_attachment::AttachmentContent;
 use jp_config::{
     assistant::{request::CachePolicy, tool_choice::ToolChoice},
     model::{
@@ -44,11 +46,13 @@ use tracing::{debug, info, trace, warn};
 
 use self::{
     block_binding::{PRESERVED_THINKING, block_binding, log_input_transformations},
+    continuation::{Continuation, continue_trailing_assistant},
     resolve::Route,
+    schema_gate::{checks_schemas_late, withhold_until_accepted},
     thinking_repair::thinking_repair,
 };
 use super::{
-    CONTINUE_MESSAGE, Provider,
+    Provider,
     lookup::{self, MODEL_LOOKUP_TIMEOUT},
     notices::SeenNotices,
     output_schema_is_open, trace_to_tmpfile,
@@ -70,6 +74,13 @@ use crate::{
 };
 
 static PROVIDER: ProviderId = ProviderId::Anthropic;
+
+/// Stop reason of a response whose structured output or strict tool call never
+/// matched its schema.
+///
+/// See:
+/// <https://platform.claude.com/docs/en/build-with-claude/structured-outputs/output-that-never-matches>
+const SCHEMA_ENFORCEMENT_FAILED: &str = "schema_enforcement_failed";
 
 /// Anthropic limits the number of explicit cache breakpoints to 4 per request,
 /// returning an API error if the request exceeds this limit.
@@ -298,6 +309,75 @@ impl Anthropic {
         )?)
     }
 
+    /// Build the request for `query` and send it with `client`.
+    ///
+    /// `max_tokens` is the configured output limit; when set, a response that
+    /// reaches it is not chained with another request.
+    /// If a response can fail schema validation when it ends, its tool calls
+    /// and structured output are withheld until the response completes (see
+    /// [`schema_gate`]).
+    /// When the conversation ends with an assistant message, the response
+    /// stream is transformed by [`Continuation::apply`].
+    fn send(
+        &self,
+        client: Client,
+        model: &ModelDetails,
+        query: ChatQuery,
+        max_tokens: Option<u32>,
+        attempt: &resolve::Attempt,
+    ) -> std::result::Result<EventStream, StreamError> {
+        let (mut request, is_structured, forced_tool, continuation) =
+            create_request(model, query, true, &self.beta)
+                .map_err(|e| StreamError::other(e.to_string()))?;
+        block_binding::set_prefix_mismatch_behavior(&mut request, self.prefix_mismatch);
+        thinking_off::omit_earlier_thinking(&mut request, model);
+
+        // Chaining is disabled for structured output: the provider
+        // guarantees schema compliance so the response won't hit
+        // max_tokens for a well-constrained schema.
+        //
+        // It is also disabled when the user has explicitly configured
+        // a max tokens value, or when chaining is disabled in the
+        // provider config.
+        let chains_remaining = if !is_structured && max_tokens.is_none() && self.chain_on_max_tokens
+        {
+            MAX_CHAIN_DEPTH
+        } else {
+            0
+        };
+
+        debug!(stream = true, "Anthropic chat completion stream request.");
+        trace!(
+            request = %trace_to_tmpfile("jp-anthropic-request", &request),
+            "Request payload."
+        );
+
+        let withhold = checks_schemas_late(model, &request);
+        let events = call(
+            client,
+            request,
+            chains_remaining,
+            is_structured,
+            forced_tool,
+            quota::QuotaWatch::new(self.store.as_ref(), attempt.selected.as_ref())
+                .with_seen(self.seen_notices.clone()),
+        );
+
+        // The keep-alive treats an unflushed tool call as still streaming, so
+        // it must see tool-call flushes before the gate withholds them.
+        let events = with_tool_call_keepalive(events, TOOL_CALL_KEEPALIVE_INTERVAL);
+        let events = if withhold {
+            withhold_until_accepted(events)
+        } else {
+            events
+        };
+
+        Ok(match continuation {
+            Some(continuation) => continuation.apply(events),
+            None => events,
+        })
+    }
+
     /// Record why the attempt's credential is out and move to the next one.
     ///
     /// Returns `None` when there is no chain to advance or nothing further in
@@ -328,16 +408,21 @@ impl Anthropic {
     ///
     /// Marks each skipped login for re-login so later requests skip it without
     /// re-checking.
+    /// Any notices returned by the login check, such as an unqualified runtime
+    /// version, are appended to `attempt.warnings`.
     /// HTTP attempts are returned unchanged.
-    /// Returns the check error on adapter or version failures, rejections that
-    /// re-login cannot fix, or an exhausted credential chain.
+    /// Returns the check error on adapter failures, rejections that re-login
+    /// cannot fix, or an exhausted credential chain.
     async fn usable(&self, mut attempt: resolve::Attempt, model: &str) -> Result<resolve::Attempt> {
         loop {
             let Route::Acp(directory) = &attempt.route else {
                 return Ok(attempt);
             };
             let error = match (self.check_login)(directory.clone()).await {
-                Ok(()) => return Ok(attempt),
+                Ok(warnings) => {
+                    attempt.warnings.extend(warnings);
+                    return Ok(attempt);
+                }
                 Err(error) if error.needs_relogin() => error,
                 Err(error) => return Err(error.into()),
             };
@@ -613,40 +698,8 @@ impl Provider for Anthropic {
                 let client = this
                     .client_for(&attempt.route)
                     .map_err(|e| StreamError::other(e.to_string()))?;
-                let (mut request, is_structured, forced_tool) =
-                    create_request(&model, query.clone(), true, &this.beta)
-                        .map_err(|e| StreamError::other(e.to_string()))?;
-                block_binding::set_prefix_mismatch_behavior(&mut request, this.prefix_mismatch);
-
-                // Chaining is disabled for structured output — the provider
-                // guarantees schema compliance so the response won't hit
-                // max_tokens for a well-constrained schema.
-                //
-                // It is also disabled when the user has explicitly configured
-                // a max tokens value, or when chaining is disabled in the
-                // provider config.
-                let chains_remaining =
-                    if !is_structured && max_tokens_config.is_none() && this.chain_on_max_tokens {
-                        MAX_CHAIN_DEPTH
-                    } else {
-                        0
-                    };
-
-                debug!(stream = true, "Anthropic chat completion stream request.");
-                trace!(
-                    request = %trace_to_tmpfile("jp-anthropic-request", &request),
-                    "Request payload."
-                );
-
-                let inner = call(
-                    client,
-                    request,
-                    chains_remaining,
-                    is_structured,
-                    forced_tool,
-                    quota::QuotaWatch::new(this.store.as_ref(), attempt.selected.as_ref())
-                        .with_seen(this.seen_notices.clone()),
-                );
+                let inner =
+                    this.send(client, &model, query.clone(), max_tokens_config, &attempt)?;
                 pin_mut!(inner);
 
                 // Whether the request produced content: a switch is only
@@ -660,6 +713,7 @@ impl Provider for Anthropic {
                                 || !matches!(
                                     event,
                                     Event::KeepAlive
+                                        | Event::ResponseStart
                                         | Event::ToolCallPending { .. }
                                         | Event::ToolCallPendingEnd { .. }
                                         | Event::Notice(_)
@@ -706,10 +760,7 @@ impl Provider for Anthropic {
             }
         });
 
-        Ok(with_tool_call_keepalive(
-            Box::pin(stream),
-            TOOL_CALL_KEEPALIVE_INTERVAL,
-        ))
+        Ok(Box::pin(stream))
     }
 }
 
@@ -995,6 +1046,7 @@ fn call(
                 }
                 patch @ Event::Patch(_) => yield patch,
                 progress @ (Event::KeepAlive
+                | Event::ResponseStart
                 | Event::ToolCallPending { .. }
                 | Event::ToolCallPendingEnd { .. }) => yield progress,
                 notice @ Event::Notice(_) => yield notice,
@@ -1035,7 +1087,8 @@ fn chain(
 
     let message = events
         .into_iter()
-        .filter_map(|event| convert_event(event, true).map(|v| v.1))
+        .filter_map(|event| convert_event(event, true))
+        .flat_map(|(_, blocks)| blocks)
         .fold(
             types::Message {
                 role: types::MessageRole::Assistant,
@@ -1069,6 +1122,12 @@ fn chain(
             watch,
         ) {
             let mut event = event?;
+
+            // Continuation requests extend the original response rather than
+            // starting a new one.
+            if event == Event::ResponseStart {
+                continue;
+            }
 
             // When chaining new events, the reasoning content is irrelevant, as
             // it will contain text such as "the user asked me to continue
@@ -1159,7 +1218,8 @@ fn force_tool_retry(
     // Append the assistant's response from the first request.
     let message = events
         .into_iter()
-        .filter_map(|event| convert_event(event, true).map(|v| v.1))
+        .filter_map(|event| convert_event(event, true))
+        .flat_map(|(_, blocks)| blocks)
         .fold(
             types::Message {
                 role: types::MessageRole::Assistant,
@@ -1242,7 +1302,8 @@ fn soft_force_retry(
     // Append the assistant's (non-compliant) response from the previous attempt.
     let message = events
         .into_iter()
-        .filter_map(|event| convert_event(event, true).map(|v| v.1))
+        .filter_map(|event| convert_event(event, true))
+        .flat_map(|(_, blocks)| blocks)
         .fold(
             types::Message {
                 role: types::MessageRole::Assistant,
@@ -1432,6 +1493,7 @@ fn create_request(
     types::CreateMessagesRequest,
     bool,
     Option<ForcedToolFallback>,
+    Option<Continuation>,
 )> {
     let ChatQuery {
         thread,
@@ -1473,86 +1535,9 @@ fn create_request(
 
     let thread_parts = thread.into_parts();
 
-    // Build messages from conversation events, then prepend any attachments as
-    // native content blocks in the first user message.
+    // Build messages from conversation events. The resources attached to a
+    // chat request are native `document` blocks in that request's message.
     let mut messages = convert_events(thread_parts.events, cache);
-
-    if !thread_parts.attachments.is_empty() {
-        let mut doc_blocks: Vec<_> = thread_parts
-            .attachments
-            .into_iter()
-            .filter_map(|attachment| match attachment.content {
-                AttachmentContent::Text(text) => {
-                    Some(types::MessageContent::Document(types::Document {
-                        source: types::DocumentSource::Text {
-                            media_type: types::PlainTextMediaType::default(),
-                            data: text,
-                        },
-                        title: Some(attachment.source),
-                        context: attachment.description,
-                        citations: None,
-                        cache_control: None,
-                    }))
-                }
-                AttachmentContent::Binary { data, media_type } => {
-                    let b64 = base64::engine::general_purpose::STANDARD.encode(&data);
-                    let source = if media_type == "application/pdf" {
-                        types::DocumentSource::Base64 {
-                            data: b64,
-                            media_type: types::PdfMediaType::default(),
-                        }
-                    } else if let Some(image_mt) = to_anthropic_image_media_type(&media_type) {
-                        types::DocumentSource::Content {
-                            content: types::DocumentSourceContent::Blocks(vec![
-                                types::ContentBlockSourceContent::Image {
-                                    source: types::ImageSource::Base64 {
-                                        data: b64,
-                                        media_type: image_mt,
-                                    },
-                                    cache_control: None,
-                                },
-                            ]),
-                        }
-                    } else {
-                        warn!(
-                            source = %attachment.source,
-                            media_type,
-                            "Unsupported binary attachment media type for Anthropic, skipping."
-                        );
-
-                        return None;
-                    };
-
-                    Some(types::MessageContent::Document(types::Document {
-                        source,
-                        title: Some(attachment.source),
-                        context: attachment.description,
-                        citations: None,
-                        cache_control: None,
-                    }))
-                }
-            })
-            .collect();
-
-        // Place a cache breakpoint on the last document block so the
-        // entire prefix (system prompt + documents) is cached.
-        if let Some(types::MessageContent::Document(doc)) = doc_blocks.last_mut()
-            && cache_budget > 0
-        {
-            doc.cache_control = cache;
-            cache_budget -= 1;
-        }
-
-        // Prepend document blocks to the first user message.
-        if let Some(first_user) = messages
-            .iter_mut()
-            .find(|m| m.role == types::MessageRole::User)
-        {
-            let existing = mem::take(&mut first_user.content.0);
-            first_user.content.0 = doc_blocks;
-            first_user.content.0.extend(existing);
-        }
-    }
 
     // Check if we used an explicit breakpoint in the messages (via
     // CACHE_BREAKPOINT_KEY metadata).
@@ -1578,44 +1563,19 @@ fn create_request(
         }
     }
 
-    // The trailing assistant message, if any, is the continuation target.
-    // Anthropic rejects native thinking blocks there once the turn has been
-    // resumed, so drop them before deciding how to continue.
-    let dropped = drop_trailing_thinking(&mut messages);
-    if dropped > 0 {
-        debug!(
-            dropped,
-            "Dropped thinking from the continued assistant message."
-        );
-    }
-
-    // Models that don't support assistant prefill require the conversation to
-    // end with a user message. When the last message is from the assistant
-    // (e.g. after an interrupt or retry that flushed partial content), inject a
-    // synthetic "continue" message so the model picks up where it left off.
-    if messages
-        .last()
-        .is_some_and(|m| m.role == types::MessageRole::Assistant)
-        && !model.supports_prefill()
-    {
-        debug!("Injecting synthetic continue message (model does not support prefill).");
-        messages.push(types::Message {
-            role: types::MessageRole::User,
-            content: types::MessageContentList(vec![types::MessageContent::Text(
-                CONTINUE_MESSAGE.into(),
-            )]),
-        });
-    }
+    // The last message is from the assistant after an interrupt or a retry
+    // that flushed partial content.
+    let continuation = continue_trailing_assistant(&mut messages, model);
 
     builder.model(model.id.name.clone()).messages(messages);
 
     // Explicit breakpoints are allocated to stable content, in request
-    // structure order (system > documents > tools). System content gets
-    // priority because it changes least frequently.
+    // structure order (system > tools). System content gets priority because
+    // it changes least frequently. Attached resources sit in the messages and
+    // are cached with the message history.
     //
     // Cache breakpoints (budget permitting):
     // - Last system Prompt block (captures system prompt + all sections)
-    // - Last document block in first user message (attachments)
     // - Last tool definition (extends through tools)
     let last_prompt_idx = thread_parts.system_parts.len().checked_sub(1);
 
@@ -1871,13 +1831,15 @@ fn create_request(
         // No effort is sent here, and the API default (`high`) is the highest
         // level `between_tools` accepts.
         builder.thinking(types::ExtendedThinking::BetweenTools);
+    } else if supports_thinking && !model.supports_disabling_thinking() {
+        // Reasoning is off on a model that always thinks. Omitting `thinking`
+        // lets it think adaptively, the only mode it supports, and `low` is the
+        // lowest effort every adaptive model accepts. Without an effort the
+        // API default applies, which is `medium` or `high`.
+        effort = Some(Effort::Low);
     } else if supports_thinking && !thinking_active {
         // Reasoning is off and the model can disable thinking, so disable it
         // explicitly to prevent thinking by default.
-        //
-        // Models that always think never reach here (`thinking_active` stays
-        // true for them); omitting the field lets them think adaptively, the
-        // only mode they support.
         builder.thinking(types::ExtendedThinking::Disabled);
     } else if model.reasoning.is_none()
         && matches!(parameters.reasoning, Some(ReasoningConfig::Off))
@@ -1958,7 +1920,7 @@ fn create_request(
     let mut request = builder.build()?;
     block_binding::require_beta(&mut request);
 
-    Ok((request, is_structured, forced_tool_fallback))
+    Ok((request, is_structured, forced_tool_fallback, continuation))
 }
 
 /// Derive reasoning support from the API-reported model capabilities.
@@ -2096,6 +2058,12 @@ struct ModelOverrides {
     /// `thinking` blocks against the preceding prefix.
     preserved_thinking: bool,
 
+    /// Whether the model enforces strict tool and structured-output schemas
+    /// during generation, as Claude 5.5 and earlier do.
+    /// Later models validate schemas only when the response ends and can reject
+    /// it then.
+    guarantees_schemas: bool,
+
     /// Snapshot of capabilities from `/v1/models/{id}`, used when the live
     /// model lookup fails or times out.
     reported: Option<Reported>,
@@ -2125,6 +2093,7 @@ impl ModelOverrides {
             always_on: false,
             between_tools: false,
             preserved_thinking: false,
+            guarantees_schemas: false,
             reported: None,
         }
     }
@@ -2175,6 +2144,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 always_on: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-fable-5-2")
             },
         },
@@ -2185,6 +2155,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 always_on: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-fable-5-1")
             },
         },
@@ -2194,7 +2165,18 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2026, 1),
                 always_on: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-fable-5")
+            },
+        },
+        Entry {
+            aliases: &[],
+            value: ModelOverrides {
+                knowledge_cutoff: cutoff(2026, 10),
+                always_on: true,
+                preserved_thinking: true,
+                reported: adaptive(true, true),
+                ..ModelOverrides::new("claude-opus-5-6")
             },
         },
         Entry {
@@ -2204,6 +2186,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 always_on: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-5-5")
             },
         },
@@ -2212,7 +2195,20 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 5),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-5")
+            },
+        },
+        // Rejects both `thinking: disabled` and `between_tools`, so adaptive
+        // thinking is its lowest setting.
+        Entry {
+            aliases: &[],
+            value: ModelOverrides {
+                knowledge_cutoff: cutoff(2026, 10),
+                always_on: true,
+                preserved_thinking: true,
+                reported: adaptive(true, true),
+                ..ModelOverrides::new("claude-sonnet-5-6")
             },
         },
         // Rejects `thinking: disabled` and forced `tool_choice`, like Opus 5.5,
@@ -2225,6 +2221,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 between_tools: true,
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-5-5")
             },
         },
@@ -2233,6 +2230,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 1),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-5")
             },
         },
@@ -2242,6 +2240,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 preserved_thinking: true,
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-haiku-5-5")
             },
         },
@@ -2250,6 +2249,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 1),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-8")
             },
         },
@@ -2258,6 +2258,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 1),
                 reported: adaptive(true, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-7")
             },
         },
@@ -2267,6 +2268,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2025, 8),
                 sampling: true,
                 reported: adaptive(false, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-4-6")
             },
         },
@@ -2276,6 +2278,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2025, 8),
                 sampling: true,
                 reported: adaptive(false, true),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-6")
             },
         },
@@ -2286,6 +2289,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 prefill: true,
                 sampling: true,
                 reported: budgetted(200_000),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-5")
             },
         },
@@ -2296,6 +2300,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 prefill: true,
                 sampling: true,
                 reported: budgetted(200_000),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-haiku-4-5")
             },
         },
@@ -2306,6 +2311,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 prefill: true,
                 sampling: true,
                 reported: budgetted(200_000),
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-sonnet-4-5")
             },
         },
@@ -2319,6 +2325,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 ),
                 prefill: true,
                 sampling: true,
+                guarantees_schemas: true,
                 ..ModelOverrides::new("claude-opus-4-1")
             },
         },
@@ -2474,6 +2481,11 @@ fn map_event(
             vec![Ok(map_content_delta(delta, index, is_structured))]
         }
         ContentBlockStop { index } => vec![Ok(Event::flush(index))],
+        MessageDelta { delta, .. }
+            if delta.stop_reason.as_deref() == Some(SCHEMA_ENFORCEMENT_FAILED) =>
+        {
+            vec![Err(schema_enforcement_error())]
+        }
         MessageDelta { delta, .. } => map_message_delta(&delta).into_iter().map(Ok).collect(),
         // `message_stop` is Anthropic's terminal event. Emit `Finished` here so
         // the stream carries its own completion signal: a stream that ends
@@ -2481,7 +2493,9 @@ fn map_event(
         // incomplete by the consumer and retried, rather than being mistaken
         // for a clean completion.
         MessageStop => vec![Ok(Event::Finished(FinishReason::Completed))],
-        MessageStart { .. } => vec![],
+        // Continuation requests also open with `message_start`; `chain` drops
+        // `ResponseStart` for those because they extend the original response.
+        MessageStart { .. } => vec![Ok(Event::ResponseStart)],
         // Keep-alive heartbeat: surface it so the idle-timeout layer treats the
         // connection as live, but it carries no content.
         Ping => vec![Ok(Event::KeepAlive)],
@@ -2790,7 +2804,7 @@ fn convert_events(
                 if !reasoning.trim().is_empty()
         );
 
-        let Some((role, mut content)) = convert_event(event.event, is_anthropic) else {
+        let Some((role, mut blocks)) = convert_event(event.event, is_anthropic) else {
             if has_reasoning {
                 dropped += 1;
                 interrupted = true;
@@ -2798,9 +2812,11 @@ fn convert_events(
             continue;
         };
 
-        match (&role, &mut content) {
+        // The text of a chat request is the last of its blocks, after the
+        // documents attached to it.
+        match (&role, blocks.last_mut()) {
             (types::MessageRole::Assistant, _) => interrupted = false,
-            (types::MessageRole::User, types::MessageContent::Text(text)) if interrupted => {
+            (types::MessageRole::User, Some(types::MessageContent::Text(text))) if interrupted => {
                 debug!("Noting reasoning the user interrupted.");
                 text.text = format!("{INTERRUPTED_REASONING_NOTE}\n\n{}", text.text);
                 interrupted = false;
@@ -2808,17 +2824,20 @@ fn convert_events(
             _ => {}
         }
 
-        if has_cache_breakpoint && let Some(cache) = cache {
-            apply_cache_control(&mut content, cache);
+        if has_cache_breakpoint
+            && let Some(cache) = cache
+            && let Some(last) = blocks.last_mut()
+        {
+            apply_cache_control(last, cache);
         }
 
         match messages.last_mut() {
             // If the last message has the same role, append content to it.
-            Some(last) if last.role == role => last.content.0.push(content),
+            Some(last) if last.role == role => last.content.0.extend(blocks),
             // Different role or no messages yet, start a new message.
             _ => messages.push(types::Message {
                 role,
-                content: types::MessageContentList(vec![content]),
+                content: types::MessageContentList(blocks),
             }),
         }
     }
@@ -2856,54 +2875,28 @@ fn apply_cache_control(content: &mut types::MessageContent, cache: types::CacheC
     }
 }
 
-/// Drop thinking blocks from the trailing assistant message, and remove the
-/// message if no content blocks remain.
+/// Convert one event into the content blocks of a message with the returned
+/// role.
 ///
-/// When the conversation ends with an assistant message, that turn is being
-/// continued rather than answered with a tool result.
-/// Anthropic rejects native `thinking`/`redacted_thinking` blocks there: once a
-/// turn has been resumed or replayed, the block sequence no longer matches a
-/// single original generation and the API fails with `thinking blocks ...
-/// cannot be modified`.
-/// The reasoning cannot be sent as text either (see [`convert_event`]), so the
-/// model continues from its visible output alone.
+/// A chat request becomes one `document` block per attached resource followed
+/// by a text block (see [`resources::request_blocks`]).
+/// Every other event becomes one block.
 ///
-/// Only the final assistant message is affected.
-/// Thinking that precedes a tool result in an earlier turn stays native, as the
-/// API requires for tool-use reasoning continuity.
-///
-/// Returns the number of blocks dropped.
-fn drop_trailing_thinking(messages: &mut Vec<types::Message>) -> usize {
-    let Some(last) = messages.last_mut() else {
-        return 0;
-    };
-
-    if last.role != types::MessageRole::Assistant {
-        return 0;
-    }
-
-    let count = last.content.0.len();
-    last.content.0.retain(|content| !is_thinking_block(content));
-    let dropped = count - last.content.0.len();
-
-    if last.content.0.is_empty() {
-        messages.pop();
-    }
-
-    dropped
-}
-
+/// Returns `None` for an event that contributes nothing to the request: a chat
+/// request with no text and no resources, reasoning that cannot be sent as a
+/// native block, and events that are not provider-visible.
 fn convert_event(
     event: ConversationEvent,
     is_anthropic: bool,
-) -> Option<(types::MessageRole, types::MessageContent)> {
+) -> Option<(types::MessageRole, Vec<types::MessageContent>)> {
     let ConversationEvent { kind, metadata, .. } = event;
 
     match kind {
-        EventKind::ChatRequest(request) if !request.content.is_empty() => Some((
-            types::MessageRole::User,
-            types::MessageContent::Text(request.content.into()),
-        )),
+        EventKind::ChatRequest(request) => {
+            let blocks = resources::request_blocks(request);
+
+            (!blocks.is_empty()).then_some((types::MessageRole::User, blocks))
+        }
         EventKind::ChatResponse(response) => {
             let content = if is_anthropic
                 && response.is_reasoning()
@@ -2933,10 +2926,10 @@ fn convert_event(
                 match response {
                     // Omit reasoning that cannot be sent as a native block:
                     // reasoning from other providers, partial reasoning from
-                    // an interrupted stream, and thinking whose signature was
-                    // stripped by a repair patch. Anthropic refuses requests
-                    // that carry reasoning in message text
-                    // (`reasoning_extraction`).
+                    // an interrupted stream, reasoning from a continuation
+                    // response, and thinking whose signature was stripped by a
+                    // repair patch. Anthropic refuses requests that carry
+                    // reasoning in message text (`reasoning_extraction`).
                     ChatResponse::Reasoning { .. } => return None,
                     ChatResponse::Message { message } => {
                         types::MessageContent::Text(message.into())
@@ -2947,34 +2940,31 @@ fn convert_event(
                 }
             };
 
-            Some((types::MessageRole::Assistant, content))
+            Some((types::MessageRole::Assistant, vec![content]))
         }
-        EventKind::ToolCallRequest(request) => Some((
-            types::MessageRole::Assistant,
+        EventKind::ToolCallRequest(request) => Some((types::MessageRole::Assistant, vec![
             types::MessageContent::ToolUse(types::ToolUse {
                 id: request.id,
                 name: request.name,
                 input: Value::Object(request.arguments),
                 cache_control: None,
             }),
-        )),
+        ])),
         EventKind::ToolCallResponse(response) => {
             let (content, is_error) = match response.result {
                 Ok(c) => (Some(c), false),
                 Err(e) => (Some(e), true),
             };
 
-            Some((
-                types::MessageRole::User,
+            Some((types::MessageRole::User, vec![
                 types::MessageContent::ToolResult(types::ToolResult {
                     tool_use_id: response.id,
                     content,
                     is_error,
                     cache_control: None,
                 }),
-            ))
+            ]))
         }
-        // ChatRequest is handled as the role boundary (not a message).
         // Internal events are filtered by into_parts().
         _ => None,
     }
@@ -3067,9 +3057,25 @@ fn map_content_delta(delta: types::ContentBlockDelta, index: usize, is_structure
     }
 }
 
+/// Build the error for a response that ended with
+/// [`SCHEMA_ENFORCEMENT_FAILED`].
+///
+/// The response is unusable, including any tool calls that finished before it
+/// ended.
+fn schema_enforcement_error() -> StreamError {
+    StreamError::unusable_response(
+        "The model's response did not match the requested output schema or a strict tool schema",
+    )
+}
+
 fn map_message_delta(delta: &types::MessageDelta) -> Option<Event> {
     match delta.stop_reason.as_deref()? {
         "max_tokens" => Some(Event::Finished(FinishReason::MaxTokens)),
+        // The response filled the context window and was truncated; raising
+        // `max_tokens` or requesting a continuation cannot fix it.
+        reason @ "model_context_window_exceeded" => {
+            Some(Event::Finished(FinishReason::Other(reason.into())))
+        }
         // A safety classifier declined the request. `stop_details` carries the
         // category and explanation; both are absent for an uncategorized
         // refusal.

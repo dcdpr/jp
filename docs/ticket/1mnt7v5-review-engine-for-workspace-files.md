@@ -3,6 +3,7 @@
 - **Status**: Done
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-11-17
+- **Label**: package=jp-review
 - **Label**: tracking-rfd=136
 - **Label**: type=tracking
 

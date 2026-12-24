@@ -13,9 +13,15 @@ use crate::{
     util::{ToolResult, truncate},
 };
 
-/// What runs a browser crate's tests in a headless browser, as the cargo runner
-/// of [`WASM_TARGET`].
+/// Test runner invoked by [`RUNNER_SCRIPT`] to run browser tests in a headless
+/// browser.
 const WASM_RUNNER: &str = "wasm-bindgen-test-runner";
+
+/// Cargo runner for [`WASM_TARGET`], relative to the workspace root.
+///
+/// Invokes [`WASM_RUNNER`], using Chrome mobile emulation for test binaries
+/// named `phone*.rs`.
+const RUNNER_SCRIPT: &str = ".config/webdriver/run";
 
 /// The variables through which [`WASM_RUNNER`] is told which browser to drive,
 /// and with which driver.
@@ -206,6 +212,18 @@ fn with_note(outcome: ToolResult, note: Option<String>) -> ToolResult {
     }
 }
 
+/// Build the Cargo `--config` override that sets `script` (the absolute path to
+/// [`RUNNER_SCRIPT`]) as the runner for [`WASM_TARGET`].
+///
+/// Passing the runner as an array preserves spaces in the path; Cargo splits
+/// string runners (such as `CARGO_TARGET_<triple>_RUNNER`) on whitespace.
+fn runner_config(script: &Utf8Path) -> String {
+    // A JSON string array is valid TOML; both formats share string escape syntax.
+    let runner = serde_json::to_string(&["sh", script.as_str()]).unwrap_or_default();
+
+    format!("target.{WASM_TARGET}.runner={runner}")
+}
+
 /// Run the browser tests for the browser crates in `packages` (or all browser
 /// crates when `packages` is empty) in a headless browser via [`WASM_RUNNER`].
 ///
@@ -232,18 +250,27 @@ fn wasm_test<R: ProcessRunner>(
 
     let scope = cargo_scope(&crates, "--workspace");
     let profile = profile.map(|name| format!("--profile={name}"));
+    // Joined with `/` rather than `Utf8Path::join`, which uses `\` on Windows:
+    // `sh` reads `/` on every platform.
+    let script = format!("{root}/{RUNNER_SCRIPT}");
+    let runner_config = runner_config(Utf8Path::new(&script));
     // No `--quiet`: cargo hands it on to the test runner, and
     // `wasm-bindgen-test-runner` takes no flags.
-    let mut args = vec!["test", "--target", WASM_TARGET, "--test", "*"];
+    let mut args = vec![
+        "--config",
+        runner_config.as_str(),
+        "test",
+        "--target",
+        WASM_TARGET,
+        "--test",
+        "*",
+    ];
     args.extend(scope.iter().map(String::as_str));
     args.extend(profile.as_deref());
     if let Some(name) = testname {
         args.extend(["--", name]);
     }
-    let mut env = vec![
-        ("RUSTFLAGS", rustflags),
-        ("CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER", WASM_RUNNER),
-    ];
+    let mut env = vec![("RUSTFLAGS", rustflags)];
     if let Some(path) = chromedriver {
         env.push(("CHROMEDRIVER", path));
     }

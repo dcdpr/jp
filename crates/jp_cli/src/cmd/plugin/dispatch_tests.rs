@@ -2966,17 +2966,25 @@ Start-Sleep -Milliseconds 200
     let budgets = ctx.shutdown_budgets.clone();
 
     // Requested once the plugin is running, the way a SIGTERM would be.
+    //
+    // A PowerShell plugin can take well over 10s to start on a loaded Windows
+    // runner. Shutdown requested before then lands while the plugin is still
+    // starting, and the grace can run out before it writes `stopped`, so the
+    // wait is generous and a plugin that never starts fails the test as such.
     let shutdown = ctx.signals.shutdown_token();
     let claimed_while_running = Arc::new(Mutex::new(None));
+    let started_in_time = Arc::new(AtomicBool::new(false));
     {
         let shutdown = shutdown.clone();
         let budgets = budgets.clone();
         let claimed = Arc::clone(&claimed_while_running);
+        let started_in_time = Arc::clone(&started_in_time);
         thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(10);
+            let deadline = Instant::now() + Duration::from_secs(60);
             while !started.exists() && Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(20));
             }
+            started_in_time.store(started.exists(), Ordering::Release);
             *claimed.lock().unwrap() = budgets.longest();
             shutdown.cancel();
         });
@@ -2990,6 +2998,10 @@ Start-Sleep -Milliseconds 200
         ))
         .unwrap();
 
+    assert!(
+        started_in_time.load(Ordering::Acquire),
+        "the plugin did not start within 60s"
+    );
     assert_eq!(
         fs::read_to_string(&stopped).unwrap(),
         "{\"type\":\"shutdown\"}\n"

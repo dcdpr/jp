@@ -25,6 +25,7 @@ parameters = "function_call"
 
 [conversation.tools.github_list_files.parameters.repository]
 type = "string"
+default = ""
 summary = "Repository to list files from, in `owner/repo` form."
 description = """
 If unspecified, it defaults to the current project's GitHub repository.
@@ -32,6 +33,7 @@ If unspecified, it defaults to the current project's GitHub repository.
 
 [conversation.tools.github_list_files.parameters.ref]
 type = "string"
+default = ""
 summary = "The name of the commit/branch/tag."
 description = '''
 If unspecified, it defaults to `HEAD`.
@@ -39,6 +41,7 @@ If unspecified, it defaults to `HEAD`.
 
 [conversation.tools.github_list_files.parameters.path]
 type = "string"
+default = ""
 summary = "An optional path to filter the files by."
 description = '''
 If unspecified, it defaults to the root of the repository.

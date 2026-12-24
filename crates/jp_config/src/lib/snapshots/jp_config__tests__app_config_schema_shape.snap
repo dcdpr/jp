@@ -49,7 +49,7 @@ assistant: AssistantConfig
           |: "off"
           |: "auto"
           |: CustomReasoningConfig
-            effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" | string
+            effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" (aka minimal) | string
             exclude?: bool
         |: null
       service_tier: "off" | "flex" | "standard" | "priority" | null
@@ -159,7 +159,7 @@ conversation: ConversationConfig
                         |: "off"
                         |: "auto"
                         |: CustomReasoningConfig
-                          effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" | string
+                          effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" (aka minimal) | string
                           exclude?: bool
                       |: null
                     service_tier: "off" | "flex" | "standard" | "priority" | null
@@ -218,7 +218,7 @@ conversation: ConversationConfig
                           |: "off"
                           |: "auto"
                           |: CustomReasoningConfig
-                            effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" | string
+                            effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" (aka minimal) | string
                             exclude?: bool
                         |: null
                       service_tier: "off" | "flex" | "standard" | "priority" | null
@@ -291,7 +291,7 @@ conversation: ConversationConfig
               |: "off"
               |: "auto"
               |: CustomReasoningConfig
-                effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" | string
+                effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" (aka minimal) | string
                 exclude?: bool
             |: null
           service_tier: "off" | "flex" | "standard" | "priority" | null
@@ -405,7 +405,7 @@ conversation: ConversationConfig
                 |: "off"
                 |: "auto"
                 |: CustomReasoningConfig
-                  effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" | string
+                  effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" (aka minimal) | string
                   exclude?: bool
               |: null
             service_tier: "off" | "flex" | "standard" | "priority" | null
@@ -669,7 +669,7 @@ conversation: ConversationConfig
                                 |: "off"
                                 |: "auto"
                                 |: PartialCustomReasoningConfig
-                                  effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" | string | null
+                                  effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" (aka minimal) | string | null
                                   exclude?: bool | null
                               |: null
                             service_tier?: "off" | "flex" | "standard" | "priority" | null
@@ -798,7 +798,7 @@ conversation: ConversationConfig
                                   |: "off"
                                   |: "auto"
                                   |: PartialCustomReasoningConfig
-                                    effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" | string | null
+                                    effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" (aka minimal) | string | null
                                     exclude?: bool | null
                                 |: null
                               service_tier?: "off" | "flex" | "standard" | "priority" | null
@@ -1060,7 +1060,7 @@ conversation: ConversationConfig
                                   |: "off"
                                   |: "auto"
                                   |: PartialCustomReasoningConfig
-                                    effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" | string | null
+                                    effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" (aka minimal) | string | null
                                     exclude?: bool | null
                                 |: null
                               service_tier?: "off" | "flex" | "standard" | "priority" | null
@@ -1189,7 +1189,7 @@ conversation: ConversationConfig
                                     |: "off"
                                     |: "auto"
                                     |: PartialCustomReasoningConfig
-                                      effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" | string | null
+                                      effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" (aka minimal) | string | null
                                       exclude?: bool | null
                                   |: null
                                 service_tier?: "off" | "flex" | "standard" | "priority" | null
@@ -1296,7 +1296,7 @@ conversation: ConversationConfig
                 |: "off"
                 |: "auto"
                 |: CustomReasoningConfig
-                  effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" | string
+                  effort?: "none" | "auto" | "max" | "xhigh" | "high" | "medium" | "low" | "xlow" (aka minimal) | string
                   exclude?: bool
               |: null
             service_tier: "off" | "flex" | "standard" | "priority" | null
@@ -1778,6 +1778,15 @@ style: StyleConfig
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
+        stripe: "always" | "auto" | "off" | null
+        stripe_bg: int | string | null
+        stripe_border: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
       task_checkbox: TaskCheckboxConfig
         checked: MarkerStyleConfig
           bg: int | string | null
@@ -1811,7 +1820,6 @@ style: StyleConfig
         strikethrough: bool | null
         underline: bool | null
     hr_style?: "markdown" | "line"
-    table_continuation_edge?: bool
     table_max_column_width?: int
     theme?: string | null
     theme_dark?: string

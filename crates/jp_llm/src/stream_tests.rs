@@ -141,6 +141,54 @@ async fn non_content_events_do_not_count_toward_the_ceiling() {
 }
 
 #[tokio::test]
+async fn output_limit_counts_each_response_of_a_multi_response_stream_separately() {
+    // An agent-loop provider streams several model responses in one stream.
+    // Each 20-byte response is under the 25-byte limit, while their combined
+    // 60 bytes exceed it.
+    let inner = stream::iter(vec![
+        Ok(Event::ResponseStart),
+        Ok(Event::reasoning(0, "01234567890123456789")),
+        Ok(Event::ResponseStart),
+        Ok(Event::reasoning(1, "01234567890123456789")),
+        Ok(Event::ResponseStart),
+        Ok(Event::reasoning(2, "01234567890123456789")),
+        Ok(Event::Finished(FinishReason::Completed)),
+    ])
+    .boxed();
+
+    let items: Vec<_> = with_output_limit(inner, 25).collect().await;
+
+    assert_eq!(items.len(), 7, "no output limit error is appended");
+    assert!(items.iter().all(Result::is_ok), "got: {items:?}");
+}
+
+#[tokio::test]
+async fn output_limit_still_ends_a_single_runaway_response_of_a_multi_response_stream() {
+    // The byte count resets at `ResponseStart`, so a single response that
+    // exceeds the limit still terminates the stream.
+    let inner = stream::iter(vec![
+        Ok(Event::ResponseStart),
+        Ok(Event::reasoning(0, "01234567890123456789")),
+        Ok(Event::ResponseStart),
+        Ok(Event::reasoning(1, "01234567890123456789")),
+        Ok(Event::reasoning(2, "01234567890123456789")),
+        Ok(Event::Finished(FinishReason::Completed)),
+    ])
+    .boxed();
+
+    let items: Vec<_> = with_output_limit(inner, 25).collect().await;
+
+    assert_eq!(items.len(), 6, "got: {items:?}");
+    assert!(items[..5].iter().all(Result::is_ok), "got: {items:?}");
+    let err = items[5].as_ref().expect_err("an output limit error");
+    assert_eq!(err.kind, StreamErrorKind::OutputLimit);
+    assert_eq!(
+        err.to_string(),
+        "response exceeded the 25 byte output limit after 40 bytes"
+    );
+}
+
+#[tokio::test]
 async fn retained_part_metadata_counts_toward_the_ceiling() {
     // Anthropic delivers redacted thinking as an empty reasoning part with the
     // payload in metadata. Counting only the content field would let an

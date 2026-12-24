@@ -14,13 +14,13 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
+        ResponseStart,
         KeepAlive,
         KeepAlive,
         Part {
             index: 0,
             part: Message(
-                "Hello! I'm running",
+                "Hello",
             ),
             metadata: {},
         },
@@ -28,7 +28,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " as",
+                "! I received your test",
             ),
             metadata: {},
         },
@@ -36,7 +36,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " a Claude agent in the",
+                " message. I",
             ),
             metadata: {},
         },
@@ -44,7 +44,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " working",
+                "'m working",
             ),
             metadata: {},
         },
@@ -52,7 +52,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " directory `/private/tm",
+                " as an",
             ),
             metadata: {},
         },
@@ -60,7 +60,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "p/jp-agent-",
+                " agent in the",
             ),
             metadata: {},
         },
@@ -68,7 +68,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "recording` on macOS.",
+                " environment described",
             ),
             metadata: {},
         },
@@ -76,7 +76,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " The",
+                " above, but I don",
             ),
             metadata: {},
         },
@@ -84,7 +84,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " message",
+                "'t curr",
             ),
             metadata: {},
         },
@@ -92,7 +92,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " came",
+                "ently have t",
             ),
             metadata: {},
         },
@@ -100,7 +100,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " through, so the",
+                "ools to run commands or read and",
             ),
             metadata: {},
         },
@@ -108,7 +108,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " conn",
+                " write files, so I can only",
             ),
             metadata: {},
         },
@@ -116,7 +116,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ection is working.\n\nWhat would you",
+                " respond in",
             ),
             metadata: {},
         },
@@ -124,7 +124,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " like to do? I can read",
+                " text.",
             ),
             metadata: {},
         },
@@ -132,7 +132,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " or write files, run sh",
+                "\n\nIs",
             ),
             metadata: {},
         },
@@ -140,7 +140,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ell commands, or help",
+                " there something",
             ),
             metadata: {},
         },
@@ -148,7 +148,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " with a",
+                " you'd like me to help with",
             ),
             metadata: {},
         },
@@ -156,7 +156,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " co",
+                "? For",
             ),
             metadata: {},
         },
@@ -164,7 +164,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ding task in",
+                " example, I could explain a",
             ),
             metadata: {},
         },
@@ -172,7 +172,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " this directory.",
+                " sh",
             ),
             metadata: {},
         },
@@ -180,7 +180,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " Since it",
+                "ell command,",
             ),
             metadata: {},
         },
@@ -188,7 +188,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " is",
+                " disc",
             ),
             metadata: {},
         },
@@ -196,7 +196,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "n't a git repository, I",
+                "uss code, or help pl",
             ),
             metadata: {},
         },
@@ -204,7 +204,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " can",
+                "an a task",
             ),
             metadata: {},
         },
@@ -212,7 +212,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "'t use git",
+                " that you could",
             ),
             metadata: {},
         },
@@ -220,7 +220,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " commands here",
+                " then",
             ),
             metadata: {},
         },
@@ -228,15 +228,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " unless you init",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 0,
-            part: Message(
-                "ialize one.",
+                " run yourself.",
             ),
             metadata: {},
         },

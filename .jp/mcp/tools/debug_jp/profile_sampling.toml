@@ -40,6 +40,7 @@ items = { type = "string" }
 
 [conversation.tools.debug_jp_profile_sampling.parameters.duration_secs]
 type = "integer"
+default = 120
 summary = "Maximum wall-clock sampling duration in seconds. Defaults to 120."
 description = """
 Upper bound on `sample(1)`'s run time. Sampling stops earlier when the \
@@ -48,6 +49,7 @@ profiled `jp` process exits, so this only protects against runaway commands.
 
 [conversation.tools.debug_jp_profile_sampling.parameters.clone_user_data]
 type = "boolean"
+default = true
 summary = "Whether to clone the current user data into the sandbox. Defaults to true."
 description = """
 When `true`, the user-global data directory (conversations, sessions, …) is \

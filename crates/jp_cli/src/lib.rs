@@ -793,7 +793,7 @@ fn parse_error(error: cmd::Error, format: OutputFormat) -> (u8, String) {
 
         let rows = Details::Fields(rows);
         let rendered = if format.is_pretty() {
-            details(message.as_deref(), rows)
+            details(message.as_deref(), rows, None)
         } else {
             details_markdown(message.as_deref(), rows)
         };

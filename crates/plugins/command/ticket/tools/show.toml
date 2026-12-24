@@ -52,14 +52,17 @@ summary = "The ticket to read: `T-02wt0kx`, `T02wt0kx`, or `02wt0kx`."
 [conversation.tools.ticket_show.parameters.description]
 type = "boolean"
 required = false
+default = false
 summary = "Add the ticket's description."
 
 [conversation.tools.ticket_show.parameters.comments]
 type = "boolean"
 required = false
+default = false
 summary = "Add the discussion, each comment numbered for replies."
 
 [conversation.tools.ticket_show.parameters.parent_description]
 type = "boolean"
 required = false
+default = false
 summary = "Add the description of the ticket's parent: the context it shares with its siblings."

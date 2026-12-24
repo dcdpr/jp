@@ -8,7 +8,6 @@ use std::{
 use camino::Utf8PathBuf;
 use chrono::{DateTime, TimeZone as _, Utc};
 use futures::TryStreamExt as _;
-use jp_attachment::Attachment;
 use jp_config::{
     PartialAppConfig, ToPartial as _,
     assistant::tool_choice::ToolChoice,
@@ -19,6 +18,7 @@ use jp_config::{
     providers::llm::LlmProviderConfig,
     util::build,
 };
+use jp_content::Resource;
 use jp_conversation::{
     ConversationEvent, ConversationStream,
     event::{ChatRequest, ChatResponse, EventKind, ToolCallResponse},
@@ -424,11 +424,21 @@ impl TestRequest {
         }
     }
 
-    /// Add an attachment to the thread.
-    pub fn attachment(mut self, attachment: Attachment) -> Self {
-        if let Self::Chat { query, .. } = &mut self {
-            query.thread.attachments.push(attachment);
+    /// Attach a resource to the chat request this request sends.
+    ///
+    /// Must be called after adding a chat request (see [`Self::chat_request`]);
+    /// otherwise it is a no-op.
+    pub fn resource(mut self, resource: Resource) -> Self {
+        if let Some(thread) = self.as_thread_mut()
+            && let Some(request) = thread
+                .events
+                .iter_mut()
+                .rev()
+                .find_map(ConversationEvent::as_chat_request_mut)
+        {
+            request.resources.push(resource);
         }
+
         self
     }
 
@@ -930,8 +940,12 @@ impl Session<'_> {
     ) -> Option<(TestRequest, Arc<PartialAppConfig>)> {
         let mut request = resolve(request, self.provider_id, &transcript.history)?;
 
+        // Only apply the route's default model when the request has not overridden it.
         if let Some(model) = &self.route_model
-            && matches!(&request, TestRequest::Chat { .. })
+            && let TestRequest::Chat {
+                model: requested, ..
+            } = &request
+            && requested.id == test_model_details(self.provider_id).id
         {
             request = request.model(model.id.clone()).model_details(model.clone());
         }
@@ -1342,6 +1356,7 @@ impl Recorder<'_> {
                 }
                 Event::Patch(_)
                 | Event::KeepAlive
+                | Event::ResponseStart
                 | Event::ToolCallPending { .. }
                 | Event::ToolCallPendingEnd { .. }
                 | Event::Notice(_) => {}
@@ -1414,11 +1429,11 @@ impl Recorder<'_> {
     }
 }
 
-/// Load a test fixture file as a binary attachment.
+/// Load a test fixture file as a binary resource named by `path`.
 ///
 /// The file is read from `crates/jp_llm/tests/fixtures/{path}` and its type is
 /// detected via `infer`.
-pub(crate) fn fixture_attachment(path: impl AsRef<Path>) -> Attachment {
+pub(crate) fn fixture_resource(path: impl AsRef<Path>) -> Resource {
     let base = fixtures_dir();
     let full = base.join(path.as_ref());
     let data = std::fs::read(&full).unwrap_or_else(|e| {
@@ -1427,9 +1442,9 @@ pub(crate) fn fixture_attachment(path: impl AsRef<Path>) -> Attachment {
 
     let kind =
         infer::get(&data).unwrap_or_else(|| panic!("Could not detect type of {}", full.display()));
-    let media_type = kind.mime_type();
+    let name = path.as_ref().display().to_string();
 
-    Attachment::binary(path.as_ref().display().to_string(), data, media_type)
+    Resource::blob(format!("file:///{name}"), data, kind.mime_type()).with_name(name)
 }
 
 /// The model a provider's API-route fixtures record against.

@@ -235,37 +235,6 @@ conversation was created, but the same alias would resolve differently when
 loaded as `assistant.model.id` via `--cfg <file>`, which resolves against the
 conversation's config.
 
-## Implementation Plan
-
-### Phase 1: Single resolver without gap-filling
-
-- Remove the fill from config files and environment variables, and the
-  cleared-paths parameter, from `ConfigPipeline::partial_with_conversation`.
-- Consolidate turn config resolution and delta recording into a single function
-  that takes the conversation stream, the directive list, and the config loaded
-  from files and environment, and call it from both `jp query` and
-  `plugin::dispatch`.
-- Invert the two per-key map fill tests.
-- Add tests verifying that a tool defined only in config files, an unset
-  optional field, and a `JP_CFG_*` environment variable do not reach an existing
-  conversation; that a plugin `query` with `cfg = ["WORKSPACE"]` resets to the
-  config loaded from files and environment; and that a persona enabling an
-  undefined tool fails with an error naming the tool.
-
-This phase can be reviewed and merged independently.
-
-### Phase 2: Error messages and documentation
-
-- Update errors for unknown `--tool` names, unknown model aliases, tool entries
-  missing `source`, and plugin checksum mismatches to state whether the entry is
-  missing or pinned in the conversation's config, and to name the `--cfg`
-  directive that updates it.
-- Update `docs/configuration.md` (Conversation Configuration), step 12 of [RFD
-  079], and the "Conversations Pin Their Config" section of
-  `.jp/config/knowledge/jp-config.toml` to reflect the new rule.
-
-This phase depends on Phase 1.
-
 ## References
 
 - [RFD 038] (Config Reset Keywords): defines `WORKSPACE` and the starting config
@@ -284,6 +253,7 @@ This phase depends on Phase 1.
 - `crates/jp_cli/src/cmd/plugin/dispatch.rs`: `conversation_config` for
   delegated turns.
 - `crates/jp_config/src/fill.rs`: `FillDefaults` and `fill_map`.
+- T-26tkx5h and T-26tkx5j: implementation tasks for this decision.
 
 [#1104]: https://github.com/dcdpr/jp/pull/1104
 [#1131]: https://github.com/dcdpr/jp/pull/1131

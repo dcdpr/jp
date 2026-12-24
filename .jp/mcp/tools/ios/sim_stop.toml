@@ -1,0 +1,36 @@
+[conversation.tools.ios_sim_stop]
+enable = false
+format = "allow"
+run = "ask"
+source = "local"
+command = "just serve-tools {{context}} {{tool}}"
+summary = "End the active Appium session, leaving the simulator running; pass `shutdown: true` to close everything `ios_sim_start` launched. macOS only."
+
+description = """
+By default, Appium, the simulator, and Safari remain running so the next \
+`ios_sim_start` attaches in seconds rather than 30 seconds. With `shutdown: true`, \
+this shuts down the worktree simulator and stops Appium and the viewer app if \
+`ios_sim_start` started them and no other booted simulator still needs them.
+"""
+
+examples = """
+End the session:
+```json
+{}
+```
+
+Close everything:
+```json
+{"shutdown": true}
+```
+"""
+
+[conversation.tools.ios_sim_stop.style]
+parameters = "function_call"
+inline_results = "off"
+results_file_link = "off"
+
+[conversation.tools.ios_sim_stop.parameters.shutdown]
+type = "boolean"
+default = false
+summary = "Shut down the simulator and stop Appium and the viewer app if `ios_sim_start` started them. Defaults to false."

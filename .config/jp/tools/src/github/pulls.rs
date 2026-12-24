@@ -62,9 +62,9 @@ async fn get(owner: &str, repo: &str, number: u64, page: u64) -> Result<String> 
         .await
         .map_err(|e| handle_404(e, format!("Pull #{number} not found in {owner}/{repo}")))?;
 
-    // PR conversation comments share the issues endpoint — `/issues/{N}/comments`
-    // returns the same thread shown in the "Conversation" tab. Inline review
-    // comments live on a different endpoint and aren't part of this scope.
+    // PR conversation comments share the issues endpoint (`/issues/{N}/comments`),
+    // which returns the comments shown in the "Conversation" tab. Inline review
+    // comments live on a separate endpoint and are read by `github_pr_reviews`.
     let comments = client
         .issues(owner, repo)
         .list_comments(number)

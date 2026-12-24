@@ -44,11 +44,20 @@ fn a_suggestion_removes_its_range_and_adds_its_replacement() {
 fn comment_counts_name_each_status_there_is() {
     assert_eq!(
         counts(&Counts {
+            proposed: 0,
             draft: 1,
             open: 0,
             resolved: 2,
+            dismissed: 0,
         }),
         "1 draft, 2 resolved"
+    );
+    assert_eq!(
+        counts(&Counts {
+            proposed: 3,
+            ..Counts::default()
+        }),
+        "3 proposed"
     );
     assert_eq!(counts(&Counts::default()), "no comments");
 }
@@ -61,6 +70,7 @@ fn the_change_to_an_outdated_comments_text_says_when_and_how() {
         range: Some("5-6".to_owned()),
         bytes: [28, 57],
         text: Some("New.".to_owned()),
+        was: Some("Old.".to_owned()),
     };
     let removed = Replaced {
         range: None,
@@ -100,6 +110,15 @@ fn a_change_in_another_file_says_where() {
 }
 
 #[test]
+fn a_passage_a_reply_refers_to_says_where() {
+    assert_eq!(
+        refers_to("docs/b.md", Some("3:2-5:4")),
+        "Refers to docs/b.md, lines 3-5"
+    );
+    assert_eq!(refers_to("docs/b.md", None), "Refers to docs/b.md");
+}
+
+#[test]
 fn the_conversation_a_review_is_bound_to_is_named() {
     assert_eq!(
         conversation("jp-c17629384710"),
@@ -107,9 +126,92 @@ fn the_conversation_a_review_is_bound_to_is_named() {
     );
 }
 
+/// A folded card shows the opening of its body, its whitespace collapsed, and
+/// how many replies it holds.
+#[test]
+fn a_folded_card_shows_its_opening() {
+    assert_eq!(opening("Short.", 10), "Short.");
+    assert_eq!(
+        opening("One two\n\nthree", 13),
+        "One two three",
+        "whitespace counts once"
+    );
+    assert_eq!(opening("One two\n\nthree four five", 10), "One two th…");
+    assert_eq!(
+        opening("One two   three", 8),
+        "One two…",
+        "no space before the ellipsis"
+    );
+    assert_eq!(replies(1), "1 reply");
+    assert_eq!(replies(3), "3 replies");
+    assert_eq!(waiting(1), "1 proposal waiting");
+    assert_eq!(waiting(3), "3 proposals waiting");
+}
+
+#[test]
+fn a_delegated_review_says_it_runs_and_what_it_proposed() {
+    let delegating = Running {
+        kind: RunKind::Delegation,
+        number: 1,
+        conversation: None,
+        stoppable: true,
+    };
+    let at = "2026-12-08T10:00:00Z".parse().unwrap();
+    let waiting = Proposal {
+        delegation: 1,
+        profile: "rfd".to_owned(),
+        endorsed_at: None,
+        dismissed_at: None,
+        shared: false,
+    };
+    let endorsed = Proposal {
+        endorsed_at: Some(at),
+        ..waiting.clone()
+    };
+    let dismissed = Proposal {
+        dismissed_at: Some(at),
+        ..waiting.clone()
+    };
+    let shared = Proposal {
+        shared: true,
+        ..dismissed.clone()
+    };
+
+    assert_eq!(running(&delegating), "Delegated review 1 running");
+    assert_eq!(
+        proposals_waiting(3),
+        (
+            "3 proposals to endorse or dismiss".to_owned(),
+            "3 to answer".to_owned()
+        )
+    );
+    assert_eq!(proposals_waiting(1).0, "1 proposal to endorse or dismiss");
+    assert_eq!(
+        proposed(&waiting, None),
+        "From delegated review 1, waiting for your answer"
+    );
+    assert_eq!(
+        proposed(&waiting, Some(4)),
+        "Reply in #4 from delegated review 1, waiting for your answer"
+    );
+    assert_eq!(
+        proposed(&endorsed, None),
+        "From delegated review 1, endorsed by you"
+    );
+    assert_eq!(
+        proposed(&dismissed, None),
+        "From delegated review 1, dismissed by you"
+    );
+    assert_eq!(
+        proposed(&shared, None),
+        "From delegated review 1, dismissed by you and shown to the assistant"
+    );
+}
+
 #[test]
 fn a_pass_says_where_it_runs_and_how_it_ended() {
     let running_here = Running {
+        kind: RunKind::Pass,
         number: 2,
         conversation: None,
         stoppable: true,
@@ -191,6 +293,31 @@ fn a_file_is_listed_with_its_unresolved_comments() {
 fn the_resolved_switch_says_what_it_does_next() {
     assert_eq!(resolved(2, false), "Show 2 resolved");
     assert_eq!(resolved(2, true), "Hide resolved");
+}
+
+#[test]
+fn a_move_says_where_the_comment_was() {
+    let found = Move {
+        path: "docs/a.md".to_owned(),
+        range: "12:3-12:9".to_owned(),
+        version: 4,
+        role: Role::Reviewer,
+        author: "Jane".to_owned(),
+        created_at: "2026-11-17T10:04:00Z".parse().unwrap(),
+        after: 1,
+    };
+
+    assert_eq!(
+        moved(&found),
+        "Moved here from docs/a.md:12:3-12:9 in version 4, 2026-11-17 10:04 UTC."
+    );
+    assert_eq!(
+        moved(&Move {
+            role: Role::Assistant,
+            ..found
+        }),
+        "Moved here by the assistant from docs/a.md:12:3-12:9 in version 4, 2026-11-17 10:04 UTC."
+    );
 }
 
 #[test]

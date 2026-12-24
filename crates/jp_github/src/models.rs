@@ -172,6 +172,46 @@ pub mod pulls {
         /// from `pullRequest.reviewThreads.isOutdated`.
         /// The same field GitHub's web UI uses to collapse outdated threads.
         pub outdated: bool,
+        /// Whether the comment belongs to an unsubmitted draft review.
+        ///
+        /// GitHub returns pending comments only to the review author.
+        pub pending: bool,
+    }
+
+    /// A thread of inline review comments returned by GitHub's GraphQL API.
+    ///
+    /// `line` and `start_line` anchor the thread in the current pull request
+    /// diff.
+    /// GitHub clears them when the thread becomes outdated, while
+    /// `original_line` and `original_start_line` retain the anchor from when
+    /// the thread was created.
+    #[derive(Debug, Clone)]
+    pub struct ReviewThread {
+        pub path: String,
+
+        /// Whether the thread targets the entire file rather than specific
+        /// lines.
+        pub is_file_level: bool,
+
+        pub is_resolved: bool,
+        pub is_outdated: bool,
+        pub line: Option<u64>,
+        pub start_line: Option<u64>,
+        pub original_line: Option<u64>,
+        pub original_start_line: Option<u64>,
+        pub side: Option<Side>,
+        pub start_side: Option<Side>,
+
+        /// The diff hunk the thread was created on, from its `@@` header to the
+        /// commented line.
+        pub diff_hunk: Option<String>,
+
+        /// Total number of comments in the thread, including any omitted from
+        /// [`Self::comments`].
+        pub comments_count: u64,
+
+        /// Comments in the thread, ordered oldest first.
+        pub comments: Vec<ReviewComment>,
     }
 
     /// Inline comment payload for a draft review.

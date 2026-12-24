@@ -272,6 +272,7 @@ fn summarize_events(events: Vec<Event>) -> StreamOutcome {
             // `KeepAlive` is a liveness signal, and `collect_with_retry` has
             // already delivered every notice to its sink.
             Event::KeepAlive
+            | Event::ResponseStart
             | Event::Notice(_)
             | Event::ToolCallPending { .. }
             | Event::ToolCallPendingEnd { .. } => {}

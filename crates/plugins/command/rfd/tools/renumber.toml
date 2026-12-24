@@ -45,5 +45,6 @@ summary = "The RFD: its id, or its file name to pick one of two files sharing an
 
 [conversation.tools.rfd_renumber.parameters.new]
 type = "string"
+default = ""
 required = false
 summary = "The new id, in the same id space. The next free one when left out."

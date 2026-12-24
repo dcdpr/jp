@@ -26,9 +26,11 @@ pub struct NewReview {
 /// A range is given as `range` or as `bytes`, never both, and needs `path` and
 /// `version`: the file it is in, and the version the caller read it in.
 ///
-/// It is also the body of `POST /api/reviews/{id}/approvals`, which approves
-/// the range, and of `PUT /api/reviews/{id}/read`, which says the file was read
-/// through the last line of the range; both need a range.
+/// Also used as the request body for `POST /api/reviews/{id}/approvals`
+/// (approve a range), `PUT /api/reviews/{id}/read` (record read progress
+/// through the last line of the range), and `POST
+/// /api/reviews/{id}/comments/{n}/move` (move a comment to the range).
+/// All three endpoints require a range.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnchorRequest {
@@ -50,8 +52,8 @@ pub struct AnchorRequest {
     pub bytes: Option<[usize; 2]>,
 }
 
-/// The body of `POST /api/reviews/{id}/comments`: a draft comment, or a
-/// suggestion.
+/// The body of `POST /api/reviews/{id}/comments`: a draft comment, a
+/// suggestion, or a question.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewCommentRequest {
@@ -67,6 +69,12 @@ pub struct NewCommentRequest {
     /// suggestion; empty to suggest deleting the range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<String>,
+
+    /// Whether this comment is a question for the assistant to answer without
+    /// editing files.
+    /// Cannot be set together with `suggestion`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub question: bool,
 }
 
 /// The body of `PATCH /api/reviews/{id}/comments/{n}`, which changes a draft
@@ -84,6 +92,11 @@ pub struct EditRequest {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<String>,
+
+    /// Set or clear the draft comment's question flag.
+    /// Cannot be `true` when the comment has a `suggestion`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<bool>,
 
     /// Target draft kind (`comment` or `reply`).
     /// If the comment no longer holds this draft kind, the edit is rejected.
@@ -122,14 +135,76 @@ pub struct PassRequest {
     pub conversation: Option<String>,
 }
 
-/// The body of `POST /api/reviews/{id}/stop`, which may be left out.
+/// Request body for `POST /api/reviews/{id}/delegations` (optional).
+///
+/// Runs under a profile configured in
+/// `plugins.command.review.options.delegate.profiles`; requests cannot specify
+/// arbitrary config files.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DelegationRequest {
+    /// Profile name to run under; uses the default profile when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+
+    /// Optional message to send to the delegate alongside the files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// Request body for `POST /api/reviews/{id}/proposals/endorse` and `/dismiss`
+/// (optional).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettleRequest {
+    /// Proposal comment numbers to settle; settles all pending proposals when
+    /// empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<u32>,
+
+    /// Reviewer's note in Markdown, recorded as their reply in each proposal's
+    /// thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+
+    /// For dismissals, still send the proposals and note to the assistant for
+    /// its opinion.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub share: bool,
+}
+
+/// Request body for `POST /api/reviews/{id}/comments/{n}/endorse` and
+/// `/dismiss` (optional).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerRequest {
+    /// Reviewer's note in Markdown, recorded as their reply in the proposal's
+    /// thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+
+    /// For dismissals, still send the proposal and note to the assistant for
+    /// its opinion.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub share: bool,
+}
+
+/// Request body for `POST /api/reviews/{id}/stop` (optional).
+///
+/// When both fields are omitted, stops whichever pass or delegated review the
+/// server is currently running.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StopRequest {
-    /// The pass to stop; nothing is stopped when another pass is running.
-    /// Whichever pass this server runs when absent.
+    /// Pass number to stop; no-op if a different pass or delegated review is
+    /// running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass: Option<u32>,
+
+    /// Delegated review number to stop; no-op if a different pass or delegated
+    /// review is running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation: Option<u32>,
 }
 
 /// The query of `GET /api/reviews/{id}`.

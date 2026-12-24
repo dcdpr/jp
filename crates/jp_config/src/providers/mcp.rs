@@ -15,7 +15,7 @@ use crate::{
         PartialConfigDelta, delta_opt, delta_opt_at, delta_opt_mergeable_vec, delta_opt_partial,
         delta_opt_partial_at, path,
     },
-    internal::merge::ordered_vec_with_strategy,
+    internal::merge::{ordered_vec_with_strategy, replacing_vec_with_strategy},
     partial::{ToPartial, partial_opt, partial_opt_config, partial_opts},
     types::{
         duration::{DurationUnit, deserialize_secs, duration_input_shapes},
@@ -186,16 +186,22 @@ pub struct StdioConfig {
 
     /// The arguments to pass to the command.
     ///
-    /// Appends to the list from any earlier layer.
-    /// Set a strategy to override that:
+    /// Defaults to `[]`.
+    /// A layer that sets `arguments` replaces the list from earlier layers, and
+    /// `arguments = []` clears it.
+    /// A layer that omits `arguments` keeps the earlier list, so set
+    /// `arguments` whenever you change `command`.
+    ///
+    /// Set `strategy = "append"` or `strategy = "prepend"` to add to the
+    /// earlier list instead:
     ///
     /// ```toml
-    /// arguments = { value = ["serve"], strategy = "replace" }
+    /// arguments = { value = ["--verbose"], strategy = "append" }
     /// ```
     #[setting(
         default,
         partial_via = MergeableVec::<String>,
-        merge = ordered_vec_with_strategy,
+        merge = replacing_vec_with_strategy,
     )]
     pub arguments: Vec<String>,
 
@@ -205,8 +211,12 @@ pub struct StdioConfig {
     /// You can use this to add additional environment variables, or override
     /// existing ones.
     ///
-    /// Appends to the list from any earlier layer, and accepts a `strategy` the
-    /// same way `arguments` does.
+    /// A layer that sets `variables` appends to the list from earlier layers.
+    /// Set `strategy = "replace"` or `strategy = "prepend"` to change that:
+    ///
+    /// ```toml
+    /// variables = { value = ["RUST_LOG=debug"], strategy = "replace" }
+    /// ```
     #[setting(
         default,
         partial_via = MergeableVec::<String>,
@@ -253,7 +263,7 @@ impl AssignKeyValue for PartialStdioConfig {
             "" => kv.try_merge_object(self)?,
             "command" => self.command = kv.try_some_from_str()?,
             _ if kv.p("arguments") => {
-                kv.try_some_mergeable_strings(&mut self.arguments, ordered_vec_with_strategy)?;
+                kv.try_some_mergeable_strings(&mut self.arguments, replacing_vec_with_strategy)?;
             }
             _ if kv.p("variables") => {
                 kv.try_some_mergeable_strings(&mut self.variables, ordered_vec_with_strategy)?;

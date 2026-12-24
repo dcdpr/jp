@@ -102,6 +102,34 @@ fn list_prints_the_planned_rfds() {
 }
 
 #[test]
+fn list_treats_empty_category_as_omitted() {
+    let root = workspace();
+
+    assert_eq!(
+        Outcome::unwrap_content(run_tool(&root, "list", json!({ "category": "" }))),
+        Outcome::unwrap_content(run_tool(&root, "list", json!({}))),
+    );
+}
+
+#[test]
+fn draft_treats_empty_ticket_as_omitted() {
+    let root = workspace();
+    with_template(&root);
+
+    assert_eq!(
+        Outcome::unwrap_content(run(
+            &init(&root, by_jane()),
+            &call(
+                "draft",
+                json!({ "category": "design", "title": "Tool Limits", "ticket": "" }),
+            ),
+            &Options::default(),
+        )),
+        "Created docs/rfd/drafts/D01-tool-limits.md\n"
+    );
+}
+
+#[test]
 fn list_takes_the_sections_and_category_the_command_does() {
     let root = workspace();
 

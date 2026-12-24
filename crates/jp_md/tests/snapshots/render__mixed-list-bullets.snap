@@ -1,0 +1,22 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: mixed-list-bullets, rendered at 60 columns"
+---
+JP is a Rust-based command-line toolkit designed to augment
+software development workflows. You can initialize the
+environment by running \e[38;2;250;189;47m\e[48;2;60;58;54m jp init \e[39m\e[49m in your terminal. This tool
+bridges the gap between local codebases and LLMs. Visit the
+\e[4m\e[38;5;4m\e]8;;https://www.rust-lang.org/\aRust website\e[24m\e[39m\e]8;;\a \e[2m(https://www.rust-lang.org/)\e[22m for more
+information on the language.
+
+The architecture focuses on low latency and extensibility.
+Users can define custom prompts within the \e[38;2;250;189;47m\e[48;2;60;58;54m config.toml \e[39m\e[49m
+file to suit specific project needs. For further details,
+check the \e[4m\e[38;5;4m\e]8;;https://github.com/\arepository\e[24m\e[39m\e]8;;\a \e[2m(https://github.com/)\e[22m.
+
+\e[2m• \e[22mCore functionalities:
+  \e[2m• \e[22mAutomated code review.
+  \e[2m• \e[22mUnit test generation.
+    \e[2m• \e[22mSupport for \e[38;2;250;189;47m\e[48;2;60;58;54m cargo test \e[39m\e[49m.
+    \e[2m• \e[22mMocking complex dependencies.
+  \e[2m• \e[22mRefactoring suggestions.

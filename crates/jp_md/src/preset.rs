@@ -14,7 +14,7 @@ use crate::{
     display::{DisplayMode, Markup},
     style::{
         BlockquoteStyles, CodeBlockStyles, Color, ElementColor, HeadingStyles, Intensity,
-        LinkStyles, MarkdownStyleSheet, Style, TableStyles,
+        LinkStyles, MarkdownStyleSheet, Stripe, Style, TableStyles,
     },
     theme::terminal_color,
 };
@@ -40,10 +40,21 @@ const CYAN: Color = Color::Ansi256(6);
 ///
 /// Under `gruvbox-dark` this is `#3c3a36` on `#282828`, close to the theme's
 /// own raised surface color `#3c3836`.
-const CODE_BG_SHIFT: u16 = 10;
+const CODE_BG_SHIFT: u8 = 10;
 
-/// The whole that [`CODE_BG_SHIFT`] is a percentage of.
-const PERCENT: u16 = 100;
+/// Percentage to move the background under a table toward white, or toward
+/// black on a light background, for the background of a striped row.
+const STRIPE_BG_SHIFT: u8 = 5;
+
+/// White, which a stripe on a dark background moves toward.
+const WHITE: Color = Color::Rgb {
+    r: 0xff,
+    g: 0xff,
+    b: 0xff,
+};
+
+/// Black, which a stripe on a light background moves toward.
+const BLACK: Color = Color::Rgb { r: 0, g: 0, b: 0 };
 
 /// Syntect scope paths queried (in priority order) for inline code foreground
 /// color.
@@ -131,6 +142,8 @@ fn source_sheet(theme: &Theme) -> MarkdownStyleSheet {
         table: TableStyles {
             border: dim,
             header: bold,
+            stripe: Some(Stripe::Auto),
+            ..TableStyles::default()
         },
         ..MarkdownStyleSheet::default()
     }
@@ -189,31 +202,45 @@ fn with_intensity(intensity: Intensity) -> Style {
 /// gutter color.
 fn code_bg(theme: &Theme) -> Option<Color> {
     let settings = &theme.settings;
-    let rgb = |color: Option<ThemeColor>| match color.and_then(terminal_color) {
-        Some(Color::Rgb { r, g, b }) => Some((r, g, b)),
-        _ => None,
-    };
+    let color = |color: Option<ThemeColor>| color.and_then(terminal_color);
 
-    if let (Some(bg), Some(fg)) = (rgb(settings.background), rgb(settings.foreground)) {
-        return Some(Color::Rgb {
-            r: blend_channel(bg.0, fg.0),
-            g: blend_channel(bg.1, fg.1),
-            b: blend_channel(bg.2, fg.2),
-        });
-    }
-
-    settings.gutter.and_then(terminal_color)
+    color(settings.background)
+        .zip(color(settings.foreground))
+        .and_then(|(bg, fg)| bg.blend(fg, CODE_BG_SHIFT))
+        .or_else(|| color(settings.gutter))
 }
 
-/// Blend a single RGB channel [`CODE_BG_SHIFT`]% from `from` toward `to`.
-fn blend_channel(from: u8, to: u8) -> u8 {
-    // Half of the divisor is added so the division rounds to nearest.
-    let mixed =
-        (u16::from(from) * (PERCENT - CODE_BG_SHIFT) + u16::from(to) * CODE_BG_SHIFT + PERCENT / 2)
-            / PERCENT;
+/// Compute the background of a striped table row drawn on `base`, or `None`
+/// when `base` cannot be shaded.
+///
+/// Moves `base` [`STRIPE_BG_SHIFT`]% toward white, or toward black when `base`
+/// is light.
+/// The text on a stripe is in the terminal's own color, which reads well on
+/// `base`, so a small shift in either direction keeps it readable.
+///
+/// A palette `base`, such as reasoning has on a terminal without 24-bit color,
+/// is shaded through its RGB value and mapped back to the palette, so the
+/// stripe can be drawn wherever its background can.
+/// The terminal's own 16 colors have no known RGB value to shade, and a shade
+/// that maps back to `base` itself would not tell the rows apart.
+pub fn stripe_bg(base: Color) -> Option<Color> {
+    let toward = if base.is_light()? { BLACK } else { WHITE };
+    let shade = base.to_rgb()?.blend(toward, STRIPE_BG_SHIFT)?;
+    let shade = if matches!(base, Color::Ansi256(_)) {
+        shade.to_ansi256()
+    } else {
+        shade
+    };
 
-    // A weighted average of two `u8` values is itself within `u8`.
-    u8::try_from(mixed).unwrap_or(u8::MAX)
+    (shade != base).then_some(shade)
+}
+
+/// The border of a striped row when its background cannot be shaded.
+///
+/// Normal intensity in the terminal's own text color, against the dim border of
+/// the other rows, so it reads on a terminal whose colors are unknown.
+pub fn stripe_fallback_border() -> Style {
+    with_intensity(Intensity::Normal)
 }
 
 /// The foreground of code quoted in prose: the first color the theme gives one
@@ -242,3 +269,7 @@ fn theme_blockquote_fg(theme: &Theme) -> Option<Color> {
         .gutter_foreground
         .map_or(Some(FALLBACK_GRAY), terminal_color)
 }
+
+#[cfg(test)]
+#[path = "preset_tests.rs"]
+mod tests;

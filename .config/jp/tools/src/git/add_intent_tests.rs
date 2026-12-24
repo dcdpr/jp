@@ -9,7 +9,13 @@ fn test_add_intent_single_file() {
 
     let runner = MockProcessRunner::builder()
         .expect("git")
-        .args(&["add", "--intent-to-add", "--", "new_file.rs"])
+        .args(&[
+            "--literal-pathspecs",
+            "add",
+            "--intent-to-add",
+            "--",
+            "new_file.rs",
+        ])
         .returns_success("");
 
     let content = git_add_intent_impl(dir.path(), &["new_file.rs".to_string()], &runner, &[])
@@ -28,10 +34,22 @@ fn test_add_intent_multiple_files() {
 
     let runner = MockProcessRunner::builder()
         .expect("git")
-        .args(&["add", "--intent-to-add", "--", "a.rs"])
+        .args(&[
+            "--literal-pathspecs",
+            "add",
+            "--intent-to-add",
+            "--",
+            "a.rs",
+        ])
         .returns_success("")
         .expect("git")
-        .args(&["add", "--intent-to-add", "--", "b.rs"])
+        .args(&[
+            "--literal-pathspecs",
+            "add",
+            "--intent-to-add",
+            "--",
+            "b.rs",
+        ])
         .returns_success("");
 
     let content = git_add_intent_impl(
@@ -55,7 +73,13 @@ fn test_add_intent_failure() {
 
     let runner = MockProcessRunner::builder()
         .expect("git")
-        .args(&["add", "--intent-to-add", "--", "missing.rs"])
+        .args(&[
+            "--literal-pathspecs",
+            "add",
+            "--intent-to-add",
+            "--",
+            "missing.rs",
+        ])
         .returns_error("fatal: pathspec 'missing.rs' did not match any files");
 
     let err =

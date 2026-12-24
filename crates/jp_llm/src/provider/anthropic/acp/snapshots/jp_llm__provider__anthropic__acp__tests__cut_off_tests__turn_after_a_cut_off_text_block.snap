@@ -7,6 +7,9 @@ expression: turn
     "system": "session_title_changed"
   },
   {
+    "system": "ui_invalidate"
+  },
+  {
     "system": "status"
   },
   {
@@ -31,7 +34,7 @@ expression: turn
   {
     "user": [
       {
-        "text": "Call `lookup` with no arguments. Once its result arrives, reply with only the integers from 1 to 100 separated by single"
+        "text": "Call `lookup` with no arguments. Its result is not part of your answer: do not repeat or mention it. Once it arrives, re"
       }
     ]
   },
@@ -45,7 +48,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "I'll call the lookup tool."
+        "text": "I'll call `lookup` now."
       }
     ]
   },
@@ -65,13 +68,13 @@ expression: turn
     ]
   },
   {
+    "stream": "content_block_stop"
+  },
+  {
     "system": "session_state_changed"
   },
   {
     "permission": "mcp__jp__lookup"
-  },
-  {
-    "stream": "content_block_stop"
   },
   {
     "stream": "message_delta",

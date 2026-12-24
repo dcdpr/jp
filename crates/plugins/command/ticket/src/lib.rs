@@ -2581,11 +2581,11 @@ struct Filter<'a> {
 /// found and updated.
 fn list(ctx: &Context<'_>, order: Option<&str>, filter: &Filter<'_>) -> Result<Output, String> {
     let (dir, json) = (ctx.dir.as_path(), ctx.format.is_json());
-    // Default ID order does not use the vocabulary, so listing still works when
-    // the label configuration is invalid.
+    // Only a label-key order uses the vocabulary, so listing in ID, board, or
+    // filing order still works when the label configuration is invalid.
     let vocabulary = match order {
-        Some(_) => ctx.options.vocabulary()?,
-        None => Vocabulary::default(),
+        Some(text) if order::needs_vocabulary(text) => ctx.options.vocabulary()?,
+        _ => Vocabulary::default(),
     };
     let order = order
         .map(|text| {

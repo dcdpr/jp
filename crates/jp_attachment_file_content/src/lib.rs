@@ -7,7 +7,7 @@ use ignore::{
     overrides::{Override, OverrideBuilder},
 };
 use jp_attachment::{
-    Attachment, BoxedHandler, HANDLERS, Handler, HandlerFuture, distributed_slice, linkme,
+    BoxedHandler, HANDLERS, Handler, HandlerFuture, Resource, distributed_slice, linkme,
     percent_decode_str, typetag,
 };
 use jp_tool::{FsAccessError, Resolve, ResolvedPath, resolve_path};
@@ -130,7 +130,7 @@ impl Handler for FileContent {
         })
     }
 
-    fn get<'a>(&'a self, cwd: &'a Utf8Path) -> HandlerFuture<'a, Vec<Attachment>> {
+    fn get<'a>(&'a self, cwd: &'a Utf8Path) -> HandlerFuture<'a, Vec<Resource>> {
         Box::pin(async move {
             debug!(id = self.scheme(), "Getting file attachment contents.");
 
@@ -139,7 +139,7 @@ impl Handler for FileContent {
                 return Ok(vec![]);
             }
 
-            let mut attachments = Vec::with_capacity(self.includes.len());
+            let mut resources = Vec::with_capacity(self.includes.len());
 
             // A file named without a glob is always included, so it skips the
             // walk, its `.ignore` files, and `self.excludes`. A directory named
@@ -160,12 +160,12 @@ impl Handler for FileContent {
                 if resolved.is_dir() {
                     includes.push(Cow::Owned(format!("{}/**/*", rel.trim_end_matches('/'))));
                 } else {
-                    attachments.extend(build_attachment(rel, &resolved.absolute));
+                    resources.extend(build_resource(rel, &resolved));
                 }
             }
 
             if includes.is_empty() {
-                return Ok(attachments);
+                return Ok(resources);
             }
 
             let overrides = walk_overrides(cwd, &includes, &self.excludes)?;
@@ -180,8 +180,8 @@ impl Handler for FileContent {
                 .run(|| {
                     let tx = tx.clone();
                     Box::new(move |entry| {
-                        if let Some(attachment) = read_walked_entry(entry, cwd) {
-                            let _result = tx.send(attachment);
+                        if let Some(resource) = read_walked_entry(entry, cwd) {
+                            let _result = tx.send(resource);
                         }
 
                         WalkState::Continue
@@ -189,8 +189,8 @@ impl Handler for FileContent {
                 });
 
             drop(tx);
-            attachments.extend(rx);
-            Ok(attachments)
+            resources.extend(rx);
+            Ok(resources)
         })
     }
 }
@@ -239,12 +239,12 @@ fn walk_overrides(
     builder.build()
 }
 
-/// Read a directory entry from the walk under `cwd` into an [`Attachment`]
-/// keyed by its workspace-relative path.
+/// Read a directory entry from the walk under `cwd` into a [`Resource`] named
+/// by its workspace-relative path.
 ///
 /// Returns `None` for directories, unreadable entries, or symlinks whose
 /// targets resolve outside the workspace.
-fn read_walked_entry(entry: Result<DirEntry, ignore::Error>, cwd: &Utf8Path) -> Option<Attachment> {
+fn read_walked_entry(entry: Result<DirEntry, ignore::Error>, cwd: &Utf8Path) -> Option<Resource> {
     let entry = entry.ok()?;
     if entry.file_type().is_some_and(|kind| kind.is_dir()) {
         return None;
@@ -266,7 +266,7 @@ fn read_walked_entry(entry: Result<DirEntry, ignore::Error>, cwd: &Utf8Path) -> 
         }
     };
 
-    build_attachment(rel.as_str(), &resolved.absolute)
+    build_resource(rel.as_str(), &resolved)
 }
 
 fn is_glob(pattern: &str) -> bool {
@@ -298,8 +298,21 @@ fn resolve(cwd: &Utf8Path, rel: &str) -> Result<Option<ResolvedPath>, PathError>
 /// OpenAI 20 MB, Gemini 20 MB) even after base64 expansion (~33% overhead).
 const MAX_BINARY_SIZE: u64 = 10 * 1024 * 1024;
 
-/// Read the resolved file at `path` into an [`Attachment`] with source `rel`.
-fn build_attachment(rel: &str, path: &Utf8Path) -> Option<Attachment> {
+/// Read the `resolved` file into a [`Resource`] named `rel`.
+///
+/// A file whose type is detected from its magic bytes becomes a binary resource
+/// with that MIME type, and any other file is read as text.
+/// [`resource_uri`] builds the resource URI.
+fn build_resource(rel: &str, resolved: &ResolvedPath) -> Option<Resource> {
+    let path = &resolved.absolute;
+    let uri = match resource_uri(resolved) {
+        Ok(uri) => uri,
+        Err(error) => {
+            warn!(path = %rel, %error, "Failed to build a URI for attachment.");
+            return None;
+        }
+    };
+
     // Detect binary file types from magic bytes. `get_from_path` only reads the
     // first few KB, so we don't load the entire file into memory just to check
     // the type.
@@ -315,33 +328,9 @@ fn build_attachment(rel: &str, path: &Utf8Path) -> Option<Attachment> {
     // implementations are responsible for filtering to the MIME types they
     // support and warning on unsupported ones.
     if let Some(kind) = inferred {
-        let size = match fs::metadata(path) {
-            Ok(m) => m.len(),
-            Err(error) => {
-                warn!(path = %rel, %error, "Failed to stat binary attachment.");
-                return None;
-            }
-        };
+        let data = read_binary(rel, path)?;
 
-        if size > MAX_BINARY_SIZE {
-            warn!(
-                path = %rel,
-                size,
-                max = MAX_BINARY_SIZE,
-                "Binary attachment exceeds size limit, skipping."
-            );
-            return None;
-        }
-
-        let data = match fs::read(path) {
-            Ok(data) => data,
-            Err(error) => {
-                warn!(path = %rel, %error, "Failed to read binary attachment.");
-                return None;
-            }
-        };
-
-        return Some(Attachment::binary(rel.to_string(), data, kind.mime_type()));
+        return Some(Resource::blob(uri, data, kind.mime_type()).with_name(rel));
     }
 
     // Not a recognized binary type - treat as text.
@@ -353,7 +342,52 @@ fn build_attachment(rel: &str, path: &Utf8Path) -> Option<Attachment> {
         }
     };
 
-    Some(Attachment::text(rel.to_string(), content))
+    Some(Resource::text(uri, content).with_name(rel))
+}
+
+/// Build the URI of the file resource at `resolved`.
+///
+/// The URI is `file:///` followed by the workspace-relative path as it was
+/// declared, with `.` and `..` segments resolved and symlinks not followed.
+/// It is rooted at the workspace like a file attachment URL, so it is the same
+/// in every checkout.
+fn resource_uri(resolved: &ResolvedPath) -> Result<Url, Box<dyn Error + Send + Sync>> {
+    // Normalize platform path separators to `/`.
+    let path = RelativePathBuf::from_path(&resolved.lexical)?;
+
+    path_to_url(path.as_str())
+}
+
+/// Read the binary file at `path`, named `rel` in log messages.
+///
+/// Returns `None`, after logging a warning, if the file is larger than
+/// [`MAX_BINARY_SIZE`] or cannot be read.
+fn read_binary(rel: &str, path: &Utf8Path) -> Option<Vec<u8>> {
+    let size = match fs::metadata(path) {
+        Ok(m) => m.len(),
+        Err(error) => {
+            warn!(path = %rel, %error, "Failed to stat binary attachment.");
+            return None;
+        }
+    };
+
+    if size > MAX_BINARY_SIZE {
+        warn!(
+            path = %rel,
+            size,
+            max = MAX_BINARY_SIZE,
+            "Binary attachment exceeds size limit, skipping."
+        );
+        return None;
+    }
+
+    match fs::read(path) {
+        Ok(data) => Some(data),
+        Err(error) => {
+            warn!(path = %rel, %error, "Failed to read binary attachment.");
+            None
+        }
+    }
 }
 
 /// Extract the workspace-relative glob pattern from a `file` URL, rooted at

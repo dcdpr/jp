@@ -358,6 +358,34 @@ fn removed_lines_are_succeeded_by_where_they_were() {
     });
 }
 
+fn predecessor(old: &str, new: &str, range_text: &str) -> Range {
+    LineMap::new(&Text::new(old), &Text::new(new)).predecessor(range(range_text))
+}
+
+/// A comment on part of the second of two bullets that a pass rewrote together:
+/// the one change replaced both, so its old side is both bullets, as its new
+/// side is.
+#[test]
+fn a_range_in_a_rewritten_block_is_preceded_by_the_whole_block() {
+    let old = "intro\n- main\n  more\n- worker\n  stops\nend\n";
+    let new = "intro\n- Main\n  lost\n  left\n- Worker\n  waits\nend\n";
+
+    assert_eq!(successor(old, new, "4:3-4:9"), lines("2-6"));
+    assert_eq!(predecessor(old, new, "4:3-4:9"), range("2-5"));
+}
+
+/// Kept lines are their own predecessors, and a changed line on the range's
+/// edge brings in nothing beyond its own block.
+#[test]
+fn a_range_is_widened_only_by_the_changes_it_overlaps() {
+    let old = "a\nb\nc\nd\n";
+
+    assert_eq!(predecessor(old, old, "2-3"), range("2-3"));
+    assert_eq!(predecessor(old, "a\nB\nc\nd\n", "2:1-2:2"), range("2"));
+    assert_eq!(predecessor(old, "A\nb\nC\nD\n", "2-3"), range("2-4"));
+    assert_eq!(predecessor(old, "a\nd\n", "2"), range("2-3"));
+}
+
 #[test]
 fn a_line_starts_where_its_text_does() {
     let text = Text::new("ab\ncd\n");

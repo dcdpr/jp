@@ -1,13 +1,10 @@
-// qual:allow(srp, file_length=1200) reason: "provider, request building, stream mapping, and model catalog in one file; split in T-1hb8d4m"
-use std::{collections::HashMap, future, sync::LazyLock, time::Duration};
+// qual:allow(srp, file_length=1000) reason: "provider, request building, and stream mapping in one file; split in T-1hb8d4m"
+use std::{collections::HashMap, future, time::Duration};
 
 use async_stream::stream;
-use base64::Engine as _;
-use chrono::NaiveDate;
 use futures::{StreamExt as _, TryStreamExt as _};
 use gemini_client_rs::{GeminiClient, GeminiError, types};
 use indexmap::IndexMap;
-use jp_attachment::AttachmentContent;
 use jp_config::{
     assistant::tool_choice::ToolChoice,
     model::{
@@ -18,14 +15,18 @@ use jp_config::{
 };
 use jp_conversation::{
     ConversationStream,
-    event::{ChatResponse, ConversationEvent, EventKind},
+    event::{ChatRequest, ChatResponse, ConversationEvent, EventKind},
     thread::{ThreadParts, text_attachments_to_xml},
 };
 use jp_tool::ToolDefinition;
 use serde_json::{Map, Value};
 use tracing::{debug, trace, warn};
 
-use super::{CONTINUE_MESSAGE, EventStream, Provider, lookup::find_listed, trace_to_tmpfile};
+use self::models::{map_model, table_details};
+use super::{
+    CONTINUE_MESSAGE, EventStream, Provider, lookup::find_listed, resources::binary_resources,
+    trace_to_tmpfile,
+};
 use crate::{
     StreamErrorKind,
     error::{
@@ -33,13 +34,12 @@ use crate::{
         looks_like_quota_error, parse_retry_delay,
     },
     event::{Event, EventMatcher, EventPatch, FinishReason, PatchAction},
-    model::{
-        ModelDeprecation, ModelDetails, ReasoningDetails, ReasoningMode,
-        catalog::{Catalog, Entry},
-    },
+    model::{ModelDetails, ReasoningMode},
     query::ChatQuery,
     stream::with_response_keepalive,
 };
+
+mod models;
 
 static PROVIDER: ProviderId = ProviderId::Google;
 
@@ -129,8 +129,19 @@ fn call(
             .map_err(StreamError::from)?
             .map_err(StreamError::from);
 
+        // The client sends the request only once its stream is polled, so the
+        // first chunk is the first sign that the server accepted it. A retry
+        // after `UNEXPECTED_TOOL_CALL` re-enters this function, starting a new
+        // response with its own `ResponseStart`.
+        let mut started = false;
+
         tokio::pin!(stream);
         while let Some(event) = stream.next().await {
+            if !started && event.is_ok() {
+                started = true;
+                yield Ok(Event::ResponseStart);
+            }
+
             // Google rejects requests with stale thought signatures as a
             // 400 "Corrupted thought signature." Emit a patch to strip one from
             // the current turn and ask the caller to retry.
@@ -380,7 +391,6 @@ fn create_request(
 
     let ThreadParts {
         system_parts,
-        attachments,
         events,
     } = thread.into_parts();
 
@@ -394,45 +404,7 @@ fn create_request(
         })
         .collect();
 
-    // All attachments go in a user message before conversation events.
-    // Google's system instruction only supports text.
-    let mut attachment_parts = vec![];
-
-    // Text attachments are serialized to XML to preserve source metadata.
-    if let Some(xml) = text_attachments_to_xml(&attachments)? {
-        attachment_parts.push(types::ContentPart {
-            data: types::ContentData::Text(xml),
-            thought: false,
-            metadata: None,
-            thought_signature: None,
-        });
-    }
-
-    // Binary attachments as inline data, each preceded by a label.
-    for attachment in &attachments {
-        if let AttachmentContent::Binary { data, media_type } = &attachment.content {
-            attachment_parts.push(types::ContentPart {
-                data: types::ContentData::Text(format!("[Attached file: {}]", attachment.source)),
-                thought: false,
-                metadata: None,
-                thought_signature: None,
-            });
-            attachment_parts.push(types::ContentPart::new_inline_data(
-                media_type,
-                &base64::engine::general_purpose::STANDARD.encode(data),
-                false,
-            ));
-        }
-    }
-
-    let mut contents = vec![];
-    if !attachment_parts.is_empty() {
-        contents.push(types::Content {
-            parts: attachment_parts,
-            role: Some(types::Role::User),
-        });
-    }
-    contents.extend(convert_events(events));
+    let mut contents = convert_events(events)?;
 
     // A retry or interrupt that committed partial output leaves the request
     // ending with a model turn, which Gemini rejects with "Requests ending with
@@ -499,280 +471,6 @@ fn create_request(
     ))
 }
 
-/// Map a Gemini model to a `ModelDetails`.
-///
-/// Limits and the display name come from the API.
-/// The rest comes from [`MODEL_OVERRIDES`] when the model is listed there, and
-/// is unknown otherwise.
-fn map_model(model: types::Model) -> ModelDetails {
-    let name = model.base_model_id.as_str();
-    let Ok(id) = ModelIdConfig::try_from((PROVIDER, name)) else {
-        return ModelDetails::empty((PROVIDER, "unknown").try_into().unwrap());
-    };
-
-    let mut details = model_overrides(name).cloned().unwrap_or_else(|| {
-        trace!(
-            name,
-            display_name = model.display_name,
-            "Missing model details. Falling back to generic model details."
-        );
-
-        ModelDetails::empty(id.clone())
-    });
-
-    // Reported under the id the API named, which may be an alias.
-    details.id = id;
-    details.display_name = Some(model.display_name);
-    details.context_window = Some(model.input_token_limit);
-    details.max_output_tokens = Some(model.output_token_limit);
-
-    // The API reports whether the model can think at all, but not its effort
-    // levels, so any ladder still comes from the catalog.
-    details.reasoning = apply_thinking_support(details.reasoning, model.thinking);
-
-    details
-}
-
-/// Build [`ModelDetails`] for `id` from [`MODEL_OVERRIDES`] alone.
-///
-/// Returns [`ModelDetails::empty`] if `id` is not in the table.
-fn table_details(id: ModelIdConfig) -> ModelDetails {
-    let mut details = model_overrides(&id.name)
-        .cloned()
-        .unwrap_or_else(|| ModelDetails::empty(id.clone()));
-
-    // Preserve the requested ID when `id.name` matched an alias entry in
-    // `MODEL_OVERRIDES`.
-    details.id = id;
-    details
-}
-
-/// Look up the details for `id`, under its canonical id or an alias.
-///
-/// `None` for a model absent from [`MODEL_OVERRIDES`].
-fn model_overrides(id: &str) -> Option<&'static ModelDetails> {
-    MODEL_OVERRIDES.get(id)
-}
-
-/// The Gemini facts the API does not report: the reasoning ladder, knowledge
-/// cutoff, deprecation, and structured output support.
-///
-/// Display names and token limits are left unset here; `map_model` takes them
-/// from the API.
-///
-/// Note that `/v1beta/models` lists models that `generateContent` no longer
-/// serves, so being listed is not evidence a model is callable.
-/// A documented shutdown date is the *earliest* a model might be retired rather
-/// than the date it was, so a date in the past does not mean the id is gone.
-/// Ids confirmed to return 404 are removed; the rest keep their documented
-/// date.
-///
-/// See: <https://ai.google.dev/gemini-api/docs/models> See:
-/// <https://ai.google.dev/gemini-api/docs/deprecations> See:
-/// <https://ai.google.dev/gemini-api/docs/thinking#levels-budgets>
-static MODEL_OVERRIDES: LazyLock<Catalog<ModelDetails>> = LazyLock::new(|| {
-    let date = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).unwrap();
-    let id = |name: &str| ModelIdConfig::try_from((PROVIDER, name)).unwrap();
-
-    Catalog::new(vec![
-        Entry {
-            aliases: &[],
-            value: ModelDetails {
-                id: id("gemini-4-carbon"),
-                display_name: None,
-                context_window: None,
-                max_output_tokens: None,
-                reasoning: Some(
-                    ReasoningDetails::leveled(false, true, true, true, false, false).always_on(),
-                ),
-                knowledge_cutoff: Some(date(2026, 3, 1)),
-                deprecated: Some(ModelDeprecation::Active),
-                structured_output: Some(true),
-                prefill: None,
-                subscription: None,
-                features: vec![],
-            },
-        },
-        Entry {
-            aliases: &[],
-            value: ModelDetails {
-                id: id("gemini-4-argon"),
-                display_name: None,
-                context_window: None,
-                max_output_tokens: None,
-                reasoning: Some(
-                    ReasoningDetails::leveled(false, true, true, true, false, false).always_on(),
-                ),
-                knowledge_cutoff: Some(date(2026, 3, 1)),
-                deprecated: Some(ModelDeprecation::Active),
-                structured_output: Some(true),
-                prefill: None,
-                subscription: None,
-                features: vec![],
-            },
-        },
-        Entry {
-            aliases: &[],
-            value: ModelDetails {
-                id: id("gemini-4-hydrogen"),
-                display_name: None,
-                context_window: None,
-                max_output_tokens: None,
-                reasoning: Some(
-                    ReasoningDetails::leveled(false, true, true, true, true, false).always_on(),
-                ),
-                knowledge_cutoff: Some(date(2026, 3, 1)),
-                deprecated: Some(ModelDeprecation::Active),
-                structured_output: Some(true),
-                prefill: None,
-                subscription: None,
-                features: vec![],
-            },
-        },
-        Entry {
-            aliases: &[],
-            value: ModelDetails {
-                id: id("gemini-4-neon"),
-                display_name: None,
-                context_window: None,
-                max_output_tokens: None,
-                reasoning: Some(
-                    ReasoningDetails::leveled(false, true, true, true, true, false).always_on(),
-                ),
-                knowledge_cutoff: Some(date(2026, 3, 1)),
-                deprecated: Some(ModelDeprecation::Active),
-                structured_output: Some(true),
-                prefill: None,
-                subscription: None,
-                features: vec![],
-            },
-        },
-        Entry {
-            aliases: &[
-                "gemini-3.1-pro-preview",
-                "gemini-3.1-pro-preview-customtools",
-            ],
-            value: ModelDetails {
-                id: id("gemini-pro-latest"),
-                display_name: None,
-                context_window: None,
-                max_output_tokens: None,
-                reasoning: Some(
-                    ReasoningDetails::leveled(false, true, true, true, false, false).always_on(),
-                ),
-                knowledge_cutoff: Some(date(2025, 1, 1)),
-                deprecated: Some(ModelDeprecation::Active),
-                structured_output: None,
-                prefill: None,
-                subscription: None,
-                features: vec![],
-            },
-        },
-        Entry {
-            aliases: &["gemini-3-flash-preview"],
-            value: ModelDetails {
-                id: id("gemini-flash-latest"),
-                display_name: None,
-                context_window: None,
-                max_output_tokens: None,
-                reasoning: Some(
-                    ReasoningDetails::leveled(true, true, true, true, false, false).always_on(),
-                ),
-                knowledge_cutoff: Some(date(2025, 1, 1)),
-                deprecated: Some(ModelDeprecation::Active),
-                structured_output: None,
-                prefill: None,
-                subscription: None,
-                features: vec![],
-            },
-        },
-        Entry {
-            aliases: &[],
-            value: ModelDetails {
-                id: id("gemini-3.8-flash"),
-                display_name: None,
-                context_window: None,
-                max_output_tokens: None,
-                reasoning: Some(
-                    ReasoningDetails::leveled(false, true, true, true, false, false).always_on(),
-                ),
-                knowledge_cutoff: Some(date(2026, 3, 1)),
-                deprecated: Some(ModelDeprecation::Active),
-                structured_output: Some(true),
-                prefill: None,
-                subscription: None,
-                features: vec![],
-            },
-        },
-        // Closed to new users rather than retired: `generateContent` answers 404
-        // "no longer available to new users" for a key that never had access,
-        // while existing users are served until the announced shutdown. Note that
-        // a bare 404 cannot distinguish this from a retired model; only the error
-        // body can.
-        //
-        // The entry earns its place because this is a budget-era model. Without
-        // it the catch-all infers a thinking *level*, which this generation does
-        // not accept.
-        Entry {
-            aliases: &[],
-            value: ModelDetails {
-                id: id("gemini-2.5-flash"),
-                display_name: None,
-                context_window: None,
-                max_output_tokens: None,
-                reasoning: Some(ReasoningDetails::budgetted(0, Some(24576))),
-                knowledge_cutoff: Some(date(2025, 1, 1)),
-                deprecated: Some(ModelDeprecation::deprecated(
-                    &"recommended replacement: gemini-3.6-flash",
-                    Some(date(2026, 10, 16)),
-                )),
-                structured_output: None,
-                prefill: None,
-                subscription: None,
-                features: vec![],
-            },
-        },
-        Entry {
-            aliases: &["gemini-2.5-flash-lite"],
-            value: ModelDetails {
-                id: id("gemini-flash-lite-latest"),
-                display_name: None,
-                context_window: None,
-                max_output_tokens: None,
-                reasoning: Some(ReasoningDetails::budgetted(512, Some(24576))),
-                knowledge_cutoff: Some(date(2025, 1, 1)),
-                deprecated: Some(ModelDeprecation::deprecated(
-                    &"recommended replacement: gemini-3.1-flash-lite",
-                    Some(date(2026, 10, 16)),
-                )),
-                structured_output: None,
-                prefill: None,
-                subscription: None,
-                features: vec![],
-            },
-        },
-        Entry {
-            aliases: &[],
-            value: ModelDetails {
-                id: id("gemini-2.5-pro"),
-                display_name: None,
-                context_window: None,
-                max_output_tokens: None,
-                reasoning: Some(ReasoningDetails::budgetted(512, Some(24576))),
-                knowledge_cutoff: Some(date(2025, 1, 1)),
-                deprecated: Some(ModelDeprecation::deprecated(
-                    &"recommended replacement: gemini-3.1-pro-preview",
-                    Some(date(2026, 10, 16)),
-                )),
-                structured_output: None,
-                prefill: None,
-                subscription: None,
-                features: vec![],
-            },
-        },
-    ])
-});
-
 /// Map a reasoning effort onto the nearest thinking level, without consulting a
 /// ladder.
 ///
@@ -796,25 +494,6 @@ fn effort_to_thinking_level(
         // `abs_to_rel` has already converted any absolute budget.
         ReasoningEffort::High | ReasoningEffort::Absolute(_) => Some(types::ThinkingLevel::High),
         ReasoningEffort::XHigh | ReasoningEffort::Max => Some(types::ThinkingLevel::XHigh),
-    }
-}
-
-/// Reconcile the table's reasoning entry with the API's answer on whether the
-/// model thinks at all.
-///
-/// The API is authoritative here: sending a thinking budget to a model that
-/// does not think configures a mode it does not have.
-/// It does not report effort levels though, so a thinking model with no table
-/// entry stays `None`, leaving the ladder unknown so the request still asks for
-/// its thoughts.
-fn apply_thinking_support(
-    reasoning: Option<ReasoningDetails>,
-    thinks: bool,
-) -> Option<ReasoningDetails> {
-    if thinks {
-        reasoning
-    } else {
-        Some(ReasoningDetails::unsupported())
     }
 }
 
@@ -1303,7 +982,46 @@ fn sign_first_function_calls(contents: &mut [types::Content]) {
     }
 }
 
-fn convert_events(events: ConversationStream) -> Vec<types::Content> {
+/// Build the parts of the user message for a chat request and its attached
+/// resources.
+///
+/// A request without resources is one text part.
+/// Otherwise the parts are, in order: the text resources as one XML
+/// `<documents>` block, each binary resource as inline data preceded by a label
+/// naming it, and the message text.
+fn user_parts(request: ChatRequest) -> Result<Vec<types::ContentPart>> {
+    let ChatRequest {
+        content, resources, ..
+    } = request;
+
+    if resources.is_empty() {
+        return Ok(vec![types::ContentData::Text(content).into()]);
+    }
+
+    let mut parts = vec![];
+
+    // Text resources are serialized to XML to preserve source metadata.
+    if let Some(xml) = text_attachments_to_xml(&resources)? {
+        parts.push(types::ContentData::Text(xml).into());
+    }
+
+    for resource in binary_resources(&resources) {
+        parts.push(types::ContentData::Text(format!("[Attached file: {}]", resource.name)).into());
+        parts.push(types::ContentPart::new_inline_data(
+            resource.mime_type,
+            &resource.data,
+            false,
+        ));
+    }
+
+    if !content.is_empty() {
+        parts.push(types::ContentData::Text(content).into());
+    }
+
+    Ok(parts)
+}
+
+fn convert_events(events: ConversationStream) -> Result<Vec<types::Content>> {
     // Google requires the `ToolCallResponse` to contain the name of the tool
     // call from the `ToolCallRequest`, even though they also share the same ID.
     //
@@ -1322,11 +1040,11 @@ fn convert_events(events: ConversationStream) -> Vec<types::Content> {
                 kind, mut metadata, ..
             } = event.event;
 
-            let (role, mut part) = match kind {
-                EventKind::ChatRequest(request) => (
-                    types::Role::User,
-                    types::ContentData::Text(request.content).into(),
-                ),
+            let (role, mut parts) = match kind {
+                EventKind::ChatRequest(request) => match user_parts(request) {
+                    Ok(parts) => (types::Role::User, parts),
+                    Err(error) => return Some(Err(error)),
+                },
                 EventKind::ChatResponse(response) => {
                     let is_reasoning = response.is_reasoning();
                     let text = match response {
@@ -1339,29 +1057,30 @@ fn convert_events(events: ConversationStream) -> Vec<types::Content> {
                     // as that part.
                     let thought = is_reasoning
                         && !(text.is_empty() && metadata.contains_key(THOUGHT_SIGNATURE_KEY));
-                    (types::Role::Model, types::ContentPart {
+                    (types::Role::Model, vec![types::ContentPart {
                         thought,
                         data: types::ContentData::Text(text),
                         metadata: None,
                         thought_signature: None,
-                    })
+                    }])
                 }
-                EventKind::ToolCallRequest(request) => (types::Role::Model, types::ContentPart {
-                    data: types::ContentData::FunctionCall(types::FunctionCall {
-                        name: {
-                            tool_call_names.insert(request.id.clone(), request.name.clone());
-                            request.name
-                        },
-                        id: Some(request.id),
-                        arguments: Value::Object(request.arguments),
-                    }),
+                EventKind::ToolCallRequest(request) => {
+                    (types::Role::Model, vec![types::ContentPart {
+                        data: types::ContentData::FunctionCall(types::FunctionCall {
+                            name: {
+                                tool_call_names.insert(request.id.clone(), request.name.clone());
+                                request.name
+                            },
+                            id: Some(request.id),
+                            arguments: Value::Object(request.arguments),
+                        }),
 
-                    thought_signature: None,
-                    thought: false,
-                    metadata: None,
-                }),
-                EventKind::ToolCallResponse(response) => (
-                    types::Role::User,
+                        thought_signature: None,
+                        thought: false,
+                        metadata: None,
+                    }])
+                }
+                EventKind::ToolCallResponse(response) => (types::Role::User, vec![
                     types::ContentData::FunctionResponse(types::FunctionResponse {
                         name: tool_call_names.remove(&response.id).unwrap_or_default(),
                         id: Some(response.id),
@@ -1373,26 +1092,32 @@ fn convert_events(events: ConversationStream) -> Vec<types::Content> {
                         },
                     })
                     .into(),
-                ),
+                ]),
                 _ => return None,
             };
 
-            if part.thought_signature.is_none() {
+            // A thought signature belongs to the single part produced by an
+            // assistant event; chat requests carry none.
+            if let Some(part) = parts.last_mut()
+                && part.thought_signature.is_none()
+            {
                 part.thought_signature = metadata
                     .shift_remove(THOUGHT_SIGNATURE_KEY)
                     .and_then(|v| v.as_str().map(str::to_owned));
             }
 
-            Some((role, part))
+            Some(Ok((role, parts)))
         })
-        .fold(vec![], |mut messages, (role, part)| {
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .fold(vec![], |mut messages, (role, parts)| {
             match messages.last_mut() {
-                // If the last message has the same role, append part to it
-                Some(last) if last.role == Some(role) => last.parts.push(part),
+                // If the last message has the same role, append parts to it
+                Some(last) if last.role == Some(role) => last.parts.extend(parts),
                 // Different role or no messages yet, start a new message
                 _ => messages.push(types::Content {
                     role: Some(role),
-                    parts: vec![part],
+                    parts,
                 }),
             }
 
@@ -1400,7 +1125,7 @@ fn convert_events(events: ConversationStream) -> Vec<types::Content> {
         });
 
     sign_first_function_calls(&mut contents);
-    contents
+    Ok(contents)
 }
 
 /// The `google.rpc.Status` details of a failed API call, empty if the response

@@ -277,6 +277,39 @@ pub(crate) fn list(ctx: &Context<'_>) -> Result<Output, String> {
     Ok(output)
 }
 
+/// List configured delegated review profiles with their names, display labels,
+/// and default indicator.
+pub(crate) fn profiles(ctx: &Context<'_>) -> Result<Output, String> {
+    let profiles = ctx.options.profiles();
+    if ctx.format.is_json() {
+        return json(&profiles);
+    }
+
+    let width = profiles
+        .iter()
+        .map(|profile| profile.name.chars().count())
+        .max()
+        .unwrap_or_default();
+    let mut text = String::new();
+    for profile in &profiles {
+        let default = if profile.default { "  (default)" } else { "" };
+        text.push_str(&format!(
+            "{:<width$}  {}{default}\n",
+            profile.name, profile.label
+        ));
+    }
+    let mut output = Output::from(text);
+    if profiles.is_empty() {
+        output.notes.push(
+            "No delegated review profile is configured; add one under \
+             `plugins.command.review.options.delegate.profiles`."
+                .to_owned(),
+        );
+    }
+
+    Ok(output)
+}
+
 /// Show a review, with its comments placed in version `asked`, or the latest.
 pub(crate) fn show(ctx: &Context<'_>, id: ReviewId, asked: Option<u32>) -> Result<Output, String> {
     let review = ctx.store.read(id)?;

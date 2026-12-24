@@ -1558,7 +1558,7 @@ dependencies = [
 [[package]]
 name = "gemini_client_rs"
 version = "0.6.2"
-source = "git+https://github.com/JeanMertz/gemini-client#c072e4b8a4b8688e6dccf630d2e95a6452b2867f"
+source = "git+https://github.com/JeanMertz/gemini-client#6e6d67189fba0a11577bafa97490af3c43c7d5a3"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2146,7 +2146,7 @@ dependencies = [
 [[package]]
 name = "inquire"
 version = "0.9.1"
-source = "git+https://github.com/JeanMertz/inquire?branch=merged#0b680682388aabd4deeba3f2e0d2f5672037a891"
+source = "git+https://github.com/JeanMertz/inquire?branch=merged#9ffb7a2af296a88d81fe95a6995e42b8b427ec20"
 dependencies = [
  "bitflags 2.11.1",
  "crossterm",
@@ -2309,6 +2309,7 @@ dependencies = [
  "doc",
  "jp-review-api",
  "jp_id",
+ "jp_md",
  "jp_plugin",
  "jp_tool",
  "md-html",
@@ -2496,6 +2497,7 @@ dependencies = [
  "camino",
  "dyn-clone",
  "dyn-hash",
+ "jp_content",
  "linkme",
  "percent-encoding",
  "serde",
@@ -2766,6 +2768,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "jp_content"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "jp_conversation"
 version = "0.1.0"
 dependencies = [
@@ -2774,8 +2785,8 @@ dependencies = [
  "getrandom 0.3.4",
  "indexmap",
  "insta",
- "jp_attachment",
  "jp_config",
+ "jp_content",
  "jp_id",
  "jp_label",
  "proptest",
@@ -2871,6 +2882,7 @@ dependencies = [
  "crossterm",
  "inquire",
  "jp_pty",
+ "jp_term",
  "nu-ansi-term",
  "parking_lot",
  "reedline",
@@ -2907,8 +2919,8 @@ dependencies = [
  "indexmap",
  "infer",
  "insta",
- "jp_attachment",
  "jp_config",
+ "jp_content",
  "jp_conversation",
  "jp_credentials",
  "jp_openrouter",
@@ -2953,6 +2965,7 @@ dependencies = [
  "futures",
  "indexmap",
  "jp_config",
+ "jp_mcp",
  "jp_plugin",
  "jp_process",
  "jp_test",
@@ -3014,6 +3027,7 @@ version = "0.1.0"
 dependencies = [
  "camino",
  "chrono",
+ "jp_plugin",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -3138,6 +3152,7 @@ dependencies = [
  "camino",
  "camino-tempfile",
  "indexmap",
+ "jp_content",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
@@ -3428,6 +3443,8 @@ dependencies = [
  "comrak",
  "indoc",
  "pretty_assertions",
+ "syntect",
+ "two-face",
 ]
 
 [[package]]

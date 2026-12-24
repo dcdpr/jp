@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
 import { knownDocuments } from './references.mjs'
@@ -11,14 +11,20 @@ import { readSettings } from './settings.mjs'
 // doesn't, so the short link is the one worth pasting into a commit message or
 // an issue:
 //
-// - RFDs: `/rfd/101` and `/rfd-101` land on `/rfd/101-conversation-labels`.
+// - RFDs: `/rfd/101`, `/rfd-101`, and `/RFD-101` land on
+//   `/rfd/101-conversation-labels`.
 // - Tickets: `/ticket/005zd00`, `/ticket/T-005zd00`, and `/T-005zd00` land on
-//   `/ticket/005zd00-slug`.
+//   `/ticket/005zd00-slug`, as do `/ticket/t-005zd00` and `/t-005zd00`.
 // - Wiki pages: `/wiki/0a1b2c3`, `/wiki/W-0a1b2c3`, and `/W-0a1b2c3` land on
-//   `/wiki/0a1b2c3-slug`.
+//   `/wiki/0a1b2c3-slug`, as do `/wiki/w-0a1b2c3` and `/w-0a1b2c3`.
 // - Moved pages: each route in `plugins.command.vite.options.redirects` lands
 //   where it maps to, a route or a wiki page id, so a page renamed later
 //   doesn't break the redirect.
+//
+// Short-link prefixes (`rfd-`, `T-`, `W-`) are accepted in both lowercase and
+// uppercase, matching how prose writes `RFD 101`, `T-005zd00`, and `W-0a1b2c3`.
+// Because static hosts match paths case-sensitively, only those two spellings
+// resolve; mixed case such as `/Rfd-101` does not.
 //
 // Uses the same document set returned by `knownDocuments` for inline prose
 // links.
@@ -32,6 +38,10 @@ import { readSettings } from './settings.mjs'
 // bounces the browser, carrying the query string and `#fragment` across.
 // `cleanUrls` means a request for `/rfd/101` is answered with `rfd/101.html`,
 // the same way every other page on the site is served.
+//
+// Link previews (such as a chat app's card for a pasted URL) read the stub
+// without following its refresh, so the stub copies the target page's `<title>`,
+// description, Open Graph, and Twitter meta tags.
 
 // Return all site redirects as a map from source route to target route.
 // `srcDir` is the VitePress source directory.
@@ -70,18 +80,29 @@ function shortLinks(label, settings) {
     const [, prefix, id] = label.match(/^([TW])-(.+)$/) ?? []
     if (prefix === 'T') {
         const tickets = settings.ticket.route
-        return [`/${tickets}/${id}`, `/${tickets}/T-${id}`, `/T-${id}`]
+        return [
+            `/${tickets}/${id}`,
+            ...caseVariants('T-').flatMap(p => [`/${tickets}/${p}${id}`, `/${p}${id}`]),
+        ]
     }
     if (prefix === 'W') {
         const wiki = settings.wiki.route
-        return [`/${wiki}/${id}`, `/${wiki}/W-${id}`, `/W-${id}`]
+        return [
+            `/${wiki}/${id}`,
+            ...caseVariants('W-').flatMap(p => [`/${wiki}/${p}${id}`, `/${p}${id}`]),
+        ]
     }
     if (/^\d{3}$/.test(label)) {
         const rfds = settings.rfd.route
-        return [`/${rfds}/${label}`, `/${rfds}-${label}`]
+        return [`/${rfds}/${label}`, ...caseVariants(`${rfds}-`).map(p => `/${p}${label}`)]
     }
 
     return []
+}
+
+// Return unique original, lowercase, and uppercase variants of `prefix`.
+function caseVariants(prefix) {
+    return [...new Set([prefix, prefix.toLowerCase(), prefix.toUpperCase()])]
 }
 
 // The site route of a document file below the source directory:
@@ -102,29 +123,52 @@ function stubPath(outDir, route) {
 //
 // A stub never replaces a page the build wrote: a redirect from a route that
 // still has a page is a mistake, and the build stops on it.
-export function writeRedirects(siteConfig) {
+export function writeRedirects(siteConfig, settings = readSettings()) {
     const base = siteConfig.site.base.replace(/\/$/, '')
-    for (const [from, to] of siteRedirects(siteConfig.srcDir)) {
+    for (const [from, to] of siteRedirects(siteConfig.srcDir, settings)) {
         const dest = stubPath(siteConfig.outDir, from)
+        const page = redirectPage(base + to, previewTags(siteConfig.outDir, to))
         if (existsSync(dest)) {
+            // On a case-insensitive filesystem, `/rfd-101` and `/RFD-101` map to
+            // the same file; skip if it already holds this stub.
+            if (readFileSync(dest, 'utf-8') === page) continue
             throw new Error(
                 `The redirect from \`${from}\` would replace the page the site has there; drop ` +
                     `it from \`plugins.command.vite.options.redirects\`.`,
             )
         }
         mkdirSync(dirname(dest), { recursive: true })
-        writeFileSync(dest, redirectPage(base + to))
+        writeFileSync(dest, page)
     }
+}
+
+// Extract the `<title>`, description, Open Graph, and Twitter meta tags from
+// the built page at `route`, or return `null` if no page exists there.
+function previewTags(outDir, route) {
+    const path = route.replace(/[?#].*$/, '')
+    if (!path.startsWith('/')) return null
+    const file = stubPath(outDir, path)
+    if (!existsSync(file)) return null
+
+    const head = readFileSync(file, 'utf-8').match(/<head>([\s\S]*?)<\/head>/)?.[1] ?? ''
+    const tags = head.match(
+        /<title>[\s\S]*?<\/title>|<meta\b[^>]*\b(?:name="description"|property="og:[^"]*"|name="twitter:[^"]*")[^>]*>/g,
+    )
+
+    return tags ? tags.join('\n') : null
 }
 
 // The script carries the query string and fragment across, which the meta
 // refresh drops; the meta refresh is the fallback when scripts are off.
-function redirectPage(url) {
+//
+// `preview` holds the target page's `<title>` and preview meta tags; when
+// `null`, the stub falls back to a `Redirecting to <url>` title.
+function redirectPage(url, preview) {
     return `<!doctype html>
 <html lang="en-US">
 <head>
 <meta charset="utf-8">
-<title>Redirecting to ${url}</title>
+${preview ?? `<title>Redirecting to ${url}</title>`}
 <link rel="canonical" href="${url}">
 <meta name="robots" content="noindex">
 <meta http-equiv="refresh" content="0; url=${url}">

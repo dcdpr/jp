@@ -45,7 +45,8 @@ workspace is thousands of elements.
 
 [conversation.tools.debug_app_snapshot.parameters.max_matches]
 type = "integer"
-summary = "How many matches to find before stopping a filtered read. Only applies with `identifier`."
+default = 5
+summary = "How many matches to find before stopping a filtered read. Defaults to 5. Only applies with `identifier`."
 description = """
 Identifiers sit on leaves, so a prefix search cannot prune on the way down and \
 an unbounded one reads every element in the application. Use `1` when looking \
@@ -63,6 +64,7 @@ are several levels on their own — so a low cap hides the elements worth seeing
 
 [conversation.tools.debug_app_snapshot.parameters.max_siblings]
 type = "integer"
+default = 0
 summary = "How many children to walk per level. Defaults to 0, meaning all of them."
 description = """
 A cap keeps a thousand near-identical sidebar rows from filling the report, but \
@@ -72,6 +74,7 @@ default for a snapshot meant to be diffed against another.
 
 [conversation.tools.debug_app_snapshot.parameters.frames]
 type = "boolean"
+default = false
 summary = "Include each element's on-screen frame. Defaults to false."
 description = """
 Left out by default because coordinates change whenever a window moves or a \
@@ -81,6 +84,7 @@ when the question is about layout rather than structure.
 
 [conversation.tools.debug_app_snapshot.parameters.menus]
 type = "boolean"
+default = false
 summary = "Walk into the menu bar. Defaults to false."
 description = """
 Most of the menu bar belongs to macOS rather than to the app — the Apple menu, \
@@ -91,6 +95,7 @@ about a menu.
 
 [conversation.tools.debug_app_snapshot.parameters.pasteboard]
 type = "boolean"
+default = false
 summary = "Report what the pasteboard holds. Defaults to false."
 description = """
 The pasteboard is system-wide rather than the app's, so it is off by default: \
@@ -100,6 +105,7 @@ this when checking something the app was asked to copy.
 
 [conversation.tools.debug_app_snapshot.parameters.actions]
 type = "boolean"
+default = false
 summary = "Include the actions each element advertises. Defaults to false."
 description = """
 Actions say what an element can be asked to do — a menu item advertises \

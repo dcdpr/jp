@@ -205,7 +205,7 @@ fn resolve_turn_position(
 }
 
 /// Returns `true` if every content block in the message is a `ToolResult`.
-fn is_tool_result_message(msg: &types::Message) -> bool {
+pub(super) fn is_tool_result_message(msg: &types::Message) -> bool {
     !msg.content.0.is_empty()
         && msg
             .content
@@ -367,6 +367,16 @@ fn last_turn_thinking_block(request: &types::CreateMessagesRequest) -> Option<(u
             .first()
             .map(|&content_idx| (msg_idx, content_idx))
     })
+}
+
+/// Build the patch that strips the provider metadata from the stored event of
+/// the `thinking` or `redacted_thinking` block `content`.
+///
+/// Returns `None` if `content` is any other kind of block.
+pub(super) fn thinking_block_patch(content: &types::MessageContent) -> Option<EventPatch> {
+    let (key, value) = thinking_block_metadata(content)?;
+
+    Some(thinking_patch(key, value))
 }
 
 /// Build a patch that strips a thinking block's provider metadata, so
@@ -533,8 +543,14 @@ fn identify_thinking_block(
     msg_idx: usize,
     content_idx: usize,
 ) -> Option<(&'static str, String)> {
-    let content = request.messages.get(msg_idx)?.content.0.get(content_idx)?;
+    thinking_block_metadata(request.messages.get(msg_idx)?.content.0.get(content_idx)?)
+}
 
+/// Return the metadata key and value that identify the stored event of the
+/// `thinking` or `redacted_thinking` block `content`.
+///
+/// Returns `None` if `content` is any other kind of block.
+fn thinking_block_metadata(content: &types::MessageContent) -> Option<(&'static str, String)> {
     match content {
         types::MessageContent::Thinking(thinking) => Some((
             THINKING_SIGNATURE_KEY,

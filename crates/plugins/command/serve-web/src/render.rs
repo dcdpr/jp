@@ -180,7 +180,7 @@ pub(crate) fn render_events(events: &[Value]) -> Vec<RenderedEvent> {
             }
 
             "chat_request" => {
-                if let Some(content) = event.get("content").and_then(Value::as_str) {
+                if let Some(content) = request_text(event) {
                     out.push(RenderedEvent::UserMessage {
                         html: markdown_to_html(content),
                     });
@@ -216,6 +216,18 @@ pub(crate) fn render_events(events: &[Value]) -> Vec<RenderedEvent> {
     pending.flush(&mut out);
 
     out
+}
+
+/// Extract the message text from a `chat_request` event.
+///
+/// `content` is either a plain string or an array of content blocks opening
+/// with a `text` block.
+fn request_text(event: &Value) -> Option<&str> {
+    match event.get("content")? {
+        Value::String(text) => Some(text),
+        Value::Array(blocks) => blocks.first()?.get("text")?.as_str(),
+        _ => None,
+    }
 }
 
 /// Handle the untagged `ChatResponse` variants by checking which key is

@@ -926,7 +926,7 @@ default_values: []
 help_heading: None
 conflicts: []
 set: []
-help: Some("Add attachment to the configuration")
+help: Some("Attach content to the conversation, reading it again if already attached")
 long_help: None
 
 ### edit
@@ -1147,7 +1147,7 @@ help_heading: None
 conflicts: ["no_service_tier"]
 set: []
 help: Some("Capacity tier to request from the provider")
-long_help: Some("Capacity tier to request from the provider.\n\nProviders sell more than one grade of capacity for the same model: `flex` is cheaper and slower, `priority` is faster and pricier, `standard` is the regular rate, and `off` asks for no tier at all.\n\nWhich tiers are available depends on the provider, the model, and the account; a provider that sells no equivalent refuses the query rather than falling back to a rung that costs something else. One that sells the tier but cannot serve this model with it may still fall back.\n\nApplies to this query and every later one on the conversation, because each tier is served from separate capacity and switching discards the prompt cache.")
+long_help: Some("Capacity tier to request from the provider.\n\nProviders sell more than one grade of capacity for the same model: `flex` is cheaper and slower, `priority` is faster and pricier, `standard` is the regular rate, and `off` asks for no tier at all.\n\nWhich tiers are available depends on the provider, the model, and the account; a provider that sells no equivalent refuses the query rather than falling back to a rung that costs something else. One that sells the tier but cannot serve this model with it may still fall back.\n\n`flex` also raises `assistant.request.stream_idle_timeout_secs` to at least 15 minutes, since a flex request can wait silently in the provider's queue. A longer or disabled timeout is kept.\n\nApplies to this query and every later one on the conversation, because each tier is served from separate capacity and switching discards the prompt cache. A timeout raised by `flex` stays with the conversation as well.")
 
 ### no_service_tier
 short: None
@@ -1514,7 +1514,7 @@ help: Some("Print help (see more with '--help')")
 long_help: Some("Print help (see a summary with '-h')")
 
 ## jp attachment rm
-about: Some("Remove attachments from a conversation")
+about: Some("Stop attaching content to later queries of a conversation")
 long_about: None
 after_help: None
 after_long_help: None
@@ -1543,7 +1543,7 @@ help_heading: None
 conflicts: []
 set: ["required"]
 help: Some("One or more attachments to remove from the conversation")
-long_help: Some("One or more attachments to remove from the conversation, written as `jp conversation show` lists them.\n\nAn attachment a config file declared is removed the same way: the conversation keeps its own copy of the configuration it was created with.\n\nRemoving an attachment the conversation doesn't have is not an error, but it is reported.")
+long_help: Some("One or more attachments to remove from the conversation, written as `jp conversation show` lists them.\n\nAn attachment a config file declared is removed the same way: the conversation keeps its own copy of the configuration it was created with.\n\nRemoving an attachment stops later queries from reading it. Content it already attached stays in the conversation's earlier messages, and is still sent with them.\n\nRemoving an attachment the conversation doesn't have is not an error, but it is reported.")
 
 ### id
 short: Some('i')

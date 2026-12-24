@@ -258,7 +258,6 @@ fn query() -> ChatQuery {
     ChatQuery::from(Thread {
         system_prompt: None,
         sections: vec![],
-        attachments: vec![],
         events: ConversationStream::new_test().with_turn("hello"),
     })
 }

@@ -30,7 +30,6 @@ fn test_unknown_model_requests_parsed_reasoning() {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: jp_conversation::ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -62,7 +61,6 @@ fn create_request_joins_system_parts_into_one_message() {
                 SectionConfig::default().with_content("Rule 1."),
                 SectionConfig::default().with_content("Rule 2."),
             ],
-            attachments: vec![],
             events: jp_conversation::ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -92,7 +90,6 @@ fn reasoning_query(reasoning: jp_config::model::parameters::PartialReasoningConf
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -112,7 +109,6 @@ fn tier_query(tier: Option<ServiceTier>) -> ChatQuery {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -735,13 +731,13 @@ fn response_format_for(schema: Value) -> Value {
     let events = jp_conversation::ConversationStream::new_test().with_turn(ChatRequest {
         content: "Extract".into(),
         schema: Some(serde_json::from_value(schema).unwrap()),
+        resources: vec![],
         author: None,
     });
     let query = ChatQuery {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -953,7 +949,7 @@ fn convert_events_coalesces_parallel_tool_calls() {
         }),
     ]);
 
-    let messages = convert_events(stream);
+    let messages = convert_events(stream).unwrap();
 
     // One model turn -- reasoning, content, and both parallel tool calls --
     // collapses into a single assistant message, followed by one `tool`

@@ -1,0 +1,61 @@
+# Disabled outside a review pass; enabled by `review.toml`.
+[conversation.tools.review_move]
+source = "plugin.command.review.move"
+enable = false
+summary = "Move a review comment to updated text after your edits."
+description = """
+Move a sent review comment to another range in the review's tracked files when
+your edits moved or rewrote its passage, so the reviewer finds the comment on
+the text it refers to. The comment's thread records the previous anchor.
+
+Pass the comment ID as formatted in the pass prompt (`R-1h4k2m9#2`). Line
+numbers in `lines` refer to the current working-tree file after your edits. Pass
+`quote` to narrow the range to an exact substring within those lines, and `path`
+when the text moved to a different tracked file.
+
+A reply that changes a comment's passage already records the change location via
+its own `lines` and `quote` parameters. Use `review_move` only when the comment
+should stay open on the new text, such as a comment you opened yourself or one
+whose passage shifted due to another edit. Drafts, suggestions, resolved
+comments, and proposals cannot be moved.
+"""
+
+examples = """
+Move a comment to the paragraph its sentence moved into:
+```json
+{"comment": "R-1h4k2m9#3", "lines": "40-42"}
+```
+
+Move a comment to a phrase in another tracked file:
+```json
+{"comment": "R-1h4k2m9#3", "path": "docs/b.md", "lines": "12", "quote": "every interface"}
+```
+"""
+
+# Serialize moves within a single call so they are recorded in order.
+fan_out = { concurrency = 1 }
+
+[conversation.tools.review_move.style]
+parameters = "function_call"
+inline_results = "full"
+results_file_link = "off"
+
+[conversation.tools.review_move.parameters.comment]
+type = "string"
+required = true
+summary = "Comment ID as formatted in the pass prompt (e.g. `R-1h4k2m9#2`)."
+
+[conversation.tools.review_move.parameters.path]
+type = "string"
+required = false
+summary = "Tracked file to move the comment to. Defaults to the comment's current file."
+
+[conversation.tools.review_move.parameters.lines]
+type = "string"
+required = true
+summary = "Line (`42`) or line range (`42-45`) in the current working-tree file."
+
+[conversation.tools.review_move.parameters.quote]
+type = "string"
+required = false
+summary = "Exact substring occurring once in `lines` to narrow the range to columns."

@@ -96,7 +96,6 @@ fn reasoning_query(
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],

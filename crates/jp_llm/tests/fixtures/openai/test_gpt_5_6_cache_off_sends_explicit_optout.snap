@@ -9,11 +9,11 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "1337",
+                        message: "7 × 191 = 1,337.",
                     },
                 ),
                 metadata: {
-                    "openai_item_id": String("msg_010ae1645b756f90016ab3b82ad9e887d2b0555520d1469e5a"),
+                    "openai_item_id": String("msg_0057cfbdba76531e016b2551948fa087d29698f703bf485f8d"),
                     "openai_phase": String("final_answer"),
                 },
             },

@@ -42,9 +42,9 @@ use crate::{
 pub(crate) async fn debug_jp_trace(ctx: &Context, t: &Tool) -> ToolResult {
     let args: Vec<String> = t.req("args")?;
     let then: Vec<Vec<String>> = t.opt("then")?.unwrap_or_default();
-    let level_str: Option<String> = t.opt("level")?;
-    let target_filter: Option<String> = t.opt("target")?;
-    let grep: Option<String> = t.opt("grep")?;
+    let level_str: Option<String> = t.opt_or_empty("level")?;
+    let target_filter: Option<String> = t.opt_or_empty("target")?;
+    let grep: Option<String> = t.opt_or_empty("grep")?;
     let clone_user_data: bool = t.opt::<bool>("clone_user_data")?.unwrap_or(true);
 
     if args.is_empty() {

@@ -24,3 +24,4 @@ parameters = "function_call"
 [conversation.tools.swift_check.parameters.configuration]
 summary = "Xcode build configuration to build. Defaults to `Debug`."
 type = "string"
+default = "Debug"

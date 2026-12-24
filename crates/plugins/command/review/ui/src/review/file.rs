@@ -30,33 +30,78 @@ use crate::{
 /// file for.
 const PANE: &str = "jp-pane [-webkit-tap-highlight-color:transparent]";
 
-/// The classes of a notice over the file.
-const NOTICE: &str = "mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg \
-                      border border-line bg-surface px-3 py-2 text-sm";
+/// Sticky container for status and mode banners above the file pane.
+const BANNERS: &str = "sticky top-14 z-10";
 
-/// The classes of a notice of something that went wrong.
-const WARNING: &str = "mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 \
-                       rounded-lg bg-warn px-3 py-2 text-sm";
+const BANNER: &str = "mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg \
+                      px-3 py-2 text-sm shadow-sm";
 
-/// What the reader is told over the file: why the last poll failed, why the
-/// last change didn't happen, and that the files on disk changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Banner {
+    Note,
+    Warning,
+    Mode,
+}
+
+impl Banner {
+    /// Return CSS classes with an opaque background so scrolling file text does
+    /// not bleed through.
+    fn class(self) -> String {
+        let colors = match self {
+            Self::Note => "border border-line bg-surface",
+            Self::Warning => "bg-canvas bg-linear-to-r from-warn to-warn",
+            Self::Mode => "border border-accent bg-canvas shadow-md ring-1 ring-accent",
+        };
+
+        format!("{BANNER} {colors}")
+    }
+
+    fn role(self) -> &'static str {
+        match self {
+            Self::Warning => "alert",
+            Self::Note | Self::Mode => "status",
+        }
+    }
+}
+
+fn banner(kind: Banner, text: String, action: Option<AnyView>) -> impl RenderHtml {
+    div()
+        .class(kind.class())
+        .attr("role", kind.role())
+        .child((p().child(text), action))
+}
+
+/// Render sticky banners above the file pane for poll errors, action notices,
+/// active move mode, and working-tree changes.
 pub(super) fn notices(page: Page) -> impl RenderHtml {
-    (
+    div().class(BANNERS).child((
         move || {
             page.error
                 .get()
-                .map(|error| p().class(WARNING).attr("role", "alert").child(error))
+                .map(|error| banner(Banner::Warning, error, None))
         },
         move || {
             let notice = page.notice.get()?;
+            let dismiss = widget::action(Tone::Plain, "Dismiss", move || page.notice.set(None));
 
-            Some(div().class(WARNING).attr("role", "alert").child((
-                p().child(notice),
-                widget::action(Tone::Plain, "Dismiss", move || page.notice.set(None)),
-            )))
+            Some(banner(Banner::Warning, notice, Some(dismiss.into_any())))
         },
+        move || moving(page),
         move || working_tree(page),
-    )
+    ))
+}
+
+/// Render the active move-mode banner with a cancel button.
+fn moving(page: Page) -> Option<impl RenderHtml> {
+    let compose = page.compose();
+    let number = compose.moving.get()?;
+    let cancel = widget::action(Tone::Plain, "Cancel", move || compose.moving.set(None));
+
+    Some(banner(
+        Banner::Mode,
+        format!("Moving #{number}: select the text to move it to, or press Escape."),
+        Some(cancel.into_any()),
+    ))
 }
 
 /// That the files on disk changed since the latest version, while no pass runs,
@@ -72,12 +117,11 @@ fn working_tree(page: Page) -> Option<impl RenderHtml> {
         .with(|review| Some(review.as_ref()?.versions.last()?.number))?;
 
     changed.then(|| {
-        div().class(NOTICE).child((
-            p().child(format!(
-                "The files on disk changed since version {latest}, the latest recorded."
-            )),
-            write::record_button(page),
-        ))
+        banner(
+            Banner::Note,
+            format!("The files on disk changed since version {latest}, the latest recorded."),
+            write::record_button(page).map(IntoAny::into_any),
+        )
     })
 }
 
@@ -332,6 +376,9 @@ fn rendered(page: Page) -> AnyView {
             div()
                 .class(PANE)
                 .node_ref(page.pane)
+                .on(ev::click, move |event: MouseEvent| {
+                    write::tap_changed(page, &event);
+                })
                 .child(blocks)
                 .into_any()
         }

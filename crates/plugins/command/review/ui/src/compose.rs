@@ -22,14 +22,16 @@
 
 use std::time::Duration;
 
-use leptos_dom::helpers::{event_target_value, request_animation_frame};
+use leptos_dom::helpers::{event_target_checked, event_target_value, request_animation_frame};
 use reactive_graph::{
     computed::Memo, effect::Effect, owner::StoredValue, prelude::*, signal::RwSignal, spawn_local,
 };
 use serde_json::Value;
 use tachys::{
     html::{
-        element::{Div, Section, button, div, h2, header, label, p, pre, section, span, textarea},
+        element::{
+            Div, Section, button, div, h2, header, input, label, p, pre, section, span, textarea,
+        },
         event as ev,
     },
     prelude::*,
@@ -81,6 +83,9 @@ pub(crate) enum Mark {
 
     /// Take back the approval with this number.
     Unapprove(u32),
+
+    /// Move the comment with this number to the range.
+    MoveTo(u32, Target),
 }
 
 /// A range of a file being commented on: its path, the version it is in, and
@@ -98,6 +103,9 @@ pub(crate) struct Compose {
 
     /// The selection the reader is offered to comment on.
     pub pending: RwSignal<Option<Pending>>,
+
+    /// Comment number currently being moved; the next selection targets it.
+    pub moving: RwSignal<Option<u32>>,
 
     /// What the actions for the pending selection are placed beside.
     pub anchor: RwSignal<Option<Anchor>>,
@@ -137,6 +145,16 @@ pub(crate) struct Compose {
 /// in their place.
 /// As wide as what it holds, wherever in the file's column it is placed.
 const OFFER: &str = "absolute z-30 w-max max-w-[calc(100vw-1rem)]";
+
+/// Docked selection toolbar container for narrow screens.
+///
+/// Anchored above the on-screen keyboard and safe area so the mobile OS
+/// selection callout does not overlap it.
+/// Pointer events pass through the outer row and buttons wrap onto a second
+/// line on narrow viewports.
+const DOCKED: &str = "pointer-events-none fixed inset-x-0 z-30 flex justify-center px-2 \
+                      bottom-[calc(var(--jp-keyboard,0px)+env(safe-area-inset-bottom)+0.75rem)] \
+                      *:pointer-events-auto *:max-w-full *:flex-wrap *:justify-center";
 
 /// The classes of the actions offered for a selection that can take a comment.
 const ACTIONS: &str =
@@ -193,6 +211,7 @@ impl Compose {
             id: StoredValue::new(id.to_owned()),
             draft,
             pending,
+            moving: RwSignal::new(None),
             anchor: RwSignal::new(None),
             marked: Memo::new(move |_| marked(draft)),
             problem: RwSignal::new(None),
@@ -303,7 +322,13 @@ fn marked(draft: RwSignal<Option<Draft>>) -> Option<Marked> {
                     ..
                 },
         } => Some((path.clone(), *version, *bytes)),
-        Kind::Comment { .. } | Kind::Edit { .. } | Kind::Reply { .. } | Kind::Pass => None,
+        Kind::Comment { .. }
+        | Kind::Edit { .. }
+        | Kind::Reply { .. }
+        | Kind::Answer { .. }
+        | Kind::Settle { .. }
+        | Kind::Pass
+        | Kind::Delegate { .. } => None,
     })
 }
 
@@ -346,15 +371,17 @@ fn save(compose: Compose) {
     });
 }
 
-/// What a selection in the file is offered, beside it: commenting on it,
-/// suggesting a change to it, approving it, or saying the file was read to it;
-/// or why none of that can be done.
-/// A click on an approved passage is offered taking the approval back.
-/// Nothing is offered while the composer sits in the file's text, which `site`
-/// says; a composer drawn elsewhere leaves the file open to comment on.
+/// Render the floating action toolbar next to a file selection: comment, ask a
+/// question, suggest a change, approve, mark as read, or explain why the
+/// selection cannot be acted on.
 ///
-/// `mark` does what isn't a comment.
-/// Deselecting, or pressing Escape, takes the offer away.
+/// On narrow screens the toolbar docks at the bottom of the viewport so mobile
+/// OS selection menus (Copy, Look Up) cannot cover it.
+///
+/// Clicking an approved passage offers removing the approval.
+/// The toolbar is hidden while an inline composer is open in the file (`site`),
+/// and closes when the selection clears or the user presses Escape.
+/// Non-comment actions are dispatched through `mark`.
 pub(crate) fn offer<M>(compose: Compose, site: Memo<Option<Site>>, mark: M) -> impl RenderHtml
 where
     M: Fn(Mark) + Copy + Send + Sync + 'static,
@@ -379,6 +406,10 @@ where
             Pending::Approved(number) => approved(number, mark).into_any(),
         };
 
+        if !dom::wide() {
+            return Some(div().class(DOCKED).child(content).into_any());
+        }
+
         Some(
             div()
                 .node_ref(bar)
@@ -387,7 +418,8 @@ where
                     Some(spot) => format!("left:{:.0}px;top:{:.0}px", spot.x, spot.y),
                     None => "left:0;top:0;visibility:hidden".to_owned(),
                 })
-                .child(content),
+                .child(content)
+                .into_any(),
         )
     }
 }
@@ -447,13 +479,22 @@ where
         ))
 }
 
-/// What to do with a selection that covers `target`: comment on it, suggest a
-/// change to it, or mark it, which `mark` does.
-fn actions<M>(compose: Compose, target: Target, mark: M) -> impl RenderHtml
+/// Render toolbar buttons for `target`: comment, ask a question, suggest a
+/// change, or dispatch a [`Mark`] action via `mark`; or, while a comment is
+/// being moved, move it to `target`.
+fn actions<M>(compose: Compose, target: Target, mark: M) -> AnyView
 where
     M: Fn(Mark) + Copy + Send + Sync + 'static,
 {
-    let (suggested, passage, read_to) = (target.clone(), target.clone(), target.clone());
+    if let Some(number) = compose.moving.get() {
+        return moving(compose, number, target, mark).into_any();
+    }
+    let (asked, suggested, passage, read_to) = (
+        target.clone(),
+        target.clone(),
+        target.clone(),
+        target.clone(),
+    );
 
     div()
         .class(ACTIONS)
@@ -471,6 +512,9 @@ where
             widget::small_action(Tone::Primary, "Comment", move || {
                 compose.open(Draft::comment(target.clone()));
             }),
+            widget::small_action(Tone::Quiet, "Ask", move || {
+                compose.open(Draft::question(asked.clone()));
+            }),
             widget::small_action(Tone::Quiet, "Suggest", move || {
                 compose.open(Draft::suggestion(suggested.clone()));
             }),
@@ -479,6 +523,33 @@ where
             }),
             widget::small_action(Tone::Quiet, "Read to here", move || {
                 mark(Mark::ReadTo(read_to.clone()));
+            }),
+        ))
+        .into_any()
+}
+
+/// Render toolbar buttons to move comment `number` to `target` via `mark`, or
+/// cancel the move.
+fn moving<M>(compose: Compose, number: u32, target: Target, mark: M) -> impl RenderHtml
+where
+    M: Fn(Mark) + Copy + Send + Sync + 'static,
+{
+    div()
+        .class(ACTIONS)
+        .attr("role", "toolbar")
+        .attr("aria-label", "The selection")
+        .on(ev::mousedown, |event| event.prevent_default())
+        .on(ev::pointerdown, move |_| {
+            compose.pressed.set_value(Some(dom::now()));
+        })
+        .child((
+            widget::small_action(Tone::Primary, format!("Move #{number} here"), move || {
+                mark(Mark::MoveTo(number, target.clone()));
+            }),
+            widget::small_action(Tone::Quiet, "Cancel", move || {
+                compose.moving.set(None);
+                compose.pending.set(None);
+                capture::clear();
             }),
         ))
 }
@@ -513,17 +584,17 @@ pub(crate) fn at(compose: Compose, site: Memo<Option<Site>>, here: Site) -> impl
 /// over it says so.
 fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
     let in_file = site == Site::File;
-    let title = kind.title();
-    let suggest = kind
-        .excerpt()
-        .map(|excerpt| suggestion(compose, excerpt.to_owned(), kind.can_unsuggest()));
+    let asking = asking(compose);
+    let title = title(compose);
+    let suggest = suggest(compose, kind, asking);
+    let ask = matches!(kind, Kind::Comment { .. } | Kind::Edit { .. }).then(|| question(compose));
     let discard = move || widget::action(Tone::Quiet, "Discard", move || compose.close());
     let head = (!in_file).then(|| {
         header()
             .class("flex items-start justify-between gap-2")
             .child((
                 h2().class("min-w-0 pt-1.5 text-sm font-semibold wrap-anywhere")
-                    .child(title.clone()),
+                    .child(move || title.get()),
                 discard(),
             ))
     });
@@ -539,11 +610,17 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
         .node_ref(compose.form)
         .class(class)
         .attr("role", if in_file { "group" } else { "dialog" })
-        .attr("aria-label", title)
+        .attr("aria-label", move || title.get())
         .child((
             head,
+            ask,
             suggest,
-            body(compose, kind),
+            body(compose, kind, asking),
+            matches!(
+                kind,
+                Kind::Answer { endorse: false, .. } | Kind::Settle { endorse: false, .. }
+            )
+            .then(|| share(compose)),
             move || {
                 compose
                     .problem
@@ -571,19 +648,76 @@ fn save_on_enter(compose: Compose, event: &KeyboardEvent) {
     }
 }
 
-/// The field the draft's body is written in.
-fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
+/// Reactive heading for the open draft, updating when the question toggle
+/// changes.
+fn title(compose: Compose) -> Memo<String> {
+    Memo::new(move |_| {
+        compose
+            .draft
+            .with(|draft| draft.as_ref().map(Draft::title))
+            .unwrap_or_default()
+    })
+}
+
+/// Render the suggestion editor for range drafts while `asking` is `false`.
+fn suggest(compose: Compose, kind: &Kind, asking: Memo<bool>) -> Option<impl RenderHtml + use<>> {
+    let removable = kind.can_unsuggest();
+    let excerpt = kind.excerpt()?.to_owned();
+
+    Some(move || (!asking.get()).then(|| suggestion(compose, excerpt.clone(), removable)))
+}
+
+/// Reactive signal for whether the open draft is marked as a question.
+fn asking(compose: Compose) -> Memo<bool> {
+    Memo::new(move |_| {
+        compose
+            .draft
+            .with(|draft| draft.as_ref().is_some_and(|draft| draft.question))
+    })
+}
+
+/// Render the draft body textarea, switching its label to `"Question, in
+/// Markdown"` while `asking` is `true`.
+fn body(compose: Compose, kind: &Kind, asking: Memo<bool>) -> impl RenderHtml + use<> {
+    let commenting = matches!(kind, Kind::Comment { .. } | Kind::Edit { .. });
     let hint = match kind {
         Kind::Comment { .. } | Kind::Edit { .. } => "Comment, in Markdown",
         Kind::Reply { .. } => "Reply, in Markdown",
+        Kind::Answer { endorse: true, .. } => {
+            "Optional note for the assistant (shown under the proposal)"
+        }
+        Kind::Answer { endorse: false, .. } => {
+            "Optional reason for dismissing (read by the delegate)"
+        }
+        Kind::Settle { endorse: true, .. } => {
+            "Optional note for the assistant (shown under each proposal)"
+        }
+        Kind::Settle { endorse: false, .. } => {
+            "Optional reason for dismissing each (read by the delegate)"
+        }
         Kind::Pass => "A message to the assistant beside the comments (optional)",
+        Kind::Delegate { .. } => {
+            "Optional instructions for the delegate (e.g. a section or concern to focus on)"
+        }
+    };
+    // A note on a proposal is a line or two; a comment can run long.
+    let rows = match kind {
+        Kind::Answer { .. } | Kind::Settle { .. } | Kind::Delegate { .. } => "4",
+        Kind::Comment { .. } | Kind::Edit { .. } | Kind::Reply { .. } | Kind::Pass => "10",
+    };
+
+    let hint = move || {
+        if commenting && asking.get() {
+            return "Question, in Markdown";
+        }
+        hint
     };
 
     label().class(widget::FIELD).child((
         span().child(hint),
         textarea()
-            .class(widget::INPUT)
-            .attr("rows", "4")
+            .class(format!("{} resize-y", widget::INPUT))
+            .attr("rows", rows)
             .prop("value", move || {
                 compose
                     .draft
@@ -602,6 +736,64 @@ fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
                     }
                 });
             }),
+    ))
+}
+
+/// Render the question checkbox for comment and edit drafts that do not carry a
+/// suggestion.
+fn question(compose: Compose) -> impl RenderHtml {
+    let offered = Memo::new(move |_| {
+        compose
+            .draft
+            .with(|draft| draft.as_ref().is_some_and(Draft::can_ask))
+    });
+
+    move || {
+        offered.get().then(|| {
+            label().class("flex items-center gap-2 text-sm").child((
+                input()
+                    .attr("type", "checkbox")
+                    .prop("checked", move || {
+                        compose
+                            .draft
+                            .with(|draft| draft.as_ref().is_some_and(|draft| draft.question))
+                    })
+                    .prop("disabled", move || compose.saving.get())
+                    .on(ev::change, move |event| {
+                        let checked = event_target_checked(&event);
+                        compose.draft.update(|draft| {
+                            if let Some(draft) = draft {
+                                draft.question = checked;
+                            }
+                        });
+                    }),
+                span().child("Ask a question (answer without editing files)"),
+            ))
+        })
+    }
+}
+
+/// Whether a dismissal is shown to the assistant all the same: the next pass
+/// then sends the proposal and the note, for the assistant's view.
+fn share(compose: Compose) -> impl RenderHtml {
+    label().class("flex items-center gap-2 text-sm").child((
+        input()
+            .attr("type", "checkbox")
+            .prop("checked", move || {
+                compose
+                    .draft
+                    .with(|draft| draft.as_ref().is_some_and(|draft| draft.share))
+            })
+            .prop("disabled", move || compose.saving.get())
+            .on(ev::change, move |event| {
+                let checked = event_target_checked(&event);
+                compose.draft.update(|draft| {
+                    if let Some(draft) = draft {
+                        draft.share = checked;
+                    }
+                });
+            }),
+        span().child("Share with the assistant for its opinion on the dismissal"),
     ))
 }
 

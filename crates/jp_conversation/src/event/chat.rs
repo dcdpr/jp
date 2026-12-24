@@ -2,13 +2,45 @@
 
 use std::{fmt, ops};
 
-use serde::{Deserialize, Serialize};
+use jp_content::Resource;
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use serde_json::{Map, Value};
+
+/// Key in the block metadata ([`Resource::metadata`]) of a resource attached to
+/// a [`ChatRequest`], listing the attachment declarations the resource was
+/// resolved for.
+///
+/// The value is an array of declaration URLs in their canonical form.
+/// A declared attachment with a URL listed here is not resolved again until it
+/// is attached explicitly.
+pub const ATTACHMENTS_META_KEY: &str = "computer.jp/attachments";
 
 /// A chat request event - the user's query or message.
 ///
 /// This represents the user's side of a conversation turn.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// # Stored format
+///
+/// A request without resources stores `content` as a string.
+/// A request with resources stores `content` as an array of MCP content blocks:
+/// one `text` block holding the message, then one `resource` block per
+/// resource.
+///
+/// ```json
+/// {
+///   "content": [
+///     { "type": "text", "text": "Review this file." },
+///     {
+///       "type": "resource",
+///       "resource": { "uri": "file:///src/main.rs", "name": "src/main.rs", "text": "fn main() {}" },
+///       "_meta": { "computer.jp/attachments": ["file:///src/main.rs"] }
+///     }
+///   ]
+/// }
+/// ```
+///
+/// An array in any other layout fails to deserialize.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChatRequest {
     /// The user's query or message content.
     pub content: String,
@@ -18,8 +50,15 @@ pub struct ChatRequest {
     /// When present, providers set their native structured output configuration
     /// and the assistant's response is emitted as `ChatResponse::Structured`
     /// instead of `ChatResponse::Message`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<Map<String, Value>>,
+
+    /// Resources attached to this message.
+    ///
+    /// Each resource is a snapshot of its content at the time this request was
+    /// created, and providers deliver it as part of this request's message.
+    /// A resource resolved for a declared attachment lists that declaration
+    /// under [`ATTACHMENTS_META_KEY`] (see [`Self::attach`]).
+    pub resources: Vec<Resource>,
 
     /// Display name of whoever authored this request.
     ///
@@ -29,27 +68,238 @@ pub struct ChatRequest {
     ///
     /// `None` for events created before this field was introduced and for
     /// requests authored without a configured user name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
+}
+
+impl ChatRequest {
+    /// Attach `resource` to this request as resolved for the attachment
+    /// declaration `declaration`.
+    ///
+    /// If this request already holds a resource with the same URI, the existing
+    /// snapshot is kept and `declaration` is appended to its metadata.
+    /// Two declarations resolving to the same resource produce a single
+    /// snapshot listing both.
+    pub fn attach(&mut self, declaration: &str, mut resource: Resource) {
+        if let Some(recorded) = self.resources.iter_mut().find(|r| r.uri == resource.uri) {
+            list_declaration(recorded, declaration);
+            return;
+        }
+
+        list_declaration(&mut resource, declaration);
+        self.resources.push(resource);
+    }
+
+    /// Attachment declarations listed under [`ATTACHMENTS_META_KEY`] across
+    /// this request's resources.
+    pub fn attached_declarations(&self) -> impl Iterator<Item = &str> {
+        self.resources
+            .iter()
+            .filter_map(|resource| resource.metadata.as_ref()?.get(ATTACHMENTS_META_KEY))
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter_map(Value::as_str)
+    }
+}
+
+/// Append `declaration` to `resource`'s [`ATTACHMENTS_META_KEY`] list if not
+/// already present.
+fn list_declaration(resource: &mut Resource, declaration: &str) {
+    let declarations = resource
+        .metadata
+        .get_or_insert_with(Map::new)
+        .entry(ATTACHMENTS_META_KEY)
+        .or_insert_with(|| Value::Array(vec![]));
+
+    if let Value::Array(declarations) = declarations
+        && !declarations.iter().any(|v| v == declaration)
+    {
+        declarations.push(declaration.into());
+    }
+}
+
+impl Serialize for ChatRequest {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let content = if self.resources.is_empty() {
+            ContentRef::Text(&self.content)
+        } else {
+            ContentRef::Blocks(
+                std::iter::once(BlockRef::Text(TextBlockRef {
+                    kind: TextBlockType::Text,
+                    text: &self.content,
+                }))
+                .chain(self.resources.iter().map(BlockRef::Resource))
+                .collect(),
+            )
+        };
+
+        StoredRef {
+            content,
+            schema: self.schema.as_ref(),
+            author: self.author.as_deref(),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ChatRequest {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let Stored {
+            content,
+            schema,
+            author,
+        } = Stored::deserialize(deserializer)?;
+
+        let (content, resources) = match content {
+            Value::String(content) => (content, vec![]),
+            Value::Array(blocks) => parse_blocks(blocks).map_err(D::Error::custom)?,
+            other => {
+                return Err(D::Error::custom(format!(
+                    "chat request `content` must be a string or an array of content blocks, got {}",
+                    json_type(&other)
+                )));
+            }
+        };
+
+        Ok(Self {
+            content,
+            schema,
+            resources,
+            author,
+        })
+    }
+}
+
+/// Read the array form of `content`: one `text` block, then `resource` blocks.
+fn parse_blocks(blocks: Vec<Value>) -> Result<(String, Vec<Resource>), String> {
+    let mut blocks = blocks.into_iter();
+
+    let text = blocks
+        .next()
+        .ok_or("chat request `content` array is empty; expected a `text` block first")?;
+    let TextBlock {
+        kind: TextBlockType::Text,
+        text,
+    } = serde_json::from_value(text)
+        .map_err(|error| format!("chat request `content[0]` must be a `text` block: {error}"))?;
+
+    let resources = blocks
+        .enumerate()
+        .map(|(index, block)| {
+            serde_json::from_value(block).map_err(|error| {
+                format!(
+                    "chat request `content[{}]` must be a `resource` block: {error}",
+                    index + 1
+                )
+            })
+        })
+        .collect::<Result<_, _>>()?;
+
+    Ok((text, resources))
+}
+
+/// The JSON type name of `value`, for error messages.
+const fn json_type(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "an array",
+        Value::Object(_) => "an object",
+    }
+}
+
+/// Serialization helper for [`ChatRequest`].
+#[derive(Serialize)]
+struct StoredRef<'a> {
+    /// Message text, or content blocks when resources are attached.
+    content: ContentRef<'a>,
+    /// See [`ChatRequest::schema`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schema: Option<&'a Map<String, Value>>,
+    /// See [`ChatRequest::author`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    author: Option<&'a str>,
+}
+
+/// Stored forms of `ChatRequest::content`.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ContentRef<'a> {
+    /// Plain string form for requests without resources.
+    Text(&'a str),
+    /// Block array form: one `text` block followed by `resource` blocks.
+    Blocks(Vec<BlockRef<'a>>),
+}
+
+/// Content block in the array form of `ChatRequest::content`.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum BlockRef<'a> {
+    /// Message text block.
+    Text(TextBlockRef<'a>),
+    /// Attached resource block.
+    Resource(&'a Resource),
+}
+
+/// Serialization helper for a `text` content block.
+#[derive(Serialize)]
+struct TextBlockRef<'a> {
+    /// Block `type` tag.
+    #[serde(rename = "type")]
+    kind: TextBlockType,
+    /// Message text.
+    text: &'a str,
+}
+
+/// Deserialization helper for [`ChatRequest`]; extra event fields (`type`,
+/// `timestamp`, `metadata`) are ignored.
+#[derive(Deserialize)]
+struct Stored {
+    /// Plain string or array of content blocks.
+    content: Value,
+    /// See [`ChatRequest::schema`].
+    #[serde(default)]
+    schema: Option<Map<String, Value>>,
+    /// See [`ChatRequest::author`].
+    #[serde(default)]
+    author: Option<String>,
+}
+
+/// Opening `text` block of the array form of `content`.
+///
+/// Unknown fields fail to deserialize so they are not silently dropped on
+/// round-trip.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextBlock {
+    /// Block `type` tag.
+    #[serde(rename = "type")]
+    kind: TextBlockType,
+    /// Message text.
+    text: String,
+}
+
+/// `type` tag of a `text` content block.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TextBlockType {
+    /// `"text"`.
+    Text,
 }
 
 impl From<String> for ChatRequest {
     fn from(content: String) -> Self {
         Self {
             content,
-            schema: None,
-            author: None,
+            ..Self::default()
         }
     }
 }
 
 impl From<&str> for ChatRequest {
     fn from(content: &str) -> Self {
-        Self {
-            content: content.to_owned(),
-            schema: None,
-            author: None,
-        }
+        content.to_owned().into()
     }
 }
 

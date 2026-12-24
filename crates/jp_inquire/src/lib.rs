@@ -1,5 +1,10 @@
 //! Inline terminal prompt widgets (reply and select) for JP.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "this crate is where `inquire`'s prompts are opened"
+)]
+
 mod close;
 mod inline_reply;
 mod inline_select;

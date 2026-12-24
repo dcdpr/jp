@@ -1,10 +1,10 @@
 ---
 source: crates/jp_test/src/mock.rs
-assertion_line: 134
 expression: v
 ---
 [
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Message(
@@ -21,6 +21,7 @@ expression: v
         ),
     ],
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Reasoning(
@@ -48,6 +49,7 @@ expression: v
         ),
     ],
     [
+        ResponseStart,
         Part {
             index: 0,
             part: ToolCall(
@@ -79,6 +81,7 @@ expression: v
         ),
     ],
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Message(
@@ -102,6 +105,7 @@ expression: v
         ),
     ],
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Reasoning(

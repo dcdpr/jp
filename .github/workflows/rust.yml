@@ -32,6 +32,8 @@ env:
   # its cache keys. rust-cache exports this same value, but the Windows job
   # skips rust-cache, so setting it here keeps the keys identical across jobs.
   CARGO_INCREMENTAL: "0"
+permissions:
+  contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
@@ -276,6 +278,11 @@ jobs:
       - if: ${{ steps.task.outputs.run == 'true' && matrix.task == 'typecheck-js' }}
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       - if: ${{ steps.task.outputs.run == 'true' }}
+        # cargo-binstall looks up release assets through the GitHub API. Without
+        # a token, it shares the anonymous limit of 60 requests an hour with
+        # every other job on the runner's IP address.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: just ${{ matrix.recipe || format('{0}-ci', matrix.task) }} ${{ matrix.scope }}
       - if: ${{ matrix.task == 'coverage' && steps.task.outputs.run == 'true' }}
         uses: coverallsapp/github-action@648a8eb78e6d50909eff900e4ec85cab4524a45b # v2

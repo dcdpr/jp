@@ -5,6 +5,7 @@
 - **Date**: 2026-11-27
 - **Label**: client=cli
 - **Label**: domain=plugins
+- **Label**: package=jp-review
 - **Label**: package=jp_cli
 - **Label**: package=jp_plugin
 - **Label**: type=feature

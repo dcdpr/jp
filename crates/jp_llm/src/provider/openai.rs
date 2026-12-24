@@ -5,10 +5,8 @@ use std::{
     time::Duration,
 };
 
-use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use futures::{StreamExt as _, TryStreamExt as _, future, stream};
-use jp_attachment::AttachmentContent;
 use jp_config::{
     assistant::{request::CachePolicy, tool_choice::ToolChoice},
     model::{
@@ -20,7 +18,6 @@ use jp_config::{
 use jp_conversation::{
     ConversationStream,
     event::{ChatResponse, ConversationEvent, EventKind, ToolCallResponse},
-    thread::text_attachments_to_xml,
 };
 use jp_credentials::CredentialStore;
 use jp_tool::{ToolDefinition, schema::has_unconstrained_node};
@@ -57,10 +54,12 @@ pub mod rate_limits;
 pub(crate) mod resolve;
 mod subscription_request;
 pub mod usage;
+mod user_content;
 
 use input_transformations::input_transformation_notices;
 use models::{is_api_only, map_model, subscription_models};
 use subscription_request::prepare_subscription_request;
+use user_content::user_content;
 
 /// The path the subscription host serves the responses endpoint at.
 ///
@@ -635,6 +634,7 @@ impl Provider for Openai {
                         // Admitted, so any credit spent on this entry reached
                         // the host.
                         this.settle_redemption(&attempt);
+                        yield Ok(Event::ResponseStart);
                         while let Some(event) = response.next().await {
                             yield event;
                         }
@@ -1198,65 +1198,6 @@ fn create_request(
     let mut messages = vec![];
     messages.push(to_system_messages(parts.system_parts, explicit_cache).0);
 
-    // All attachments go in a user message before conversation events.
-    let mut attachment_items = vec![];
-
-    // Text attachments as XML to preserve source metadata.
-    if let Some(xml) = text_attachments_to_xml(&parts.attachments)? {
-        attachment_items.push(types::ContentItem::Text {
-            text: xml,
-            prompt_cache_breakpoint: None,
-        });
-    }
-
-    // Binary attachments, each preceded by a label.
-    for attachment in &parts.attachments {
-        if let AttachmentContent::Binary { data, media_type } = &attachment.content {
-            let b64 = base64::engine::general_purpose::STANDARD.encode(data);
-
-            attachment_items.push(types::ContentItem::Text {
-                text: format!("[Attached file: {}]", attachment.source),
-                prompt_cache_breakpoint: None,
-            });
-
-            if media_type.starts_with("image/") {
-                attachment_items.push(types::ContentItem::Image {
-                    detail: types::ImageDetail::Auto,
-                    file_id: None,
-                    image_url: Some(format!("data:{media_type};base64,{b64}")),
-                    prompt_cache_breakpoint: None,
-                });
-            } else if media_type == "application/pdf" {
-                attachment_items.push(types::ContentItem::File {
-                    file_data: Some(format!("data:{media_type};base64,{b64}")),
-                    file_id: None,
-                    filename: Some(attachment.source.clone()),
-                    prompt_cache_breakpoint: None,
-                });
-            } else {
-                warn!(
-                    source = %attachment.source,
-                    media_type,
-                    "Unsupported binary attachment media type for OpenAI, skipping."
-                );
-            }
-        }
-    }
-
-    if !attachment_items.is_empty() {
-        // Extend the cached stable prefix (system prompt + attachments) up to
-        // the last attachment block.
-        if explicit_cache && let Some(item) = attachment_items.last_mut() {
-            set_cache_breakpoint(item);
-        }
-
-        messages.push(types::InputListItem::Message(types::InputMessage {
-            role: types::Role::User,
-            content: types::ContentInput::List(attachment_items),
-            phase: None,
-        }));
-    }
-
     // Cataloged models with `TEMP_REQUIRES_NO_REASONING` reject `temperature`
     // and `top_p` whenever reasoning is active (any effort other than `none`).
     // Uncataloged models are assumed to match recent OpenAI models, which
@@ -1290,7 +1231,7 @@ fn create_request(
         parameters.top_p
     };
 
-    messages.extend(convert_events(parts.events));
+    messages.extend(convert_events(parts.events)?);
     let (tools, decoders) = convert_tools(tools);
     let request = Request {
         model: types::Model::Other(model.id.name.to_string()),
@@ -2610,20 +2551,26 @@ fn parse_phase(metadata: &mut Map<String, Value>) -> Option<types::Phase> {
         })
 }
 
+/// Convert a conversation event stream into Responses API input items.
+///
+/// # Errors
+///
+/// Returns an error if the resources attached to a chat request cannot be
+/// serialized (see [`user_content()`]).
 #[expect(clippy::too_many_lines)]
-fn convert_events(events: ConversationStream) -> Vec<types::InputListItem> {
-    events
+fn convert_events(events: ConversationStream) -> Result<Vec<types::InputListItem>> {
+    let items = events
         .into_iter()
-        .flat_map(|event| {
+        .map(|event| {
             let ConversationEvent {
                 kind, mut metadata, ..
             } = event.event;
 
-            match kind {
+            Ok(match kind {
                 EventKind::ChatRequest(request) => {
                     vec![types::InputListItem::Message(types::InputMessage {
                         role: types::Role::User,
-                        content: types::ContentInput::Text(request.content),
+                        content: user_content(request)?,
                         phase: None,
                     })]
                 }
@@ -2721,9 +2668,11 @@ fn convert_events(events: ConversationStream) -> Vec<types::InputListItem> {
                     )]
                 }
                 _ => vec![],
-            }
+            })
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+
+    Ok(items.into_iter().flatten().collect())
 }
 
 impl From<types::response::Error> for Error {

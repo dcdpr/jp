@@ -12,7 +12,6 @@ use jp_config::{
 use jp_conversation::{
     ConversationStream,
     event::{ChatResponse, EventKind, ToolCallResponse},
-    thread::text_attachments_to_xml,
 };
 use jp_tool::ToolDefinition;
 use reqwest::header::{self, HeaderMap, HeaderValue};
@@ -26,6 +25,7 @@ use super::{
     lookup::find_listed,
     openai::{flatten_all_of, parameters_with_strict_mode},
     openai_compat::{event_source, merge_consecutive_assistant_messages, parse_chunk},
+    resources::text_with_documents,
 };
 use crate::{
     error::{Error, Result, StreamError, StreamErrorKind},
@@ -468,11 +468,7 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(Value, bool
     let slug = model.id.name.to_string();
 
     let parts = thread.into_parts();
-
-    let mut system_parts = parts.system_parts;
-    if let Some(xml) = text_attachments_to_xml(&parts.attachments)? {
-        system_parts.push(xml);
-    }
+    let system_parts = parts.system_parts;
 
     // Cerebras applies each model's own chat template, and several of those
     // templates reject a system message that isn't the first message:
@@ -484,7 +480,7 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(Value, bool
         vec![json!({ "role": "system", "content": system_parts.join("\n\n") })]
     };
 
-    messages.extend(convert_events(parts.events));
+    messages.extend(convert_events(parts.events)?);
 
     let converted_tools = convert_tools(tools);
     let tool_choice_val = convert_tool_choice(&tool_choice);
@@ -740,26 +736,32 @@ fn process_value(value: Value) -> Value {
     }
 }
 
-fn convert_events(events: ConversationStream) -> Vec<Value> {
+/// Convert a conversation event stream into a list of JSON message values.
+///
+/// The text resources attached to a chat request precede its message text as an
+/// XML `<documents>` block.
+/// Binary resources are not sent: no Cerebras model accepts them.
+fn convert_events(events: ConversationStream) -> Result<Vec<Value>> {
     let messages = events
         .into_iter()
         .filter_map(|event| match event.into_kind() {
-            EventKind::ChatRequest(request) => {
-                Some(json!({ "role": "user", "content": request.content }))
-            }
-            EventKind::ChatResponse(response) => match response {
+            EventKind::ChatRequest(request) => Some(
+                text_with_documents(request.content, &request.resources)
+                    .map(|content| json!({ "role": "user", "content": content })),
+            ),
+            EventKind::ChatResponse(response) => Some(Ok(match response {
                 ChatResponse::Message { message } => {
-                    Some(json!({ "role": "assistant", "content": message }))
+                    json!({ "role": "assistant", "content": message })
                 }
-                ChatResponse::Reasoning { reasoning } => Some(json!({
+                ChatResponse::Reasoning { reasoning } => json!({
                     "role": "assistant",
                     "reasoning": reasoning,
-                })),
+                }),
                 ChatResponse::Structured { data } => {
-                    Some(json!({ "role": "assistant", "content": data.to_string() }))
+                    json!({ "role": "assistant", "content": data.to_string() })
                 }
-            },
-            EventKind::ToolCallRequest(request) => Some(json!({
+            })),
+            EventKind::ToolCallRequest(request) => Some(Ok(json!({
                 "role": "assistant",
                 "tool_calls": [{
                     "id": request.id,
@@ -769,19 +771,19 @@ fn convert_events(events: ConversationStream) -> Vec<Value> {
                         "arguments": Value::Object(request.arguments).to_string(),
                     },
                 }],
-            })),
-            EventKind::ToolCallResponse(ToolCallResponse { id, result }) => Some(json!({
+            }))),
+            EventKind::ToolCallResponse(ToolCallResponse { id, result }) => Some(Ok(json!({
                 "role": "tool",
                 "tool_call_id": id,
                 "content": match result {
                     Ok(content) | Err(content) => content,
                 },
-            })),
+            }))),
             _ => None,
         })
-        .collect();
+        .collect::<Result<_>>()?;
 
-    merge_consecutive_assistant_messages(messages)
+    Ok(merge_consecutive_assistant_messages(messages))
 }
 
 fn convert_tools(tools: Vec<ToolDefinition>) -> Vec<Value> {
@@ -838,7 +840,8 @@ fn handle_sse_event_sync(
     state: &mut StreamState,
 ) -> SseResult {
     match event {
-        Ok(SseEvent::Open) => Ok(vec![]),
+        // The event source opens only once the server has accepted the request.
+        Ok(SseEvent::Open) => Ok(vec![Ok(Event::ResponseStart)]),
         Ok(SseEvent::Message(msg)) => {
             trace!(event = %msg.data, "Received event from Cerebras API.");
 

@@ -19,6 +19,10 @@
 
 use std::time::{Duration, Instant};
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "T-21aem2e: not yet opened through jp_inquire"
+)]
 use inquire::Select;
 use jp_config::style::lock_wait::LockWaitConfig;
 use jp_conversation::ConversationId;
@@ -284,6 +288,10 @@ impl Wait<'_> {
         // The prompt channel, not the error stream: this asks the user a
         // question, and a run that silences chrome must not silence the
         // question it is blocking on.
+        #[expect(
+            clippy::disallowed_types,
+            reason = "T-21aem2e: not yet opened through jp_inquire"
+        )]
         let selected =
             Select::new(&msg, options).prompt_with_writer(&mut self.printer.prompt_writer())?;
 

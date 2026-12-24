@@ -28,6 +28,14 @@ impl Check {
         })
     }
 
+    fn run_with_notice(
+        &self,
+        _: Option<Utf8PathBuf>,
+    ) -> impl Future<Output = Result<Vec<String>, &'static str>> {
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        future::ready(Ok(vec!["unsupported version".to_owned()]))
+    }
+
     fn runs(&self) -> usize {
         self.runs.load(Ordering::SeqCst)
     }
@@ -56,6 +64,27 @@ async fn a_passed_check_is_not_run_again_within_the_ttl() {
         .unwrap();
 
     assert_eq!(check.runs(), 1);
+}
+
+/// A cache hit returns the cached check result so subsequent callers still
+/// receive notices about an unsupported runtime.
+#[tokio::test]
+async fn a_cached_check_returns_the_original_result() {
+    let logins = VerifiedLogins::new(VERIFIED_FOR);
+    let check = Check::new(false);
+
+    let first = logins
+        .verify(Some(directory("sub")), |d| check.run_with_notice(d))
+        .await
+        .unwrap();
+    let cached = logins
+        .verify(Some(directory("sub")), |d| check.run_with_notice(d))
+        .await
+        .unwrap();
+
+    assert_eq!(check.runs(), 1);
+    assert_eq!(first, ["unsupported version"]);
+    assert_eq!(cached, ["unsupported version"]);
 }
 
 #[tokio::test]

@@ -316,7 +316,7 @@ impl DoubleEndedIterator for Iter<'_> {
 /// A [`ConversationEvent`] with the turn it belongs to and its entry ID.
 ///
 /// Yielded by [`ConversationStream::iter_events_by_turn`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EventInTurn<'a> {
     /// 0-based index of the turn holding this event.
     pub turn: usize,

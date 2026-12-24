@@ -64,10 +64,24 @@ pub struct ConversationConfig {
     #[setting(nested)]
     pub compaction: CompactionConfig,
 
-    /// Attachment configuration.
+    /// Content attached to the conversation, such as files, web pages, or the
+    /// output of a command.
     ///
-    /// This section defines attachments (files, resources) that are added to
-    /// conversations.
+    /// Defaults to no attachments.
+    ///
+    /// Each attachment is read once, by the first query after it is listed
+    /// here, and its content is stored with that query's message.
+    /// Later queries send the stored content, so a file that changes afterwards
+    /// is not read again.
+    /// To read an attachment again, pass it to `jp query --attach`, which
+    /// stores its current content with the new message.
+    /// Removing an entry prevents future queries from reading it, while content
+    /// already attached stays in the conversation and is still sent.
+    ///
+    /// ```toml
+    /// [conversation]
+    /// attachments = ["file:docs/architecture.md", "cmd://git?arg=status"]
+    /// ```
     #[setting(
         nested,
         partial_via = MergeableVec::<AttachmentConfig>,

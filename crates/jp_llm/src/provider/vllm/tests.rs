@@ -35,7 +35,6 @@ fn query(events: ConversationStream, tools: Vec<ToolDefinition>) -> ChatQuery {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools,
@@ -100,7 +99,6 @@ fn create_request_joins_system_parts_into_one_message() {
                 SectionConfig::default().with_content("Rule 1."),
                 SectionConfig::default().with_content("Rule 2."),
             ],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -287,6 +285,7 @@ fn create_request_structured_schema() {
     let events = ConversationStream::new_test().with_turn(ChatRequest {
         content: "Answer".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
 

@@ -256,6 +256,9 @@ fn each_element_reaches_its_own_style() {
     elements.table.border.fg = color(22);
     elements.table.header.fg = color(23);
     elements.delimiter.fg = color(24);
+    elements.table.stripe = Some(TableStripe::Off);
+    elements.table.stripe_bg = color(25);
+    elements.table.stripe_border.fg = color(26);
 
     assert_eq!(style_sheet(&markdown(elements)), MarkdownStyleSheet {
         heading: HeadingStyles {
@@ -297,6 +300,9 @@ fn each_element_reaches_its_own_style() {
         table: TableStyles {
             border: fg(22),
             header: fg(23),
+            stripe: Some(Stripe::Off),
+            stripe_background: Some(MdColor::Ansi256(25).into()),
+            stripe_border: fg(26),
         },
     });
 }

@@ -63,6 +63,19 @@ fn writes_stdin_and_closes_it() {
     assert!(output.success());
 }
 
+/// The outer probe receives stdin data and spawns an inner probe with `stdin:
+/// None`; if stdin were inherited, the inner probe would echo that data.
+#[test]
+fn does_not_inherit_parent_stdin_when_none() {
+    let output = SystemProcessRunner
+        .run_with_env_and_stdin(PROBE, &["nested-stdin"], &here(), &[], Some("not yours"))
+        .unwrap();
+
+    assert_eq!(output.stdout, "");
+    assert_eq!(output.stderr, "");
+    assert!(output.success());
+}
+
 #[test]
 fn sets_variables_on_top_of_the_environment() {
     let output = SystemProcessRunner

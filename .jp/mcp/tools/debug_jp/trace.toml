@@ -46,6 +46,7 @@ items = { type = "string" }
 
 [conversation.tools.debug_jp_trace.parameters.then]
 type = "array"
+default = []
 items = { type = "array", items = { type = "string" } }
 summary = "Additional jp commands to run in sequence in the SAME sandbox after `args`."
 description = """
@@ -65,6 +66,7 @@ for earlier commands remain under `tmp/profiling`.
 
 [conversation.tools.debug_jp_trace.parameters.level]
 type = "string"
+default = "info"
 summary = "Minimum log level to include in the report. Defaults to `info`."
 description = """
 Accepted values: `trace`, `debug`, `info`, `warn`, `error` (case-insensitive).
@@ -75,6 +77,7 @@ The raw JSONL on disk always contains every event regardless of this filter.
 
 [conversation.tools.debug_jp_trace.parameters.target]
 type = "string"
+default = ""
 summary = "Restrict to events whose `target` contains this substring (case-insensitive)."
 description = """
 Matches against the `target` field — the Rust module path where the event \
@@ -84,6 +87,7 @@ not exact match.
 
 [conversation.tools.debug_jp_trace.parameters.grep]
 type = "string"
+default = ""
 summary = "Restrict to events whose target, message, fields, or spans contain this substring (case-insensitive)."
 description = """
 A single needle that's matched against the full searchable text of each \
@@ -94,6 +98,7 @@ For more specific filtering, pair with `target` and/or a stricter `level`.
 
 [conversation.tools.debug_jp_trace.parameters.clone_user_data]
 type = "boolean"
+default = true
 summary = "Whether to clone the current user data into the sandbox. Defaults to true."
 description = """
 When `true`, the user-global data directory (conversations, sessions, …) is \

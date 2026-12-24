@@ -75,7 +75,6 @@ async fn an_interrupt_during_mcp_startup_stops_the_turn_before_it_runs() {
         mcp_client: jp_mcp::Client::default(),
         workspace_root: tmp.path().to_path_buf(),
         interactive: false,
-        attachments: vec![],
         printer: Arc::new(printer),
         approvals: Arc::new(crate::access::approvals::ApprovalStore::default()),
         command_plugins: CommandPlugins::default(),
@@ -89,6 +88,8 @@ async fn an_interrupt_during_mcp_startup_stops_the_turn_before_it_runs() {
         // The model lookup runs alongside the startup, so it must not finish
         // either.
         providers: unanswered_lookup(),
+        draft_store: None,
+        draft_at_send: None,
     };
 
     // Registered where the lock is taken, so the press reaches it even though
@@ -98,10 +99,9 @@ async fn an_interrupt_during_mcp_startup_stops_the_turn_before_it_runs() {
     let interrupt = router.turn_interrupt();
     signals.interrupt().await;
 
-    let stream = lock.events().clone();
     let ending = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        inputs.run(&lock, stream, interrupt),
+        inputs.run(&lock, interrupt),
     )
     .await
     .expect("the interrupt ends the wait; a hang here means it was never seen")
@@ -167,7 +167,6 @@ async fn a_client_stop_during_mcp_startup_stops_the_turn_before_it_runs() {
         mcp_client: jp_mcp::Client::default(),
         workspace_root: tmp.path().to_path_buf(),
         interactive: false,
-        attachments: vec![],
         printer: Arc::new(printer),
         approvals: Arc::new(crate::access::approvals::ApprovalStore::default()),
         command_plugins: CommandPlugins::default(),
@@ -177,6 +176,8 @@ async fn a_client_stop_during_mcp_startup_stops_the_turn_before_it_runs() {
         mcp_servers,
         interrupts,
         providers: unanswered_lookup(),
+        draft_store: None,
+        draft_at_send: None,
     };
 
     let mut reply = client
@@ -188,10 +189,9 @@ async fn a_client_stop_during_mcp_startup_stops_the_turn_before_it_runs() {
     let stop = client.try_send(InterruptAction::Stop).unwrap();
 
     let interrupt = router.turn_interrupt();
-    let stream = lock.events().clone();
     let ending = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        inputs.run(&lock, stream, interrupt),
+        inputs.run(&lock, interrupt),
     )
     .await
     .expect("the stop ends the wait; a hang here means it was never seen")
@@ -246,10 +246,9 @@ async fn a_client_abort_during_mcp_startup_ends_the_turn_as_aborted() {
     let abort = client.try_send(InterruptAction::Abort).unwrap();
 
     let interrupt = router.turn_interrupt();
-    let stream = lock.events().clone();
     let ending = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        inputs.run(&lock, stream, interrupt),
+        inputs.run(&lock, interrupt),
     )
     .await
     .expect("the abort ends the wait; a hang here means it was never seen")
@@ -312,10 +311,9 @@ async fn the_model_lookup_runs_while_mcp_servers_start() {
         signals.interrupt().await;
     });
 
-    let stream = lock.events().clone();
     let ending = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        inputs.run(&lock, stream, interrupt),
+        inputs.run(&lock, interrupt),
     )
     .await
     .expect("the model lookup was never asked while the server was starting")
@@ -357,10 +355,9 @@ async fn an_interrupt_during_the_model_lookup_stops_the_turn_before_it_runs() {
         signals.interrupt().await;
     });
 
-    let stream = lock.events().clone();
     let ending = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        inputs.run(&lock, stream, interrupt),
+        inputs.run(&lock, interrupt),
     )
     .await
     .expect("the interrupt ends the lookup; a hang here means it was never seen")
@@ -410,10 +407,9 @@ async fn a_client_abort_during_the_model_lookup_ends_the_turn_as_aborted() {
     });
 
     let interrupt = router.turn_interrupt();
-    let stream = lock.events().clone();
     let ending = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        inputs.run(&lock, stream, interrupt),
+        inputs.run(&lock, interrupt),
     )
     .await
     .expect("the abort ends the lookup; a hang here means it was never seen")
@@ -557,7 +553,6 @@ fn turn_inputs(
         mcp_client: jp_mcp::Client::default(),
         workspace_root: workspace.root().to_path_buf(),
         interactive: false,
-        attachments: vec![],
         printer: Arc::new(Printer::sink()),
         approvals: Arc::new(crate::access::approvals::ApprovalStore::default()),
         command_plugins: CommandPlugins::default(),
@@ -567,5 +562,7 @@ fn turn_inputs(
         mcp_servers,
         interrupts,
         providers,
+        draft_store: None,
+        draft_at_send: None,
     }
 }

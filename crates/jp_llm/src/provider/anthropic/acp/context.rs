@@ -60,6 +60,8 @@ pub(super) struct Environment {
     pub shell: String,
     /// The OS name and release, such as `Darwin 27.0.0`.
     pub os_version: String,
+    /// Whether the session has no tools configured.
+    pub has_no_tools: bool,
 }
 
 /// Identity payload for the `model` context record.
@@ -84,19 +86,21 @@ impl SessionContext {
             || json!({}),
             |email| json!({"userEmail": user_email_text(email)}),
         );
+        let mut snapshot = json!({
+            "workingDirectory": environment.working_directory,
+            "isWorktree": environment.is_worktree,
+            "isGitRepo": environment.is_git_repo,
+            "additionalWorkingDirectories": [],
+            "platform": environment.platform,
+            "shell": environment.shell,
+            "osVersion": environment.os_version,
+        });
+        // Claude Code writes the field only for a session without tools.
+        if environment.has_no_tools {
+            snapshot["hasNoTools"] = json!(true);
+        }
         let mut attachments = vec![
-            json!({
-                "type": "environment",
-                "snapshot": {
-                    "workingDirectory": environment.working_directory,
-                    "isWorktree": environment.is_worktree,
-                    "isGitRepo": environment.is_git_repo,
-                    "additionalWorkingDirectories": [],
-                    "platform": environment.platform,
-                    "shell": environment.shell,
-                    "osVersion": environment.os_version,
-                },
-            }),
+            json!({"type": "environment", "snapshot": snapshot}),
             json!({
                 "type": "model",
                 "identity": {
@@ -139,8 +143,10 @@ const KNOWLEDGE_CUTOFFS: &[(&str, &str)] = &[
     ("claude-fable-5-2", "June 2026"),
     ("claude-fable-5-1", "June 2026"),
     ("claude-fable-5", "January 2026"),
+    ("claude-opus-5-6", "October 2026"),
     ("claude-opus-5-5", "June 2026"),
     ("claude-opus-5", "May 2026"),
+    ("claude-sonnet-5-6", "October 2026"),
     ("claude-sonnet-5-5", "June 2026"),
     ("claude-sonnet-5", "January 2026"),
     ("claude-haiku-5-5", "June 2026"),
@@ -403,7 +409,7 @@ pub(super) fn profile_account(contents: &str) -> (Option<String>, Option<String>
 }
 
 /// Gather the session context for a request in `root` on `model` using `shell`
-/// (see [`claude_shell`]).
+/// (see [`claude_shell`]), offering the model `tools`.
 ///
 /// Uses today's local date.
 /// If the `date` record named an earlier day, Claude Code would append a second
@@ -422,6 +428,7 @@ pub(super) fn gather(
     login_directory: Option<&Utf8Path>,
     model: &str,
     shell: Option<&Utf8Path>,
+    tools: &[String],
 ) -> Option<SessionContext> {
     let profile = profile_path(
         login_directory,
@@ -442,6 +449,7 @@ pub(super) fn gather(
         platform: platform(env::consts::OS)?,
         shell: shell_description(shell?, &env::var("SHELL").ok()?),
         os_version: os_version()?,
+        has_no_tools: tools.is_empty(),
     };
     Some(SessionContext {
         environment,

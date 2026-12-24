@@ -2,7 +2,8 @@
 //!
 //! Delegates structural elements to comrak and overrides text nodes, code
 //! spans, code blocks, raw HTML, and alerts so that every rendered text run is
-//! wrapped in a [`span`], and headings so that they carry their anchors.
+//! wrapped in a [`span`], fenced code blocks are syntax-highlighted (`syntax`),
+//! and headings carry anchor IDs.
 
 use std::{
     collections::BTreeMap,
@@ -17,6 +18,7 @@ use comrak::{
 use crate::{
     position::{Lines, split_lines},
     range, span,
+    syntax::{Highlighter, Token},
 };
 
 /// What the formatter reads of the document it renders.
@@ -121,7 +123,8 @@ fn code_span(
     context.write_str("</code>")
 }
 
-/// Write a code block, without syntax highlighting.
+/// Write a code block, syntax-highlighting tokens when the fence specifies a
+/// known language.
 fn code_block(
     context: &mut Context<'_, '_, &Document<'_>>,
     node: Node<'_>,
@@ -135,16 +138,21 @@ fn code_block(
     let lines = &context.user.lines;
     context.cr()?;
     context.write_str("<pre><code")?;
-    if let Some(language) = block.info.split_ascii_whitespace().next() {
+    let language = block.info.split_ascii_whitespace().next();
+    let mut code = language.and_then(Highlighter::new);
+    if let Some(language) = language {
         context.write_str(" class=\"language-")?;
         context.escape(language)?;
+        if code.is_some() {
+            context.write_str(" hl")?;
+        }
         context.write_str("\"")?;
     }
     context.write_str(">")?;
 
     // A fenced block's content starts on the line after its opening fence.
     let first = node.data().sourcepos.start.line + usize::from(block.fenced);
-    block_lines(context, lines, first, &block.literal)?;
+    block_lines(context, lines, first, &block.literal, code.as_mut())?;
     context.write_str("</code></pre>")?;
     context.lf()
 }
@@ -168,21 +176,31 @@ fn html_block(
         lines,
         node.data().sourcepos.start.line,
         &block.literal,
+        None,
     )?;
     context.write_str("</pre>")?;
     context.lf()
 }
 
-/// Write each line of `literal` as a span, starting at 1-based source line
-/// `first`.
+/// Write each line of `literal` starting at 1-based source line `first`,
+/// emitting syntax-highlighted token spans when `highlighter` is provided.
 fn block_lines(
     out: &mut dyn fmt::Write,
     lines: &Lines<'_>,
     first: usize,
     literal: &str,
+    mut highlighter: Option<&mut Highlighter>,
 ) -> fmt::Result {
     for (index, (content, ending)) in split_lines(literal).into_iter().enumerate() {
+        // Advance the highlighter even for unmapped lines so multi-line state
+        // (such as block comments or strings) stays synchronized.
+        let tokens: Vec<Token> = highlighter
+            .as_deref_mut()
+            .map_or_default(|highlighter| highlighter.highlight_line(content));
         match range::block_line(lines, first + index, content) {
+            Some(range) if !tokens.is_empty() => {
+                span::highlighted(out, lines.text(), range, &tokens)?;
+            }
             Some(range) => span::mapped(out, lines.text(), range)?,
             None => span::unmapped(out, content)?,
         }
