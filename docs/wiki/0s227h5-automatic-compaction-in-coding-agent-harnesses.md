@@ -7,7 +7,7 @@
 - **Label**: domain=conversation
 - **Label**: domain=llm
 - **Label**: relevant-rfd=064
-- **Label**: relevant-rfd=154
+- **Label**: relevant-rfd=155
 - **Summary**: How other coding-agent harnesses compact a conversation
   automatically, compared dimension by dimension with RFD D50's proposal.
 
@@ -56,7 +56,7 @@ Each harness is described along the same dimensions, so entries stay comparable:
 
 Measured in December 2026 on `agy` 1.5.32 over ACP, against a mock Gemini API
 endpoint that reports chosen token counts.
-The identity-only agent and API-key sign-in of RFD 154 were used; whether a plan
+The identity-only agent and API-key sign-in of RFD 155 were used; whether a plan
 login changes any of this is unmeasured.
 
 ### Trigger and threshold

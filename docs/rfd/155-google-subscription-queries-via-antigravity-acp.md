@@ -1,4 +1,4 @@
-# RFD 154: Google Subscription Queries via Antigravity ACP
+# RFD 155: Google Subscription Queries via Antigravity ACP
 
 - **Status**: Discussion
 - **Category**: Design

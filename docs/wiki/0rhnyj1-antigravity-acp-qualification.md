@@ -5,12 +5,12 @@
 - **Date**: 2026-12-16
 - **Parent**: W-00pe50b
 - **Label**: domain=llm
-- **Label**: relevant-rfd=154
+- **Label**: relevant-rfd=155
 - **Summary**: What a change to the accepted `agy` version must show before it
   merges: the checks per tier, their results on 1.5.32, and what is still
   unmeasured.
 
-JP does not ship the Google subscription flow yet; RFD 154 describes its design.
+JP does not ship the Google subscription flow yet; RFD 155 describes its design.
 This page lists the acceptance checks for that flow and the results measured on
 `agy` 1.5.32 in December 2026.
 The initial implementation and every subsequent version bump must pass this
