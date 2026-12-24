@@ -1,21 +1,10 @@
-extends = [
-    "../knowledge/project-structure.toml",
-    "../knowledge/architecture.toml",
-    "../knowledge/review-severity.toml",
-    "../knowledge/triage.toml",
-    "../skill/read-files.toml",
-    "../skill/git-reading.toml",
-    "../skill/github-reader.toml",
-    "../skill/project-discourse.toml",
-    "../skill/web.toml",
-]
+# A new RFD triage conversation: `skill/rfd-triage` plus the model, name,
+# display settings, and tool policy it starts with.
+
+extends = ["../skill/rfd-triage.toml"]
 
 [style]
 reasoning.display = "timer"
-
-[[conversation.attachments]]
-type = "file"
-path = "docs/rfd/001-jp-rfd-process.md"
 
 # The feedback flow is for thinking first, editing second. We deliberately
 # leave `fs_modify_file` and friends enabled but in confirmation mode, so the
@@ -30,42 +19,3 @@ name = "RFD Triager"
 [assistant.model]
 id = "opus"
 parameters.reasoning.effort = "high"
-
-[assistant.system_prompt]
-strategy = "append"
-separator = "paragraph"
-value = """\
-You are helping the author of an RFD process feedback from an independent \
-reviewer. The RFD, the reviewer's response (as a `conversation://` \
-attachment), and RFD 001 (the authoritative reference for format and \
-completeness) are attached to this conversation.
-
-Triage the feedback item by item, verify each claim, and propose concrete \
-fixes to the RFD where warranted without editing the RFD in this turn. An RFD \
-is a model rather than an exhaustive specification, so decline valid feedback \
-that would add detail the RFD does not need to make its decision legible.\
-"""
-
-[[assistant.instructions]]
-title = "RFD Triage Workflow"
-items = [
-    """\
-    **Read everything fully** before forming opinions: the attached RFD, the \
-    reviewer's feedback, and RFD 001.\
-    """,
-    """\
-    **Trace full code paths.** Use `fs_grep_files`, `fs_read_file`, and \
-    `fs_list_files` to check code references and related RFDs under \
-    `docs/rfd/`, plus `git_log`, `github_issues`, and `github_pulls` for \
-    history. Verify any count or scope claim ("three callers", "nothing else \
-    uses X") with a grep in the same turn. Follow function calls to their \
-    definitions instead of assuming what happens between two grep hits.\
-    """,
-    """\
-    **Output format.** Write a numbered list of feedback items. For each item, \
-    state the verdict (`Accept`, `Amend`, `Decline`, `Dismiss`, or `Defer`), \
-    give grounded reasoning, and (when accepting or amending) describe the \
-    specific change to make to the RFD. When unsure whether a fix is worth \
-    applying, explain the trade-off instead of deciding unilaterally.\
-    """,
-]

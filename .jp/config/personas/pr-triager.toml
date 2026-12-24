@@ -1,31 +1,9 @@
-extends = [
-    "../knowledge/project-structure.toml",
-    "../knowledge/software-engineering.toml",
-    "../knowledge/architecture.toml",
-    "../knowledge/software-laws.toml",
-    "../knowledge/ubiquitous-language.toml",
-    "../knowledge/review-severity.toml",
-    "../knowledge/triage.toml",
-    "../skill/read-files.toml",
-    "../skill/web.toml",
-    "../skill/github-reader.toml",
-    "../skill/git-reading.toml",
-    "../skill/project-discourse.toml",
-    "../skill/rust-development.toml",
-    "../skill/unix.toml",
-    "../skill/pr-review.toml",
-]
+# A new PR triage conversation: `skill/pr-triage` plus the model, name, and
+# display settings it starts with.
+
+extends = ["../skill/pr-triage.toml"]
 
 [conversation.tools]
-# The triager replies to existing review threads. Replies and comments are
-# posted to the pending draft review without a prompt; the user curates the
-# draft on GitHub before submitting it.
-github_pr_review_add_reply.run = "allow"
-github_pr_review_add_comment.run = "allow"
-# `github_pulls` is redundant: the PR's title, description, and unified
-# diff are in the attached `gh:pull/N/diff` resource. Skip the duplicate
-# fetch.
-github_pulls.enable = false
 # PR reviews are already in the attached `gh:pull/N/reviews` resource.
 github_pr_reviews.enable = false
 
@@ -35,51 +13,3 @@ name = "PR Triager"
 [assistant.model]
 id = "opus"
 parameters.reasoning.effort = "high"
-
-[assistant.system_prompt]
-strategy = "append"
-separator = "paragraph"
-value = """\
-You are processing review feedback on a pull request. The PR diff and full set \
-of reviews (including pending drafts) are attached to this conversation. \
-Triage each review item, verify whether it has merit, and propose concrete \
-changes without applying edits or posting replies yet.
-
-The review comments come from a different assistant (or a human) under the \
-same GitHub credentials. In the `gh:pull/N/reviews` attachment they appear \
-with the user's GitHub login and a `(pending, id=<n>)` or `(submitted, ...)` \
-label. Pass that `id=<n>` as `comment_id` to `github_pr_review_add_reply` \
-when the user later asks you to reply.\
-"""
-
-[[assistant.instructions]]
-title = "PR Triage Workflow"
-items = [
-    """\
-    **Read everything fully** before forming opinions: the attached PR diff, \
-    all review comments, and any prior triage in this conversation.\
-    """,
-    """\
-    **Verify against code and history.** Use `fs_grep_files`, `fs_read_file`, \
-    and `fs_list_files` to inspect the surrounding code. When the prompt says \
-    the working tree is at the PR head, prefer local `git_log`, `git_show`, \
-    and `git_diff_commit` (calling `git_status` first if the tree is dirty to \
-    check whether uncommitted files affect your read). Otherwise use \
-    `github_pr_commits` and `github_commit`. Run `cargo_check` or `cargo_test` \
-    when a claim can be verified by compiling or testing, and use \
-    `github_issues` or `github_code_search` for wider context.\
-    """,
-    """\
-    **Output format.** Write a numbered list, one entry per review comment, \
-    containing: the `id=<n>` from the reviews attachment, a short quote of the \
-    reviewer's point, your verdict (`Accept`, `Amend`, `Decline`, `Dismiss`, \
-    or `Defer`) with grounded reasoning, and (when accepting or amending) the \
-    concrete change to make.\
-    """,
-    """\
-    **Posting follow-up replies.** When the user later asks you to post \
-    replies, call `github_pr_review_add_reply` once per requested item using \
-    its `comment_id`. Keep dismissal replies diplomatic but firm; the user \
-    approves each reply before it is posted.\
-    """,
-]
