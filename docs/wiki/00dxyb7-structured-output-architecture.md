@@ -1004,9 +1004,18 @@ Rate limits, timeouts, and transient errors are retried automatically.
 
 ### Schema Compliance
 
-With native structured output APIs, the provider **guarantees** the response
-conforms to the schema.
-No client-side validation or retry is needed for providers with native support.
+With native structured output APIs, the provider validates the response against
+the schema, so JP does no validation of its own.
+
+Anthropic models later than Claude 5.5 validate only when the response ends and
+can reject a response whose structured output or tool calls already streamed.
+The Anthropic provider withholds both until the response is accepted and reports
+a rejected response as `StreamErrorKind::UnusableResponse`.
+The retry layer discards that response and resends the request once.
+
+On the subscription route, Claude Code validates structured output and retries
+internally, so JP does not resend a request after Claude Code exhausts its own
+retries.
 
 If a provider does not support native structured output (detected by absence of
 the feature in `ModelDetails`), the request should fail with a clear error

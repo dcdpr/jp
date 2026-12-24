@@ -665,9 +665,13 @@ impl State {
                         // Claude Code validates structured output through its
                         // `StructuredOutput` tool and, after exhausting its own
                         // retries, ends the turn as a success with no
-                        // `structured_output` payload.
+                        // `structured_output` payload. Sending the request
+                        // again would repeat all of those attempts.
                         let data = structured_output.ok_or_else(|| {
-                            StreamError::other("Claude Code returned no structured output")
+                            StreamError::new(
+                                StreamErrorKind::UnusableResponse { retryable: false },
+                                "Claude Code returned no structured output",
+                            )
                         })?;
                         events.push(Event::Part {
                             index: self.next_index,
