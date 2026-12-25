@@ -55,7 +55,7 @@ infer = { workspace = true, features = ["std"] }
 insta = { workspace = true, features = ["json"] }
 jp_config = { workspace = true, features = ["fixtures"] }
 jp_conversation = { workspace = true, features = ["fixtures"] }
-jp_storage = { workspace = true }
+jp_lock = { workspace = true }
 jp_test = { workspace = true }
 paste = { workspace = true }
 serial_test = { workspace = true }

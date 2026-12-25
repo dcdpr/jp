@@ -22,7 +22,7 @@ use std::{
 use camino::{Utf8Path, Utf8PathBuf};
 use camino_tempfile::NamedUtf8TempFile;
 use chrono::{DateTime, Utc};
-use jp_storage::resource_lock::{FsResourceLocker, LockError, ResourceGuard, ResourceLocker};
+use jp_lock::{FsResourceLocker, LockError, ResourceGuard, ResourceLocker};
 use serde::{Deserialize, Serialize};
 
 /// The store filename inside JP's user data directory.

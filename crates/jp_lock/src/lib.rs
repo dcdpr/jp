@@ -401,8 +401,14 @@ impl ResourceLocker for NullResourceLocker {
     }
 }
 
+/// Try to take the exclusive OS lock on `file` without blocking.
+///
+/// Returns `true` when the lock was acquired, and `false` when another handle
+/// holds it or the OS call failed.
+/// The lock is held until `file` is closed.
 #[cfg(unix)]
-pub(crate) fn try_exclusive_lock(file: &File) -> bool {
+#[must_use]
+pub fn try_exclusive_lock(file: &File) -> bool {
     use std::os::unix::io::AsRawFd;
 
     // SAFETY: flock is a standard POSIX function. The file descriptor is valid
@@ -418,8 +424,14 @@ fn exclusive_lock(file: &File) -> bool {
     unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) == 0 }
 }
 
+/// Try to take the exclusive OS lock on `file` without blocking.
+///
+/// Returns `true` when the lock was acquired, and `false` when another handle
+/// holds it or the OS call failed.
+/// The lock is held until `file` is closed.
 #[cfg(windows)]
-pub(crate) fn try_exclusive_lock(file: &File) -> bool {
+#[must_use]
+pub fn try_exclusive_lock(file: &File) -> bool {
     windows_lock(file, true)
 }
 
@@ -454,9 +466,13 @@ fn windows_lock(file: &File, fail_immediately: bool) -> bool {
     unsafe { LockFileEx(handle, flags, 0, 1, 0, &mut overlapped) != 0 }
 }
 
+/// Try to take the exclusive OS lock on `file` without blocking.
+///
+/// This platform has no file locks, so nothing is locked and the function
+/// always returns `true`.
 #[cfg(not(any(unix, windows)))]
-pub(crate) fn try_exclusive_lock(_file: &File) -> bool {
-    // No locking support; assume success (best-effort).
+#[must_use]
+pub fn try_exclusive_lock(_file: &File) -> bool {
     true
 }
 
@@ -466,5 +482,5 @@ fn exclusive_lock(_file: &File) -> bool {
 }
 
 #[cfg(test)]
-#[path = "resource_lock_tests.rs"]
+#[path = "lib_tests.rs"]
 mod tests;

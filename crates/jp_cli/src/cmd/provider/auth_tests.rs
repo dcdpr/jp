@@ -13,8 +13,8 @@ use camino_tempfile::Utf8TempDir;
 use clap::error::ErrorKind;
 use jp_credentials::{FsCredentialBackend, PROVIDER_ANTHROPIC};
 use jp_llm::credential::DynExternalAuth;
+use jp_lock::FsResourceLocker;
 use jp_printer::OutputFormat;
-use jp_storage::resource_lock::FsResourceLocker;
 
 use crate::{
     Cli,

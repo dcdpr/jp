@@ -1,24 +1,20 @@
 //! Advisory file-based conversation locks.
 //!
-//! The domain layer over [`resource_lock`]: conversation-id resource names,
+//! The domain layer over [`jp_lock`]: conversation-id resource names,
 //! [`LockInfo`] holder diagnostics, and the user-vs-workspace lock-file
 //! placement policy.
 //! The locking mechanics themselves (OS advisory locks, guard lifetimes) live
-//! in [`resource_lock`].
-//!
-//! [`resource_lock`]: crate::resource_lock
+//! in [`jp_lock`].
 
 use std::fs::File;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use chrono::Utc;
+use jp_lock::{FsResourceLocker, ResourceGuard, ResourceLocker as _, try_exclusive_lock};
 use relative_path::RelativePath;
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    error::Result,
-    resource_lock::{FsResourceLocker, ResourceGuard, ResourceLocker as _, try_exclusive_lock},
-};
+use crate::error::Result;
 
 pub(crate) const LOCKS_DIR: &str = "locks";
 

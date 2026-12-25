@@ -16,7 +16,7 @@ use jp_credentials::{
     CATEGORY_LLM, CredentialBackend, CredentialSecret, InMemoryCredentialBackend,
     PROVIDER_ANTHROPIC, StoreError, StoredCredential,
 };
-use jp_storage::resource_lock::InMemoryResourceLocker;
+use jp_lock::InMemoryResourceLocker;
 
 use crate::{provider::anthropic::*, query::Truncation};
 

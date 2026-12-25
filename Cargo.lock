@@ -2674,6 +2674,7 @@ dependencies = [
  "jp_id",
  "jp_inquire",
  "jp_llm",
+ "jp_lock",
  "jp_macro",
  "jp_mcp",
  "jp_md",
@@ -2808,7 +2809,7 @@ dependencies = [
  "chrono",
  "datetime_literal",
  "jp_config",
- "jp_storage",
+ "jp_lock",
  "serde",
  "serde_json",
  "test-log",
@@ -2923,8 +2924,8 @@ dependencies = [
  "jp_content",
  "jp_conversation",
  "jp_credentials",
+ "jp_lock",
  "jp_openrouter",
- "jp_storage",
  "jp_test",
  "jp_tool",
  "ollama-rs",
@@ -2947,6 +2948,18 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "jp_lock"
+version = "0.1.0"
+dependencies = [
+ "camino",
+ "camino-tempfile",
+ "libc",
+ "test-log",
+ "thiserror 2.0.20",
+ "windows-sys 0.61.0",
 ]
 
 [[package]]
@@ -3082,7 +3095,7 @@ dependencies = [
  "chrono",
  "jp_config",
  "jp_conversation",
- "libc",
+ "jp_lock",
  "rayon",
  "relative-path",
  "serde",

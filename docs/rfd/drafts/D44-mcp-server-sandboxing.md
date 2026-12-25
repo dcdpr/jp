@@ -322,7 +322,7 @@ does not need.
     conversation lock the turn already holds.
   - **Cross-process locking.** Serializing only within a single process would
     still allow conflicts across concurrent `jp` invocations, so the initial
-    implementation must use a cross-process lock (`jp_storage::ResourceLocker`).
+    implementation must use a cross-process lock (`jp_lock::ResourceLocker`).
 
 - **Replacing call authorization.** Argument-conditional tool policy remains the
   per-call authorization layer for MCP tools.

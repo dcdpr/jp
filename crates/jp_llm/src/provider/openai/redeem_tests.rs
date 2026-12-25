@@ -23,7 +23,7 @@ use jp_credentials::{
     CATEGORY_LLM, CredentialSecret, CredentialStore, DEFAULT_COOLDOWN, InMemoryCredentialBackend,
     PROVIDER_OPENAI, SCOPE_ACCOUNT, StoredCredential,
 };
-use jp_storage::resource_lock::InMemoryResourceLocker;
+use jp_lock::InMemoryResourceLocker;
 use serde_json::Value;
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},

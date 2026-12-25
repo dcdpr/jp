@@ -31,6 +31,7 @@ jp_id = { path = "crates/jp_id" }
 jp_inquire = { path = "crates/jp_inquire" }
 jp_label = { path = "crates/jp_label" }
 jp_llm = { path = "crates/jp_llm" }
+jp_lock = { path = "crates/jp_lock" }
 jp_macro = { path = "crates/jp_macro" }
 jp_mcp = { path = "crates/jp_mcp" }
 jp_md = { path = "crates/jp_md" }
