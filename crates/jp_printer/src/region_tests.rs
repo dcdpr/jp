@@ -322,7 +322,8 @@ fn a_claim_waiting_out_its_delay_leaves_the_region_below_on_screen() {
         "\r\x1b[Kstill waiting"
     );
 
-    // Released before its delay ends, it never showed, so the row below stays.
+    // Releasing the pending claim before its delay expires leaves the row below
+    // untouched.
     out.clear();
     stack.release(2, &mut out);
     assert_eq!(out, [] as [u8; 0]);

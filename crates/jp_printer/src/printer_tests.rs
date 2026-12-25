@@ -425,8 +425,8 @@ fn visible_char_count_ignores_ansi_and_control() {
 #[test]
 fn max_block_duration_bounds_a_long_task() {
     // 5000 characters at 3ms is 15s at the nominal pace. Bounded to 200ms,
-    // each character gets 40us, shorter than a sleep is worth: the worker has
-    // to write them in batches to keep up. Generous slack for slow CI.
+    // each character gets 40us, shorter than `SLEEP_GRANULARITY`, so the worker
+    // must write them in batches to keep up. Generous slack for slow CI.
     let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
     printer.set_pacing(PacingLimits {
         max_latency: Duration::ZERO,
@@ -531,8 +531,9 @@ fn a_task_with_nothing_behind_it_types_at_its_own_pace() {
     printer.flush();
     let elapsed = start.elapsed();
 
-    // The final batch can go out up to `SLEEP_GRANULARITY` early: characters
-    // due within it of the last wake are written together.
+    // The final batch can flush up to `SLEEP_GRANULARITY` early because
+    // characters due within `SLEEP_GRANULARITY` of the previous wake are
+    // written together.
     assert_eq!(out.lock().len(), 20);
     assert!(
         elapsed + SLEEP_GRANULARITY >= Duration::from_millis(100),
@@ -1321,7 +1322,7 @@ fn without_pacing_limits_a_task_types_at_its_own_pace() {
     assert_eq!(out.lock().len(), 20);
     assert!(
         elapsed >= Duration::from_millis(50),
-        "static-delay behavior must be preserved (no controller speed-up); elapsed {elapsed:?}",
+        "unbounded tasks must type at their configured delay; elapsed {elapsed:?}",
     );
 }
 

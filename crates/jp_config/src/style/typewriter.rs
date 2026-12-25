@@ -51,8 +51,9 @@ pub struct TypewriterConfig {
     /// `text_delay` close to `max_latency` can overshoot `max_latency` by up to
     /// one character.
     ///
-    /// Paragraphs reach the typewriter a line at a time; lists, tables, and
-    /// code blocks arrive a whole block at a time.
+    /// Paragraphs and fenced code blocks reach the typewriter a line at a time;
+    /// lists, tables, indented code blocks, and HTML blocks arrive a whole
+    /// block at a time.
     /// A single line or block takes at most `5 * max_latency` to type (`1s` by
     /// default); longer blocks accelerate to finish within that limit.
     /// This limit is never shorter than the time a 200-column line takes at

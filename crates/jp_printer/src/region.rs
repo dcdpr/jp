@@ -763,7 +763,8 @@ impl RegionEntry {
 /// the terminal and this state can never disagree about how many rows are
 /// drawn.
 pub struct RegionStack {
-    /// Claims in acquisition order; the last entry is the one rendered.
+    /// Claims in acquisition order; the last entry whose delay has elapsed is
+    /// rendered.
     entries: Vec<RegionEntry>,
 
     /// Physical rows the worker last painted; `0` when nothing is on screen.
@@ -819,7 +820,8 @@ impl RegionStack {
         self.content_open = open;
     }
 
-    /// How long the worker may block before the top region needs a redraw.
+    /// How long the worker may block before the visible region ticks or a
+    /// pending claim above it becomes due.
     ///
     /// `None` when nothing is claimed, when rendering is suspended, or while
     /// persistent output owns the cursor's row — in each case the worker

@@ -369,7 +369,8 @@ impl ChatRenderer {
     /// Updates or releases the formatting indicator based on the markdown
     /// buffer's currently buffered block.
     ///
-    /// Suppressed during replay and while the reasoning indicator is active.
+    /// Releases the indicator during replay or while the reasoning indicator is
+    /// active.
     fn update_formatting(&mut self) {
         let shown = self.flow == RenderFlow::Live && !self.reasoning_region.is_active();
         let held = shown.then(|| self.buffer.held_block()).flatten();
