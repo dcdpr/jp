@@ -17,8 +17,8 @@ acquisition resolves; unlinking separates the two.
 
 ## The interleaving
 
-`FsResourceGuard::drop` (`crates/jp_lock/src/lib.rs`) closes the
-file handle, releasing the `flock`, and then unlinks the path:
+`FsResourceGuard::drop` (`crates/jp_lock/src/lib.rs`) closes the file handle,
+releasing the `flock`, and then unlinks the path:
 
 1. A closes its handle.
    The OS lock on inode I is released; the path still resolves to I.

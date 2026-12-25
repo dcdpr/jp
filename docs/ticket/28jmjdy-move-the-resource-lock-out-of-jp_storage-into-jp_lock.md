@@ -7,15 +7,12 @@
 - **Label**: package=jp_credentials
 - **Label**: package=jp_lock
 - **Label**: package=jp_storage
-- **Label**: relevant-rfd=156
 - **Label**: type=task
 
 `jp_credentials` depended on `jp_storage` for one module, `resource_lock`, which
 provides the file lock used by the credential store (since #1151).
 `jp_llm` depends on `jp_credentials`, so every crate that links the providers
 linked the conversation storage code as well.
-RFD 156 moves turn execution into `jp_agent`, which links the providers and must
-not link storage.
 
 The module stands on its own.
 It defines the `ResourceLocker` and `ResourceGuard` traits, `LockError`, and the
