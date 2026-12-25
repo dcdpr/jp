@@ -3,16 +3,16 @@
 //! [`ResourceLocker`] serializes access to named resources.
 //! It is the locking *primitive*: acquire, release on drop, probe, and opaque
 //! holder info.
-//! Domain policies — which resource names exist, what the holder info
-//! contains, where lock files live — belong to the consumer.
+//! Domain policies (which resource names exist, what the holder info contains,
+//! where lock files live) belong to the consumer.
 //!
 //! Three implementations:
 //!
-//! - [`FsResourceLocker`] — one `<resource>.lock` file per resource, held via
-//!   OS advisory locks (`flock` on Unix, `LockFileEx` on Windows).
-//! - [`InMemoryResourceLocker`] — in-process locking for tests and
-//!   memory-backed setups.
-//! - [`NullResourceLocker`] — every acquisition succeeds; for flows that
+//! - [`FsResourceLocker`]: one `<resource>.lock` file per resource, held via OS
+//!   advisory locks (`flock` on Unix, `LockFileEx` on Windows).
+//! - [`InMemoryResourceLocker`]: in-process locking for tests and memory-backed
+//!   setups.
+//! - [`NullResourceLocker`]: every acquisition succeeds; for flows that
 //!   deliberately run without cross-process exclusion.
 
 use std::{
@@ -401,10 +401,10 @@ impl ResourceLocker for NullResourceLocker {
     }
 }
 
-/// Try to take the exclusive OS lock on `file` without blocking.
+/// Try to acquire an exclusive OS lock on `file` without blocking.
 ///
-/// Returns `true` when the lock was acquired, and `false` when another handle
-/// holds it or the OS call failed.
+/// Returns `true` if the lock is acquired, or `false` if another handle holds
+/// the lock or the OS call fails.
 /// The lock is held until `file` is closed.
 #[cfg(unix)]
 #[must_use]
@@ -424,10 +424,10 @@ fn exclusive_lock(file: &File) -> bool {
     unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) == 0 }
 }
 
-/// Try to take the exclusive OS lock on `file` without blocking.
+/// Try to acquire an exclusive OS lock on `file` without blocking.
 ///
-/// Returns `true` when the lock was acquired, and `false` when another handle
-/// holds it or the OS call failed.
+/// Returns `true` if the lock is acquired, or `false` if another handle holds
+/// the lock or the OS call fails.
 /// The lock is held until `file` is closed.
 #[cfg(windows)]
 #[must_use]
@@ -466,10 +466,10 @@ fn windows_lock(file: &File, fail_immediately: bool) -> bool {
     unsafe { LockFileEx(handle, flags, 0, 1, 0, &mut overlapped) != 0 }
 }
 
-/// Try to take the exclusive OS lock on `file` without blocking.
+/// Try to acquire an exclusive OS lock on `file` without blocking.
 ///
-/// This platform has no file locks, so nothing is locked and the function
-/// always returns `true`.
+/// This platform does not support OS file locks, so `file` is not locked and
+/// this function always returns `true`.
 #[cfg(not(any(unix, windows)))]
 #[must_use]
 pub fn try_exclusive_lock(_file: &File) -> bool {
