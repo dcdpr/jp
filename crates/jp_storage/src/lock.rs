@@ -6,11 +6,9 @@
 //! The locking mechanics themselves (OS advisory locks, guard lifetimes) live
 //! in [`jp_lock`].
 
-use std::fs::File;
-
 use camino::{Utf8Path, Utf8PathBuf};
 use chrono::Utc;
-use jp_lock::{FsResourceLocker, ResourceGuard, ResourceLocker as _, try_exclusive_lock};
+use jp_lock::{FsResourceLocker, ResourceGuard, ResourceLocker as _, is_orphaned_lock};
 use relative_path::RelativePath;
 use serde::{Deserialize, Serialize};
 
@@ -154,24 +152,5 @@ impl super::Storage {
         }
 
         Err(preferred)
-    }
-}
-
-/// Check whether a lock file is orphaned (no process holds the lock).
-///
-/// Opens the file, attempts a non-blocking exclusive lock.
-/// If it succeeds, the file is orphaned.
-/// The lock is immediately released.
-pub(crate) fn is_orphaned_lock(path: &camino::Utf8Path) -> bool {
-    let Ok(file) = File::open(path) else {
-        return false;
-    };
-
-    if try_exclusive_lock(&file) {
-        // We acquired the lock, meaning nobody else holds it. Release
-        // immediately by dropping the file.
-        true
-    } else {
-        false
     }
 }

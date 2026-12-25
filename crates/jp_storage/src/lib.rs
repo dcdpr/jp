@@ -17,6 +17,7 @@ use camino::{Utf8DirEntry, Utf8Path, Utf8PathBuf};
 use chrono::{DateTime, NaiveDateTime, Utc};
 pub use error::Error;
 use jp_conversation::{Conversation, ConversationId, ConversationStream};
+use jp_lock::is_orphaned_lock;
 pub use load::LoadError;
 use relative_path::RelativePath;
 use tracing::{trace, warn};
@@ -524,7 +525,7 @@ impl Storage {
 
                 // Try to acquire the lock. If we succeed, nobody holds it
                 // and the file is orphaned.
-                lock::is_orphaned_lock(&path).then_some(path)
+                is_orphaned_lock(&path).then_some(path)
             })
             .collect()
     }

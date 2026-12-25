@@ -23,7 +23,7 @@ use std::{
     sync::{Arc, Condvar, Mutex},
 };
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 
 /// Failure to acquire or inspect a resource lock.
 #[derive(Debug, thiserror::Error)]
@@ -261,6 +261,28 @@ impl Drop for FsResourceGuard {
 
 impl ResourceGuard for FsResourceGuard {}
 
+/// Check whether the lock file at `path` is orphaned.
+///
+/// A lock file is orphaned when it exists and no handle holds its OS lock.
+/// The check opens the file and attempts a non-blocking exclusive lock, which
+/// is released before this function returns.
+/// The file is left in place.
+/// Returns `false` if the file cannot be opened.
+#[must_use]
+pub fn is_orphaned_lock(path: &Utf8Path) -> bool {
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+
+    if try_exclusive_lock(&file) {
+        // We acquired the lock, meaning nobody else holds it. Release
+        // immediately by dropping the file.
+        true
+    } else {
+        false
+    }
+}
+
 /// In-process locking backed by a mutex-guarded map.
 ///
 /// Blocking acquisitions wait on a condition variable notified by guard drops.
@@ -401,14 +423,8 @@ impl ResourceLocker for NullResourceLocker {
     }
 }
 
-/// Try to acquire an exclusive OS lock on `file` without blocking.
-///
-/// Returns `true` if the lock is acquired, or `false` if another handle holds
-/// the lock or the OS call fails.
-/// The lock is held until `file` is closed.
 #[cfg(unix)]
-#[must_use]
-pub fn try_exclusive_lock(file: &File) -> bool {
+pub(crate) fn try_exclusive_lock(file: &File) -> bool {
     use std::os::unix::io::AsRawFd;
 
     // SAFETY: flock is a standard POSIX function. The file descriptor is valid
@@ -424,14 +440,8 @@ fn exclusive_lock(file: &File) -> bool {
     unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) == 0 }
 }
 
-/// Try to acquire an exclusive OS lock on `file` without blocking.
-///
-/// Returns `true` if the lock is acquired, or `false` if another handle holds
-/// the lock or the OS call fails.
-/// The lock is held until `file` is closed.
 #[cfg(windows)]
-#[must_use]
-pub fn try_exclusive_lock(file: &File) -> bool {
+pub(crate) fn try_exclusive_lock(file: &File) -> bool {
     windows_lock(file, true)
 }
 
@@ -466,13 +476,9 @@ fn windows_lock(file: &File, fail_immediately: bool) -> bool {
     unsafe { LockFileEx(handle, flags, 0, 1, 0, &mut overlapped) != 0 }
 }
 
-/// Try to acquire an exclusive OS lock on `file` without blocking.
-///
-/// This platform does not support OS file locks, so `file` is not locked and
-/// this function always returns `true`.
 #[cfg(not(any(unix, windows)))]
-#[must_use]
-pub fn try_exclusive_lock(_file: &File) -> bool {
+pub(crate) fn try_exclusive_lock(_file: &File) -> bool {
+    // No locking support; assume success (best-effort).
     true
 }
 

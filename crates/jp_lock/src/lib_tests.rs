@@ -152,6 +152,27 @@ fn test_fs_leftover_lock_file_does_not_block() {
 }
 
 #[test]
+fn test_is_orphaned_lock_only_after_release() {
+    let dir = Utf8TempDir::new().unwrap();
+    let path = dir.path().join("res.lock");
+    let locker = FsResourceLocker::new(dir.path().to_owned());
+
+    // A missing file is not an orphaned lock.
+    assert!(!is_orphaned_lock(&path));
+
+    let guard = locker.try_lock("res", None).unwrap().unwrap();
+    assert!(!is_orphaned_lock(&path));
+
+    // This locker keeps the lock file on release, so the file outlives its
+    // holder.
+    drop(guard);
+    assert!(is_orphaned_lock(&path));
+
+    // The probe released its own lock, so the next acquisition succeeds.
+    assert!(locker.try_lock("res", None).unwrap().is_some());
+}
+
+#[test]
 fn test_null_locker_never_holds() {
     let locker = NullResourceLocker;
 
