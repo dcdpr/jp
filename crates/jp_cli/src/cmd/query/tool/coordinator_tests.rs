@@ -16,11 +16,11 @@ use jp_config::{
 };
 use jp_conversation::{Conversation, event::ChatRequest};
 use jp_inquire::{
-    ReplyEditMode, ReplyOutcome,
+    InlineOption, ReplyEditMode, ReplyOutcome,
     prompt::{MockPromptBackend, PromptBackend},
 };
 use jp_mcp::{Client, server::builtin::BuiltinExecutors};
-use jp_printer::{ErrChannel, OutputFormat, Printer, TerminalCapability};
+use jp_printer::{ErrChannel, OutputFormat, Printer, SharedBuffer, TerminalCapability};
 use jp_process::{
     Ended, ExitCode, Finished, MockProcessRunner, ProcessOutput, ProcessRunner, ProcessSpec, Watch,
 };
@@ -699,12 +699,14 @@ impl Executor for DelayedExecutor {
     }
 }
 
-/// A tool that runs without asking and shows its whole result.
-fn shown_tool() -> ToolConfig {
+/// A tool that runs without asking, shows its whole result, and delivers it as
+/// `result` says.
+fn shown_tool(result: ResultMode) -> ToolConfig {
     ToolConfig::from_partial(
         jp_config::conversation::tool::PartialToolConfig {
             source: Some(ToolSource::Builtin { tool: None }),
             run: Some(RunMode::Allow),
+            result: Some(result),
             style: Some(PartialDisplayStyleConfig {
                 parameters: Some(ParametersStyle::FunctionCall),
                 inline_results: Some(jp_config::conversation::tool::style::InlineResults::Full),
@@ -738,8 +740,8 @@ fn mask_elapsed(row: &str) -> String {
 #[tokio::test]
 async fn kept_progress_sits_above_the_last_calls_result() {
     let mut tools_config = jp_config::AppConfig::new_test().conversation.tools;
-    tools_config.insert("fast_tool".to_owned(), shown_tool());
-    tools_config.insert("slow_tool".to_owned(), shown_tool());
+    tools_config.insert("fast_tool".to_owned(), shown_tool(ResultMode::Allow));
+    tools_config.insert("slow_tool".to_owned(), shown_tool(ResultMode::Allow));
 
     let delayed = |delay, output| {
         move |request: ToolCallRequest| {
@@ -811,6 +813,151 @@ async fn kept_progress_sits_above_the_last_calls_result() {
         "fast done",
         "",
         "⏱ Ran for Ns",
+        "",
+        "slow done",
+    ]);
+}
+
+/// Answers inline selects from `answers`, first writing `[prompt: <message>]`
+/// to `stderr`, where the widget would draw it.
+struct MarkingPrompts {
+    stderr: SharedBuffer,
+    answers: std::sync::Mutex<VecDeque<char>>,
+}
+
+impl PromptBackend for MarkingPrompts {
+    fn inline_select(
+        &self,
+        message: &str,
+        _options: Vec<InlineOption>,
+        _default: Option<char>,
+        _writer: &mut dyn io::Write,
+    ) -> Result<char, InquireError> {
+        self.stderr
+            .lock()
+            .push_str(&format!("[prompt: {}]\n", strip_ansi(message)));
+        self.answers
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or(InquireError::OperationCanceled)
+    }
+
+    fn inline_reply(
+        &self,
+        _message: &str,
+        _initial_text: &str,
+        _edit_mode: ReplyEditMode,
+        _editor_escape: bool,
+        _help: Option<&str>,
+        _output: Box<dyn io::Write + Send>,
+    ) -> Result<ReplyOutcome, InquireError> {
+        Err(InquireError::OperationCanceled)
+    }
+
+    fn select(
+        &self,
+        _message: &str,
+        _options: Vec<String>,
+        _default: Option<usize>,
+        _writer: &mut dyn io::Write,
+    ) -> Result<usize, InquireError> {
+        Err(InquireError::OperationCanceled)
+    }
+
+    fn password(
+        &self,
+        _message: &str,
+        _writer: &mut dyn io::Write,
+    ) -> Result<String, InquireError> {
+        Err(InquireError::OperationCanceled)
+    }
+}
+
+/// A result reviewed with `result = "ask"` is asked about only once every call
+/// has returned, so the kept progress line sits above every question.
+///
+/// The fast call returns first; were its question served then, the slow call's
+/// line would be written after it, between the fast question and its result.
+#[tokio::test]
+async fn results_are_reviewed_once_every_call_has_returned() {
+    let mut tools_config = jp_config::AppConfig::new_test().conversation.tools;
+    tools_config.insert("fast_tool".to_owned(), shown_tool(ResultMode::Ask));
+    tools_config.insert("slow_tool".to_owned(), shown_tool(ResultMode::Ask));
+
+    let delayed = |delay, output| {
+        move |request: ToolCallRequest| {
+            Box::new(DelayedExecutor {
+                tool_id: request.id,
+                tool_name: request.name,
+                delay,
+                output,
+            }) as Box<dyn DynExecutor>
+        }
+    };
+    let source = TestExecutorSource::new()
+        .with_executor("fast_tool", delayed(Duration::ZERO, "fast done"))
+        .with_executor(
+            "slow_tool",
+            delayed(Duration::from_millis(300), "slow done"),
+        );
+    let mut coordinator = ToolCoordinator::new(tools_config, Box::new(source));
+
+    let (printer, _stdout, stderr) = Printer::memory(OutputFormat::TextPretty);
+    let printer = Arc::new(
+        printer.with_terminal(TerminalCapability::interactive(Some(80)).with_rows(Some(24))),
+    );
+    let mut style = jp_config::AppConfig::new_test().style;
+    style.tool_call.progress.show = true;
+    style.tool_call.progress.delay_secs = 0;
+    style.tool_call.progress.keep = true;
+
+    let prompts = MarkingPrompts {
+        stderr: Arc::clone(&stderr),
+        answers: std::sync::Mutex::new(VecDeque::from(['y', 'y'])),
+    };
+    let request = |id: &str, name: &str| ToolCallRequest {
+        id: id.into(),
+        name: name.into(),
+        arguments: Map::new(),
+    };
+    let mut turn_state = TurnState::default();
+    let (_workspace, lock) = test_lock();
+    drive_styled(
+        &mut coordinator,
+        vec![
+            request("call_1", "fast_tool"),
+            request("call_2", "slow_tool"),
+        ],
+        Arc::new(prompts),
+        Arc::new(MockInquiryBackend::new(HashMap::new())),
+        &mut turn_state,
+        &mut lock.as_mut(),
+        &printer,
+        style,
+    )
+    .await;
+    printer.flush();
+
+    let terminal = Terminal::modelled(Size::new(24, 80));
+    let mut writer = terminal.writer().expect("a modelled terminal is writable");
+    io::Write::write_all(&mut writer, stderr.lock().as_bytes())
+        .expect("the model takes every byte");
+    let rows: Vec<String> = terminal
+        .screen()
+        .used()
+        .iter()
+        .map(|row| mask_elapsed(row))
+        .collect();
+
+    assert_eq!(rows, [
+        "Calling tool fast_tool",
+        "Calling tool slow_tool",
+        "⏱ Ran for Ns",
+        "[prompt: Deliver fast_tool result to assistant?]",
+        "",
+        "fast done",
+        "[prompt: Deliver slow_tool result to assistant?]",
         "",
         "slow done",
     ]);

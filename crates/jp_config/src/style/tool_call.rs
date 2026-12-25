@@ -109,9 +109,10 @@ pub struct ToolProgressConfig {
     /// Tools the assistant calls together share one indicator, so the line
     /// gives the time they ran for together, including any question a running
     /// tool asked.
-    /// The line only appears where the indicator did: tools that finish within
-    /// `delay_secs` leave nothing behind, and neither do tools that are
-    /// interrupted.
+    /// The line is left only when the indicator was due to show: on a terminal,
+    /// with `show` enabled, once `delay_secs` have passed.
+    /// Tools that finish sooner leave nothing behind, and neither do tools that
+    /// are interrupted.
     /// The time is shown in the terminal only; the assistant does not receive
     /// it.
     #[setting(default = false)]

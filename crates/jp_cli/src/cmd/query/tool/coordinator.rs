@@ -40,6 +40,8 @@
 //! been approved or settled.
 //! The approved calls then run in parallel, and their results are reviewed and
 //! recorded.
+//! A result that asks to be reviewed waits until no call is still running, so
+//! the progress row has ended before any result question opens.
 //!
 //! [`finish`]: ToolCoordinator::finish
 //! [`handle`]: ToolCoordinator::handle
@@ -427,6 +429,30 @@ impl Batch {
             .iter()
             .position(|call| !call.announced)
             .unwrap_or(self.calls.len())
+    }
+
+    /// Whether a released call other than `except` is still running: on an
+    /// executor step, or waiting on an answer to its question.
+    fn running_besides(&self, except: Option<usize>) -> bool {
+        self.calls.iter().enumerate().any(|(index, call)| {
+            Some(index) != except && call.released && matches!(call.wait, Wait::Step | Wait::Answer)
+        })
+    }
+
+    /// The position in the queue of the first prompt that may take the terminal
+    /// now, with `cursor` the first call not yet announced.
+    ///
+    /// A prompt for the call at the cursor, or for one already decided, may.
+    /// A result review waits until no released call is still running, so the
+    /// progress row has ended before its question opens; a running tool's own
+    /// question is served regardless, since the tool is blocked on it.
+    fn servable_prompt(&self, cursor: usize) -> Option<usize> {
+        let reviews_held = self.running_besides(None);
+        self.prompts.iter().position(|prompt| {
+            let call = prompt.call();
+            let held = reviews_held && matches!(prompt, Prompt::Review { .. });
+            !held && (call == cursor || self.calls[call].decided)
+        })
     }
 
     /// Map each tool call ID in the batch to its tool name.
@@ -1876,14 +1902,10 @@ impl ToolCoordinator {
     ///
     /// [`finish`]: Self::finish
     fn end_progress(batch: &Batch, index: usize, host: &mut Host<'_>) {
-        if !batch.progress || batch.cancellation.is_cancelled() {
-            return;
-        }
-
-        let running = batch.calls.iter().enumerate().any(|(other, call)| {
-            other != index && call.released && matches!(call.wait, Wait::Step | Wait::Answer)
-        });
-        if running {
+        if !batch.progress
+            || batch.cancellation.is_cancelled()
+            || batch.running_besides(Some(index))
+        {
             return;
         }
 
@@ -1957,11 +1979,7 @@ impl ToolCoordinator {
                 continue;
             }
 
-            let servable = batch.prompts.iter().position(|prompt| {
-                let call = prompt.call();
-                call == cursor || batch.calls[call].decided
-            });
-            if let Some(position) = servable
+            if let Some(position) = batch.servable_prompt(cursor)
                 && let Some(prompt) = batch.prompts.remove(position)
             {
                 self.serve(batch, prompt, host);
