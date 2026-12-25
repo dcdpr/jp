@@ -409,6 +409,9 @@ pub struct ToolsDefaultsConfig {
     /// - `ask`: Ask for confirmation before delivering the results.
     /// - `edit`: Open an editor to edit the result before delivering it.
     /// - `skip`: Skip delivering the results.
+    ///
+    /// With `ask` and `edit`, the prompt opens once every tool called alongside
+    /// this one has finished running.
     #[setting(default)]
     pub result: ResultMode,
 
@@ -681,6 +684,8 @@ pub struct ToolConfig {
     /// How to deliver the results of the tool to the assistant.
     ///
     /// Overrides the global default.
+    /// With `ask` and `edit`, the prompt opens once every tool called alongside
+    /// this one has finished running.
     pub result: Option<ResultMode>,
 
     /// The response recorded for this tool's call when the user cancels it

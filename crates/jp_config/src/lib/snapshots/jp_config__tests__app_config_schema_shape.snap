@@ -1879,6 +1879,7 @@ style: StyleConfig
     progress: ToolProgressConfig
       delay_secs?: string | int
       interval_ms?: string | int
+      keep?: bool
       show?: bool
       stderr_rows?: "off" (aka false) | "auto" (aka true) | bool | int
     show?: bool
