@@ -1,4 +1,7 @@
-use std::sync::{Arc, atomic::AtomicBool};
+use std::{
+    sync::{Arc, atomic::AtomicBool},
+    time::Duration,
+};
 
 use jp_config::{
     PartialAppConfig, ToPartial as _,
@@ -396,14 +399,6 @@ impl TurnCoordinator {
                 } else {
                     self.view.finish_response();
                 }
-                // The provider has stopped emitting. Switch the printer's
-                // bounded-latency controller into drain mode so its
-                // per-character delay holds the current pace instead of
-                // slowing back up as the queue empties. The next streaming
-                // cycle's first chunk resets the controller back to live
-                // mode.
-                self.view.signal_typewriter_drain();
-
                 // Surface a chrome line for a non-standard finish (truncation,
                 // refusal, unknown stop reason), or for a clean completion
                 // that answered nothing. Otherwise a model that stops after
@@ -603,6 +598,13 @@ impl TurnCoordinator {
     /// printer and becomes visible before the interrupt menu appears.
     pub fn flush_renderer(&mut self) {
         self.view.flush();
+    }
+
+    /// Returns `true` if an active status row (reasoning timer/window, or a
+    /// formatting indicator whose delay is at most `max_delay`) will appear
+    /// within `max_delay`.
+    pub fn renderer_shows_status(&self, max_delay: Duration) -> bool {
+        self.view.shows_status(max_delay)
     }
 
     /// Flush the renderer at a streaming-cycle boundary the same response

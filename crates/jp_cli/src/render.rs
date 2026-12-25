@@ -4,6 +4,7 @@
 //! conversation print/replay path.
 
 pub(crate) mod chat;
+mod formatting;
 pub(crate) mod metadata;
 pub(crate) mod structured;
 pub(crate) mod tool;

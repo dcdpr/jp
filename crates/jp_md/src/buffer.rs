@@ -220,6 +220,32 @@ impl fmt::Display for Event {
     }
 }
 
+/// A markdown block buffered whole by [`Buffer`] rather than emitted
+/// incrementally.
+///
+/// Returned by [`Buffer::held_block`].
+/// Streaming paragraphs and fenced code blocks buffer at most the current
+/// incomplete line and are never reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HeldBlock {
+    /// A GFM table, buffered whole because later rows can change column widths.
+    Table {
+        /// Complete body rows received so far, excluding the header and
+        /// separator rows.
+        rows: usize,
+    },
+
+    /// A list item, emitted once the following line establishes its boundary.
+    ListItem,
+
+    /// An indented code block, emitted once it ends.
+    IndentedCode,
+
+    /// An HTML block, emitted once its terminator arrives.
+    Html,
+}
+
 /// Holds the internal buffer and the current parsing state.
 #[derive(Debug)]
 pub struct Buffer {
@@ -294,6 +320,50 @@ impl Buffer {
     /// Appends a chunk of text to the buffer.
     pub fn push(&mut self, chunk: &str) {
         self.data.push_str(chunk);
+    }
+
+    /// Returns the block currently buffered whole, if any.
+    ///
+    /// Reflects the buffer state after draining ready events through the
+    /// [`Iterator`] implementation.
+    #[must_use]
+    pub fn held_block(&self) -> Option<HeldBlock> {
+        if self.data.trim().is_empty() {
+            return None;
+        }
+
+        match self.state {
+            State::BufferingParagraph if self.is_table() => Some(HeldBlock::Table {
+                rows: self.data.matches('\n').count().saturating_sub(2),
+            }),
+            State::InList(_) => Some(HeldBlock::ListItem),
+            State::InIndentedCode => Some(HeldBlock::IndentedCode),
+            State::InHtmlBlock { .. } => Some(HeldBlock::Html),
+            State::AtBoundary => self.classify_first_line(),
+            State::BufferingParagraph | State::InFencedCode { .. } => None,
+        }
+    }
+
+    /// Classifies a partial first line at a block boundary as a table header or
+    /// list item.
+    ///
+    /// Returns `None` for other lines (such as headings or paragraphs), which
+    /// do not buffer whole blocks.
+    fn classify_first_line(&self) -> Option<HeldBlock> {
+        /// Maximum leading indentation for a block starter before CommonMark
+        /// treats it as indented code.
+        const MAX_STARTER_INDENT: usize = 3;
+
+        let (indent, content) = get_indent(self.data.trim_start_matches('\n'));
+        if indent > MAX_STARTER_INDENT {
+            return None;
+        }
+
+        if content.starts_with('|') {
+            return Some(HeldBlock::Table { rows: 0 });
+        }
+
+        parse_list_marker(content).map(|_| HeldBlock::ListItem)
     }
 
     /// Drain all remaining content and emit it as a sequence of events.

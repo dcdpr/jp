@@ -428,6 +428,12 @@ async fn drive_turn(
                 let mut waiting = claim_waiting_region(&printer, &cfg.style.streaming);
                 waiting.set_detail("sending request");
 
+                // Waiting-indicator detail shown on non-rendering events (such as
+                // keep-alive pings). Before the first text chunk, a ping means
+                // response data is arriving; after the first text chunk, it means
+                // only that the connection is alive while waiting for more tokens.
+                let mut idle_detail = "receiving response data";
+
                 // Build the three event sources for the streaming loop.
                 //
                 // The interrupt handler registers before the provider request
@@ -562,7 +568,7 @@ async fn drive_turn(
                     // terminal. The printer erases the row before that write
                     // lands, so no ordering is owed here.
                     if event_keeps_waiting_indicator(&event) {
-                        waiting.set_detail("receiving response data");
+                        waiting.set_detail(idle_detail);
                     } else {
                         waiting.release();
                     }
@@ -921,6 +927,10 @@ async fn drive_turn(
                             }
 
                             let is_finished = matches!(event, Event::Finished(_));
+                            let is_text = matches!(event, Event::Part {
+                                part: EventPart::Message(_) | EventPart::Reasoning(_),
+                                ..
+                            });
 
                             // A refusal revokes assistant content the flush below
                             // already wrote: the turn coordinator pops the trailing
@@ -979,6 +989,22 @@ async fn drive_turn(
                                 && let Err(error) = conv.flush()
                             {
                                 warn!(%error, "Failed to persist mid-turn; will retry.");
+                            }
+
+                            // Re-arm the waiting indicator after each text chunk
+                            // so a mid-response stall surfaces to the user. Skip
+                            // when the reasoning indicator or a formatting
+                            // indicator (with an equal or shorter delay) already
+                            // covers the wait.
+                            if is_text
+                                && matches!(action, LoopAction::Continue)
+                                && !turn_coordinator.renderer_shows_status(Duration::from_secs(
+                                    u64::from(cfg.style.streaming.progress.delay_secs),
+                                ))
+                            {
+                                waiting = claim_waiting_region(&printer, &cfg.style.streaming);
+                                idle_detail = "waiting for more tokens";
+                                waiting.set_detail(idle_detail);
                             }
 
                             match action {

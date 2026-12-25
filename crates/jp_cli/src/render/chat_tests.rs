@@ -1,4 +1,4 @@
-use std::io;
+use std::{io, thread};
 
 use jp_config::{
     AppConfig,
@@ -3053,6 +3053,78 @@ fn window_config(rows: u16) -> AppConfig {
     config.style.reasoning.window.rows = WindowRows::Fixed(RowCount { rows });
     config.style.typewriter.text_delay = DelayDuration::instant();
     config
+}
+
+/// A table is buffered until complete; while its rows stream in, the formatting
+/// row describes it and disappears once the table prints.
+#[test]
+fn a_held_table_shows_the_formatting_row_until_it_prints() {
+    let mut config = rendered_config();
+    config.style.typewriter.text_delay = DelayDuration::instant();
+    config.style.streaming.formatting.delay_secs = 0;
+    let (mut renderer, out, err) = create_window_renderer(config, 24);
+
+    renderer.render_response(&ChatResponse::message("| a | b |\n| - | - |\n| 1 | 2 |\n"));
+    renderer.printer.flush();
+
+    assert_eq!(*out.lock(), "");
+    let screen = chrome_screen(&err);
+    assert_eq!(
+        screen.used(),
+        ["⏱ Formatting… 0.0s (table, 1 row)"],
+        "{screen}"
+    );
+
+    renderer.render_response(&ChatResponse::message("\n"));
+    renderer.printer.flush();
+
+    let screen = chrome_screen(&err);
+    assert!(screen.used().is_empty(), "{screen}");
+    assert_eq!(
+        strip_ansi(&out.lock()),
+        "┌─────┬─────┐\n│ a   │ b   │\n├─────┼─────┤\n│ 1   │ 2   │\n└─────┴─────┘\n\n"
+    );
+}
+
+/// Emitting a buffered list item resets the formatting timer so the next
+/// buffered item starts at `0.0s`.
+#[test]
+fn the_formatting_row_starts_over_once_a_held_block_prints() {
+    let mut config = rendered_config();
+    config.style.typewriter.text_delay = DelayDuration::instant();
+    config.style.streaming.formatting.delay_secs = 0;
+    config.style.streaming.formatting.interval_ms = 60_000;
+    let (mut renderer, out, err) = create_window_renderer(config, 24);
+
+    renderer.render_response(&ChatResponse::message("- one"));
+    renderer.printer.flush();
+    thread::sleep(Duration::from_millis(200));
+
+    renderer.render_response(&ChatResponse::message("\n- two\n- th"));
+    renderer.printer.flush();
+
+    assert_eq!(strip_ansi(&out.lock()), "• one\n");
+    let screen = chrome_screen(&err);
+    assert_eq!(
+        screen.used(),
+        ["⏱ Formatting… 0.0s (list item)"],
+        "{screen}"
+    );
+}
+
+/// Reasoning chrome takes precedence over the formatting indicator when a table
+/// is buffered inside a reasoning block.
+#[test]
+fn reasoning_chrome_takes_precedence_over_the_formatting_row() {
+    let mut config = window_config(4);
+    config.style.streaming.formatting.delay_secs = 0;
+    let (mut renderer, _out, err) = create_window_renderer(config, 24);
+
+    renderer.render_response(&ChatResponse::reasoning("| a | b |\n| - | - |\n"));
+    renderer.printer.flush();
+
+    let screen = chrome_screen(&err);
+    assert_eq!(screen.used(), ["⏱ Reasoning… 0.0s"], "{screen}");
 }
 
 /// With a 1-minute `text_delay`, no columns are revealed yet when the status

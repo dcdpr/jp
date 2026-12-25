@@ -21,6 +21,20 @@ pub struct StreamingConfig {
     /// metadata lookup still running when the query is ready to send.
     #[setting(nested)]
     pub progress: ProgressConfig,
+
+    /// Formatting indicator configuration.
+    ///
+    /// Shows how long a response block has been buffered for formatting while
+    /// it streams in.
+    /// Tables, list items, indented code blocks, and HTML blocks are printed
+    /// only once complete (for example, a table cannot be printed until its
+    /// last row arrives because later rows affect column widths).
+    ///
+    /// Displays `⏱ Formatting… 4.2s (table, 14 rows)`.
+    /// Paragraphs and fenced code blocks stream incrementally and never trigger
+    /// this indicator.
+    #[setting(nested)]
+    pub formatting: ProgressConfig,
 }
 
 /// Progress indicator configuration for a wait with nothing to show but time.
@@ -112,6 +126,7 @@ impl AssignKeyValue for PartialStreamingConfig {
         match kv.key_string().as_str() {
             "" => kv.try_merge_object(self)?,
             _ if kv.p("progress") => self.progress.assign(kv)?,
+            _ if kv.p("formatting") => self.formatting.assign(kv)?,
             _ => return missing_key(&kv),
         }
 
@@ -123,6 +138,7 @@ impl PartialConfigDelta for PartialStreamingConfig {
     fn delta(&self, next: Self) -> Self {
         Self {
             progress: self.progress.delta(next.progress),
+            formatting: self.formatting.delta(next.formatting),
         }
     }
 }
@@ -131,6 +147,7 @@ impl FillDefaults for PartialStreamingConfig {
     fn fill_from(self, defaults: Self) -> Self {
         Self {
             progress: self.progress.fill_from(defaults.progress),
+            formatting: self.formatting.fill_from(defaults.formatting),
         }
     }
 }
@@ -139,6 +156,7 @@ impl ToPartial for StreamingConfig {
     fn to_partial(&self) -> Self::Partial {
         Self::Partial {
             progress: self.progress.to_partial(),
+            formatting: self.formatting.to_partial(),
         }
     }
 }
