@@ -139,6 +139,11 @@ expression: v
           "show": true,
           "delay_secs": 3,
           "interval_ms": 100
+        },
+        "formatting": {
+          "show": true,
+          "delay_secs": 3,
+          "interval_ms": 100
         }
       },
       "lock_wait": {
@@ -164,7 +169,7 @@ expression: v
       "typewriter": {
         "text_delay": "3ms",
         "code_delay": "500us",
-        "max_latency": "0s"
+        "max_latency": "200ms"
       }
     },
     "interrupt": {

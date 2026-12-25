@@ -5651,7 +5651,6 @@ async fn test_waiting_indicator_returns_when_the_stream_pauses_mid_response() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -5737,7 +5736,6 @@ async fn test_keep_alive_mid_response_keeps_waiting_for_more_tokens_detail() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -5829,7 +5827,6 @@ async fn test_waiting_indicator_returns_behind_a_slower_formatting_row() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
