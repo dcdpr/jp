@@ -28,10 +28,9 @@ The new crate is `jp_lock` and contains only resource locking.
 Two of its three lockers do not use the filesystem, so a broader name like
 `jp_fs` would be inaccurate.
 
-`is_orphaned_lock`, which probes a lock file by path, moved from
-`jp_storage::lock` into `jp_lock` as well.
-With the probe there, the functions that take the OS lock stay internal to
-`jp_lock`.
+`is_orphaned_lock`, which probes a lock file by path, also moved from
+`jp_storage::lock` into `jp_lock`, so the low-level OS locking helpers stay
+internal to `jp_lock`.
 
 `.jp/mcp/tools/ticket/synced.toml` needs no changes.
 The `package` label key declares a `values_hint`, so the tool schemas reference
