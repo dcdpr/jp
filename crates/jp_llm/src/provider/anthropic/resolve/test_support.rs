@@ -10,7 +10,7 @@ use jp_credentials::{
     CATEGORY_LLM, CredentialSecret, CredentialStore, InMemoryCredentialBackend, PROVIDER_ANTHROPIC,
     StoredCredential,
 };
-use jp_storage::resource_lock::InMemoryResourceLocker;
+use jp_lock::InMemoryResourceLocker;
 
 use crate::provider::anthropic::resolve::{Attempt, Selected};
 

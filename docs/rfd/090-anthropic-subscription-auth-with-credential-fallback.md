@@ -229,6 +229,10 @@ When the token endpoint rejects a refresh, the store marks the profile as
 needing re-login; resolution skips it with a notice and continues down the
 chain.
 
+> [!TIP]
+> T-28jmjdy moved `ResourceLocker` from `jp_storage` into its own crate,
+> `jp_lock`, so `jp_credentials` no longer depends on `jp_storage`.
+
 `cooldowns` persists quota cooldowns across invocations, keyed by the window
 Anthropic reports as exhausted: `five_hour`, `seven_day`, and `overage` (the
 paid extra-usage allowance) cover the whole account, while `seven_day_opus` and

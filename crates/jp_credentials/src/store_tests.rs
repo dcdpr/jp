@@ -1,6 +1,6 @@
 use camino_tempfile::Utf8TempDir;
 use datetime_literal::datetime;
-use jp_storage::resource_lock::InMemoryResourceLocker;
+use jp_lock::InMemoryResourceLocker;
 use test_log::test;
 
 use super::*;

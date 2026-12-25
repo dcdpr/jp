@@ -12,19 +12,14 @@ use std::{
 use chrono::{DateTime, Utc};
 use jp_config::PartialAppConfig;
 use jp_conversation::{Conversation, ConversationEvent, ConversationId, ConversationStream};
+use jp_lock::{InMemoryResourceLocker, ResourceLocker as _};
 use serde_json::Value;
 
 use super::{
     ConversationFilter, ConversationIndexEntry, ConversationLockGuard, LoadBackend, LockBackend,
     PersistBackend, Projection, SessionBackend, StoragePresence,
 };
-use crate::{
-    LoadError,
-    error::Result,
-    load::LoadErrorInner,
-    lock::LockInfo,
-    resource_lock::{InMemoryResourceLocker, ResourceLocker as _},
-};
+use crate::{LoadError, error::Result, load::LoadErrorInner, lock::LockInfo};
 
 /// A stored conversation: metadata, event stream, and the projection of its
 /// most recent write.

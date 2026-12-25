@@ -11,6 +11,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use chrono::{DateTime, Utc};
 use jp_config::PartialAppConfig;
 use jp_conversation::{Conversation, ConversationEvent, ConversationId, ConversationStream};
+use jp_lock::ResourceGuard;
 use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
 use relative_path::RelativePath;
 use serde::de::DeserializeOwned;
@@ -32,7 +33,6 @@ use crate::{
     location::StorageLocation,
     lock::LockInfo,
     rebuild::rebuild_metadata,
-    resource_lock::ResourceGuard,
     validate::{
         InvalidConversation, ValidationResult, missing_only_metadata, validate_conversation_dir,
     },

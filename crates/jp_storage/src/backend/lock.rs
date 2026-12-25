@@ -3,8 +3,9 @@
 use std::fmt::Debug;
 
 use jp_conversation::ConversationId;
+use jp_lock::ResourceGuard;
 
-use crate::{lock::LockInfo, resource_lock::ResourceGuard};
+use crate::lock::LockInfo;
 
 /// Conversation-level locking.
 ///
@@ -35,5 +36,5 @@ pub trait ConversationLockGuard: Send + Sync + Debug {}
 /// Any held resource lock can serve as a conversation lock guard; the backends
 /// produce their guards through [`ResourceLocker`] implementations.
 ///
-/// [`ResourceLocker`]: crate::resource_lock::ResourceLocker
+/// [`ResourceLocker`]: jp_lock::ResourceLocker
 impl ConversationLockGuard for Box<dyn ResourceGuard> {}

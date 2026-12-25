@@ -3,16 +3,16 @@
 //! [`ResourceLocker`] serializes access to named resources.
 //! It is the locking *primitive*: acquire, release on drop, probe, and opaque
 //! holder info.
-//! Domain policies — which resource names exist, what the holder info
-//! contains, where lock files live — belong to the consumer.
+//! Domain policies (which resource names exist, what the holder info contains,
+//! where lock files live) belong to the consumer.
 //!
 //! Three implementations:
 //!
-//! - [`FsResourceLocker`] — one `<resource>.lock` file per resource, held via
-//!   OS advisory locks (`flock` on Unix, `LockFileEx` on Windows).
-//! - [`InMemoryResourceLocker`] — in-process locking for tests and
-//!   memory-backed setups.
-//! - [`NullResourceLocker`] — every acquisition succeeds; for flows that
+//! - [`FsResourceLocker`]: one `<resource>.lock` file per resource, held via OS
+//!   advisory locks (`flock` on Unix, `LockFileEx` on Windows).
+//! - [`InMemoryResourceLocker`]: in-process locking for tests and memory-backed
+//!   setups.
+//! - [`NullResourceLocker`]: every acquisition succeeds; for flows that
 //!   deliberately run without cross-process exclusion.
 
 use std::{
@@ -23,7 +23,7 @@ use std::{
     sync::{Arc, Condvar, Mutex},
 };
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 
 /// Failure to acquire or inspect a resource lock.
 #[derive(Debug, thiserror::Error)]
@@ -261,6 +261,28 @@ impl Drop for FsResourceGuard {
 
 impl ResourceGuard for FsResourceGuard {}
 
+/// Check whether the lock file at `path` is orphaned.
+///
+/// A lock file is orphaned when it exists and no handle holds its OS lock.
+/// The check opens the file and attempts a non-blocking exclusive lock, which
+/// is released before this function returns.
+/// The file is left in place.
+/// Returns `false` if the file cannot be opened.
+#[must_use]
+pub fn is_orphaned_lock(path: &Utf8Path) -> bool {
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+
+    if try_exclusive_lock(&file) {
+        // We acquired the lock, meaning nobody else holds it. Release
+        // immediately by dropping the file.
+        true
+    } else {
+        false
+    }
+}
+
 /// In-process locking backed by a mutex-guarded map.
 ///
 /// Blocking acquisitions wait on a condition variable notified by guard drops.
@@ -466,5 +488,5 @@ fn exclusive_lock(_file: &File) -> bool {
 }
 
 #[cfg(test)]
-#[path = "resource_lock_tests.rs"]
+#[path = "lib_tests.rs"]
 mod tests;

@@ -11,7 +11,7 @@ use chrono::TimeZone as _;
 use jp_credentials::{
     CredentialBackend, DEFAULT_COOLDOWN, InMemoryCredentialBackend, MAX_COOLDOWN,
 };
-use jp_storage::resource_lock::InMemoryResourceLocker;
+use jp_lock::InMemoryResourceLocker;
 
 use super::*;
 use crate::{StreamErrorKind, credential::AccountIdentity};

@@ -3,8 +3,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use camino_tempfile::Utf8TempDir;
 use datetime_literal::datetime;
 use jp_credentials::{FsCredentialBackend, PROVIDER_ANTHROPIC, PROVIDER_OPENAI};
+use jp_lock::FsResourceLocker;
 use jp_printer::{OutputFormat, Printer};
-use jp_storage::resource_lock::FsResourceLocker;
 use test_log::test;
 
 use super::*;

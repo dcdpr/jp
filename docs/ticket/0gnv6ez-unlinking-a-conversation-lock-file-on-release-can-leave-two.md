@@ -4,6 +4,7 @@
 - **Authors**: jp
 - **Date**: 2026-09-10
 - **Label**: domain=storage
+- **Label**: package=jp_lock
 - **Label**: package=jp_storage
 - **Label**: package=jp_workspace
 - **Label**: type=bug
@@ -16,8 +17,8 @@ acquisition resolves; unlinking separates the two.
 
 ## The interleaving
 
-`FsResourceGuard::drop` (`crates/jp_storage/src/resource_lock.rs`) closes the
-file handle, releasing the `flock`, and then unlinks the path:
+`FsResourceGuard::drop` (`crates/jp_lock/src/lib.rs`) closes the file handle,
+releasing the `flock`, and then unlinks the path:
 
 1. A closes its handle.
    The OS lock on inode I is released; the path still resolves to I.
