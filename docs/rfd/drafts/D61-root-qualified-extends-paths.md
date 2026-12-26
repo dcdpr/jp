@@ -227,9 +227,9 @@ config file it targets.
   `extends_root = "workspace"` would reduce repetition when several entries
   share a root, but this RFD places `root` on each entry because mixed lists are
   the expected case.
-- **Interaction with [RFD D35].** D35 renames `extends` to `loader.extends` and
+- **Interaction with [RFD D35].** D35 renames `extends` to `config.extends` and
   introduces `{ root = "workspace", path = ... }` as a *source identifier* for
-  `loader.overrides.extends`, whereas this RFD uses the same shape as a
+  `config.extends_patches`, whereas this RFD uses the same shape as a
   *locator*.
   Both features should share one type and one `root` enum; whichever lands
   second must adopt the other's naming, or D35 should absorb this design so the
@@ -268,7 +268,7 @@ path join, so it adds no measurable runtime cost.
 
 - [RFD 079]: Config sources and load order, defining the four implicit sources
   and the existing `extends` semantics.
-- [RFD D35]: The `loader` namespace and entry-scoped `extends` overrides, which
+- [RFD D35]: The `config` namespace and entry-scoped `extends` patches, which
   introduce the `{ root, path }` shape.
 - [RFD D43]: Tool access to external paths via workspace symlinks, covering the
   `external` rule, the approval store, and the deferred Phase 3 prompt that
