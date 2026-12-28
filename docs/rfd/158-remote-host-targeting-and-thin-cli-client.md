@@ -10,13 +10,13 @@
 
 ## Summary
 
-`jp` can target a `jp host` daemon on another machine over a configured
-byte-stream transport command (such as `ssh -T <host> jp host connect`) and run
-built-in commands (`query`, `conversation`, `workspace`, `config`, and
-`attachment`) as a thin Frontend client.
+`jp` targets a `jp host` daemon on another machine over a configured byte-stream
+transport command (such as `ssh -T <host> jp host connect`) and runs built-in
+commands (`query`, `conversation`, `workspace`, `config`, `attachment`, and
+`host`) as a thin client.
 When targeting a remote Host, the client bypasses local workspace configuration
-and local conversation storage, matches any local checkout directory to its
-remote counterpart by workspace ID and a configurable matching policy, and runs
+and local conversation storage, matches a local checkout directory to its remote
+counterpart by workspace ID and a configurable matching policy, and runs
 rendering, interactive prompts, and `$EDITOR` locally.
 
 ## Motivation
@@ -27,15 +27,15 @@ or Mac Mini, keeps turns running while a developer's laptop is asleep and gives
 credential set.
 
 Without remote targeting in the `jp` CLI, driving that always-on Host from a
-laptop has three friction points:
+laptop creates three problems:
 
 - **Every terminal workflow requires an interactive `ssh` session.** `$EDITOR`
-  opens on the remote machine instead of the laptop's local editor, and OSC 8
-  links or clipboard integrations have to cross SSH.
+  opens on the remote machine instead of locally on the laptop, and OSC 8 links
+  or clipboard integrations have to cross SSH.
 - **Local checkouts split state.** A developer who keeps synced checkouts on
   their laptop for local editing and runs `jp query` in that directory starts a
-  separate conversation in the laptop's local storage using the laptop's
-  credentials, rather than running on the always-on Host.
+  separate conversation in local storage on the laptop using local credentials,
+  rather than running on the always-on Host.
 - **Attaching laptop-local files is manual.** Attaching a file outside the
   workspace (such as `~/Downloads/crash.png`) requires `scp` to a temporary path
   on the remote machine before running `jp query`.
@@ -44,8 +44,8 @@ laptop has three friction points:
 
 ### User-facing behavior
 
-Named remote hosts and workspace routing rules live in the client machine's
-user-global configuration (`~/.config/jp/config.toml`):
+Named remote hosts and workspace routing rules live in user-global configuration
+on the client machine (`~/.config/jp/config.toml`):
 
 ```toml
 [hosts.springfield]
@@ -93,12 +93,13 @@ Targeting a remote Host changes what `jp` loads during startup:
 | Local `Workspace` storage       | Opened via `host.sock`       | **Not opened and not written**                     |
 | Conversation `ConfigPipeline`   | Resolved by local Host       | Resolved solely by remote Host                     |
 
-Skipping the local workspace `ConfigPipeline` ensures there is one source of
-truth for turn configuration: the remote Host's checkout and user-global files.
+Skipping the local workspace `ConfigPipeline` keeps one source of truth for turn
+configuration: the checkout and user-global files on the remote Host.
 Passing `jp query -c dev` from the laptop sends `ConfigDirective::Named("dev")`
-([RFD 157]); if `dev` does not exist on the remote Host's `config_load_paths`,
-the remote Host rejects it identically to a local run, regardless of what files
-exist on the laptop.
+([RFD 157]).
+If `dev` does not exist in `config_load_paths` on the remote Host, the remote
+Host rejects it the same way as a local run, regardless of what files exist on
+the laptop.
 
 The `[hosts]` configuration section is client-routing metadata.
 Like loader directives, it is excluded from stored conversation `AppConfig`
@@ -110,17 +111,15 @@ conversation history or workspace projections.
 To connect to `hosts.<name>`, the client spawns `hosts.<name>.command`
 (`CommandConfig`):
 
-1. The child process starts in its own process group (`own_process_group =
-   true`) with `stdin`, `stdout`, and `stderr` piped.
-   `Ctrl+C` at the client terminal reaches only the client's `SignalRouter`,
-   which sends `FrontendToTurn::Interrupt` over the stream instead of killing
-   `ssh`.
-2. The client runs [RFD 157]'s `connect` -> `ready` handshake over the child's
-   `stdin` and `stdout`, and forwards lines from the child's `stderr` to client
-   `tracing`.
-3. Authentication, encryption, jump hosts, and connection multiplexing
-   (`ControlMaster`) are delegated to the transport command (such as OpenSSH or
-   Tailscale SSH).
+1. The child process starts in its own process group with `stdin`, `stdout`, and
+   `stderr` piped.
+   `Ctrl+C` at the client terminal reaches only the client `SignalRouter`, which
+   sends `FrontendToTurn::Interrupt` over the stream instead of killing `ssh`.
+2. The client runs the `connect` -> `ready` handshake from [RFD 157] over child
+   `stdin` and `stdout`, and forwards child `stderr` lines to client `tracing`.
+3. The transport command (such as OpenSSH or Tailscale SSH) handles
+   authentication, encryption, jump hosts, and connection multiplexing
+   (`ControlMaster`).
 
 ### Workspace and checkout matching across machines
 
@@ -128,64 +127,70 @@ Every workspace-scoped request in [RFD 157] requires `WorkspaceRef { id, root }`
 ([RFD 114]).
 Because one workspace ID can have multiple live checkouts (such as sibling
 worktrees) on the remote Host, the client resolves `WorkspaceRef` against the
-remote Host's `list_workspaces` response:
+`list_workspaces` response from the remote Host:
 
-1. **Explicit `--workspace` (`-w <target>`):** Resolved directly against the
-   remote Host's `list_workspaces` list by workspace ID, exact remote path,
-   fuzzy slug/path picker (`?`), or remote session history (`s` / `?s`).
-2. **Ambient local checkout (`.jp/.id` present above `launch_cwd`):** The client
-   filters the remote `list_workspaces` response to the matching `WorkspaceId`:
-   - **No live checkouts on Host:** Fails with an error naming the workspace ID
-     and remote Host.
-   - **One or more live checkouts on Host:** Evaluates
+1. **Explicit `--workspace` (`-w <target>`).** The client resolves the target
+   directly against the remote `list_workspaces` list by workspace ID, exact
+   remote path, fuzzy slug/path picker (`?`), or remote session history (`s` /
+   `?s`).
+2. **Ambient local checkout (`.jp/.id` present above the current working
+   directory).** The client filters the remote `list_workspaces` response to the
+   matching `WorkspaceId`:
+   - **No live checkouts on Host.** The command fails with an error naming the
+     workspace ID and remote Host.
+   - **One or more live checkouts on Host.** The client evaluates
      `hosts.<name>.checkout_match` steps in order until one selects a single
      remote root:
-     - `path_hash`: Compares the 16-character SHA-256 `root_key`
-       (`jp_workspace::roots`) of the client's canonical checkout root against
-       each remote checkout's `root_key`.
+     - `path_hash`: Compares the 16-character SHA-256 `root_key` of the
+       canonical client checkout root against each remote checkout `root_key`.
        No client path is transmitted to the Host.
-     - `basename`: Matches the final directory name of the client's checkout
-       root (such as `my-feature`) when **exactly one** live remote checkout of
-       that workspace shares that directory name.
+     - `basename`: Matches the final directory name of the client checkout root
+       (such as `my-feature`) when exactly one live remote checkout of that
+       workspace shares that directory name.
        An ambiguous match across two remote checkouts with the same basename
        falls through to the next step.
-     - `ask`: Prompts the user on `/dev/tty` to pick among the workspace's live
-       remote checkouts, and caches `(host_name, client_root_key) ->
-       remote_root` in `$XDG_DATA_HOME/jp/remote-roots.json` on the client while
-       that remote root stays live.
-       Skipped when non-interactive.
+     - `ask`: Prompts the user on `/dev/tty` to pick among the live remote
+       checkouts for that workspace, and caches `(host_name, client_root_key) ->
+       remote_root` in `$XDG_DATA_HOME/jp/remote-roots.json` on the client.
+       Before reusing a cached mapping, the client checks that `remote_root`
+       appears in the current `list_workspaces` response and prunes the entry if
+       it does not.
+       In non-interactive mode, the client skips this step.
      - `fail`: Aborts and lists the remote checkouts so the user can pass `-w`.
-   - When a workspace has **multiple** live remote checkouts and selection came
-     from `basename` or a cached `ask` choice, the client prints `remote:
+   - When a workspace has multiple live remote checkouts and selection came from
+     `basename` or a cached `ask` choice, the client prints `remote:
      <host>:<remote_root>` to the `chrome` channel on `stderr` (suppressed by
      `--quiet`) so an inferred worktree selection is always visible.
-3. **Outside any local workspace (no `.jp/.id` and no `-w`):** Uses the client
-   session's active remote workspace (`jp --host <name> w use`), falling back to
-   the interactive remote workspace picker when interactive or failing when
-   non-interactive ([RFD 087]).
+3. **Outside any local workspace (no `.jp/.id` and no `-w`).** The client uses
+   the active remote workspace for the client session (`jp --host <name> w
+   use`), falling back to the interactive remote workspace picker when
+   interactive or failing when non-interactive ([RFD 087]).
 
-### Translating CLI inputs and local affordances
+### Translating CLI inputs and terminal interactions
 
 The thin CLI client translates local arguments and terminal interactions into
 [RFD 157] protocol messages:
 
-| Local CLI feature                  | Thin client behavior                                                        |
-| ---------------------------------- | --------------------------------------------------------------------------- |
-| `--cfg NONE` / `WORKSPACE`         | Sent as `ConfigDirective::Reset`.                                           |
-| `--cfg @path` or existing `./path` | Loaded on the client (with local `extends` resolved before serialization)   |
-|                                    | and sent as `ConfigDirective::Inline(partial)`.                             |
-| `--cfg key=value` / `key:=json`    | Parsed locally and sent as `ConfigDirective::Assign`.                       |
-| `--cfg <name>`                     | Sent verbatim as `ConfigDirective::Named` for the remote Host to resolve.   |
-| `--attach <rel-in-workspace>`      | Converted to workspace-relative `file:///<rel>` and sent as                 |
-|                                    | `AttachmentInput::Declared` so the Host reads its own checkout's file.      |
-| `--attach <outside-workspace>`     | Read from the client disk and sent as `AttachmentInput::Uploaded` (stored   |
-|                                    | on the `ChatRequest` without modifying the remote checkout's working tree). |
-| `--attach <non-file-uri>`          | Sent as `AttachmentInput::Declared` for the Host to resolve.                |
-| Piped `stdin`                      | Read on the client before connecting and included in the request text.      |
-| `$EDITOR` composition and edits    | Fetches remote draft via `read_draft`, runs `TerminalEditorBackend`         |
-|                                    | locally on a temporary file, and updates `write_draft` or submits.          |
-| Output and `--format`              | Renders `TurnToFrontend` and command responses locally using client         |
-|                                    | terminal width, `--format`, and client `style.*`.                           |
+| Local CLI feature                  | Thin client behavior                                                    |
+| ---------------------------------- | ----------------------------------------------------------------------- |
+| `--cfg NONE` / `WORKSPACE`         | Sends `ConfigDirective::Reset`.                                         |
+| `--cfg @path` or existing `./path` | Loads the file on the client (resolving local `extends` before          |
+|                                    | serialization) and sends `ConfigDirective::Inline(partial)`.            |
+| `--cfg key=value` / `key:=json`    | Parses locally and sends `ConfigDirective::Assign`.                     |
+| `--cfg <name>`                     | Sends verbatim as `ConfigDirective::Named` for the remote Host to       |
+|                                    | resolve.                                                                |
+| `--attach <rel-in-workspace>`      | Converts to workspace-relative `file:///<rel>` and sends                |
+|                                    | `AttachmentInput::Declared` so the Host reads the file from its own     |
+|                                    | checkout.                                                               |
+| `--attach <outside-workspace>`     | Reads from client disk and sends `AttachmentInput::Uploaded` (stored on |
+|                                    | the `ChatRequest` without modifying the remote working tree).           |
+| `--attach <non-file-uri>`          | Sends `AttachmentInput::Declared` for the Host to resolve.              |
+| Piped `stdin`                      | Reads on the client before connecting and includes the text in the      |
+|                                    | request.                                                                |
+| `$EDITOR` composition and edits    | Fetches the remote draft via `read_draft`, runs `TerminalEditorBackend` |
+|                                    | locally on a temporary file, and saves via `write_draft` or submits.    |
+| Output and `--format`              | Renders `TurnToFrontend` and command responses locally using client     |
+|                                    | terminal width, `--format`, and client `style.*`.                       |
 
 #### Cross-machine session identity
 
@@ -194,7 +199,7 @@ collide with PIDs on the remote Host or across two client machines.
 On first remote connection, the client generates a random 128-bit client ID in
 `$XDG_DATA_HOME/jp/client_id` and prefixes its local session key as
 `client-<client_id>-<local_session_key>` in `connect.session_id`.
-Each terminal tab on the client machine therefore keeps an independent active
+That gives each terminal tab on the client machine an independent active
 conversation and active workspace cursor on the remote Host.
 
 ### Command surface
@@ -213,8 +218,8 @@ Built-in commands split into three categories when targeting a remote Host:
     `<host>`, because the directory does not exist on the client filesystem
     (preventing scripts such as `cd $(jp c path)` from acting on a nonexistent
     local path).
-  - `jp provider`: provider logins live in the remote Host's credential store
-    and must be managed on `<host>` directly.
+  - `jp provider`: provider logins live in the credential store on the remote
+    Host and must be managed on `<host>` directly.
   - External command plugins (`jp ticket`, `jp rfd`, `jp wiki`, `jp review`):
     refused with a message suggesting `ssh <host> jp <command>` or `--host
     local` (see [Non-Goals](#non-goals)).
@@ -240,8 +245,9 @@ reads its older copy (or reports file-not-found for a new unsynced file).
 
 Because the client skips local `.jp/config.toml` and renders using its own
 user-global `style.*` (plus any `--cfg style.*` passed on the invocation),
-presentation settings written in a remote workspace's `.jp/config.toml` do not
-affect the local terminal unless fetched from `read_config`.
+presentation settings written in `.jp/config.toml` in a remote workspace do not
+affect the local terminal unless fetched from the remote Host (see [Risks and
+Open Questions](#risks-and-open-questions)).
 
 ## Alternatives
 
@@ -254,14 +260,15 @@ Host operations of [RFD 157], maintaining both would duplicate the remote API,
 and raw `argv` forwarding breaks client-local piped `stdin`, `--cfg
 ./local.toml`, outside-workspace `--attach` uploads, and local `--format json`.
 
-### Send the client's local workspace config to the Host
+### Send local workspace config to the Host
 
 The client could run `ConfigPipeline` on its laptop checkout and send the merged
 `PartialAppConfig` to the remote Host on every turn.
 Rejected because configuration values describe the execution environment
 (`localhost` model endpoints, credential profile names, tool scripts, and binary
-checksums); resolving config from one machine's checkout while executing tools
-in another machine's checkout causes silent mismatches whenever the two trees
+checksums).
+Resolving config from a checkout on one machine while executing tools in a
+checkout on another machine causes silent mismatches whenever the two trees
 differ.
 
 ### Built-in `jp workspace sync` file synchronization
@@ -276,9 +283,9 @@ Mutagen, SSHFS, and Git.
 
 `jp host serve` could listen on a TCP port with token or OAuth login instead of
 tunneling `jp host connect` over SSH.
-Rejected for `jp` core because SSH provides battle-tested authentication, key
-management, jump hosts, and encryption with zero new attack surface or
-credential ceremonies in `jp`.
+Rejected for `jp` core because SSH already provides authentication, key
+management, jump hosts, and encryption without adding network authentication
+code or new attack surface to `jp`.
 
 ## Non-Goals
 
@@ -300,28 +307,28 @@ credential ceremonies in `jp`.
 
 If a remote user's `.bashrc` or `.zshrc` prints banners on non-interactive SSH
 connections, stray bytes before `ready` corrupt the NDJSON stream.
-The client parser should detect non-JSON leading output before `ready` and
-report an actionable error pointing to non-interactive shell startup output (and
-`ssh -T`).
+The client parser detects non-JSON leading output before `ready` and reports an
+error pointing to non-interactive shell startup output and `ssh -T`.
 
-### Remote `read_config` for workspace `style.*` defaults
+### Applying remote workspace `style.*` defaults
 
-If users expect a remote persona's `[style]` settings (such as
+If users expect the `[style]` settings from a remote persona (such as
 `reasoning.display = "hidden"` in `-c committer`) to apply on the remote CLI
-client, the client can read the conversation's effective `style` subtree from
-the `StartTurn` / `AttachTurn` response and layer client user-global `style`
-overrides on top.
-Implementation should verify the desired precedence between conversation `style`
-and client-local `style`.
+client, the client can read the effective `style` subtree for the conversation
+from the `StartTurn` / `AttachTurn` response and layer client user-global
+`style` overrides on top.
+Decide the precedence between conversation `style` and client-local `style`
+before implementing this.
 
 ### Stale cached `ask` checkout mappings
 
 When a remote worktree is deleted and recreated, or a laptop directory is
 repurposed, a cached `(host_name, client_root_key) -> remote_root` mapping in
-`remote-roots.json` may point to a dead root.
-Validating that `remote_root` appears in the current `list_workspaces` response
-before using the cache entry (and pruning it when absent) avoids targeting a
-dead directory.
+`remote-roots.json` can point to the wrong target.
+Pruning entries absent from `list_workspaces` catches deleted remote checkouts,
+whereas a repurposed laptop directory pointing to a still-live remote checkout
+relies on the `remote: <host>:<remote_root>` notice and an explicit `-w`
+override.
 
 ## Implementation Plan
 
@@ -330,16 +337,16 @@ dead directory.
 Add `[hosts]` to `jp_config` (excluded from conversation snapshots and deltas),
 add `--host` / `JP_HOST` global CLI arguments, spawn `hosts.<name>.command` in
 its own process group, and wire `jp --host <name> host status` and `jp --host
-<name> workspace ls` over [RFD 157]'s protocol.
+<name> workspace ls` over the [RFD 157] protocol.
 Depends on [RFD 157] Phase 2.
 Mergeable independently.
 
 ### Phase 2: Bootstrap bypass, checkout matching, and remote sessions
 
-Implement the remote bootstrap path (skipping local `ConfigPipeline` and local
-`Workspace` open), the `checkout_match` resolution ladder (`path_hash`,
-`basename`, `ask` with `remote-roots.json`, `fail`) with `chrome` notices, and
-`client_id`-prefixed session IDs.
+Implement the remote bootstrap path (without running local `ConfigPipeline` or
+opening a local `Workspace`), the `checkout_match` resolution ladder
+(`path_hash`, `basename`, `ask` with `remote-roots.json`, `fail`) with `chrome`
+notices, and `client_id`-prefixed session IDs.
 Wire `jp workspace` (`ls`, `show`, `use`) and read-only `jp conversation` (`ls`,
 `show`, `print`, `grep`, `use`) commands.
 Depends on Phase 1.
@@ -358,8 +365,8 @@ Mergeable independently.
 
 Wire remote `jp conversation` mutations (`edit`, `fork`, `compact`, `title`,
 `summarize`, `label`, `archive`, `unarchive`, `rm`), `jp attachment`, and `jp
-config` (`show`, `set`), plus clear refusal diagnostics for `jp conversation
-path`, `jp provider`, and external command plugins.
+config` (`show`, `set`), plus refusal diagnostics for `jp conversation path`,
+`jp provider`, and external command plugins.
 Depends on Phase 2.
 Mergeable independently.
 
