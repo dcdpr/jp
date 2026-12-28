@@ -66,8 +66,9 @@ A tool that can read or write any file lists all four.
   `swift_test`, `swift_test_ui`
 - **All content keys**: `fs_create_file`, `fs_delete_file`, `fs_modify_file`,
   `fs_move_file`, `markdown_format`, `cargo_check`, `cargo_test`.
-  `cargo_check` runs `jp wiki check`, and the `md-html` corpus test reads every
-  RFD, ticket, and wiki page.
+  `cargo_check` runs `jp wiki check`, and `cargo_test` runs
+  `jp_wiki_passes_check`, which reads the wiki, RFDs, and tickets.
+  Once T-1bxk579 removes that test, `cargo_test` only needs `workspace`.
 - **All content keys and `git`**: `git_add_intent`, `git_rebase`, `git_resolve`,
   `git_stage_patch`, `git_stage_patch_lines`, which use both the working tree
   and the index

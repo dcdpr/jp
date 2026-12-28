@@ -16,8 +16,8 @@ fn parse(args: &[&str]) -> Result<Args, ClapError> {
     Args::try_parse_from(iter::once("jp rfd").chain(args.iter().copied()))
 }
 
-/// The root of JP's own repository, for the tests that read its RFDs, board,
-/// and tool definitions.
+/// The root of JP's own repository, for the tests that compare its RFD
+/// templates and tool definitions with the ones this plugin ships.
 ///
 /// Read when the test runs rather than with `env!`: a target directory shared
 /// between worktrees can run a binary another worktree compiled, whose baked-in

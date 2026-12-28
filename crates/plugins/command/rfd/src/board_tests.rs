@@ -2,7 +2,7 @@ use camino_tempfile::Utf8TempDir;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{links::LinkedTicket, priority::PRIORITY_FILE, tests::jp_root};
+use crate::{links::LinkedTicket, priority::PRIORITY_FILE};
 
 /// An RFD document carrying `fields` in its metadata block.
 fn rfd(heading: &str, fields: &[(&str, &str)]) -> String {
@@ -410,22 +410,4 @@ fn load_warns_about_what_it_could_not_read() {
              them does not show as in development."
         )
     );
-}
-
-/// JP's own RFDs and board read cleanly, whatever they currently hold.
-#[test]
-fn the_jp_board_loads() {
-    let root = jp_root().canonicalize_utf8().unwrap();
-
-    let tickets = root.join("docs/ticket");
-    let Loaded { board, .. } = load(
-        &root,
-        &root.join("docs/rfd"),
-        Some((&tickets, &Links::default())),
-    )
-    .unwrap();
-
-    let process = entry(&board, "001");
-    assert_eq!(process.title, "The JP RFD Process");
-    assert_eq!(process.file, "docs/rfd/001-jp-rfd-process.md");
 }

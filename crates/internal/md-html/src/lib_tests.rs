@@ -381,6 +381,138 @@ fn html_block_is_escaped_preformatted_text() {
 }
 
 #[test]
+fn code_span_in_a_heading_is_mapped() {
+    let html = render("## The `x` key\n").html;
+
+    assert_eq!(html, indoc! {r#"
+        <h2><span data-s="3" data-e="7">The </span><code><span data-s="8" data-e="9">x</span></code><span data-s="10" data-e="14"> key</span></h2>
+    "#});
+}
+
+#[test]
+fn strikethrough_text_is_mapped() {
+    let html = render("~~old~~ new\n").html;
+
+    assert_eq!(html, indoc! {r#"
+        <p><del><span data-s="2" data-e="5">old</span></del><span data-s="7" data-e="11"> new</span></p>
+    "#});
+}
+
+#[test]
+fn reference_link_text_is_mapped() {
+    let html = render("See [`x`][x] or [RFD 1].\n\n[RFD 1]: 1.md\n[x]: x.rs\n").html;
+
+    assert_eq!(html, indoc! {r#"
+        <p><span data-s="0" data-e="4">See </span><a href="x.rs"><code><span data-s="6" data-e="7">x</span></code></a><span data-s="12" data-e="16"> or </span><a href="1.md"><span data-s="17" data-e="22">RFD 1</span></a><span data-s="23" data-e="24">.</span></p>
+    "#});
+}
+
+#[test]
+fn wrapped_emphasis_in_a_nested_list_item_skips_the_indentation() {
+    let html = render("- a\n  - **b\n    c** d\n").html;
+
+    assert_eq!(html, indoc! {r#"
+        <ul>
+        <li><span data-s="2" data-e="3">a</span>
+        <ul>
+        <li><strong><span data-s="10" data-e="11">b</span>
+        <span data-s="16" data-e="17">c</span></strong><span data-s="19" data-e="21"> d</span></li>
+        </ul>
+        </li>
+        </ul>
+    "#});
+}
+
+#[test]
+fn wrapped_code_span_in_a_task_list_item_skips_the_indentation() {
+    let html = render("- [ ] a `b\n      c` d\n").html;
+
+    assert_eq!(html, indoc! {r#"
+        <ul>
+        <li><input type="checkbox" disabled="" /> <span data-s="6" data-e="8">a </span><code><span data-s="9" data-e="10">b</span> <span data-s="17" data-e="18">c</span></code><span data-s="19" data-e="21"> d</span></li>
+        </ul>
+    "#});
+}
+
+#[test]
+fn wrapped_list_item_in_a_block_quote_skips_the_marker_and_indentation() {
+    let html = render("> - a\n>   b `c\n>   d`\n").html;
+
+    assert_eq!(html, indoc! {r#"
+        <blockquote>
+        <ul>
+        <li><span data-s="4" data-e="5">a</span>
+        <span data-s="10" data-e="12">b </span><code><span data-s="13" data-e="14">c</span> <span data-s="19" data-e="20">d</span></code></li>
+        </ul>
+        </blockquote>
+    "#});
+}
+
+#[test]
+fn fenced_code_block_in_a_list_item_keeps_only_its_own_indentation() {
+    let html = render("1. a\n\n   ```nolang\n   b\n     c\n   ```\n").html;
+
+    assert_eq!(html, indoc! {r#"
+        <ol>
+        <li>
+        <p><span data-s="3" data-e="4">a</span></p>
+        <pre><code class="language-nolang"><span data-s="22" data-e="23">b</span>
+        <span data-s="27" data-e="30">  c</span>
+        </code></pre>
+        </li>
+        </ol>
+    "#});
+}
+
+/// The link follows an escaped pipe on the same row, but in another cell.
+#[test]
+fn table_in_a_list_item_maps_every_cell() {
+    let html = render("- a\n\n  | k | v |\n  | - | - |\n  | `x\\|y` | [z](z.md) |\n").html;
+
+    assert_eq!(html, indoc! {r#"
+        <ul>
+        <li>
+        <p><span data-s="2" data-e="3">a</span></p>
+        <table>
+        <thead>
+        <tr>
+        <th><span data-s="9" data-e="10">k</span></th>
+        <th><span data-s="13" data-e="14">v</span></th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr>
+        <td><code><span data-s="34" data-e="35">x</span><span data-s="35" data-e="37" data-atom>|</span><span data-s="37" data-e="38">y</span></code></td>
+        <td><a href="z.md"><span data-s="43" data-e="44">z</span></a></td>
+        </tr>
+        </tbody>
+        </table>
+        </li>
+        </ul>
+    "#});
+}
+
+#[test]
+fn multibyte_text_in_a_table_cell_shifts_later_spans_by_bytes() {
+    let html = render("| a |\n| - |\n| é → `b` **c** |\n").html;
+
+    assert_eq!(html, indoc! {r#"
+        <table>
+        <thead>
+        <tr>
+        <th><span data-s="2" data-e="3">a</span></th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr>
+        <td><span data-s="14" data-e="21">é → </span><code><span data-s="22" data-e="23">b</span></code><span data-s="24" data-e="25"> </span><strong><span data-s="27" data-e="28">c</span></strong></td>
+        </tr>
+        </tbody>
+        </table>
+    "#});
+}
+
+#[test]
 fn text_with_an_entity_is_unmapped() {
     let html = render("Tom &amp; Jerry\n").html;
 
