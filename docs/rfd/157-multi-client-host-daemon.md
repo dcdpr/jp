@@ -10,15 +10,15 @@
 
 ## Summary
 
-`jp` executes turns and workspace mutations through a user-local Host daemon
-(`jp host serve`) listening on a local IPC endpoint (`host.sock`).
+`jp` runs turns and workspace operations in a user-local Host daemon (`jp host
+serve`) listening on a local IPC endpoint (`host.sock`).
 Multiple frontends (terminal CLI invocations, `jp serve web`, `jp serve chat`,
 and clients connected through `jp host connect`) attach to the same Host
-concurrently, sharing live turn streams, interactive prompts, conversation
+concurrently and share live turn streams, interactive prompts, conversation
 locks, and the MCP server pool.
-Foreground `jp query` auto-starts the Host on demand and attaches as a client,
-unifying foreground queries, `--detach`, `Ctrl+Z` detach, and `jp conversation
-attach` behind one execution path.
+Foreground `jp query` starts the Host on demand and attaches as a client, so
+foreground queries, `--detach`, `Ctrl+Z`, and `jp conversation attach` use one
+execution path.
 
 ## Motivation
 
@@ -27,19 +27,20 @@ separate `jp` processes with no shared live state:
 
 - **No cross-client live visibility or prompts.** A turn started in a terminal
   is invisible to `jp serve web` until complete events flush to disk and the
-  browser's 1-second poll picks them up.
+  1-second browser poll picks them up.
   A turn started from `jp serve web` or `jp serve chat` runs with
-  `Printer::sink()` and `interactive = false` (`prepare_turn` in
-  `crates/jp_cli/src/cmd/plugin/dispatch.rs`), so `run = "ask"` tools execute
+  `Printer::sink()` and `interactive = false`, so `run = "ask"` tools execute
   without confirmation and user-targeted inquiries take non-interactive
   fallbacks (`T-1hetcnt`).
-- **No mid-turn detach.** Closing a terminal window, losing an SSH connection,
-  or pressing `Ctrl+Z` kills the `jp query` process, dropping the in-flight LLM
-  HTTP stream and terminating running tool subprocesses.
+- **No mid-turn detach.** Closing a terminal window or losing an SSH connection
+  kills the `jp query` process, dropping the in-flight LLM HTTP stream and
+  terminating running tool subprocesses.
+  Pressing `Ctrl+Z` suspends the process rather than letting the turn continue
+  in the background.
 - **Inverted parent-child topology.** Under [RFD 072], `jp` is always the parent
-  process speaking over a single child plugin's `stdin` and `stdout`.
-  External clients (a second terminal tab, [RFD 099]'s native macOS app, or a
-  remote CLI over SSH) cannot connect to that running Host.
+  process speaking over the `stdin` and `stdout` of a single child plugin.
+  External clients (a second terminal tab, the native macOS app in [RFD 099], or
+  a remote CLI over SSH) cannot connect to that running Host.
 - **Per-query servers cannot serve multi-turn frontends.** [RFD 027] proposes
   spawning one hidden `jp _serve` daemon per query.
   A per-query process exits when its turn finishes, so it cannot list
@@ -50,7 +51,7 @@ separate `jp` processes with no shared live state:
 
 ### User-facing behavior
 
-Ordinary foreground queries keep their existing CLI behavior while running
+Foreground `jp query` keeps its terminal output and prompts while running
 through the local Host daemon:
 
 ```sh
@@ -79,8 +80,9 @@ $ jp conversation attach jp-c17528832001
 ```
 
 Any other connected frontend (such as `jp serve web`) sees the same live stream
-and can answer the same open prompt; once answered there, every other attached
-client dismisses the prompt and continues streaming.
+and can answer the open prompt.
+Once one client answers, every other attached client dismisses the prompt and
+continues streaming.
 
 `jp conversation kill [<target>]` stops an active turn on the Host cleanly.
 `jp query --no-daemon` runs the same `HostService` in-process over an in-memory
@@ -92,11 +94,11 @@ bridge to it:
 
 | Command           | Behavior                                                     |
 | ----------------- | ------------------------------------------------------------ |
-| `jp host serve`   | Run the Host in the foreground until stopped (`launchd`,     |
-|                   | `systemd`, or an always-on machine), disabling idle exit.    |
-| `jp host connect` | Bridge `stdin` and `stdout` bytes to `host.sock` (starting   |
-|                   | an on-demand Host when absent unless `--no-autostart` is     |
-|                   | set). Used by SSH tunnels and external process clients.      |
+| `jp host serve`   | Run the Host in the foreground with idle exit disabled, for  |
+|                   | `launchd`, `systemd`, or an always-on machine.               |
+| `jp host connect` | Bridge `stdin` and `stdout` to `host.sock`, starting an      |
+|                   | on-demand Host when absent unless `--no-autostart` is set.   |
+|                   | Used by SSH tunnels and external process clients.            |
 | `jp host status`  | Print the Host PID, build version, open checkouts, active    |
 |                   | turns, and leased MCP servers.                               |
 | `jp host stop`    | Request graceful shutdown of active turns and exit the Host. |
@@ -122,35 +124,48 @@ MCP server lease pool from [RFD 113]) and the lazy `(WorkspaceId, Utf8PathBuf)
 +-------------------+            +-----------------+
 ```
 
-- **Endpoint paths and permissions.** On Unix, the Host listens on a Unix domain
-  socket at `$XDG_DATA_HOME/jp/host.sock` inside a `0700` directory with `0600`
-  socket permissions.
-  On Windows, it listens on a named pipe restricted by ACL to the current user
-  SID.
-  The Host opens no TCP port and includes no HTTP or network authentication
-  stack.
-- **Race-free startup.** Starting or auto-starting the Host acquires an
-  exclusive lock on `$XDG_DATA_HOME/jp/host.lock` via `jp_lock`.
-  A client that finds `host.sock` absent or refusing connections acquires
-  `host.lock`, re-checks `host.sock`, spawns a detached `jp host serve
-  --idle-timeout <duration>` process that signals readiness over an inherited
-  pipe once listening, releases `host.lock`, and connects.
-- **Idle vs. persistent lifetime.** An on-demand Host exits automatically when
-  attached clients, active turns, and leased MCP servers remain at zero for the
-  configured idle timeout (default: 5 minutes).
-  `jp host serve` started explicitly without `--idle-timeout` stays running
-  until `jp host stop` or `SIGINT`/`SIGTERM`.
-- **Build skew during development.** `connect` and `ready` exchange both the
-  protocol version and the `jp` build digest.
-  When a CLI invocation connects to an on-demand Host whose build digest differs
-  (such as after compiling a new `./target/debug/jp` in a worktree):
-  - If the Host has no active turns, the client sends `stop`, waits for exit,
-    and starts a fresh on-demand Host from its own binary.
-  - If the Host has active turns and the protocol version is compatible, read
-    and `attach` commands proceed with a `chrome` notice naming both builds,
-    while a new `jp query` warns and runs in-process (`--no-daemon`) unless the
-    Host was started persistently (`jp host serve`), in which case the
-    persistent Host runs the turn.
+#### Endpoint paths and permissions
+
+On Unix, the Host listens on a Unix domain socket at
+`$XDG_DATA_HOME/jp/host.sock` inside a `0700` directory with `0600` socket
+permissions.
+On Windows, it listens on a named pipe restricted by ACL to the current user
+SID.
+The Host opens no TCP port and includes no HTTP or network authentication stack.
+
+#### Race-free startup
+
+Starting or auto-starting the Host acquires an exclusive lock on
+`$XDG_DATA_HOME/jp/host.lock` via `jp_lock`.
+When `host.sock` is absent or refuses connections, a client acquires `host.lock`
+and re-checks `host.sock`.
+If no Host is listening, the client spawns a detached `jp host serve
+--idle-timeout <duration>` process, waits for a readiness signal on an inherited
+pipe, releases `host.lock`, and connects.
+
+#### Idle vs. persistent lifetime
+
+An on-demand Host exits automatically when attached clients, active turns, and
+leased MCP servers remain at zero for the configured idle timeout (default: 5
+minutes).
+`jp host serve` started explicitly without `--idle-timeout` stays running until
+`jp host stop` or `SIGINT`/`SIGTERM`.
+
+#### Build skew during development
+
+`connect` and `ready` exchange both the protocol version and the `jp` build
+digest.
+When a CLI invocation connects to a Host whose build digest differs (such as
+after compiling a new `./target/debug/jp` in a worktree):
+
+- If the Host is on-demand and has no active turns, the client sends `stop`,
+  waits for exit, and starts a fresh on-demand Host from its own binary.
+- If the Host is on-demand, has active turns, and speaks a compatible protocol
+  version, read and `attach` commands proceed with a chrome notice naming both
+  builds, while a new `jp query` warns and runs in-process (`--no-daemon`).
+- If the Host was started persistently (`jp host serve`) and speaks a compatible
+  protocol version, the client prints a chrome notice naming both builds and
+  sends requests to the persistent Host.
 
 ### Client-to-Host protocol
 
@@ -183,14 +198,14 @@ reuse the data payloads of `jp_plugin::message`, adding the operations required
 by built-in CLI commands so no client accesses storage files directly:
 
 - **Discovery and config:** `list_workspaces`, `read_config`, `list_configs`.
-- **Conversation reads:** `list_conversations` (augmented with live turn state:
+- **Conversation reads:** `list_conversations` (including live turn state:
   `idle`, `running`, or `waiting_for_input { prompt_kind }`), `read_events`.
 - **Conversation mutations:** `create_conversation`, `fork_conversation`,
   `archive_conversation`, `unarchive_conversation`, `remove_conversation`,
   `set_title`, `edit_labels`, `compact`, `summarize`, `set_config`,
   `edit_attachments`.
 - **Drafts and sessions:** `read_draft`, `write_draft`, `get_session_target`,
-  `set_session_target` (keyed by the connection's `session_id`, following [RFD
+  `set_session_target` (keyed by the connection `session_id`, following [RFD
   020] and [RFD 087]).
 
 Every conversation read and lock acquisition in the Host revalidates on-disk
@@ -218,7 +233,7 @@ pub struct StartTurnRequest {
     /// before updating `metadata.local.json` (RFD 114).
     pub expected_last_root: Option<LastRoot>,
 
-    /// Opening user message text.
+    /// User prompt text for the opening `ChatRequest`.
     pub content: String,
 
     /// Optional `--replay` / `--no-edit` trim target applied under the lock
@@ -236,7 +251,7 @@ pub struct StartTurnRequest {
     pub schema: Option<Map<String, Value>>,
 
     /// Whether this turn may emit interactive prompts (`false` under
-    /// `--non-interactive`, RFD 049).
+    /// `--no-interactive`, RFD 049).
     pub interactive: bool,
 
     /// Whether to subscribe the calling connection to this turn immediately
@@ -248,12 +263,12 @@ pub enum ConfigDirective {
     /// A `key=value` or `key:=json` assignment applied via `AssignKeyValue`.
     Assign(KvAssignment),
 
-    /// A named config resolved by the Host against the target checkout's
-    /// `config_load_paths` (user-global, workspace, user-workspace).
+    /// A named config resolved by the Host against `config_load_paths` in the
+    /// target checkout (user-global, workspace, user-workspace).
     Named(String),
 
     /// A pre-loaded partial config (with relative `extends` already resolved by
-    /// the client) from a file path on the client's filesystem.
+    /// the client) from a file path on the client filesystem.
     Inline(Box<PartialAppConfig>),
 
     /// A reset keyword (`NONE` or `WORKSPACE`, RFD 038).
@@ -269,7 +284,7 @@ pub enum AttachmentInput {
     /// mobile file upload, or a file outside the workspace), recorded directly
     /// on the opening `ChatRequest`.
     Uploaded {
-        /// Canonical label recorded on the request resource metadata.
+        /// Canonical declaration recorded in the request resource metadata.
         declaration: String,
         /// Snapshot payload read by the client.
         resource: Resource,
@@ -277,14 +292,14 @@ pub enum AttachmentInput {
 }
 ```
 
-When `StartTurnRequest` creates a conversation without an explicit title, the
-Host schedules background title generation and turn summaries through its
-`TaskHandler`, matching `jp query`.
+When the Host creates a conversation without an explicit title, it schedules
+background title generation and turn summaries through `TaskHandler`, matching
+`jp query`.
 
 ### Multi-client Turn Broker
 
-Each running turn in the Host is managed by a `TurnBroker` wrapping the turn
-loop's `TurnToFrontend` and `FrontendToTurn` channels ([RFD 152]).
+Each running turn in the Host is managed by a `TurnBroker` that wraps the
+`TurnToFrontend` and `FrontendToTurn` channels of the turn loop ([RFD 152]).
 Zero, one, or many client connections may be attached to a `TurnBroker` at any
 moment.
 
@@ -296,40 +311,52 @@ moment.
                        +--> Client 2 (jp-serve-web, can_prompt = true)
 ```
 
-1. **Replay buffer on `attach_turn`.** The Broker retains all `Delta` messages
-   emitted since the last `Appended` or `Discarded` event, the current set of
-   in-flight `Activity` states, and all open `Prompt`s (`PromptId -> Prompt`).
-   Because every `Appended` event is persisted before `Delta` buffering resets,
-   an attaching client first loads persisted history via `read_events`, then
-   receives a `TurnSnapshot` containing the buffered deltas, active activities,
-   and open prompts, followed by live `turn_event` messages in order.
-2. **Prompt arbitration across clients.** When the turn loop emits `Prompt { id,
-   prompt }`, the Broker records it as open and forwards it to every attached
-   client with `can_prompt == true`.
-   - The first valid `FrontendToTurn::Answer { id, answer }` received from any
-     attached client resolves the prompt, forwards the answer to the turn loop,
-     and broadcasts `TurnToFrontend::PromptClosed { id }` to all attached
-     clients so sibling frontends dismiss their prompt UI.
-   - Late or duplicate answers for a closed `PromptId` are ignored with a
-     correlated notice.
-   - A client that cannot render a specific prompt kind sends `DeclinePrompt {
-     id }`, which marks only that client as declined for `id`.
-     If every attached `can_prompt` client declines `id`, the Broker synthesizes
-     a declined answer so the turn loop applies its [RFD 049] detached prompt
-     policy.
-3. **Detached prompt holding.** When an interactive turn (`interactive: true`)
-   emits or holds an open `Prompt` while zero `can_prompt` clients are attached
-   (because the user started with `--detach`, pressed `Ctrl+Z`, or lost their
-   connection), the Broker holds the prompt open and reports the conversation as
-   `waiting_for_input` in `list_conversations`.
-   As soon as a `can_prompt` client attaches, `TurnSnapshot` delivers the held
-   prompt and the turn resumes once answered.
-   When `interactive` is `false` (`--non-interactive`), the turn loop emits no
-   prompts and applies [RFD 049] `detached` policies immediately.
-4. **Secret prompts.** Prompts marked secret ([RFD 152]) are delivered only to
-   clients that advertise secret-input support (`TerminalPromptBackend` no-echo
-   input or secure UI fields), never logged, and redacted in stored inquiry
-   events ([RFD 082]).
+#### Replay buffer on `attach_turn`
+
+`TurnBroker` retains all `Delta` messages emitted since the last `Appended` or
+`Discarded` event, the current set of in-flight `Activity` states, and all open
+`Prompt` messages (`PromptId -> Prompt`).
+Because every `Appended` event is persisted before `Delta` buffering resets, an
+attaching client first loads persisted history via `read_events`, then receives
+a `TurnSnapshot` containing the buffered deltas, active activities, and open
+prompts, followed by live `turn_event` messages in order.
+
+#### Prompt arbitration across clients
+
+When the turn loop emits `Prompt { id, prompt }`, `TurnBroker` records it as
+open and forwards it to every attached client with `can_prompt == true`.
+
+- When an attached client sends the first valid `FrontendToTurn::Answer { id,
+  answer }`, `TurnBroker` resolves the prompt, forwards the answer to the turn
+  loop, and broadcasts `TurnToFrontend::PromptClosed { id }` to all attached
+  clients so sibling frontends dismiss their prompt UI.
+- Late or duplicate answers for a closed `PromptId` are ignored with a
+  correlated notice.
+- A client that cannot render a specific prompt kind sends `DeclinePrompt { id
+  }`, which marks only that client as declined for `id`.
+  If every attached `can_prompt` client declines `id`, `TurnBroker` synthesizes
+  a declined answer so the turn loop applies its [RFD 049] detached prompt
+  policy.
+
+#### Detached prompt holding
+
+When an interactive turn (`interactive: true`) emits or holds an open `Prompt`
+while zero `can_prompt` clients are attached (because the user started with
+`--detach`, pressed `Ctrl+Z`, or lost their connection), `TurnBroker` holds the
+prompt open and reports the conversation as `waiting_for_input` in
+`list_conversations`.
+As soon as a `can_prompt` client attaches, `TurnSnapshot` delivers the held
+prompt and the turn resumes once answered.
+When `interactive` is `false` (`--no-interactive`), the turn loop emits no
+prompts and applies [RFD 049] `detached` policies immediately.
+
+#### Secret prompts
+
+Prompts marked secret ([RFD 152]) are delivered only to clients that advertise
+secret-input support (`TerminalPromptBackend` no-echo input or secure UI
+fields).
+Their answers are never logged and are redacted in stored inquiry events ([RFD
+082]).
 
 ### Pipelines and signals
 
@@ -338,15 +365,16 @@ moment.
   content to its local `Printer` formatted for its own stdout mode (TTY ANSI,
   piped plain text, or `--format json`).
 - **Prompts in pipelines.** `can_prompt` is true when `/dev/tty` is available
-  and `--non-interactive` is not set ([RFD 049]), so `jp query | less` still
+  and `--no-interactive` is not set ([RFD 049]), so `jp query | less` still
   prompts on `/dev/tty`.
-- **`Ctrl+C`, `Ctrl+Z`, and `SIGPIPE`.** `Ctrl+C` in the terminal client sends
-  `FrontendToTurn::Interrupt`, receives the interrupt prompt from the turn loop
-  ([RFD 152]), and escalates per [RFD 092].
-  `Ctrl+Z` sends `detach_turn` and exits cleanly.
-  On `SIGPIPE` from a closed downstream pipe, the client sends
+- **`Ctrl+C` and `Ctrl+Z`.** Pressing `Ctrl+C` causes the terminal client to
+  send `FrontendToTurn::Interrupt`, display any interrupt prompt returned by the
+  turn loop ([RFD 152]), and escalate per [RFD 092].
+  Pressing `Ctrl+Z` sends `detach_turn` and exits cleanly.
+- **`SIGPIPE`.** On `SIGPIPE` from a closed downstream pipe, the client sends
   `FrontendToTurn::Act { action: Stop }` before exiting so pipelines terminate
-  cleanly by default; passing `--persist-on-sigpipe` detaches instead.
+  cleanly by default.
+  Passing `--persist-on-sigpipe` detaches instead.
 
 ### Convergence with command-plugin frontends
 
@@ -355,9 +383,9 @@ Multi-workspace frontend plugins (`jp-serve-web`, `jp-serve-chat`) connect to
 holding an isolated `Workspace` cache inside a parent `jp` process.
 `jp-serve-web` subscribes to `turn_event` streams for open browser tabs (via SSE
 or WebSocket) and forwards `Prompt` and `Answer` messages for tool approvals and
-inquiries, replacing 1-second `read_events` polling.
+inquiries instead of polling `read_events`.
 Single-workspace command plugins (`jp ticket`, `jp rfd`, `jp wiki`, `jp review`)
-keep their existing [RFD 072] child-process stdio dispatch.
+use [RFD 072] child-process stdio dispatch.
 
 ## Drawbacks
 
@@ -367,7 +395,7 @@ Running every `jp query` through `host.sock` adds a background daemon process on
 single-user laptops.
 Although idle timeout reclaims it automatically, crashes, hung providers, or
 version mismatches during `jp` development introduce daemon management state
-that pure in-process execution lacked.
+that pure in-process execution avoids.
 
 ### Serialization on every foreground query
 
@@ -377,8 +405,8 @@ latency is unaffected, at the cost of encoding and decoding overhead.
 
 ### Long-held conversation locks on unanswered detached prompts
 
-Holding a prompt open while zero clients are attached keeps the conversation's
-`ConversationLock` held until a client answers or runs `jp conversation kill`.
+Holding a prompt open while zero clients are attached keeps `ConversationLock`
+acquired until a client answers or runs `jp conversation kill`.
 `jp conversation ls` and `jp host status` surface `waiting-for-input` turns
 explicitly so held locks are never silent.
 
@@ -386,11 +414,11 @@ explicitly so held locks are never silent.
 
 ### One server process per query ([RFD 027])
 
-[RFD 027] spawns a dedicated `jp _serve` daemon per query that exits when the
-turn finishes.
+[RFD 027] proposes spawning a dedicated `jp _serve` daemon per query that exits
+when the turn finishes.
 A per-query daemon cannot list workspaces, start new conversations for a browser
 or mobile client, or share warm MCP server leases across turns ([RFD 113]).
-Accepting this RFD replaces and abandons [RFD 027].
+Accepting this RFD abandons [RFD 027].
 
 ### Run foreground `jp query` in-process unless `host.sock` is already up
 
@@ -425,11 +453,12 @@ byte streams.
   outside core.
 - **Cross-machine CLI targeting and checkout matching.** Routing a `jp` CLI on
   one machine to a `jp host` on another machine (skipping local config
-  resolution and matching checkouts across filesystems) is specified in a
-  companion RFD building on `jp host connect`.
+  resolution and matching checkouts across filesystems) belongs in a separate
+  RFD building on `jp host connect`.
 - **Execution sandboxing in VMs or containers.** The Host executes tools in the
-  addressed checkout's configured execution environment; isolating tool and MCP
-  processes inside a VM or container is orthogonal work below `HostService`.
+  configured execution environment of the target checkout.
+  Isolating tool and MCP processes inside a VM or container is separate work
+  below `HostService`.
 
 ## Risks and Open Questions
 
@@ -439,7 +468,7 @@ A user who detaches from a turn that later hits a tool approval prompt leaves a
 running turn and leased MCP servers open in the Host.
 `jp host status` and `jp conversation ls` expose these turns, and an optional
 per-workspace maximum prompt-hold timeout can auto-apply the [RFD 049] detached
-policy if unanswered for hours.
+policy if a prompt remains unanswered past that limit.
 
 ### Concurrent `Answer` and `Interrupt` races across clients
 
@@ -447,7 +476,7 @@ Client A can send `Answer` for a tool prompt at the same instant Client B sends
 `Act { action: Stop }`.
 Because `TurnBroker` serializes inbound messages onto the single
 `FrontendToTurn` channel of the turn loop, whichever arrives first governs, and
-the turn loop's `PromptClosed` / `InterruptTaken` events keep all clients
+`PromptClosed` and `InterruptTaken` messages from the turn loop keep all clients
 consistent.
 
 ### Windows named-pipe security descriptors
@@ -461,6 +490,8 @@ test cross-user rejection.
 
 ## Implementation Plan
 
+Each phase can merge independently.
+
 ### Phase 1: `HostService` in-process and `--no-daemon`
 
 Implement `HostService` and `TurnBroker` over `AsyncRead + AsyncWrite` streams
@@ -468,7 +499,6 @@ using [RFD 113], [RFD 114], and [RFD 152], and wire `jp query --no-daemon`
 through an in-memory stream pair.
 Existing CLI behavior and tests pass unchanged.
 Depends on [RFD 113], [RFD 114], and [RFD 152].
-Mergeable independently.
 
 ### Phase 2: `jp host` daemon, `host.sock`, and `jp host connect`
 
@@ -477,7 +507,6 @@ auto-start, idle timeout, build-digest handshake handling, and the `jp host
 serve`, `connect`, `status`, and `stop` subcommands.
 Switch foreground `jp query` to connect through `host.sock` by default.
 Depends on Phase 1.
-Mergeable independently.
 
 ### Phase 3: Detach, attach, kill, and multi-client replay
 
@@ -486,7 +515,6 @@ replay and `--tail`), `jp conversation kill`, and live `running` /
 `waiting-for-input` status in `jp conversation ls`.
 Retire [RFD 027] as Abandoned upon acceptance.
 Depends on Phase 2.
-Mergeable independently.
 
 ### Phase 4: `jp-serve-web` and `jp-serve-chat` on `host.sock`
 
@@ -494,14 +522,13 @@ Migrate `jp-serve-web` and `jp-serve-chat` to connect to `host.sock` and consume
 `turn_event` streams and interactive `Prompt`/`Answer` messages (resolving
 `T-1hva7by` and `T-1hetcnt`).
 Depends on Phases 2 and 3.
-Mergeable independently.
 
 ## References
 
 - [RFD 020]: Parallel Conversations; per-session active conversation mappings
   and conversation locks.
 - [RFD 027]: Client-Server Query Architecture; the single-query IPC server
-  design superseded in scope and retired by this RFD.
+  design abandoned by this RFD.
 - [RFD 038]: Config Reset Keywords (`NONE` and `WORKSPACE`).
 - [RFD 049]: Non-Interactive Mode and Detached Prompt Policy.
 - [RFD 072]: Command Plugin System; existing `jp_plugin::message` operations.
@@ -517,9 +544,8 @@ Mergeable independently.
 - [RFD 152]: Frontend-Neutral Turn Loop (`TurnToFrontend` and `FrontendToTurn`).
 - `T-1hva7by` and `T-1hetcnt`: Interactive prompt forwarding for delegated
   plugin turns.
-- `crates/jp_cli/src/cmd/plugin/dispatch.rs` and
-  `crates/jp_plugin/src/message.rs`: Current host message loop and wire
-  payloads.
+- `prepare_turn` in `crates/jp_cli/src/cmd/plugin/dispatch.rs` and
+  `crates/jp_plugin/src/message.rs`: Host message loop and wire payloads.
 
 [RFD 020]: 020-parallel-conversations.md
 [RFD 027]: 027-client-server-query-architecture.md
