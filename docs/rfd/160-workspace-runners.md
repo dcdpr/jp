@@ -5,6 +5,7 @@
 - **Authors**: jp
 - **Date**: 2026-12-28
 - **Requires**: [RFD 159]
+- **Required by**: [RFD 161]
 - **Summary**: Connects checkouts to local or plugin-backed execution
   environments through operator-owned runner destinations and optional warm
   leases.
@@ -324,9 +325,16 @@ relays, cloud APIs) have no single OS command to return.
   Publicly shipping external runner plugins in a release requires that mutual
   TLS layer to be active; unencrypted pass-through is restricted to internal
   Phase 2 loopback development tests.
+
+  > [!TIP]
+  > [RFD 161] wraps runner byte streams in post-quantum TLS 1.3 with ML-DSA-65
+  > public-key fingerprint checks, exchanging fingerprints during the runner
+  > handshake by default and supporting optional key pinning.
+
 - **Provisioning VMs or containers inside `jp` core.** Provisioning commands
   (such as `jp vm up`) can ship as a companion command plugin alongside a runner
   plugin.
+
 - **Mid-turn reconnection.** If a runner stream drops mid-turn, the turn fails
   at the disconnected tool or file operation and keeps events persisted up to
   the previous checkpoint.
@@ -420,5 +428,6 @@ Mergeable independently.
 [RFD 152]: 152-frontend-neutral-turn-loop.md
 [RFD 157]: 157-multi-client-host-daemon.md
 [RFD 159]: 159-workspace-execution-environment.md
+[RFD 161]: 161-secure-runner-connections.md
 
 
