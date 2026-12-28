@@ -4,17 +4,18 @@
 - **Category**: Design
 - **Authors**: jp
 - **Date**: 2026-12-24
-- **Summary**: Replaces the printer, prompt backend, and signal handlers of the
-  turn loop with typed messages to and from a frontend.
+- **Summary**: Replaces direct printer, prompt backend, and signal-handler calls
+  in the turn loop with typed frontend message streams.
 
 ## Summary
 
-The turn loop talks to its frontend through two streams of typed, serializable
-messages.
-Messages to the frontend report conversation stream changes, activity, and
-prompts, and messages to the turn carry answers and interrupts.
-Drawing output and asking the user belong to the frontend, of which the terminal
-is one.
+The turn loop communicates with its frontend through two streams of typed,
+serializable messages.
+Messages to the frontend report conversation stream changes, activities,
+notices, and prompts, while messages to the turn carry prompt answers and
+interrupts.
+Rendering output, presenting prompts, and handling signals belong to the
+frontend, with the terminal as one implementation.
 
 ## Motivation
 
@@ -22,48 +23,49 @@ A turn started from `jp serve web` runs every tool configured with `run = "ask"`
 without asking, and the browser shows nothing until the turn loop has persisted
 a whole response.
 The plugin host starts that turn with `Printer::sink()` as its output and
-`interactive = false`, because the turn loop can only draw on, and ask at, the
-terminal of the process it runs in.
+`interactive = false`, because the turn loop can only render output and show
+prompts on the local process terminal.
 
-The turn loop is tied to that terminal in four places:
+The turn loop is coupled to the local terminal in four places:
 
 - **Output.** `drive_turn` takes an `Arc<Printer>` and builds a `TurnView` and a
-  `ToolRenderer` on it.
+  `ToolRenderer` around it.
   Both hold terminal state, such as the markdown buffer, the reasoning-region
-  shading, and the blank line owed between a tool result and the text after it.
+  shading, and the pending blank line between a tool result and subsequent text.
 - **Status.** The waiting indicator, model lookup, MCP startup, stream retry,
   reasoning window, tool preparation, and tool progress are status regions ([RFD
-  091]) that the printer draws and ticks.
+  091]) that `Printer` renders and refreshes on a timer.
 - **Prompts.** Tool approval, tool questions, result review, and model fallback
-  go through `PromptBackend`, whose methods take a writer and return a key.
+  go through `PromptBackend`, whose methods write to a terminal writer and
+  return keypresses or menu choices.
   The approval prompt is the menu `y/Y/n/N/p/r/e`.
-- **Interrupts.** The turn loop registers handlers on the `SignalRouter` and
-  shows the interrupt menu.
-  A turn without a terminal has its interrupt actions forced to `stop`, and
-  receives decided actions through `TurnInterrupts`.
+- **Interrupts.** The turn loop registers handlers on `SignalRouter` and
+  displays the interrupt menu.
+  A turn without a terminal forces interrupt actions to `stop`, and receives
+  explicit actions through `TurnInterrupts`.
 
-Three things wait on removing that tie:
+Three areas depend on removing this coupling:
 
-- A plugin frontend cannot stream a response or ask for a tool approval.
+- A plugin frontend cannot stream a response or prompt for tool approval.
   `jp-serve-web` polls the stored conversation, and the chat bridge runs write
-  tools unasked (T-1hetcnt).
+  tools without confirmation (T-1hetcnt).
 - The turn loop cannot run in a different process from its frontend, which [RFD
   027] requires.
   [RFD 113] names "output and interaction inversion" as an RFD of its own, and
   [RFD 026] extracts the loop with `Printer` still in its signature.
-- Tests of the turn loop answer prompts with menu keys, so they depend on how a
-  prompt is drawn.
+- Turn-loop tests answer prompts with menu keypresses, which couples them to how
+  terminal prompts are rendered.
 
 ## Design
 
 ### What a user sees
 
-At a terminal, `jp query` shows the same output, prompts, and interrupt menus.
-The terminal frontend in `jp_cli` produces them from messages.
+In a terminal, `jp query` produces the same output, prompts, and interrupt
+menus, rendered by the terminal frontend in `jp_cli` from turn-loop messages.
 
 A turn started over the plugin protocol gets a frontend that discards output,
-declines every prompt, and forwards the `interrupt` requests of the plugin.
-Such a turn behaves like `jp query --no-interactive` with its output discarded.
+declines every prompt, and forwards plugin `interrupt` requests.
+It behaves like `jp query --no-interactive` with output discarded.
 Relaying the messages to the plugin is separate work (T-1hva7by) that uses the
 message types defined here.
 
@@ -77,68 +79,75 @@ message types defined here.
                FrontendToTurn
 ```
 
-| Family        | Direction   | Says                                                        |
-| ------------- | ----------- | ----------------------------------------------------------- |
-| Stream change | to frontend | The conversation stream gained or changed an event, or text |
-|               |             | arrived for a part the provider is still streaming.         |
-| Activity      | to frontend | What the turn is waiting on, from when it starts to when it |
-|               |             | ends.                                                       |
-| Notice        | to frontend | A line for the user that belongs to no event.               |
-| Prompt        | to frontend | A question the turn needs answered, and later whether the   |
-|               |             | turn stopped needing the answer.                            |
-| Ending        | to frontend | How the turn ended.                                         |
-| Answer        | to turn     | The answer to one prompt.                                   |
-| Interrupt     | to turn     | The user wants to interrupt, with or without a decided      |
-|               |             | action.                                                     |
+| Family        | Direction   | Description                                                |
+| ------------- | ----------- | ---------------------------------------------------------- |
+| Stream change | to frontend | A conversation event was appended or amended, or a         |
+|               |             | streaming delta arrived from the provider.                 |
+| Activity      | to frontend | Long-running work the turn is waiting on, from start to    |
+|               |             | completion.                                                |
+| Notice        | to frontend | A standalone user-facing line not tied to any conversation |
+|               |             | event.                                                     |
+| Prompt        | to frontend | A prompt waiting on user input, or notification that an    |
+|               |             | open prompt has closed.                                    |
+| Outcome       | to frontend | How the turn ended.                                        |
+| Answer        | to turn     | The user's answer to an open prompt.                       |
+| Interrupt     | to turn     | An interrupt request, with or without an explicit action.  |
 
 ```rust
-/// Sent by a running turn to its frontend, in the order things happened.
+/// Messages sent by a running turn to its frontend in chronological order.
 pub enum TurnToFrontend {
-    /// Text arrived for a response part the provider is still streaming.
-    /// Provisional until the part is appended or discarded.
+    /// Incremental content for a response part that the provider is still
+    /// streaming. Deltas are provisional until the part is finalized via
+    /// `Appended` or dropped via `Discarded`.
     Delta { index: usize, part: PartDelta },
 
-    /// An event was added to the conversation stream.
-    /// Carries the whole event, including one whose text arrived as deltas.
+    /// A complete event appended to the conversation stream, including events
+    /// that also streamed as `Delta` messages.
     Appended { id: EventId, event: ConversationEvent },
 
-    /// An event the frontend has seen changed, as when a tool call gains the
-    /// description its argument formatter produced.
+    /// An updated version of an already-appended event, such as a tool call
+    /// after its argument formatter produces a description.
     Amended { id: EventId, event: ConversationEvent },
 
-    /// The parts still streaming were dropped, because the response is
-    /// retried or continued. Their deltas describe nothing that is appended.
+    /// In-flight streaming parts were dropped because the response is being
+    /// retried or continued. Any unappended `Delta` messages for those parts
+    /// should be discarded.
     Discarded,
 
-    /// The turn started or stopped waiting on something.
+    /// An activity started, updated its status detail, emitted output, or
+    /// ended.
     Activity(ActivityUpdate),
 
-    /// A line for the user that belongs to no event, such as a provider
-    /// notice or a truncated tool result.
+    /// A standalone user-facing notice not tied to a conversation event, such
+    /// as a provider warning or a truncated tool-result notice.
     Notice(Notice),
 
-    /// The turn needs an answer before it can go on.
+    /// A prompt that requires user input before the blocked part of the turn
+    /// can continue.
     Prompt { id: PromptId, prompt: Prompt },
 
-    /// The turn stopped needing the answer to a prompt.
+    /// Cancels an open prompt because the turn does not need its answer.
     PromptClosed { id: PromptId },
 
-    /// The turn took an interrupt to act on it.
+    /// Acknowledges that the turn accepted an `Interrupt` or `Act` message for
+    /// execution.
     InterruptTaken { id: InterruptId },
 
-    /// The turn finished, stopped, aborted, or failed. Nothing follows.
+    /// Final message indicating how the turn ended (completed, stopped,
+    /// aborted, or failed). No further messages follow.
     Ended(TurnOutcome),
 }
 
-/// Sent by a frontend to a running turn.
+/// Messages sent by a frontend to a running turn.
 pub enum FrontendToTurn {
-    /// The answer to one prompt.
+    /// The answer to an open prompt.
     Answer { id: PromptId, answer: Answer },
 
-    /// The user asked to interrupt and has not said how.
+    /// An interrupt request without an explicit action. The turn applies its
+    /// configured phase action or sends an interrupt prompt.
     Interrupt { id: InterruptId },
 
-    /// An interrupt whose action is decided: stop, abort, or reply.
+    /// An interrupt with an explicit action (`stop`, `abort`, or `reply`).
     Act { id: InterruptId, action: InterruptAction },
 }
 ```
@@ -147,200 +156,210 @@ pub enum FrontendToTurn {
 
 A `Delta` carries the same four kinds of content as `EventPart` ([RFD 012]):
 message, reasoning, structured, and tool call.
-When the event builder turns the parts at an index into an event, the turn sends
-`Appended` with that event.
+When the event builder finalizes the parts at an index into a
+`ConversationEvent`, the turn sends `Appended` with that event.
 
 Every event the turn adds to the conversation stream reaches the frontend as
 `Appended`: the request, a reply, tool call requests and responses, and
 inquiries.
-A frontend that reads the stored conversation and then follows the messages
-holds the events a replay of the conversation shows.
+A frontend that loads the stored conversation and applies subsequent
+stream-change messages observes the same event sequence as a full conversation
+replay.
 
-`Amended` and `Appended` name an event by its Event ID ([RFD 097]).
-After `Ended` with an aborted outcome, the events of the discarded cycle are not
-in the stored conversation, and a frontend that keeps a transcript reads the
-conversation again.
+`Appended` and `Amended` identify each event by its Event ID ([RFD 097]).
+After `Ended` reports an aborted outcome, events from the discarded cycle are
+omitted from storage, so a frontend maintaining a transcript reloads the
+conversation.
 
-Messages carry content as the provider or tool produced it, with no styling and
-no layout.
-The frontend applies the `style.*` configuration and sanitizes what it displays
+Messages carry raw provider and tool content without styling or layout.
+The frontend applies `style.*` configuration and performs display sanitization
 ([RFD 096]).
 
 ### Activities
 
-An activity has an ID, a kind, and a start and an end.
+Each activity has an ID, a kind, and explicit start and end updates.
 
-| Kind                 | Detail                                         |
-| -------------------- | ---------------------------------------------- |
-| Requesting           | The step the provider request is at.           |
-| Resolving the model  | The model ID.                                  |
-| Starting MCP servers | The servers still starting.                    |
-| Retrying             | The attempt number and the delay.              |
-| Preparing tool calls | The calls whose arguments are still streaming. |
-| Running tool calls   | The calls that are running.                    |
+| Kind                 | Detail                                          |
+| -------------------- | ----------------------------------------------- |
+| Requesting           | Current stage of the provider request.          |
+| Resolving the model  | Target model ID.                                |
+| Starting MCP servers | MCP servers still starting.                     |
+| Retrying             | Attempt number and retry delay.                 |
+| Preparing tool calls | Tool calls whose arguments are still streaming. |
+| Running tool calls   | Tool calls in progress.                         |
 
-The frontend owns the clock.
-The turn sends the start, the end, and changes of detail, and never a tick.
-A line a running tool writes to stderr travels as output of its activity.
+The frontend owns animation timers and elapsed-time display.
+The turn sends activity start, detail updates, and completion updates, never
+timer ticks.
+Lines written to stderr by a running tool are sent as output updates on that
+activity.
 
-The reasoning window ([RFD 091]) is not an activity.
-It is how the terminal frontend draws reasoning deltas.
+The reasoning window ([RFD 091]) is not an activity; it is how the terminal
+frontend renders reasoning deltas.
 
 ### Prompts
 
 | Prompt        | Sent when                                  | Answers                               |
 | ------------- | ------------------------------------------ | ------------------------------------- |
-| Tool approval | The run mode of a call is `ask` or `edit`, | Run, with the arguments to use.       |
-|               | and the user has not decided for the turn. | Skip, with an optional reason.        |
-|               |                                            | Either can hold for the turn.         |
-| Tool question | A tool asks a question routed to the user. | A value, or cancelled.                |
-| Result review | The result mode of a call is `ask` or      | Deliver, skip, or replace with text.  |
-|               | `edit`.                                    |                                       |
+| Tool approval | A tool call has run mode `ask` or `edit`,  | Run (with final arguments) or skip    |
+|               | and no turn-scoped decision is active.     | (with an optional reason). Either     |
+|               |                                            | decision can apply for the turn.      |
+| Tool question | A tool raises an inquiry routed to the     | An answer value, or cancelled.        |
+|               | user.                                      |                                       |
+| Result review | A tool call has result mode `ask` or       | Deliver, skip, or replace with edited |
+|               | `edit`.                                    | text.                                 |
 | Interrupt     | An `Interrupt` arrives and the configured  | While streaming: continue, reply with |
 |               | action is `prompt`.                        | text, stop, abort.                    |
 |               |                                            | While tools run: continue, respond    |
 |               |                                            | with optional text, stop, restart.    |
-| Model choice  | The provider does not serve the configured | One of the models it serves, or none. |
-|               | model.                                     |                                       |
+| Model choice  | The provider does not serve the configured | One of the available models from the  |
+|               | model.                                     | provider, or none.                    |
 
-- **Answers are typed.** A prompt carries what is asked and the data to decide
-  on.
-  Keys, menus, the inline editor, and the external editor ([RFD 088]) belong to
-  the frontend.
-  Printing the arguments as JSON and editing them are terminal affordances that
-  end in a run answer.
-- **Any prompt can be declined.** The turn then resolves the prompt the way a
-  turn started as non-interactive does, and such a turn sends no prompts.
-  [RFD 049] proposes configurable policies for that case, and they apply to a
-  declined prompt unchanged.
-- **Prompts close.** `PromptClosed` tells the frontend to end a prompt whose
-  answer the turn stopped needing, which is the closed prompt of the glossary.
-- **Several prompts can be open.** The frontend answers them in any order, and
-  the turn matches an answer by its prompt ID.
-- **Secret questions are marked.** Neither side logs the answer to a tool
-  question whose answer type is secret.
+- **Answers are typed.** A prompt carries the question and the data needed to
+  decide.
+  Keys, menus, `InlineReply`, and `EditorBackend` ([RFD 088]) belong to the
+  frontend.
+  Printing tool arguments as JSON and editing them are terminal UI actions that
+  resolve to a typed run answer.
+- **Any prompt can be declined.** The turn resolves a declined prompt with the
+  same fallback behavior as a non-interactive turn, whereas a turn started in
+  non-interactive mode sends no prompts at all.
+  Configurable policies from [RFD 049] apply to declined prompts as well.
+- **Prompts close.** `PromptClosed` closes an open prompt because the turn does
+  not need its answer, matching the Closed Prompt concept in the glossary.
+- **Multiple prompts can be open concurrently.** The frontend may answer them in
+  any order, and the turn correlates each answer by `PromptId`.
+- **Secret questions are marked.** Tool questions with a secret answer type are
+  marked so neither the turn loop nor the frontend logs the answer.
 
-Recording stays in the turn loop.
-It appends the `InquiryRequest` before it sends a tool question and the
-`InquiryResponse` after the answer ([RFD 082]), and it keeps the decisions the
-user asked to hold for the turn.
-The turn loop also keeps the MCP Host role of [RFD 109].
-It answers the interactions of the JP MCP Server and sends a prompt where a
-person decides.
+Event recording stays in the turn loop.
+The turn loop appends `InquiryRequest` before sending a tool-question prompt,
+appends `InquiryResponse` after receiving the answer ([RFD 082]), and tracks
+turn-scoped approval decisions.
+The turn loop also retains the MCP Host role ([RFD 109]).
+It handles requests from the JP MCP Server and sends a prompt whenever user
+input is required.
 
 ### Interrupts
 
 The frontend owns signal handling.
-The terminal frontend registers on the signal router ([RFD 045]), sends
-`Interrupt` on Ctrl-C, and keeps the escalation ladder of [RFD 092].
+The terminal frontend registers on `SignalRouter` ([RFD 045]), sends `Interrupt`
+on Ctrl-C, and maintains the escalation ladder from [RFD 092].
 
-On `Interrupt`, the turn applies the interrupt action configured for the phase
-it is in, or sends an interrupt prompt.
+On `Interrupt`, the turn applies the interrupt action configured for the current
+phase, or sends an interrupt prompt.
 While an interrupt prompt is open during streaming, the turn does not read the
-provider stream, so continue resumes a stream that is still alive and continues
-from the partial response otherwise.
+provider stream, so choosing `continue` resumes the stream if it is still open,
+or continues from the partial response if the provider closed it.
 
-`Act` carries an action that needs no prompt.
+`Act` carries an explicit action that requires no prompt.
 The turn sends `InterruptTaken` when it acts on an `Interrupt` or an `Act`, and
-`Ended` refuses the ones it never took.
-A reply is appended as a `ChatRequest` and reaches the frontend as `Appended`.
+`Ended` implicitly rejects any `Interrupt` or `Act` messages that the turn did
+not consume.
+A `reply` action appends a `ChatRequest` to the conversation stream, which
+reaches the frontend as an `Appended` message.
 
 ### Ordering and delivery
 
 1. The frontend receives `TurnToFrontend` messages in the order the turn sent
    them.
-2. The turn drops no message, except output lines of an activity when the
-   frontend falls behind.
-3. The turn sends a prompt after every message about what happened before it, so
-   a frontend that handles messages in order shows a prompt below the output it
+2. The turn never drops messages, except activity stderr lines when the frontend
+   falls behind.
+3. The turn sends each prompt after all messages describing prior output, so a
+   frontend processing messages in order displays the prompt below the output it
    refers to.
-4. The turn does not wait for the frontend to draw.
-   Only an open prompt holds the part of the turn that needs its answer.
-5. Every message serializes.
-   A message holds no writer, closure, or channel, and refers to an event, a
-   tool call, or a prompt by ID.
+4. The turn does not wait for the frontend to render.
+   Only an open prompt blocks the part of the turn waiting on its answer.
+5. Every message is serializable.
+   Messages contain no writers, closures, or channels, and reference events,
+   tool calls, and prompts by ID.
 
 ### Ownership
 
-| Terminal frontend                                | Turn loop                               |
-| ------------------------------------------------ | --------------------------------------- |
-| `Printer`, `TurnView`, `ToolRenderer`, status    | `TurnCoordinator` and the event builder |
-| regions                                          |                                         |
-| `PromptBackend`, `ToolPrompter`,                 | `ToolCoordinator`, the MCP Host role,   |
-| `InterruptHandler`, the inline reply, the editor | decisions held for the turn             |
-| Signal handlers and escalation                   | What an interrupt does in each phase    |
-| Saving an unsent reply as the query draft        | Inquiry recording and conversation      |
-|                                                  | writes                                  |
+| Terminal frontend                                    | Turn loop                               |
+| ---------------------------------------------------- | --------------------------------------- |
+| `Printer`, `TurnView`, `ToolRenderer`, status        | `TurnCoordinator` and the event builder |
+| regions                                              |                                         |
+| `PromptBackend`, `ToolPrompter`, `InterruptHandler`, | `ToolCoordinator`, the MCP Host role,   |
+| `InlineReply`, `EditorBackend`                       | turn-scoped approval decisions          |
+| Signal handlers and escalation                       | Per-phase interrupt behavior            |
+| Saving an unsent reply as the query draft            | Inquiry recording and conversation      |
+|                                                      | writes                                  |
 
 ### Crate boundary
 
 The message types are plain data.
-They depend on `jp_conversation` and `jp_tool`, and on no crate that draws on or
-reads from a terminal (`jp_printer`, `jp_inquire`, `jp_md`, `jp_term`).
-They live in a crate of their own, `jp_turn`, because the turn loop, the
-terminal frontend, and a relay in `jp_plugin` all read them.
+They depend on `jp_conversation` and `jp_tool`, and on no crate that renders to
+or reads from a terminal (`jp_printer`, `jp_inquire`, `jp_md`, `jp_term`).
+They live in a dedicated `jp_turn` crate because the turn loop, the terminal
+frontend, and a plugin relay in `jp_plugin` all depend on them.
 
 ## Drawbacks
 
 - **A wide contract.** Every state the terminal shows needs a message, and a
-  relay to plugins turns each one into protocol surface.
-- **A large change to the densest code.** The turn loop, both coordinators, and
-  their tests change.
+  plugin relay exposes each variant on the plugin protocol surface.
+- **A large change to dense code.** The turn loop, both coordinators, and their
+  tests change.
   `turn_loop/tests.rs` alone is over 11,000 lines.
-- **A channel where there was a call.** Finding why a line appeared takes
-  reading both sides, and drawing that had to finish before a prompt relies on
-  the ordering rule in place of a direct flush.
-- **Text crosses twice.** A streamed part reaches the frontend as deltas and
-  again inside the appended event.
+- **Channels replace direct calls.** Tracing why a line appeared requires
+  reading both the turn loop and the frontend, and ensuring output renders
+  before a prompt relies on the stream ordering guarantee instead of a direct
+  flush.
+- **Streamed text crosses the channel twice.** A streamed response part reaches
+  the frontend first as `Delta` messages and again inside the final `Appended`
+  event.
 
 ## Alternatives
 
 ### A trait per concern
 
-[RFD 026] proposes a `ResponseRenderer` trait beside `PromptBackend`.
-Callbacks work in one process, but a turn loop in another process needs the same
-information as messages, which makes the trait methods a second design of the
-same contract.
-Rejected.
+[RFD 026] proposes a `ResponseRenderer` trait alongside `PromptBackend`.
+Callbacks work in-process, but running the turn loop in another process requires
+the same information as serializable messages, which would duplicate the
+contract.
 
-### A `PromptBackend` that forwards
+### Forwarding `PromptBackend`
 
-A backend could send each `inline_select` call to a remote frontend.
-It would send terminal menus, and T-1hva7by already settles on typed prompt
-kinds over the keys `y/Y/n/N/p/r/e`.
-Rejected.
+A `PromptBackend` implementation could forward each `inline_select` call to a
+remote frontend.
+That leaks terminal menus across the boundary, whereas T-1hva7by already commits
+to typed prompt kinds instead of `y/Y/n/N/p/r/e` keypresses.
 
 ### Forward terminal bytes
 
 The turn loop could keep its printer and send the bytes it writes.
 [RFD 027] rejects a PTY proxy on the same grounds.
-A browser or a chat needs to know that a tool call asks for approval, and bytes
-do not say so.
+A browser or chat frontend needs structured notification that a tool call
+requires approval, which raw terminal bytes do not provide.
 
 ### Poll the stored conversation
 
-`jp-serve-web` does this.
-A response then arrives one event at a time, and prompts have no path.
+`jp-serve-web` polls the stored conversation.
+Responses then appear only after whole events are persisted, and there is no
+channel for interactive prompts.
 
-### One RFD for output and one for prompts
+### Separate RFDs for output and prompts
 
-Prompts could move first, since T-1hetcnt only needs them.
-Both halves share one ordered stream, and the rule that a prompt follows the
-output it refers to spans them.
-The phases below keep the two halves separately mergeable.
+Prompts could be extracted first, since T-1hetcnt only needs prompts.
+However, output and prompts share one ordered stream because every prompt must
+follow the output it refers to.
+Keeping both in one design preserves that ordering contract, while the
+implementation plan phases them into separately mergeable PRs.
 
 ## Non-Goals
 
 - **Moving the turn loop out of `jp_cli`.** [RFD 026] covers that and builds on
   this contract.
-- **A transport, or a turn loop in another process.** The messages serialize.
-  Nothing here sends them anywhere ([RFD 027]).
-- **Relaying messages to plugins.** T-1hva7by and T-1hetcnt.
-- **How the turn loop writes the conversation.** It keeps writing through the
-  conversation lock.
-- **More than one frontend per turn**, or joining a running turn.
-- **Changing non-interactive behavior** ([RFD 049]) or the `--format json`
-  output.
+- **A transport, or a turn loop in another process.** The messages are
+  serializable, but transport and cross-process execution belong to [RFD 027].
+- **Relaying messages to plugins.** Forwarding `jp_turn` messages over the
+  plugin protocol is tracked separately in T-1hva7by and T-1hetcnt.
+- **Changing conversation persistence.** The turn loop continues writing events
+  through the conversation lock.
+- **Multiple frontends per turn.** Attaching more than one frontend or joining
+  an already-running turn is out of scope.
+- **Changing non-interactive or JSON output behavior.** Non-interactive fallback
+  policies ([RFD 049]) and `--format json` output remain unchanged.
 
 ## Risks and Open Questions
 
@@ -351,73 +370,74 @@ case where a stored event changes.
 A dedicated message for the description is narrower and easier for a frontend to
 act on.
 The choice depends on how many events change after they are appended, which the
-stream-change phase has to count.
+stream-change phase needs to audit.
 
 ### An unbounded queue
 
-The turn does not wait for the frontend, so a frontend that stops reading lets
-messages pile up.
-`assistant.request.max_response_bytes` bounds one response, and nothing bounds a
-turn with many tool calls.
+The turn does not wait for the frontend, so a frontend that stops reading allows
+queued messages to grow without bound.
+`assistant.request.max_response_bytes` bounds a single provider response, but
+nothing bounds a turn with many tool calls.
 
 ### A closed set of activity kinds
 
-A typed kind lets a frontend choose its own wording and icon.
-It also makes a new status row a contract change.
-A free-form label is the alternative, and gives a chat or a browser nothing to
-localize or style on.
+A closed enum lets each frontend choose its own wording and icons, at the cost
+of a contract change whenever a new activity kind is added.
+Free-form labels avoid contract changes, but leave chat and browser frontends
+with nothing structured to localize or style.
 
 ### The stream pause during an interrupt prompt
 
-The turn loop stops reading the provider stream because the terminal menu blocks
-it.
-Keeping the pause preserves what continue means, and a slow answer from a remote
-frontend makes a dead stream more likely.
+While an interrupt prompt is open, the turn loop pauses reading the provider
+stream.
+Preserving this pause keeps `continue` semantics intact, but a slow response
+from a remote frontend increases the chance that the provider closes the idle
+stream.
 
 ### RFD 026 and RFD 027
 
-Both are in Discussion and describe `Printer` and `ResponseRenderer` crossing
-the boundary this RFD draws.
-They need revising against it before either is accepted.
+Both RFDs are in Discussion and assume `Printer` or `ResponseRenderer` crosses
+the turn-loop boundary.
+Both need updates to align with `jp_turn` before acceptance.
 
 ## Implementation Plan
 
-Each phase keeps terminal output unchanged and merges on its own.
+Each phase preserves existing terminal output and can merge independently.
 
 ### Phase 1: Message types and two frontends
 
 Add `jp_turn` with the message types.
-Pass the two streams into the turn loop beside its existing parameters, and send
-`Ended`.
-Add the terminal frontend task and the frontend for turns started over the
-plugin protocol.
+Pass the two message streams into the turn loop alongside its existing
+parameters, and emit `Ended`.
+Add the terminal frontend task and the non-interactive frontend used for turns
+started over the plugin protocol.
 
 ### Phase 2: Prompts
 
 Send tool approval, tool question, result review, and model choice as prompts.
-`ToolPrompter` moves to the terminal frontend.
-Turn loop tests answer with typed answers.
+Move `ToolPrompter` to the terminal frontend.
+Update turn-loop tests to respond with typed `Answer` values.
 Depends on Phase 1.
 
 ### Phase 3: Interrupts
 
 Add `Interrupt`, `Act`, `InterruptTaken`, and the interrupt prompt.
-`InterruptHandler`, the signal handlers, the editor, and the reply draft move to
-the terminal frontend, and `TurnInterrupts` becomes `Act`.
+Move `InterruptHandler`, the signal handlers, `EditorBackend`, and the reply
+draft to the terminal frontend, and replace `TurnInterrupts` with `Act`.
 Depends on Phase 2.
 
 ### Phase 4: Activities and notices
 
-Replace the status regions, other than the reasoning window, and the notice
-writes with messages.
+Replace status regions (except the reasoning window) and direct notice writes
+with `Activity` and `Notice` messages.
 Depends on Phase 1.
 
 ### Phase 5: Stream changes
 
 Send `Delta`, `Appended`, `Amended`, and `Discarded`.
-`TurnView` and `ToolRenderer` move to the terminal frontend, and `Printer`
-leaves the turn loop signature.
-Update W-00dxyb6 and add the glossary entries for the frontend and the prompt.
+Move `TurnView` and `ToolRenderer` to the terminal frontend, and remove
+`Printer` from the turn-loop signature.
+Update W-00dxyb6 and add glossary entries for frontend and prompt.
 Depends on Phases 2 through 4.
 
 ## References
@@ -427,16 +447,16 @@ Depends on Phases 2 through 4.
 - [RFD 027]: client-server queries, whose protocol tables are a wire form of
   these messages.
 - [RFD 045] and [RFD 092]: the signal router and interrupt escalation.
-- [RFD 049]: the policy a declined prompt resolves to.
+- [RFD 049]: non-interactive and declined prompt policies.
 - [RFD 082]: inquiry recording.
 - [RFD 088]: the editor service and inline reply widget.
 - [RFD 091]: status regions.
-- [RFD 096]: sanitizing untrusted content for display.
+- [RFD 096]: display sanitization for untrusted content.
 - [RFD 097]: Event IDs.
 - [RFD 109]: the JP MCP Server and the MCP Host role.
 - [RFD 113]: the application and frontend capability split.
 - T-1hva7by and T-1hetcnt: prompts over the plugin protocol.
-- W-00dxyb6: the query stream pipeline, which describes the code this changes.
+- W-00dxyb6: the query stream pipeline architecture.
 - `crates/jp_cli/src/cmd/query/turn_loop.rs`, `turn_start.rs`,
   `tool/coordinator.rs`, `tool/prompter.rs`, and `interrupt/handler.rs`: the
   terminal dependencies listed in Motivation.

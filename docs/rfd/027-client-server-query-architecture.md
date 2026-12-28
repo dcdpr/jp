@@ -32,8 +32,8 @@ It supersedes [RFD 024] (Detached Query Execution) and [RFD 025] (Live
 Re-Attachment to Detached Queries).
 
 > [!TIP]
-> [RFD 152] defines the output, prompt, and interrupt messages that the protocol
-> of this design carries.
+> [RFD 152] defines the output, prompt, and interrupt messages that this
+> protocol carries.
 
 ## Motivation
 
