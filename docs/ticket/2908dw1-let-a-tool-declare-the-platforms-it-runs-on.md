@@ -22,9 +22,12 @@ supports:
   where the tool runs, including built-in local execution (where the host
   platform applies).
 - If an enabled tool does not support that platform, omit it from the turn with
-  a notice, matching tools from an unadmitted plugin.
-- If the user explicitly requests an unsupported tool (for example via `--tool
-  <name>`), fail the command rather than omitting the tool silently.
+  a notice through the same omitted-tool reporting path as tools from an
+  unadmitted plugin (so delegated turns also surface the omission via
+  T-1sndsgg).
+- If the user forces an unsupported tool for the turn (`--tool-use <name>` or
+  `assistant.tool_choice`), fail before the turn starts rather than omitting the
+  tool, matching `refuse_forced_tool`.
 
 Open points:
 
