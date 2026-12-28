@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use super::{
     attributes::generated_paths,
     fold::{Folded, fold_generated, generated_label},
-    hunk::{hunk_id, split_hunks},
+    hunk::{UNMERGED_MESSAGE, hunk_id, is_unmerged, split_hunks},
 };
 use crate::{
     to_simple_xml_with_root,
@@ -57,12 +57,16 @@ fn discover_changed_files<R: ProcessRunner>(
     env: &[(&str, &str)],
 ) -> Result<Vec<String>, std::io::Error> {
     let output = runner.run_with_env("git", &["diff-files", "--name-only"], root, env)?;
-    Ok(output
+    let mut files: Vec<String> = output
         .stdout
         .lines()
         .filter(|l| !l.is_empty())
         .map(str::to_string)
-        .collect())
+        .collect();
+
+    // Git prints a conflicted path twice, on consecutive lines.
+    files.dedup();
+    Ok(files)
 }
 
 fn git_list_patches_impl<R: ProcessRunner>(
@@ -105,6 +109,14 @@ fn git_list_patches_impl<R: ProcessRunner>(
         if !status.is_success() {
             warnings.push(Warning {
                 message: format!("Failed to list patches for '{path}': {stderr}"),
+            });
+
+            continue;
+        }
+
+        if is_unmerged(&stdout) {
+            warnings.push(Warning {
+                message: format!("{path}: {UNMERGED_MESSAGE}"),
             });
 
             continue;

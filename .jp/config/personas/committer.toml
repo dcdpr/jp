@@ -29,6 +29,7 @@ tools.git_list_patches.enable = false
 tools.git_stage_patch.enable = false
 tools.git_stage_patch_lines.enable = false
 tools.git_unstage.enable = false
+tools.git_resolve.enable = false
 attachments = [
     "cmd:git branch --show-current?description=Current branch name",
     "cmd:git diff-index --cached --ita-invisible-in-index -p HEAD -- . :^crates/jp_llm/tests/fixtures :^Cargo.lock :^.jp/conversations?description=Diff of current cached/changed hunks (excluding test fixtures and Cargo.lock)",

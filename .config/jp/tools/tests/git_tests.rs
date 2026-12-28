@@ -3295,6 +3295,151 @@ async fn a_conflicting_rebase_is_resolved_and_continued() {
     );
 }
 
+/// Rebase a branch that deletes `a.txt` onto an upstream that modifies it, and
+/// stop on the conflict.
+async fn repo_stopped_on_a_deletion() -> (Utf8TempDir, Utf8PathBuf) {
+    let (dir, root) = conflicting_repo();
+    git(&root, &["rm", "--quiet", "a.txt"]);
+    git(&root, &["commit", "--amend", "-m", "delete a.txt"]);
+
+    let stopped = run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+    assert!(
+        stopped.contains("<conflict>a.txt</conflict>"),
+        "got: {stopped}"
+    );
+
+    (dir, root)
+}
+
+/// Git keeps a path unmerged until it is resolved, even after its conflict
+/// markers are removed.
+#[tokio::test]
+async fn listing_patches_names_a_conflicted_file_and_lists_the_others() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+    fs::write(root.join("a.txt"), "upstream and feature\n").unwrap();
+    fs::write(root.join(".gitkeep"), "changed\n").unwrap();
+
+    let content = run_ok(ctx(&root), tool("git_list_patches", &json!({}))).await;
+
+    let id = &extract_patch_ids(&content)[0];
+    assert_eq!(
+        content,
+        format!(
+            "<patches>
+    <warnings>
+        <message>a.txt: the file is in conflict, so it cannot be staged by patch. Resolve the \
+             conflict, then mark the file as resolved with `git_resolve`.</message>
+    </warnings>
+    <patch>
+        <path>.gitkeep</path>
+        <id>{id}</id>
+        <diff>[0] +changed</diff>
+    </patch>
+</patches>"
+        )
+    );
+}
+
+/// Git prints an ordinary hunk for this conflict, which `git apply` rejects
+/// because the path has no merged index entry.
+#[tokio::test]
+async fn listing_patches_offers_no_patch_for_a_file_deleted_on_one_side() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = repo_stopped_on_a_deletion().await;
+    fs::write(root.join("a.txt"), "edited\n").unwrap();
+
+    let content = run_ok(ctx(&root), tool("git_list_patches", &json!({}))).await;
+
+    assert_eq!(
+        content,
+        "<patches>
+    <warnings>
+        <message>a.txt: the file is in conflict, so it cannot be staged by patch. Resolve the \
+         conflict, then mark the file as resolved with `git_resolve`.</message>
+    </warnings>
+</patches>"
+    );
+}
+
+#[tokio::test]
+async fn staging_a_patch_of_a_conflicted_file_points_to_git_resolve() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+    fs::write(root.join("a.txt"), "upstream and feature\n").unwrap();
+
+    let error = tools::run(
+        ctx(&root),
+        tool_with_answers(
+            "git_stage_patch",
+            &json!({"patches": [{"path": "a.txt", "ids": ["deadbeefcafe"]}]}),
+            &json!({"stage_changes": true}),
+        ),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "Failed to build patches:\na.txt: the file is in conflict, so it cannot be staged by \
+         patch. Resolve the conflict, then mark the file as resolved with `git_resolve`."
+    );
+}
+
+#[tokio::test]
+async fn staging_lines_of_a_conflicted_file_points_to_git_resolve() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+    fs::write(root.join("a.txt"), "upstream and feature\n").unwrap();
+
+    let error = tools::run(
+        ctx(&root),
+        tool(
+            "git_stage_patch_lines",
+            &json!({"path": "a.txt", "patch_id": "deadbeefcafe", "lines": [0]}),
+        ),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "a.txt: the file is in conflict, so it cannot be staged by patch. Resolve the conflict, \
+         then mark the file as resolved with `git_resolve`."
+    );
+}
+
 /// During a rebase, `theirs` is the commit being replayed.
 #[tokio::test]
 async fn resolving_to_theirs_keeps_the_replayed_commit() {
