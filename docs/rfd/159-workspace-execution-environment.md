@@ -159,9 +159,10 @@ and passes `(stdout, stdin)` directly to `rmcp` as the client transport:
 - Dropping the MCP connection closes `stdin` and terminates the server process
   group inside the environment.
 - In the process-wide MCP pool ([RFD 113]), `stdio` server leases key on
-  `(environment.id(), server_id, server_config)` so two environments never share
-  an MCP server lease, while consecutive turns sharing a warm `Environment`
-  reuse running MCP servers without cold-starting them.
+  `(environment.id(), server_id, server_config, spawn_dir)` so two environments
+  or two spawn directories never share an MCP server lease, while consecutive
+  turns sharing a warm `Environment` and spawn directory reuse running MCP
+  servers without cold-starting them.
 
 #### 3. Scoped workspace filesystem (`EnvironmentFs`)
 
@@ -202,10 +203,13 @@ built-in workspace-file tools ([RFD 145], [RFD 146]) read files through
 `environment.spawn_stdio`.
 HTTP MCP servers (`type = "http"`) connect from the Host so HTTP authentication
 headers stay outside `jp-worker` and air-gapped workers remain supported.
-To prevent a repository `.jp/config.toml` from probing services on the Host
-network, HTTP MCP entries targeting loopback, link-local, or private IP ranges
-are refused when running in a non-`local` environment unless declared in a
-user-owned configuration layer.
+Workspace and projected conversation configuration cannot independently
+authorize Host-side integrations to read Host credentials or probe private Host
+networks: any HTTP MCP entry that reads a Host environment secret (such as
+`bearer_token_env`) or resolves to a loopback, link-local, or private IP range
+is refused unless declared in a user-owned configuration layer (or explicitly
+approved by the user naming both the destination URL and the credential
+variable).
 Routing HTTP MCP connections through the worker is left to a future setting.
 
 #### Attachments and labels
@@ -237,19 +241,27 @@ rules compile away.
 
 ### Environment variable isolation
 
-Host shell variables frequently contain provider secrets (`ANTHROPIC_API_KEY`,
-`OPENAI_API_KEY`, cloud tokens).
-`Environment` enforces a default-deny boundary on environment variables:
+Host shell variables frequently contain both development toolchain state
+(`RUSTFLAGS`, `PKG_CONFIG_PATH`, `SDKROOT` from `direnv` or `nix develop`) and
+provider secrets (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, cloud tokens).
+Environment inheritance separates local execution, cross-machine isolation, and
+per-tool sandboxing:
 
-- Every process spawned in an `Environment` starts from the baseline system
-  variables of that environment (`PATH`, `HOME`, `USER`, `LANG`, `LC_*`, plus
-  `USERPROFILE` and `SystemRoot` on Windows), never the Host `PATH` or `HOME`.
-- Variable names listed in `providers.mcp.<server>.variables`, `cmd:` `env`
-  parameters, or [RFD 076] `access.env` rules resolve from the OS environment of
-  `jp-worker` rather than copying values from the Host process.
-- Literal key-value overrides configured directly in TOML (or tool template
-  variables that contain no Host environment secrets) pass explicitly in
-  `ProcessSpec::env` and `StdioSpec::env`.
+- **`LocalEnvironment` preserves parent-shell inheritance:** By default,
+  `LocalEnvironment` inherits the Host process environment (`ProcessSpec {
+  clean_env: false }`), matching [RFD 157]'s embedded default so per-directory
+  development shells continue working unchanged.
+  Mandatory per-subprocess environment stripping on `LocalEnvironment` remains
+  governed by [RFD 075] (`access.env`).
+- **Isolated `jp-worker` never inherits Host environment variables:** No ambient
+  Host environment variable crosses the wire into `jp-worker`.
+  Processes spawned by `jp-worker` resolve `PATH`, `HOME`, and variable names
+  listed in `providers.mcp.<server>.variables`, `cmd:` `env` parameters, or [RFD
+  076] `access.env` rules from the guest OS environment of `jp-worker` (filtered
+  further when [RFD 075] sandboxing is active inside the guest).
+- **Explicit non-secret overrides:** Literal key-value overrides configured
+  directly in TOML (or tool template variables that read no Host environment
+  secrets) pass explicitly in `ProcessSpec::env` and `StdioSpec::env`.
 
 ### Per-platform checksums and command-plugin tools
 
@@ -286,6 +298,10 @@ one-shot subprocesses receiving `InitMessage` on `stdin` and emitting
    against the binary digest for `environment.info().platform`, matching the
    platform-specific SHA-256 in `registry.json` for official plugins or
    prompting the user on the frontend under `ask`.
+   Remembered records in `plugin-approvals.json` key on `(plugin_kind,
+   plugin_name, environment_scope)` rather than `plugin_name` alone so approving
+   a tool binary inside an isolated environment never grants Host-level
+   command-plugin execution.
 3. On each tool call, `jp_mcp::server::command` asks the environment to
    re-verify the admitted binary path and SHA-256 before spawning it with
    `init.workspace.root` set to `environment.info().root`.
@@ -293,8 +309,10 @@ one-shot subprocesses receiving `InitMessage` on `stdin` and emitting
 For any non-`local` environment, `CommandPlugins::init_message` sets
 `init.workspace.storage` to `<environment.root>/.jp` (never the Host storage
 path), leaves `init.paths` (`user_data`, `user_config`, `user_workspace`) empty,
-and narrows `init.config` to `plugins.command` options so provider, host,
-runner, and unrelated Host configuration never enter the sandbox.
+and populates `init.config` with only the invoked plugin's own options by
+default (including sibling plugin option subtrees, such as `ticket` and `wiki`
+directory settings for `jp-rfd`, only when explicitly permitted, so unrelated
+plugin options and Host configuration never enter the sandbox).
 Plugins that read and write only under `workspace.root` (`jp-ticket`, `jp-rfd`,
 `jp-wiki`) run without modification.
 A plugin tool that requires `user_workspace` fails fast with an explicit
@@ -504,12 +522,13 @@ Depends on Phase 1.
 
 ### Phase 3: Migrate `jp_mcp`, attachments, labels, and access compilation
 
-Thread `Arc<dyn Environment>` through `jp_mcp::server` (with narrowed
+Thread `Arc<dyn Environment>` through `jp_mcp::server` (with per-plugin narrowed
 `InitMessage` payloads for non-`local` plugin tools), `jp_mcp::Client` (keying
-[RFD 113] `stdio` server leases by `EnvironmentId` and guarding Host-local HTTP
-MCP targets), `jp_attachment_file_content`, `jp_attachment_cmd_output`, lexical
-CLI attachment path parsing in `parser.rs`, `jp_cli::cmd::label::resolve`
-(including `fork`), environment-scoped `compile_fs` approvals, and
+[RFD 113] `stdio` server leases by `(EnvironmentId, server_id, config,
+spawn_dir)` and guarding Host-credential and private-network HTTP MCP targets),
+`jp_attachment_file_content`, `jp_attachment_cmd_output`, lexical CLI attachment
+path parsing in `parser.rs`, `jp_cli::cmd::label::resolve` (including `fork`),
+environment-scoped `compile_fs` and `plugin-approvals.json` records, and
 cross-platform command-plugin tool admission.
 Wire `jp_cli` to construct `LocalEnvironment` for checkout workspace operations,
 and run the existing query integration suite with both `LocalEnvironment` and an
