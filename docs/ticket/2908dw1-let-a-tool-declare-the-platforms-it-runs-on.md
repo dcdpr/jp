@@ -16,14 +16,18 @@ called.
 The user has to disable them manually for that runner.
 
 Add an optional setting on a tool definition to declare the platforms it
-supports.
-If a tool does not support the platform where its command runs, omit the tool
-from the turn with a notice, matching the behavior for tools from a refused
-plugin.
+supports:
+
+- Availability is checked against the platform of the execution environment
+  where the tool runs, including built-in local execution (where the host
+  platform applies).
+- If an enabled tool does not support that platform, omit it from the turn with
+  a notice, matching tools from an unadmitted plugin.
+- If the user explicitly requests an unsupported tool (for example via `--tool
+  <name>`), fail the command rather than omitting the tool silently.
 
 Open points:
 
 - The setting name and format, and how platforms are specified (an operating
   system or a full target).
 - Whether MCP servers under `providers.mcp` need the same setting.
-- Which platform applies when tools run on the same host as `jp`.
