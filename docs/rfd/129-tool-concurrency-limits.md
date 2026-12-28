@@ -139,6 +139,8 @@ All executions of tools with the same key count against a single shared limit.
   `concurrency = 0` lets a later layer remove a limit declared in a lower layer
   or a plugin's shipped tool definition.
   `{ key = "x", limit = 0 }` is also valid and imposes no limit.
+  Resolving the setting drops every entry with a limit of `0`, so such an entry
+  takes no part in capacity, ordering, or the check for conflicting limits.
 - All tools that reference the same concurrency key must specify the same limit.
   Conflicting limits produce a configuration error naming the tools involved.
   Validation checks all configured tools, whether enabled or disabled, so
@@ -158,20 +160,28 @@ earlier writes in the batch it has to see.
 The shipped plugin definitions set these keys on their mutating tools, and leave
 the tools that only read (such as `list` and `show`) unset:
 
-| Tools                                              | Keys                    |
-| -------------------------------------------------- | ----------------------- |
-| `rfd_abandon`, `_extend`, `_require`, `_supersede` | `rfd`                   |
-| `rfd_draft`, `_promote`, `_rename`, `_renumber`    | `rfd`, `ticket`         |
-| `ticket_*`                                         | `ticket`                |
-| `wiki_*`                                           | `wiki`, `rfd`, `ticket` |
-| `review_*`                                         | `review`                |
+| Tools                                              | Keys                                           |
+| -------------------------------------------------- | ---------------------------------------------- |
+| `rfd_abandon`, `_extend`, `_require`, `_supersede` | `rfd`                                          |
+| `rfd_draft`, `_promote`, `_rename`, `_renumber`    | `rfd`, `ticket`                                |
+| `ticket_*`                                         | `ticket`                                       |
+| `wiki_*`                                           | `wiki`, `rfd`, `ticket`                        |
+| `review_*`                                         | `review`, `workspace`, `rfd`, `ticket`, `wiki` |
 
 The second group of `rfd_*` tools also writes tickets: `rfd_draft` closes the
 ticket a draft is promoted from, and the others rewrite references in tickets.
 `wiki_edit` rewrites links in RFDs and tickets when a page is retitled.
 
+`workspace` is the key for files in the checkout that no narrower key covers.
+A review can cover any file, including an RFD, a ticket, or a wiki page, so the
+`review_*` tools list `workspace` and the keys of the other plugins.
+`review_apply` replaces the reviewed files, and the other tools snapshot those
+files or take line numbers in them.
+Without the `rfd` key, `review_apply` and `rfd_require` could rewrite the same
+RFD at once, and one write would discard the other.
+
 This repository's definitions under `.jp/mcp/tools/` keep the shipped keys and
-add two more: `workspace` for files in the checkout, and `git` for the index.
+add `git` for the index.
 Tools that can touch any file list every content key.
 `fs_modify_file` and `markdown_format`, for example, use `["workspace", "rfd",
 "ticket", "wiki"]`, and `git_stage_patch` adds `git` because it reads the
@@ -199,8 +209,28 @@ When `concurrency` is unbounded, all operations start at once on release and
 `stop` is a no-op, so combining `on_error = "stop"` with unbounded concurrency
 is rejected as a configuration error.
 
-Because fan-out has not yet shipped, `fan_out.concurrency` is removed outright
-without an alias or migration.
+`fan_out.concurrency` is removed from configuration files without an alias.
+
+### Stored Conversations
+
+A conversation stores its tool definitions, so existing conversations still hold
+`fan_out.concurrency` after the field is removed.
+The reader for stored configurations strips unknown fields, and a tool that a
+conversation already has is never updated from the configuration files.
+Without a migration, a stored `fs_move_file` definition with `fan_out = {
+concurrency = 1, on_error = "stop" }` would keep `stop`, lose its limit, and
+fail validation when the conversation is resumed.
+A stored tool without `stop` would silently lose its limit.
+
+`jp_conversation::compat` therefore moves
+`conversation.tools.<name>.fan_out.concurrency` to
+`conversation.tools.<name>.concurrency` before it strips unknown fields:
+
+- The move applies to config snapshots and config deltas, to tool maps that
+  state a merge strategy, and to the cleared paths (`unsets`) a delta records.
+- A `concurrency` value that is already stored on the tool is kept.
+- A `fan_out` table that the move leaves empty is kept, because an empty table
+  still enables fan-out.
 
 ### Scheduling
 
@@ -274,8 +304,15 @@ Host-side scheduling covers both routes.
 The server's fan-out `Gate` drops its concurrency limit and ordering logic,
 retaining only the `stop` check: if an earlier operation in the fan-out call has
 failed, a newly released operation is skipped.
-This relies on `run_call` recording an operation's failure before notifying the
-Host that the execution has finished, which it already does.
+This relies on the server recording an operation's failure in the `Gate` before
+it sends `Interaction::Settled`, because the Host can release the next operation
+as soon as it sees the settlement.
+`run_call` already does this for an operation that executed.
+An operation that fails before it executes, such as one with invalid arguments
+or a failing argument formatter, is recorded only after the Host has
+acknowledged the settlement.
+The ordering logic in `Gate` currently covers that gap, so removing it requires
+recording these failures before the settlement too.
 
 Removing the stateful ordering marks from `Gate` also resolves ticket `0ya5qnf`,
 where restarting a batch could reorder sequential fan-out operations, because
@@ -293,8 +330,11 @@ stored marks (see Scheduling).
   Validate that every tool sharing a key specifies the same limit, that no tool
   lists a key twice, and that `on_error = "stop"` is only used when at least one
   of the tool's limits is bounded.
+- **`jp_conversation`**: Migrate `fan_out.concurrency` in stored configurations
+  (see Stored Conversations).
 - **`jp_mcp`**: Simplify the fan-out `Gate` to retain only the `on_error =
-  "stop"` check.
+  "stop"` check, and record every failed operation in it before sending
+  `Interaction::Settled`.
 - **`jp_cli`**: Update `ToolCoordinator::release` to release only eligible calls
   and park the rest in `Wait::Release`, and update the step handler to release
   every newly eligible call when an execution completes.
@@ -462,10 +502,10 @@ with its accessor, validation, and tests, and implement Host-side scheduling in
 Retain `fan_out.concurrency` during this phase to avoid regressions.
 Add coordinator tests covering execution order within a key, concurrency limits
 within a key, parallel execution across distinct keys, calls with several keys
-(including a parked call holding back a later call on a free key), slot
-retention while prompting the user, slot release after a failure, cancellation
-of parked calls, fan-out operations counting against their tool's key, and batch
-restart order.
+(including a parked call holding back a later call on a free key), entries with
+a limit of `0` not holding back later calls, slot retention while prompting the
+user, slot release after a failure, cancellation of parked calls, fan-out
+operations counting against their tool's key, and batch restart order.
 
 **Phase 2: Remove `fan_out.concurrency`.** Remove `concurrency` from
 `FanOutConfig` and `FanOut`, reduce the fan-out `Gate` to the `stop` check, add
@@ -476,13 +516,18 @@ both in `.jp/mcp/tools/` and in the definitions shipped by `jp-review`,
 fields.
 `fan_out = { concurrency = N }` becomes `fan_out = true` with `concurrency = N`,
 and a tool that sets `on_error` keeps it.
+Record failures that happen before execution in the `Gate` before settling the
+operation, with a regression test in which the first operation has invalid
+arguments and the valid second operation must not run.
+Migrate stored configurations, with a fixture of the old form ([RFD 144]) and
+tests that resume a conversation whose stored tool sets `{ concurrency = 1,
+on_error = "stop" }` and one whose stored tool sets only `{ concurrency = 1 }`.
 Close ticket `0ya5qnf`.
 Depends on Phase 1.
 
 **Phase 3: Configure plugin tools.** Set the keys from Choosing Keys on the
 mutating tools in the definitions shipped by `jp-rfd`, `jp-review`, `jp-ticket`,
-and `jp-wiki`, and in this repository's copies of the `rfd`, `ticket`, and
-`wiki` definitions.
+and `jp-wiki`, and in this repository's copies of those definitions.
 Depends on Phase 2.
 
 **Phase 4: Configure this repository's tools.** Set the keys listed in the
@@ -497,6 +542,8 @@ Once implemented, add "Concurrency Key" to the ubiquitous language.
 - [RFD 109]: the JP MCP Server and its Host interactions.
 - [RFD 055]: tool groups.
 - [RFD 038]: config reset keywords, which reset whole configurations.
+- [RFD 144]: compatibility of stored conversations, including fixtures.
+- `crates/jp_conversation/src/compat.rs`: recovery of stored configurations.
 - `crates/jp_cli/src/cmd/query/tool/coordinator.rs`: `ToolCoordinator::release`.
 - `crates/jp_mcp/src/server/service.rs`: `Interaction::Release` and the fan-out
   `Gate`.
@@ -506,3 +553,4 @@ Once implemented, add "Concurrency Key" to the ubiquitous language.
 [RFD 109]: 109-in-process-jp-mcp-server.md
 [RFD 110]: 110-anthropic-subscription-queries-via-acp.md
 [RFD 117]: 117-transparent-tool-call-fan-out.md
+[RFD 144]: 144-stored-conversation-format-compatibility.md
