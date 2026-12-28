@@ -31,6 +31,10 @@ policies.
 It supersedes [RFD 024] (Detached Query Execution) and [RFD 025] (Live
 Re-Attachment to Detached Queries).
 
+> [!TIP]
+> [RFD 152] defines the output, prompt, and interrupt messages that the protocol
+> of this design carries.
+
 ## Motivation
 
 RFDs [024][RFD 024] and [025][RFD 025] proposed two separate mechanisms: a
@@ -834,5 +838,6 @@ update `--continue` to spawn a new server for resumed turns.
 [RFD 025]: 025-live-re-attachment-to-detached-queries.md
 [RFD 026]: 026-agent-loop-extraction.md
 [RFD 049]: 049-non-interactive-mode-and-detached-prompt-policy.md
+[RFD 152]: 152-frontend-neutral-turn-loop.md
 [abduco]: https://github.com/martanne/abduco
 [double-fork]: https://0xjet.github.io/3OHA/2022/04/11/post.html
