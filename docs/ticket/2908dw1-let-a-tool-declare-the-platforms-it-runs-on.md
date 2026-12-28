@@ -22,9 +22,13 @@ supports:
   where the tool runs, including built-in local execution (where the host
   platform applies).
 - If an enabled tool does not support that platform, omit it from the turn with
-  a notice through the same omitted-tool reporting path as tools from an
-  unadmitted plugin (so delegated turns also surface the omission via
-  T-1sndsgg).
+  a notice, recording the omitted tool name and platform-mismatch reason
+  directly (covering `local` and `builtin` tools that have no plugin or MCP
+  server).
+  If T-1sndsgg has already landed, extend `QueryCompleteResponse.unavailable`
+  in this ticket to report platform-omitted tools on delegated turns; if this
+  ticket lands first, emit the turn notice here and update T-1sndsgg to include
+  platform-omitted tools alongside refused plugins and skipped MCP servers.
 - If the user forces an unsupported tool for the turn (`--tool-use <name>` or
   `assistant.tool_choice`), fail before the turn starts rather than omitting the
   tool, matching `refuse_forced_tool`.
