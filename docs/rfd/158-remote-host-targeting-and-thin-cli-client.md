@@ -86,13 +86,13 @@ Running `jp conversation attach` later reconnects to the live turn.
 
 Targeting a remote Host changes what `jp` loads during startup:
 
-| Concern                         | `local` target                       | Remote `<name>` target                             |
-| ------------------------------- | ------------------------------------ | -------------------------------------------------- |
-| User-global config on client    | Loaded into `ConfigPipeline`         | Read only for `hosts.*`, `editor.*`, and `style.*` |
-| Local `.jp/config.toml` / `env` | Loaded into `ConfigPipeline`         | **Not read**                                       |
-| Local `.jp/.id`                 | Identifies local `Workspace`         | Read only to obtain `WorkspaceId` for routing      |
-| Local `Workspace` storage       | Opened directly (or via `host.sock`) | **Not opened and not written**                     |
-| Conversation `ConfigPipeline`   | Resolved by local Host               | Resolved solely by remote Host                     |
+| Concern                         | `local` target                       | Remote `<name>` target                                      |
+| ------------------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| User-global config on client    | Loaded into `ConfigPipeline`         | Read only for `hosts.*`, `editor.*`, and non-turn `style.*` |
+| Local `.jp/config.toml` / `env` | Loaded into `ConfigPipeline`         | **Not read**                                                |
+| Local `.jp/.id`                 | Identifies local `Workspace`         | Read only to obtain `WorkspaceId` for routing               |
+| Local `Workspace` storage       | Opened directly (or via `host.sock`) | **Not opened and not written**                              |
+| Conversation `ConfigPipeline`   | Resolved by local Host               | Resolved solely by remote Host                              |
 
 Skipping the local workspace `ConfigPipeline` keeps one source of truth for turn
 configuration: the checkout and user-global files on the remote Host.
@@ -194,27 +194,29 @@ worktrees) on the remote Host, the client resolves `WorkspaceRef` against the
 The thin CLI client translates local arguments and terminal interactions into
 [RFD 157] protocol messages:
 
-| Local CLI feature                  | Thin client behavior                                                     |
-| ---------------------------------- | ------------------------------------------------------------------------ |
-| `--cfg NONE` / `WORKSPACE`         | Sends `ConfigDirective::Reset`.                                          |
-| `--cfg @path` or existing `./path` | Loads the file on the client (resolving local `extends` before           |
-|                                    | serialization) and sends `ConfigDirective::Inline(partial)`.             |
-| `--cfg key=value` / `key:=json`    | Parses locally and sends `ConfigDirective::Assign`.                      |
-| `--cfg <name>`                     | Sends verbatim as `ConfigDirective::Named` for the remote Host to        |
-|                                    | resolve.                                                                 |
-| `--attach <rel-in-workspace>`      | Converts lexically to workspace-relative `file:///<rel>` (without        |
-|                                    | requiring the file on client disk) and sends `AttachmentInput::Declared` |
-|                                    | so the Host resolves it through the checkout's execution environment.    |
-| `--attach <outside-workspace>`     | Rejected on the CLI (matching local `jp query` workspace containment     |
-|                                    | until explicit external-file attachment syntax lands, so a path typo     |
-|                                    | never uploads a personal file outside the workspace).                    |
-| `--attach <non-file-uri>`          | Sends `AttachmentInput::Declared` for the Host to resolve.               |
-| Piped `stdin`                      | Reads on the client before connecting and includes the text in the       |
-|                                    | request.                                                                 |
-| `$EDITOR` composition and edits    | Fetches the remote draft via `read_draft`, runs `TerminalEditorBackend`  |
-|                                    | locally on a temporary file, and saves via `write_draft` or submits.     |
-| Output and `--format`              | Renders `TurnToFrontend` and command responses locally using client      |
-|                                    | terminal width, `--format`, and client `style.*`.                        |
+| Local CLI feature                  | Thin client behavior                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------- |
+| `--cfg NONE` / `WORKSPACE`         | Sends `ConfigDirective::Reset`.                                           |
+| `--cfg @path` or existing `./path` | Loads the file on the client (resolving local `extends` before            |
+|                                    | serialization) and sends `ConfigDirective::Inline(partial)`.              |
+| `--cfg key=value` / `key:=json`    | Parses locally and sends `ConfigDirective::Assign`.                       |
+| `--cfg <name>`                     | Sends verbatim as `ConfigDirective::Named` for the remote Host to         |
+|                                    | resolve.                                                                  |
+| `--attach <rel-in-workspace>`      | Converts lexically to workspace-relative `file:///<rel>` (without         |
+|                                    | requiring the file on client disk) and sends `AttachmentInput::Declared`  |
+|                                    | so the Host resolves it through the checkout's execution environment.     |
+| `--attach <outside-workspace>`     | Rejected on the CLI (matching local `jp query` workspace containment      |
+|                                    | until explicit external-file attachment syntax lands, so a path typo      |
+|                                    | never uploads a personal file outside the workspace).                     |
+| `--attach <non-file-uri>`          | Sends `AttachmentInput::Declared` for the Host to resolve.                |
+| Piped `stdin`                      | Reads on the client before connecting and includes the text in the        |
+|                                    | request.                                                                  |
+| `$EDITOR` composition and edits    | Fetches the remote draft via `read_draft`, runs `TerminalEditorBackend`   |
+|                                    | locally on a temporary file, and saves via `write_draft` or submits.      |
+| Output and `--format`              | Renders `TurnToFrontend` locally using client terminal width, `--format`, |
+|                                    | and the turn's resolved `StyleConfig` from `StartTurnResponse` /          |
+|                                    | `TurnSnapshot` ([RFD 157], keeping `-c style.*` and persona `[style]` |
+|                                    | settings sticky across turns); non-turn commands use client `style.*`.    |
 
 #### Cross-machine session identity
 
@@ -269,13 +271,12 @@ matches what tools grep and edit.
 If the developer edited `src/main.rs` locally and has not synced yet, the Host
 reads its older copy (or reports file-not-found for a new unsynced file).
 
-### Client presentation config ignores workspace-defined styles
+### Turn rendering uses the remote Host's pinned `StyleConfig`
 
-Because the client skips local `.jp/config.toml` and renders using its own
-user-global `style.*` (plus any `--cfg style.*` passed on the invocation),
-presentation settings written in `.jp/config.toml` in a remote workspace do not
-affect the local terminal unless fetched from the remote Host (see [Risks and
-Open Questions](#risks-and-open-questions)).
+Until per-user local display overrides land (`T-23xf53e`), rendering a turn uses
+the conversation's resolved `StyleConfig` from the remote Host rather than the
+client machine's own user-global `style.*` defaults.
+Passing `-c style.*` updates the conversation's style as in local runs.
 
 ## Alternatives
 
@@ -331,7 +332,7 @@ code or new attack surface to `jp`.
   `--attach <path>` preserves its workspace-containment rule.
 - **Non-projected per-conversation presentation settings.** Separating shared
   conversation config from user-local `style.*` overrides belongs to its own
-  config RFD.
+  config RFD (`T-23xf53e`).
 
 ## Risks and Open Questions
 
@@ -341,16 +342,6 @@ If a remote user's `.bashrc` or `.zshrc` prints banners on non-interactive SSH
 connections, stray bytes before `ready` corrupt the NDJSON stream.
 The client parser detects non-JSON leading output before `ready` and reports an
 error pointing to non-interactive shell startup output and `ssh -T`.
-
-### Applying remote workspace `style.*` defaults
-
-If users expect the `[style]` settings from a remote persona (such as
-`reasoning.display = "hidden"` in `-c committer`) to apply on the remote CLI
-client, the client can read the effective `style` subtree for the conversation
-from the `StartTurn` / `AttachTurn` response and layer client user-global
-`style` overrides on top.
-Decide the precedence between conversation `style` and client-local `style`
-before implementing this.
 
 ### Repurposed Host aliases or checkout directories in `remote-roots.json`
 
@@ -421,6 +412,8 @@ Mergeable independently.
   retention).
 - [RFD 141]: Conversations Resolve from Their Stored Config.
 - [RFD 152]: Frontend-Neutral Turn Loop (`TurnToFrontend` and `FrontendToTurn`).
+- `T-23xf53e`: Separating per-user display preferences from shared conversation
+  configuration.
 - `crates/jp_workspace/src/roots.rs`: `root_key` canonical path SHA-256 digest.
 - `crates/jp_cli/src/bootstrap.rs` and `crates/jp_cli/src/config_pipeline.rs`:
   Local bootstrap and `--cfg` resolution bypassed in remote client mode.
