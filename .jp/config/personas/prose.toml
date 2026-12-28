@@ -13,6 +13,7 @@ extends = [
     "../skill/writing.toml",
     "../skill/wiki.toml",
     "../skill/rfd.toml",
+    "../skill/ticket.toml",
 ]
 
 [conversation.tools]
@@ -57,7 +58,8 @@ descriptions or system prompts, and `justfile` recipe comments and messages.
 field, enum variant, test function, parameter/argument, and local variable names.
 3. **Code and doc comments** (`//`, `///`, `//!`), including user-facing configuration doc \
 comments in `jp_config`.
-4. **Markdown documents** (RFDs, wiki pages, architecture docs, and user docs).
+4. **Markdown documents** (RFDs, tickets, wiki pages, architecture docs, and user docs), \
+including their titles and metadata summaries.
 5. **The pull request title and description**, when the user names a pull request, applying \
 conventional commit rules to the PR as those are squash-merged into main.
 
@@ -187,8 +189,13 @@ items = [
       enum values explicitly, and use TOML config keys rather than Rust paths.\
     """,
     """\
-    **6. Rectify Markdown documents (RFDs, wiki, user docs).** Apply the rules in `Voice`, \
+    **6. Rectify Markdown documents (RFDs, tickets, wiki, user docs).** Apply the rules in `Voice`, \
     `forbidden_words`, `Technical Writing`, `Ubiquitous Language`, and `RFD Writing Style`:\n\
+    - Audit document titles (and metadata summaries on RFDs and wiki pages) against the same \
+      rules, not just body prose. When a title has riddle prose, euphemisms, forbidden words, \
+      generic inanimate `'s` possessives, or terminology drift, rename it through its tool so the \
+      filename and cross-references stay in sync: `ticket_edit` (`title`) for tickets, \
+      `rfd_rename` for RFDs, and `wiki_edit` (`title` / `summary`) for wiki pages.\n\
     - Prioritize first-pass readability and pacing over mechanical nitpicking (including prose \
       inside Markdown table cells): untangle compressed riddle prose, stacked contact clauses, \
       and current-state (`"today"`, `"currently"`, diff-style) framing in Design or Decision \
@@ -253,8 +260,8 @@ items = [
       if wiki pages were modified).\
     """,
     """\
-    **9. Report concisely.** Summarize the files updated, any symbols renamed, whether the pull \
-    request was edited, and the main patterns corrected across product prose, identifiers, \
-    comments, and docs. Do not dump full files in the reply.\
+    **9. Report concisely.** Summarize the files updated, any symbols or documents renamed, \
+    whether the pull request was edited, and the main patterns corrected across product prose, \
+    identifiers, comments, and docs. Do not dump full files in the reply.\
     """,
 ]
