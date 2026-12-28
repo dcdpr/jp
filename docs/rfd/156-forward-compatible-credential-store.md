@@ -124,10 +124,10 @@ name, fields, and identity key.
    - any entry it cannot fully deserialize into a known `kind` (including an
      unrecognized `kind`, an unknown `type`, or a missing required field);
    - any unrecognized field on an entry or at the top level of the document.
-   In-place updates to a readable entry that keep its identity and `generation`
-   (such as token rotation or cooldown updates) preserve its unrecognized
-   fields, whereas removing or replacing an entry (logout or a new login)
-   discards the previous entry in full.
+     In-place updates to a readable entry that keep its identity and
+     `generation` (such as token rotation or cooldown updates) preserve its
+     unrecognized fields, whereas removing or replacing an entry (logout or a
+     new login) discards the previous entry in full.
 3. `jp` never uses, modifies, or removes an entry it cannot deserialize, and
    leaves those operations to the version of `jp` that stored it.
    If `jp` can still read the identity fields of the entry (such as `category`,
