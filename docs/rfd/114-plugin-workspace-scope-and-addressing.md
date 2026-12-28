@@ -6,6 +6,7 @@
 - **Date**: 2026-09-08
 - **Requires**: [RFD 113]
 - **Extends**: [RFD 072], [RFD 087]
+- **Required by**: [RFD 157]
 - **Summary**: Lets command plugins declare multi-workspace scope to address
   checkouts per request, and records each turn's checkout.
 
@@ -652,3 +653,4 @@ Depends on Phases 1 and 3.
 [RFD 087]: 087-session-scoped-active-workspace.md
 [RFD 099]: 099-native-macos-app-for-browsing-conversations.md
 [RFD 113]: 113-context-decomposition-for-invocation-and-workspace-scope.md
+[RFD 157]: 157-multi-client-host-daemon.md
