@@ -25,8 +25,8 @@ supports:
   a notice, recording the omitted tool name and platform-mismatch reason
   directly (covering `local` and `builtin` tools that have no plugin or MCP
   server).
-  If T-1sndsgg has already landed, extend `QueryCompleteResponse.unavailable`
-  in this ticket to report platform-omitted tools on delegated turns; if this
+  If T-1sndsgg has already landed, extend `QueryCompleteResponse.unavailable` in
+  this ticket to report platform-omitted tools on delegated turns; if this
   ticket lands first, emit the turn notice here and update T-1sndsgg to include
   platform-omitted tools alongside refused plugins and skipped MCP servers.
 - If the user forces an unsupported tool for the turn (`--tool-use <name>` or
