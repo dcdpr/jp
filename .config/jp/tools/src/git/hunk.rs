@@ -19,7 +19,7 @@ use sha1::{Digest, Sha1};
 
 const HUNK_ID_HEX_LEN: usize = 12;
 
-/// Reported for a path whose diff [`is_unmerged`].
+/// Diagnostic message for a path with an unresolved conflict.
 pub const UNMERGED_MESSAGE: &str = "the file is in conflict, so it cannot be staged by patch. \
                                     Resolve the conflict, then mark the file as resolved with \
                                     `git_resolve`.";
@@ -69,11 +69,11 @@ pub fn diff_header(diff_stdout: &str) -> Option<&str> {
 /// Return `true` if a `git diff-files -p` output describes a path with an
 /// unresolved conflict.
 ///
-/// The index holds up to three versions of such a path and no merged one, so
-/// `git apply --cached` rejects every patch to it, including the ordinary hunks
-/// git prints when one side deleted the file.
+/// The index holds up to three conflict stages for an unmerged path and no
+/// merged entry, so `git apply --cached` rejects any patch for that path,
+/// including the ordinary hunks git prints when one side deleted the file.
 pub fn is_unmerged(diff_stdout: &str) -> bool {
-    // Lines inside a hunk start with `+`, `-`, or `\`, so file content never
+    // Hunk body lines start with ` `, `+`, `-`, or `\`, so file content never
     // matches.
     diff_stdout
         .lines()
