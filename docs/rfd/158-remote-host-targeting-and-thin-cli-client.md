@@ -142,11 +142,18 @@ worktrees) on the remote Host, the client resolves `WorkspaceRef` against the
    - **One or more live checkouts on Host.** The client evaluates
      `hosts.<name>.checkout_match` (default: `["remembered", "sole", "ask"]`) in
      order until one step selects a single remote root:
-     - `remembered`: Looks up `(host_name, workspace_id, client_root_key) ->
-       remote_root` in `$XDG_DATA_HOME/jp/remote-roots.json` on the client.
-       Before reusing a cached mapping, the client checks that `remote_root`
-       appears under `workspace_id` in the current `list_workspaces` response
-       and prunes the entry if it does not.
+     - `remembered`: Looks up `(host_name, workspace_id, client_root_key) -> {
+       remote_root, command_hash }` in `$XDG_DATA_HOME/jp/remote-roots.json` on
+       the client (where `command_hash` digests `hosts.<name>.command`).
+       If an entry exists whose `command_hash` matches and whose `remote_root`
+       appears under `workspace_id` in `list_workspaces`, the client selects
+       `remote_root`.
+       If an entry exists whose `command_hash` changed or whose `remote_root` is
+       no longer live, the client prunes the entry, warns naming the invalidated
+       mapping, skips automatic `sole`, `path_hash`, and `basename` steps (so a
+       removed remote feature worktree never silently redirects to `main`), and
+       proceeds directly to `ask` (or fails when non-interactive or `ask` is not
+       configured).
      - `sole`: Selects the remote checkout when `list_workspaces` reports
        exactly one live checkout for `workspace_id`.
      - `path_hash` (opt-in): Compares the 16-character SHA-256 `root_key` of the
@@ -160,7 +167,8 @@ worktrees) on the remote Host, the client resolves `WorkspaceRef` against the
      - `ask`: Prompts the user on `/dev/tty` to pick among the live remote
        checkouts for that workspace (pre-selecting any `path_hash` or unique
        `basename` match as the initial cursor position), and saves `(host_name,
-       workspace_id, client_root_key) -> remote_root` in `remote-roots.json`.
+       workspace_id, client_root_key) -> { remote_root, command_hash }` in
+       `remote-roots.json`.
        In non-interactive mode, the client skips this step.
      - `fail`: Aborts and lists the remote checkouts so the user can pass `-w`.
    - When a workspace has multiple live remote checkouts and selection did not
@@ -171,8 +179,11 @@ worktrees) on the remote Host, the client resolves `WorkspaceRef` against the
      checkout (`<local_root>/crates/foo`), the client sends the `/`-separated
      relative subdirectory as `rel_cwd` ([RFD 157]) so
      `ExecutionContext::config_cwd` on the remote Host loads nested `.jp.toml`
-     files along `<remote_root>/crates/foo` when that subdirectory exists on the
-     Host (rejecting any `..` traversal).
+     files along `<remote_root>/crates/foo`.
+     If `rel_cwd` contains `..`, resolves outside `<remote_root>`, or names a
+     directory that does not exist under `<remote_root>`, the Host rejects the
+     request with an error naming `<remote_root>/<rel_cwd>` rather than silently
+     falling back to `<remote_root>` with different configuration.
 3. **Outside any local workspace (no `.jp/.id` and no `-w`).** The client uses
    the active remote workspace for the client session (`jp --host <name> w
    use`), falling back to the interactive remote workspace picker when
@@ -343,9 +354,11 @@ before implementing this.
 
 ### Repurposed Host aliases or checkout directories in `remote-roots.json`
 
-Keying `remote-roots.json` on `(host_name, workspace_id, client_root_key)` and
-verifying `remote_root` against `list_workspaces` catches deleted remote
-worktrees and local directories re-initialized with a new `.jp/.id`.
+Keying `remote-roots.json` on `(host_name, workspace_id, client_root_key)` with
+`command_hash`, verifying `remote_root` against `list_workspaces`, and forcing
+re-confirmation when a remembered entry becomes invalid catches deleted remote
+worktrees, repointed Host commands, and local directories re-initialized with a
+new `.jp/.id`.
 If two sibling worktrees remain live and the user wants to rebind a local
 directory to a different remote worktree, passing `-w` (or clearing the entry)
 overrides the remembered mapping, and the `remote: <host>:<remote_root>` notice
