@@ -179,23 +179,23 @@ stream (`AsyncRead + AsyncWrite`).
 Unlike [RFD 072], where the Host spawns a child and sends `init`, the client
 initiates the connection:
 
-| Direction | Message      | Purpose                                                   |
-| --------- | ------------ | --------------------------------------------------------- |
-| -> Host   | `connect`    | Supported protocol versions, build digest, client name,   |
-|           |              | prompt capabilities (`can_prompt`, `supports_secrets`),   |
-|           |              | and optional durable client `session_id`.                 |
-| <- Host   | `ready`      | Selected protocol version, Host build digest, and         |
-|           |              | persistent vs. on-demand mode.                            |
-| <- Host   | `exit`       | Connection refused (incompatible protocol version),       |
-|           |              | with a user-facing `reason`.                              |
-| -> Host   | `<request>`  | Correlated workspace, conversation, or turn request       |
-|           |              | carrying `id: RequestId`.                                 |
-| <- Host   | `<response>` | Correlated response echoing `id` (or `error` naming       |
-|           |              | `id` and an error code).                                  |
-| <- Host   | `turn_event` | Asynchronous push carrying `turn_id`, `seq`,              |
-|           |              | `conversation`, and a `TurnToFrontend` or control notice. |
-| -> Host   | `to_turn`    | Controller input carrying `turn_id`, `control_token`,     |
-|           |              | and a `FrontendToTurn` message ([RFD 152]) or `decline`.  |
+| Direction | Message      | Purpose                                                      |
+| --------- | ------------ | ------------------------------------------------------------ |
+| -> Host   | `connect`    | Supported protocol versions, build digest, client name,      |
+|           |              | prompt capabilities (`can_prompt`, `supports_secrets`),      |
+|           |              | and optional durable client `session_id`.                    |
+| <- Host   | `ready`      | Selected protocol version, Host build digest, and            |
+|           |              | persistent vs. on-demand mode.                               |
+| <- Host   | `exit`       | Connection refused (incompatible protocol version),          |
+|           |              | with a user-facing `reason`.                                 |
+| -> Host   | `<request>`  | Correlated workspace, conversation, or turn request          |
+|           |              | carrying `id: RequestId`.                                    |
+| <- Host   | `<response>` | Correlated response echoing `id` (or `error` naming          |
+|           |              | `id` and an error code).                                     |
+| <- Host   | `turn_event` | Asynchronous push carrying `turn_id`, `seq`,                 |
+|           |              | `conversation`, and a `TurnToFrontend` or control notice.    |
+| -> Host   | `to_turn`    | Controller input carrying `turn_id`, `control_token`,        |
+|           |              | and a `FrontendToTurn` message ([RFD 152]) or `decline`. |
 
 #### Workspace and conversation operations
 
@@ -360,8 +360,8 @@ interrupt prompt has paused the provider stream:
 - **Controller assignment.** An interactive client (`can_prompt == true`) that
   starts a turn with `attach: true` becomes its initial controller and receives
   a `control_token`.
-  On `attach_turn`, `ControlMode::Auto` grants control if the turn has no
-  active controller and attaches as an observer otherwise.
+  On `attach_turn`, `ControlMode::Auto` grants control if the turn has no active
+  controller and attaches as an observer otherwise.
   Detaching, disconnecting, or missing heartbeats for 30 seconds (such as when a
   laptop sleeps without closing its socket) releases control without stopping
   the turn.
