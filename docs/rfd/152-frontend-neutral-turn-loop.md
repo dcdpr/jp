@@ -4,6 +4,7 @@
 - **Category**: Design
 - **Authors**: jp
 - **Date**: 2026-12-24
+- **Required by**: [RFD 157]
 - **Summary**: Replaces direct printer, prompt backend, and signal-handler calls
   in the turn loop with typed frontend message streams.
 
@@ -560,3 +561,4 @@ Depends on Phases 2 through 4.
 [RFD 097]: 097-stable-event-identifiers.md
 [RFD 109]: 109-in-process-jp-mcp-server.md
 [RFD 113]: 113-context-decomposition-for-invocation-and-workspace-scope.md
+[RFD 157]: 157-multi-client-host-daemon.md
