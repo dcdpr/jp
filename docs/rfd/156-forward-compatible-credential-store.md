@@ -6,70 +6,75 @@
 - **Date**: 2026-12-25
 - **Extends**: [RFD 090]
 - **Required by**: [RFD 161]
-- **Summary**: Stores every credential as a typed entry in one document, and
-  keeps the entries and fields a build does not understand.
+- **Summary**: Stores every credential as a typed entry in one document,
+  preserving unknown entries and fields across versions.
 
 ## Summary
 
-The credential store keeps every credential JP holds for a user in one document,
-as a list of entries that each name their kind.
-A build keeps the entries and fields it does not understand and writes them back
-unchanged, so a newer `jp` can store a new kind of credential without breaking
-an older one.
-Moving to this format is the last change to the store that an older build cannot
-read.
+`credentials.json` stores every user credential in a single document as a list
+of typed entries, each tagged with a `kind` field.
+Any version of `jp` preserves unrecognized entries and unknown fields verbatim
+on write, so newer versions can add credential kinds or fields without breaking
+older versions.
+Migrating to schema version 3 is the final incompatible format change to the
+credential store.
 
 ## Motivation
 
-A `jp` built today fails to load `credentials.json` once a newer build stores a
-kind of credential it does not know, and loses every provider login with it.
-Secure runner connections need to store a key pair, which is such a kind.
+Current versions of `jp` fail to load `credentials.json` if a newer version
+writes an unrecognized credential type, making every stored provider login
+inaccessible.
+Secure runner connections need to store cryptographic key pairs, which do not
+fit the provider login schema.
 
-Three properties of the store cause this:
+Three properties of the current schema cause this failure:
 
-- **Closed set.** A login is one of three variants (`oauth`, `token`,
-  `external`), and an entry with a fourth fails the parse of the whole document.
-- **Version check.** A document with a higher `version` is refused outright.
-  The store raises the version when it holds an `external` login, and would have
-  to do the same for every later kind.
-- **Dropped fields.** A field the reader does not know is ignored on load and
-  gone after the next write, so a token refresh by an older build removes what a
-  newer build added.
+- **Closed login enum.** Each login must be one of three variants (`oauth`,
+  `token`, or `external`).
+  An entry with any other variant fails deserialization of the entire file.
+- **Strict version ceiling.** Loading `credentials.json` rejects any document
+  whose `version` exceeds the reader's supported maximum.
+  Because `version` increments for new login types such as `external`, adding
+  another credential kind forces every older version of `jp` to reject the file.
+- **Dropped unknown fields.** Unknown JSON fields are ignored on load and
+  omitted on the next write, so a token refresh by an older version of `jp`
+  silently deletes fields added by a newer version.
 
-Builds of different ages share the store, because it is user-global.
-A released `jp` and a development build do, and so do worktrees on different
-commits.
+Because `credentials.json` is user-global, different versions of `jp` share the
+same file: for example, a released binary alongside a local development build,
+or worktrees checked out on different commits.
 
-The format is also shaped for one kind of credential.
-Every entry sits under a category, a provider, and a profile, and carries an
-account, cooldowns, and a re-login mark.
+The current schema also assumes every credential is a provider login nested
+under `category`, `provider`, and `profile`, carrying account metadata,
+cooldowns, and a re-login marker.
 
 ## Design
 
-### What a user sees
+### User-facing behavior
 
-Logging in, listing logins, and logging out do not change.
-The first write by a `jp` with this format rewrites `credentials.json` in the
-new form.
-A `jp` from before this RFD then refuses the store, with the error it already
-has for a newer store:
+Logging in, listing logins, and logging out keep their behavior.
+The first write by a version of `jp` that supports schema version 3 upgrades
+`credentials.json` in place.
+Earlier versions of `jp` that only support up to schema version 2 then reject
+the file with the existing schema-version error:
 
 ```txt
 credential store at <path> was written by a newer version of JP (schema
 version 3, this build supports up to 2)
 ```
 
-That happens once.
-From then on, an older `jp` that reads a store from a newer one uses the entries
-it understands and keeps the rest.
-It leaves an entry it cannot read to the `jp` that stored it:
+That upgrade break happens once.
+Once `credentials.json` uses schema version 3, any version of `jp` uses the
+entries it recognizes and preserves unrecognized entries unchanged.
+When a user targets an unrecognized entry by name, `jp` reports that a newer
+version wrote it:
 
 ```txt
 A newer version of JP stored the openai login "work", and this version cannot
 read it. Use that version to change or remove it, or pick another name.
 ```
 
-### The document
+### Document format
 
 ```json
 {
@@ -95,170 +100,173 @@ read it. Use that version to change or remove it, or pick another name.
 ```
 
 - The store is one document, `credentials.json`, in the user data directory.
-- An entry is a JSON object with a `kind`.
-  The kind decides the other fields of the entry, and which of them identify it
-  among entries of that kind.
-- `next_generation` numbers logins, as it does in version 2.
+- Each entry is a JSON object with a `kind` field.
+  The `kind` value determines the remaining fields of the entry and which fields
+  uniquely identify it within that kind.
+- `next_generation` assigns monotonically increasing generation numbers to
+  `login` entries, as in schema version 2.
 
-This RFD defines one kind.
-An RFD that needs to store another kind of credential names the kind and its
-fields.
+Schema version 3 initially defines one kind (`login`).
+Future proposals that store another credential kind define its `kind` tag,
+fields, and identifying keys.
 
-| Kind    | Holds                                      | Identified by           |
-| ------- | ------------------------------------------ | ----------------------- |
-| `login` | A provider login, with the fields a stored | `category`, `provider`, |
-|         | login has in version 2. `type` selects     | `profile`               |
-|         | `oauth`, `token`, or `external`.           |                         |
+| Kind    | Holds                                                 | Identified by           |
+| ------- | ----------------------------------------------------- | ----------------------- |
+| `login` | A provider login carrying the version 2 login fields. | `category`, `provider`, |
+|         | `type` selects `oauth`, `token`, or `external`.       | `profile`               |
 
 ### Compatibility rules
 
-1. A build reads versions 1 and 2, and writes version 3 the next time it writes
-   the store.
-   No command is needed first.
-2. A build never writes less than it read.
-   It keeps what it does not understand and writes it back unchanged and in
-   place:
-   - an entry it cannot read in full as its kind, which covers a kind it does
-     not know, a `type` it does not know, and a missing field;
-   - a field it does not know, on an entry or on the document.
-3. A build does not use, change, or remove an entry it cannot read, and leaves
-   that to the `jp` that stored it.
-   The entry still holds its identity when the build can read the fields that
-   identify it.
-   The build stores no other entry under that identity, whether a command asks
-   for one or a step would create a missing one.
-   Where it would report a missing credential, it reports one that a newer `jp`
-   stored.
-4. A new kind of credential is a new `kind`.
-   A new field on an existing kind has to be safe for an older build to carry
-   through its own changes to that entry.
-   A change that is not, or that gives a field another meaning, is a new kind.
-5. `version` covers the document frame, which is `version`, `entries`, and
-   `kind`, and it stays at 3.
-   No kind and no field raises it.
-   A build still refuses a higher version, which only a change to the frame
-   would produce.
-6. Each stored form has a fixture, and a test loads versions 1, 2, and 3.
-   Another test changes one entry of a document that holds an unknown kind and
-   unknown fields, and checks that both survive.
+1. **Automatic upgrade on write.** `jp` loads schema versions 1, 2, and 3, and
+   writes schema version 3 on the next store mutation without requiring a
+   separate migration command.
+2. **Lossless preservation.** `jp` preserves every piece of data it cannot parse
+   and writes it back unchanged in its original position:
+   - any entry that fails to parse as a known kind (including an unknown `kind`,
+     an unknown `type`, or a missing required field);
+   - any unknown field on an entry or on the top-level document.
+3. **Read-only isolation for unreadable entries.** `jp` never uses, modifies, or
+   deletes an entry it cannot parse.
+   If the entry's identifying fields are readable, that entry still reserves its
+   identity: `jp` refuses to create or overwrite another entry with the same
+   identity (whether requested explicitly by a command or generated
+   automatically when missing), and reports that the credential was stored by a
+   newer version of `jp` instead of reporting it as missing.
+4. **Additive evolution.** New credential types use a new `kind` value.
+   Adding a field to an existing `kind` is allowed only if an older version of
+   `jp` can safely preserve that field across its own edits to the entry.
+   Any change that breaks that assumption, or changes the meaning of an existing
+   field, requires a new `kind`.
+5. **Version covers only the document frame.** `version` applies strictly to the
+   document frame (`version`, `entries`, and each entry's `kind` tag) and
+   remains `3` when new kinds or fields are added.
+   `jp` rejects any document with `version > 3`, which only a breaking change to
+   the frame would increment.
+6. **Compatibility test coverage.** Test fixtures cover schema versions 1, 2,
+   and 3 so deserialization of all three versions is tested continuously.
+   Round-trip tests mutate a known entry in a document containing both an
+   unknown `kind` and unknown fields, verifying that both are written back
+   intact.
 
 ### Storage backends
 
-`CredentialBackend` does not change.
-A backend stores the document as one unit, and the mutation lock stays a file
-lock.
-The macOS Keychain backend that [RFD 090] plans stores this document the same
-way.
+`CredentialBackend` continues to store the entire document as a single unit
+guarded by a file lock, including the macOS Keychain backend planned in [RFD
+090].
 
-A later backend can keep the secret of each entry in a platform store and leave
-a reference in the entry.
-That is a new field or a new kind under rule 4, and a build without that backend
-keeps such an entry and does not use it.
+A future backend that stores per-entry secrets in a platform secret store can
+store a reference in the entry as a new field or `kind` under rule 4.
+Versions of `jp` without that backend preserve those entries verbatim without
+using them.
 
 ### In `jp_credentials`
 
-`jp_credentials` owns the document: the three versions it reads, the entries it
-preserves, and the `login` kind.
-Provider code keeps addressing a login by category, provider, and profile.
+`jp_credentials` owns schema versions 1 through 3, unknown-entry and
+unknown-field preservation, and the `login` kind.
+Provider callers continue to address logins by `category`, `provider`, and
+`profile`.
 
 ## Drawbacks
 
-- **One break.** Every `jp` built before this RFD loses the stored logins once a
-  newer build writes the store, and cannot log in again, because a login writes
-  the store.
-  API keys from the environment still work.
-- **A build carries secrets it cannot describe.** A preserved entry is opaque to
-  the build that keeps it.
-- **Unread entries stay.** An entry stays in the store until a `jp` that reads
-  it removes it, or the user edits the file.
-- **A name can be taken by an entry a build cannot use.** After a downgrade, a
-  login under that name is refused until the newer `jp` removes the entry.
+- **One-time upgrade break.** Once a newer version of `jp` writes schema version
+  3, earlier versions can no longer load `credentials.json` or save new logins.
+  API keys passed through environment variables continue to work.
+- **Opaque preserved entries.** Older versions of `jp` carry unrecognized
+  entries on disk without being able to inspect or list them.
+- **Unreadable entries persist.** An unrecognized entry remains in
+  `credentials.json` until removed by a version of `jp` that understands it, or
+  by editing the file directly.
+- **Identity collisions after downgrade.** After downgrading `jp`, creating a
+  login with the same identity as an unreadable entry is rejected until a newer
+  version removes that entry.
 
 ## Alternatives
 
-### A document for each kind
+### Separate file per credential kind
 
-Keys could live in a file of their own beside `credentials.json`.
-Nothing breaks today, and the next kind adds a third file.
-Each file needs its own format, lock, and platform store item.
+Storing keys in a separate file alongside `credentials.json` avoids the one-time
+schema upgrade, but every new credential kind would add another file with its
+own format, lock, and platform secret-store item.
 Rejected.
 
-### Raise the version for each kind
+### Increment `version` for each new kind
 
-This is what the store does now.
-Every addition takes the stored logins away from every older build.
+Incrementing the top-level `version` on every new credential kind breaks
+`credentials.json` for all older versions of `jp` whenever a new kind is added.
 Rejected.
 
-### Add a field beside `credentials`
+### Add a top-level field beside `credentials`
 
-A new top-level field could hold keys, and an older build would still read its
-logins.
-That build ignores the field on load and drops it on its next write, so a token
-refresh by an older build would delete the keys.
+Adding a sibling top-level field for keys would let older versions of `jp` keep
+reading their logins, but those versions ignore unknown top-level fields on load
+and drop them on write.
+A routine token refresh by an older version would silently delete the stored
+keys.
 Rejected.
 
-### Refuse on an unknown kind
+### Reject documents with an unknown kind
 
-A build could refuse a store that holds a kind it does not know, which is always
-safe.
-Entries do not depend on each other, so a build can use the ones it understands,
-and refusing would make every new kind a break again.
+Refusing to load any document containing an unrecognized `kind` is safe, but
+because entries are independent, an older version can use the entries it
+recognizes while preserving the rest.
+Rejecting the whole document would make every new kind a breaking change.
 Rejected.
 
-### A file for each entry
+### One file per entry
 
-A directory of small files makes an unknown entry easy to leave alone.
-A change to several entries is then no longer one atomic write, and a platform
-store would hold many items where it holds one.
+Storing each entry as its own file makes unknown entries trivial to leave
+untouched, but updates spanning multiple entries lose atomicity and a platform
+secret store would have to manage many items instead of one.
 Rejected.
 
-### Let a build replace or remove what it cannot read
+### Allow older versions to overwrite or delete unreadable entries
 
-A login could replace an entry the build cannot read, a logout could remove one
-by name, and `jp doctor` could remove entries of an unknown kind by an `id` on
-every entry.
-Each deletes a credential the build cannot inspect, and skips cleanup that only
-the newer `jp` knows about, such as signing out at the provider.
-They serve one case, a user who runs an older `jp` after a newer one on the same
-machine.
+Allowing `login` to overwrite unreadable entries, `logout` to delete them by
+name, or `jp doctor` to remove unknown kinds by an entry `id` would let an older
+version of `jp` delete credentials it cannot inspect and skip cleanup that only
+the newer version understands (such as revoking a session at the provider).
+Because this only affects downgrading on the same machine, unreadable entries
+remain protected.
 Rejected.
-An `id` can be added later as a field, if a use for one appears.
+An `id` field can be added later under rule 4 if needed.
 
 ## Non-Goals
 
-- **A platform secret store.** [RFD 090] describes the Keychain backend, and
-  this format works with it.
-- **Encrypting the document** where it is stored.
-- **New kinds.** The RFD that needs one defines it.
-- **Managing an entry with a `jp` that cannot read it.** Running an older `jp`
-  after a newer one is the user's choice, and the newer `jp` manages what it
-  stored.
-- **Sharing a store between machines.**
+- **Platform secret stores.** [RFD 090] covers the Keychain backend, which
+  stores this document unchanged.
+- **At-rest encryption.** Encrypting `credentials.json` on disk is out of scope.
+- **Additional credential kinds.** Each feature that introduces a new credential
+  kind defines its schema separately.
+- **Managing unreadable entries from older versions.** Users who downgrade must
+  use the newer version of `jp` to modify or delete entries it created.
+- **Cross-machine store syncing.** Sharing `credentials.json` across machines is
+  not supported.
 
 ## Risks and Open Questions
 
-### Where `next_generation` lives
+### Top-level placement of `next_generation`
 
-The counter belongs to logins and sits on the document.
-Moving it would need a place that survives the removal of every login, which an
-entry does not give.
+`next_generation` applies only to `login` entries, yet lives at the top level of
+the document because the counter must persist even when all `login` entries are
+removed.
 
 ## Implementation Plan
 
-### Phase 1: The version 3 document
+### Phase 1: Schema version 3 document and lossless preservation
 
-Read versions 1, 2, and 3, write version 3, apply rules 2 and 3 to what the
-build cannot read, and add the fixtures and tests of rule 6.
-Logins keep their API.
-This phase is the break, and it is the whole change.
+Update `jp_credentials` to read schema versions 1, 2, and 3 and write version 3,
+implement rules 2 and 3 for unrecognized entries and unknown fields, and add the
+version fixtures and round-trip tests from rule 6 while preserving the existing
+login API.
+This single phase ships the entire change, including the one-time schema version
+upgrade.
 
 ## References
 
-- [RFD 090]: the credential store, `CredentialBackend`, and the Keychain
-  backend.
-- [RFD 144]: the same rules for the stored conversation stream.
-- `crates/jp_credentials/src/store.rs`: the store, its version check, and the
-  login variants.
+- [RFD 090]: Credential store, `CredentialBackend`, and the Keychain backend.
+- [RFD 144]: Equivalent compatibility rules for the stored conversation stream.
+- `crates/jp_credentials/src/store.rs`: Credential store, schema version check,
+  and login variants.
 
 [RFD 090]: 090-anthropic-subscription-auth-with-credential-fallback.md
 [RFD 144]: 144-stored-conversation-format-compatibility.md

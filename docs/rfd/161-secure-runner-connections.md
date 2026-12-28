@@ -11,33 +11,35 @@
 ## Summary
 
 Every connection between a JP Host and a `jp-worker` execution environment ([RFD
-159]) is wrapped in TLS 1.3 using the post-quantum hybrid key exchange
-`X25519MLKEM768` and mutual authentication with ML-DSA-65 raw public keys ([RFC
-7250]) verified by SHA-256 fingerprint.
+159]) runs inside TLS 1.3 with `X25519MLKEM768` hybrid post-quantum key exchange
+and mutual authentication using ML-DSA-65 raw public keys ([RFC 7250]) verified
+by SHA-256 fingerprint.
 By default, `jp-worker` generates an ephemeral key pair in memory on startup and
 exchanges public-key fingerprints over the runner startup channel ([RFD 160]),
-supporting disposable per-turn containers with zero pre-shared secrets.
+so disposable per-turn containers need no pre-shared secrets.
 Operators of persistent VMs or remote workers can pin fingerprints on both ends
-using keys stored in the forward-compatible credential store ([RFD 156]).
+using keys stored in `credentials.json` ([RFD 156]).
 
 ## Motivation
 
 A worker stream ([RFD 159], [RFD 160]) crosses a runner plugin process and any
 intermediate network or relay hops between the Host and `jp-worker`.
-Leaving that stream unencrypted and unauthenticated creates four exposures:
+Leaving that stream unencrypted and unauthenticated creates three security
+risks:
 
 - **Confidentiality and tampering on the relay path.** A third-party runner
   plugin or an intermediate cloud relay can read or alter project file contents,
   tool arguments, MCP responses, and `EnvironmentInfo`.
 - **Unauthenticated worker access.** Without client authentication, anyone who
-  reaches `jp-worker`'s input stream can execute arbitrary commands inside the
+  reaches the `jp-worker` input stream can execute arbitrary commands inside the
   checkout.
 - **Post-quantum and curve risk.** Streams recorded in transit can be decrypted
   later if protected only by classical elliptic-curve exchanges (`T-28jmjdx`).
-- **Disposable sandboxes cannot pre-share static keys.** A container created per
-  turn (`docker run --rm`, `lifecycle = "turn"` in [RFD 160]) starts from a
-  shared read-only image that must not bake in a private key, so static key
-  pairing alone cannot serve as the default.
+
+At the same time, static key pairing alone cannot be the default.
+A disposable container created per turn (`docker run --rm`, `lifecycle = "turn"`
+in [RFD 160]) starts from a shared read-only image that must not bake in a
+private key.
 
 ## Design
 
@@ -45,8 +47,8 @@ Leaving that stream unencrypted and unauthenticated creates four exposures:
 
 By default, securing a runner connection requires no user setup.
 On first use of any runner plugin, the Host generates and stores a persistent
-Host ML-DSA-65 key pair in `credentials.json` ([RFD 156]), exchanges public-key
-fingerprints with the freshly spawned `jp-worker` during runner startup, and
+ML-DSA-65 key pair in `credentials.json` ([RFD 156]), exchanges public-key
+fingerprints with the new `jp-worker` process during runner startup, and
 completes a mutual TLS 1.3 handshake before sending any [RFD 159] frame.
 A peer presenting any other key is rejected immediately:
 
@@ -55,8 +57,8 @@ error: `jp-worker` on runner `ssh` presented key sha256:9f2c..., expected
 sha256:41a8... reported during startup
 ```
 
-Operators of persistent VMs or remote servers who want to remove the runner's
-startup channel from trust can pin keys once on both ends:
+Operators of persistent VMs or remote servers who want to exclude the runner
+startup channel from the trust boundary can pin keys once on both ends:
 
 ```sh
 # Generate a persistent worker key on the remote machine and print its digest:
@@ -78,25 +80,25 @@ from its command line and accepts only an authorized Host key.
 
 ### Reported versus pinned fingerprints
 
-| Aspect                   | Reported (default)                    | Pinned                              |
-| ------------------------ | ------------------------------------- | ----------------------------------- |
-| Host expects             | Fingerprint in runner `ready`         | `plugins.runner.<name>.worker_key`  |
-| Worker expects           | `--accept <fingerprint>` CLI flag     | Stored `authorized_key` entries     |
-| Worker private key       | Generated at startup in memory        | Stored in worker `credentials.json` |
-| User setup               | None (supports `--rm` containers)     | One-time fingerprint exchange       |
-| Startup trust assumption | Integrity of runner's startup channel | Integrity of out-of-band pin setup  |
+| Aspect                   | Reported (default)                  | Pinned                              |
+| ------------------------ | ----------------------------------- | ----------------------------------- |
+| Host expects             | Fingerprint in runner `ready`       | `plugins.runner.<name>.worker_key`  |
+| Worker expects           | `--accept <fingerprint>` CLI flag   | Stored `authorized_key` entries     |
+| Worker private key       | Generated at startup in memory      | Stored in worker `credentials.json` |
+| User setup               | None (supports `--rm` containers)   | One-time fingerprint exchange       |
+| Startup trust assumption | Integrity of runner startup channel | Integrity of out-of-band pin setup  |
 
-Notice that in the reported flow **only public-key SHA-256 fingerprints** cross
-the runner's startup channel; neither private key ever leaves the process that
-generated it.
-Passive eavesdropping on the startup channel yields no ability to decrypt or
-impersonate either end, and once the TLS 1.3 handshake completes, even an
-untrusted data relay carrying the turn stream cannot read or modify frames.
+In the reported flow, only public-key SHA-256 fingerprints cross the runner
+startup channel.
+Neither private key leaves the process that generated it.
+Passive eavesdropping on the startup channel cannot decrypt traffic or
+impersonate either peer, and once the TLS 1.3 handshake completes, an untrusted
+data relay carrying the turn stream cannot read or modify frames.
 
 ### Handshake integration with RFD 160 and RFD 159
 
-1. **`init` to runner plugin ([RFD 160]):** Gains `host_key: "sha256:<64-hex>"`,
-   the SHA-256 digest of the Host's ML-DSA-65 public key.
+1. **`init` to runner plugin ([RFD 160]):** The Host includes `host_key:
+   "sha256:<64-hex>"`, the SHA-256 digest of its ML-DSA-65 public key.
 2. **Worker startup ([RFD 159]):** The runner launches `jp-worker --root <root>
    --accept <host_key>`.
    `jp-worker` loads its stored `worker` key if one exists (or generates an
@@ -110,8 +112,8 @@ untrusted data relay carrying the turn stream cannot read or modify frames.
    line from `jp-worker`, includes `worker_key: "sha256:<64-hex>"` in its
    `ready` response to the Host, and enters raw byte pass-through mode.
 4. **TLS 1.3 handshake:** The Host (TLS client) and `jp-worker` (TLS server)
-   complete mutual TLS 1.3 directly over the pass-through stream and run [RFD
-   159]'s multiplexed `init` -> `ready` control and data frames inside TLS.
+   complete mutual TLS 1.3 directly over the pass-through stream and run the
+   multiplexed [RFD 159] `init` -> `ready` control and data frames inside TLS.
 
 ### Cryptographic profile
 
@@ -119,16 +121,17 @@ TLS 1.3 is implemented in `jp_environment` via `rustls` with the `aws-lc-rs`
 crypto provider:
 
 - **Key exchange:** `X25519MLKEM768` exclusively ([FIPS 203]).
-  No classical-only group is offered or accepted, preventing downgrade attacks.
+  Neither peer offers or accepts a classical-only group, which prevents
+  downgrade attacks.
 - **Peer authentication:** Mutual ML-DSA-65 ([FIPS 204]) raw public keys ([RFC
   7250]), verified on both ends by exact `sha256:<64-hex>` SubjectPublicKeyInfo
   digest match with no certificate authorities, X.509 names, or expiration
   dates.
 - **Session policy:** Full handshake on every connection (no TLS session
   resumption and no 0-RTT early data).
-  Because [RFD 160]'s `warm` lifecycle reuses one connection across turns, the
-  ~13 KB post-quantum handshake runs once per environment lease rather than on
-  every tool call.
+  Because the `warm` runner lifecycle ([RFD 160]) reuses one connection across
+  turns, the ~13 KB post-quantum handshake runs once per environment lease
+  rather than on every tool call.
 - **Truncation detection:** A stream that reaches EOF without a TLS
   `close_notify` alert or clean worker shutdown fails the active operation as an
   unexpected disconnect.
@@ -146,18 +149,18 @@ kinds under [RFD 156]:
 
 ### Local testing parity
 
-`LocalEnvironment` ([RFD 159]) runs in-process without a byte stream in normal
-use; `jp_environment`'s compliance suite runs `RemoteEnvironment` and
-`WorkerServer` over an in-memory stream wrapped in this exact TLS 1.3 layer
-(with ephemeral in-memory keys, wrong-fingerprint rejection, classical-only
-downgrade rejection, and mid-stream byte corruption tests).
+`LocalEnvironment` ([RFD 159]) runs in-process without a byte stream.
+To keep TLS coverage in fast unit tests, the `jp_environment` compliance suite
+runs `RemoteEnvironment` and `WorkerServer` over an in-memory stream wrapped in
+this TLS 1.3 layer, covering ephemeral keys, wrong-fingerprint rejection,
+classical-only downgrade rejection, and mid-stream byte corruption.
 
 ## Drawbacks
 
 ### Default mode trusts startup-channel integrity
 
 Without `worker_key` pinning, a compromised runner plugin binary or an active
-MITM on the runner's startup channel can substitute its own key fingerprint.
+MITM on the runner startup channel can substitute its own key fingerprint.
 [RFD 077] binary admission guards the plugin binary on the Host, and
 `worker_key` pinning eliminates startup-channel trust for persistent machines.
 
@@ -193,21 +196,21 @@ Rejected.
 ### Trust on first use (TOFU)
 
 Caching the first seen worker key fails for disposable per-turn containers where
-every turn boots a fresh container with a new key, training users to bypass
+every turn boots a fresh container with a new key, which trains users to bypass
 key-mismatch errors.
 Rejected.
 
 ### Host generates the worker private key
 
-Generating the worker's private key on the Host and passing it to the guest in
-`init` exposes a private key over the startup channel, allowing passive log or
-channel readers to impersonate the worker.
+Generating the worker private key on the Host and passing it to the guest in
+`init` exposes a private key over the startup channel, so passive log or channel
+readers could impersonate the worker.
 Rejected.
 
 ### Optional cleartext mode
 
-Allowing `tls = false` on runners maintains two framing paths and lets a
-repository `.jp/config.toml` downgrade connection security.
+Allowing `tls = false` on runners requires maintaining two framing paths and
+lets a repository `.jp/config.toml` downgrade connection security.
 Rejected.
 
 ## Non-Goals
@@ -216,8 +219,9 @@ Rejected.
   key, not hardware/TPM attestation of the guest OS or `jp-worker` binary.
 - **Traffic-analysis padding:** Frame sizes and timing remain observable to the
   runner transport.
-- **Frontend-to-Host network authentication:** Securing `jp` CLI to a remote `jp
-  host` is delegated to the configured transport (such as SSH) in [RFD 158].
+- **Frontend-to-Host network authentication:** Securing connections from the
+  `jp` CLI to a remote `jp host` is delegated to the configured transport (such
+  as SSH) in [RFD 158].
 
 ## Risks and Open Questions
 
@@ -227,16 +231,17 @@ Rejected.
 (`ResolvesClientCert` / `ServerCertVerifier` with
 `AlwaysResolvesClientRawPublicKeys`) and ML-DSA-65 signing in its `aws-lc-rs`
 provider.
-Phase 2 starts with a standalone handshake test combining both; if `rustls`
-restricts raw public key SPKI parsing on ML-DSA OIDs, each end wraps the same
-ML-DSA-65 key in a minimal self-signed certificate verified solely by SPKI
-SHA-256 digest, keeping the user-visible `sha256:<hex>` fingerprint format
+Phase 2 starts with a standalone handshake test combining both.
+If `rustls` restricts raw public key SPKI parsing on ML-DSA OIDs, each peer
+wraps the same ML-DSA-65 key in a minimal self-signed certificate verified
+solely by SPKI SHA-256 digest.
+That fallback keeps the user-visible `sha256:<hex>` fingerprint format
 identical.
 
 ### Replacing a pinned worker machine
 
 Because conversations pin their configuration, rotating a persistent VM whose
-`worker_key` was set in `.jp/config.toml` requires either copying the worker's
+`worker_key` was set in `.jp/config.toml` requires either copying
 `credentials.json` to the replacement VM or updating
 `plugins.runner.<name>.worker_key` on existing conversations via `--cfg`.
 
@@ -261,9 +266,9 @@ Mergeable independently.
 
 ### Phase 3: Default reported fingerprints across runners
 
-Add `host_key` and `worker_key` to [RFD 160]'s runner handshake, `--accept` and
-the key preamble line to `jp-worker`, and preamble forwarding to
-`jp-runner-ssh`, wrapping every `RemoteEnvironment` connection in TLS 1.3.
+Add `host_key` and `worker_key` to the [RFD 160] runner handshake, add
+`--accept` and the key preamble line to `jp-worker`, add preamble forwarding to
+`jp-runner-ssh`, and wrap every `RemoteEnvironment` connection in TLS 1.3.
 Depends on Phase 2 and [RFD 160] Phases 2 and 3.
 Mergeable independently.
 
