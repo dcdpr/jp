@@ -65,8 +65,8 @@ version 3, this build supports up to 2)
 That break happens once.
 From version 3 onward, an older version of `jp` reading a store written by a
 newer version uses the entries it recognizes and preserves the rest unchanged.
-When a user tries to use, modify, or remove an unreadable entry by name, `jp`
-leaves the entry intact and reports:
+When an entry uses an unrecognized login `type`, trying to use, modify, or
+remove it leaves the entry intact and reports:
 
 ```txt
 A newer version of JP stored the openai login "work", and this version cannot
@@ -127,18 +127,27 @@ name, fields, and identity key.
 3. `jp` never uses, modifies, or removes an entry it cannot deserialize, and
    leaves those operations to the version of `jp` that stored it.
    If `jp` can still read the identity fields of the entry (such as `category`,
-   `provider`, and `profile` for a `login`), that identity remains reserved.
-   `jp` refuses to store another entry under the same identity, whether
-   requested explicitly by a command or triggered automatically when a
-   credential appears missing.
-   Instead of reporting a missing credential, `jp` reports that a newer version
-   of `jp` stored the entry.
-4. Each new credential type uses a distinct `kind` value.
+   `provider`, and `profile` for a `login`), that identity remains reserved:
+   - `jp` checks reserved identities before starting interactive or external
+     credential acquisition, and rechecks under the store mutation lock before
+     persisting, refusing to create or store another entry under that identity.
+   - Reserved `login` entries still count as stored profiles for listing,
+     bare-name classification, and unnamed singleton selection (`logout` without
+     `--name` and bare `subscription`), so mixed profiles remain ambiguous and a
+     sole unreadable profile does not report as missing.
+   - For an unrecognized `type`, `jp` reports that a newer version of `jp`
+     stored the entry; for a known `type` whose fields fail deserialization,
+     `jp` reports that the stored entry is malformed while still preserving and
+     reserving it.
+4. `kind` defines an entry's identity namespace.
+   Credentials with a distinct identity key use a new `kind` value.
    Adding a field to an existing `kind` is allowed only if an older version of
    `jp` can safely preserve that field unchanged while modifying the rest of the
    entry.
-   Any incompatible change, including changing the meaning of an existing field,
-   requires a new `kind`.
+   An incompatible payload change that preserves the same identity (such as a
+   new login secret format under `category`, `provider`, and `profile`) uses a
+   new `type` variant within that `kind` so rule 3 continues to reserve its
+   name; changing the identity fields themselves requires a new `kind`.
 5. The `version` field covers only the top-level document structure (`version`,
    `entries`, and the `kind` tag on each entry) and remains `3`.
    Adding a new `kind` or entry field does not increment `version`.
@@ -148,25 +157,30 @@ name, fields, and identity key.
    A round-trip test modifies one known entry in a document containing an
    unknown `kind` and unknown fields, and asserts that both are preserved
    unchanged.
+   Unnamed `logout` and bare `subscription` tests cover mixed readable and
+   unreadable profiles for the same provider.
 
 ### Storage backends
 
 `CredentialBackend` does not change.
 A backend stores the document as one unit, and the mutation lock stays a file
 lock.
-The macOS Keychain backend planned in [RFD 090] stores this document in the same
-way.
+The macOS Keychain backend described in [RFD 090] can store this document in the
+same way.
 
 A future backend can store the secret for each entry in a platform secret store
 and leave only a reference in the document.
-Under rule 4, that uses a new field or a new `kind`, so versions of `jp` without
-that backend preserve the entry unchanged without trying to use it.
+Under rule 4, that uses a new field or a new `type` under `login` (or a new
+`kind` when the identity key differs), so versions of `jp` without that backend
+preserve the entry unchanged without trying to use it.
 
 ### In `jp_credentials`
 
 `jp_credentials` owns the store document: reading versions 1 through 3,
 preserving unknown entries and fields, and handling the `login` kind.
-Provider code continues to address logins by category, provider, and profile.
+Provider code continues to address logins by category, provider, and profile,
+with profile lookup distinguishing readable, reserved-unreadable, and absent
+profiles.
 
 ## Drawbacks
 
@@ -267,8 +281,7 @@ removals.
 
 Read schema versions 1, 2, and 3, write version 3, preserve unknown entries and
 fields and reserve unreadable entry identities (rules 2 and 3), and add the
-fixtures and round-trip tests from rule 6.
-The public login API in `jp_credentials` remains unchanged.
+fixtures and tests from rule 6.
 This single phase delivers the entire change, including the one-time upgrade to
 version 3.
 
