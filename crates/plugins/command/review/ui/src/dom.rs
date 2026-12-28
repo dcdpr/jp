@@ -16,7 +16,9 @@ use web_sys::{
 };
 
 use crate::{
-    client, layout, poll,
+    client, layout,
+    lines::Lines,
+    poll,
     popover::Rect,
     route::{Route, unescape},
 };
@@ -33,21 +35,66 @@ const REST: f64 = 96.0;
 /// sheet over the bottom of a narrow screen.
 const OVER_SHEET: f64 = 0.42;
 
-/// Moves between the UI's pages without reloading, keeping the location and the
-/// history in step with the page shown.
+/// Parsed browser URL: route plus optional line-range fragment (`#L42-L45`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Location {
+    route: Route,
+    lines: Option<Lines>,
+}
+
+impl Location {
+    fn read() -> Self {
+        let location = window().location();
+        let path = location.pathname().unwrap_or_default();
+        let search = location.search().unwrap_or_default();
+
+        Self {
+            route: Route::parse(&path, search.trim_start_matches('?')),
+            lines: fragment().as_deref().and_then(Lines::from_fragment),
+        }
+    }
+}
+
+/// Client-side router that keeps browser history and reactive location state in
+/// sync without full page reloads.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Nav {
-    pub route: RwSignal<Route>,
+    /// Current parsed URL.
+    ///
+    /// Updated on every navigation, even when navigating to the same line range
+    /// again, so effects re-run and scroll back to the target lines.
+    location: RwSignal<Location>,
 }
 
 impl Nav {
-    /// The page the location names, following the browser's back and forward.
+    /// Create a [`Nav`] initialized from the current browser URL and subscribed
+    /// to `popstate` events for browser back/forward navigation.
     pub(crate) fn new() -> Self {
-        let route = RwSignal::new(location());
-        let handle = window_event_listener_untyped("popstate", move |_| route.set(location()));
+        let location = RwSignal::new(Location::read());
+        let handle =
+            window_event_listener_untyped("popstate", move |_| location.set(Location::read()));
         on_cleanup(move || handle.remove());
 
-        Self { route }
+        Self { location }
+    }
+
+    /// Return the current route, subscribing the caller to location updates.
+    pub(crate) fn route(self) -> Route {
+        self.location.with(|location| location.route.clone())
+    }
+
+    /// Return the line range from the URL fragment, subscribing the caller to
+    /// location updates.
+    ///
+    /// Effects reading this signal re-run on every navigation, including
+    /// repeated clicks on the same line link.
+    pub(crate) fn lines(self) -> Option<Lines> {
+        self.location.with(|location| location.lines)
+    }
+
+    /// Untracked variant of [`Nav::lines`].
+    pub(crate) fn lines_untracked(self) -> Option<Lines> {
+        self.location.with_untracked(|location| location.lines)
     }
 
     /// Show `to`, adding it to the history.
@@ -56,31 +103,53 @@ impl Nav {
     }
 
     /// Navigate to `to` and push a history entry, appending `#heading` if
-    /// provided so that reloads and copied URLs scroll to that anchor.
+    /// provided so reloads and copied URLs scroll to that anchor.
+    ///
+    /// If `heading` is a line fragment such as `L42` (for example from a
+    /// Markdown link in a reviewed file), parses it into `Location::lines`.
     pub(crate) fn go_to_heading(self, to: Route, heading: Option<&str>) {
-        if self.route.get_untracked() == to {
+        if self
+            .location
+            .with_untracked(|location| location.route == to)
+        {
             return;
         }
         let mut href = to.href();
         if let Some(heading) = heading {
             href = format!("{href}#{heading}");
         }
-        // A history that can't be written to still shows the page; only back
-        // misses it.
-        if let Ok(history) = window().history() {
-            drop(history.push_state_with_url(&JsValue::NULL, "", Some(&href)));
+        push_history(&href);
+        self.location.set(Location {
+            route: to,
+            lines: heading.and_then(Lines::from_fragment),
+        });
+    }
+
+    /// Navigate to `to` with a line-range fragment (`#L42` or `#L42-L45`) so
+    /// reloads and copied URLs scroll to `lines`.
+    ///
+    /// Pushes a history entry only when the route or line range changes, while
+    /// always updating the signal so clicking the same link re-scrolls to
+    /// `lines`.
+    pub(crate) fn go_to_lines(self, to: Route, lines: Lines) {
+        let href = lines.href(&to);
+        let target = Location {
+            route: to,
+            lines: Some(lines),
+        };
+        if self.location.with_untracked(|location| *location != target) {
+            push_history(&href);
         }
-        self.route.set(to);
+        self.location.set(target);
     }
 }
 
-/// The route the browser's location names.
-pub(crate) fn location() -> Route {
-    let location = window().location();
-    let path = location.pathname().unwrap_or_default();
-    let search = location.search().unwrap_or_default();
-
-    Route::parse(&path, search.trim_start_matches('?'))
+fn push_history(href: &str) {
+    // Ignore history errors so in-page navigation still succeeds even if
+    // browser history is restricted.
+    if let Ok(history) = window().history() {
+        drop(history.push_state_with_url(&JsValue::NULL, "", Some(href)));
+    }
 }
 
 /// A link to `to`, followed without reloading the page on a plain click; a
@@ -169,13 +238,20 @@ pub(crate) fn wide() -> bool {
     matches(WIDE)
 }
 
-/// The fragment of the page's address, as a link to one heading ends in:
-/// `commenting` of `#commenting`; `None` when the address has none.
-pub(crate) fn fragment() -> Option<String> {
+/// Return the percent-decoded URL fragment without its leading `#`, or `None`
+/// when the URL has no fragment.
+fn fragment() -> Option<String> {
     let hash = window().location().hash().ok()?;
     let fragment = hash.trim_start_matches('#');
 
     (!fragment.is_empty()).then(|| unescape(fragment, false))
+}
+
+/// Return the heading anchor from the URL fragment (for example, `"commenting"`
+/// from `#commenting`), or `None` if the fragment is absent or names a line
+/// range (`#L42`).
+pub(crate) fn heading_anchor() -> Option<String> {
+    fragment().filter(|fragment| Lines::from_fragment(fragment).is_none())
 }
 
 /// Make `anchor` the fragment of the page's address, which scrolls the page to
