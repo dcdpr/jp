@@ -7,20 +7,23 @@
 - **Label**: package=jp_config
 - **Label**: type=enhancement
 
-A tool definition cannot say which platforms its command runs on.
+A tool definition cannot declare which platforms its command supports.
 The `debug_app_*` and `ios_*` tools in this repository only work on macOS.
 
-When the tools of a turn run on another platform, as with a runner in a Linux
-VM, such a tool is still offered to the assistant and fails when called.
-The user has to turn it off by hand for that runner.
+When a turn executes tools on another platform, such as through a runner in a
+Linux VM, unsupported tools are still offered to the assistant and fail when
+called.
+The user has to disable them manually for that runner.
 
-Add an optional setting on a tool that names the platforms it supports.
-A tool whose platforms do not include the one its command would run on is left
-out of the turn with a notice, the way a tool served by a refused plugin is.
+Add an optional setting on a tool definition to declare the platforms it
+supports.
+If a tool does not support the platform where its command runs, omit the tool
+from the turn with a notice, matching the behavior for tools from a refused
+plugin.
 
 Open points:
 
-- The name and form of the setting, and how a platform is written (an operating
-  system, or a full target).
+- The setting name and format, and how platforms are specified (an operating
+  system or a full target).
 - Whether MCP servers under `providers.mcp` need the same setting.
-- Which platform applies when the tools run on the machine that runs `jp`.
+- Which platform applies when tools run on the same host as `jp`.
