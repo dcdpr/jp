@@ -58,7 +58,8 @@ sha256:41a8... reported during startup
 ```
 
 Operators of persistent VMs or remote servers who want to exclude the runner
-startup channel from the trust boundary can pin keys once on both ends:
+startup channel from the trust boundary can pin keys once on both ends, placing
+`worker_key` on the operator-owned runner destination ([RFD 160]):
 
 ```sh
 # Generate a persistent worker key on the remote machine and print its digest:
@@ -69,24 +70,31 @@ ssh springfield jp-worker authorize "$(jp host worker-key)"
 ```
 
 ```toml
-[plugins.runner.ssh]
+[runners.vm-a]
+plugin = "ssh"
+lifecycle = "warm"
 worker_key = "sha256:<64 hex characters>"
+options = { host = "springfield", root = "/work/project" }
 ```
 
-When `worker_key` is set, the Host ignores the fingerprint reported by the
-runner plugin and accepts only the configured digest.
-When `jp-worker` has stored authorized Host fingerprints, it ignores `--accept`
-from its command line and accepts only an authorized Host key.
+When `worker_key` is set on `[runners.<name>]`, the Host ignores the fingerprint
+reported by the runner plugin and accepts only the configured digest.
+Once `jp-worker` has a stored `worker` key in its `credentials.json`, it
+operates strictly in pinned mode: it ignores `--accept` on its command line and
+accepts only Host keys recorded as `authorized_key` entries (refusing every
+connection if its `authorized_key` list is empty rather than falling back to
+`--accept`).
 
 ### Reported versus pinned fingerprints
 
-| Aspect                   | Reported (default)                  | Pinned                              |
-| ------------------------ | ----------------------------------- | ----------------------------------- |
-| Host expects             | Fingerprint in runner `ready`       | `plugins.runner.<name>.worker_key`  |
-| Worker expects           | `--accept <fingerprint>` CLI flag   | Stored `authorized_key` entries     |
-| Worker private key       | Generated at startup in memory      | Stored in worker `credentials.json` |
-| User setup               | None (supports `--rm` containers)   | One-time fingerprint exchange       |
-| Startup trust assumption | Integrity of runner startup channel | Integrity of out-of-band pin setup  |
+| Aspect                   | Reported (default)                  | Pinned                                         |
+| ------------------------ | ----------------------------------- | ---------------------------------------------- |
+| Host expects             | Fingerprint in runner `ready`       | `[runners.<name>].worker_key`                  |
+| Worker expects           | `--accept <fingerprint>` CLI flag   | Stored `authorized_key` entries (`--accept`    |
+|                          |                                     | ignored; empty list refuses all connections)   |
+| Worker private key       | Generated at startup in memory      | Stored in worker `credentials.json`            |
+| User setup               | None (supports `--rm` containers)   | One-time fingerprint exchange                  |
+| Startup trust assumption | Integrity of runner startup channel | Integrity of out-of-band pin setup             |
 
 In the reported flow, only public-key SHA-256 fingerprints cross the runner
 startup channel.
@@ -101,10 +109,10 @@ data relay carrying the turn stream cannot read or modify frames.
    "sha256:<64-hex>"`, the SHA-256 digest of its ML-DSA-65 public key.
 2. **Worker startup ([RFD 159]):** The runner launches `jp-worker --root <root>
    --accept <host_key>`.
-   `jp-worker` loads its stored `worker` key if one exists (or generates an
-   ephemeral ML-DSA-65 key pair in memory) and writes a single cleartext
-   preamble line on `stdout` before switching `stdin`/`stdout` to TLS 1.3 server
-   mode:
+   `jp-worker` loads its stored `worker` key if one exists (entering pinned mode
+   and ignoring `--accept`), or generates an ephemeral ML-DSA-65 key pair in
+   memory (using `--accept`), and writes a single cleartext preamble line on
+   `stdout` before switching `stdin`/`stdout` to TLS 1.3 server mode:
    ```json
    {"type":"key","fingerprint":"sha256:<64 hex characters>"}
    ```
@@ -136,7 +144,7 @@ crypto provider:
   `close_notify` alert or clean worker shutdown fails the active operation as an
   unexpected disconnect.
 
-### Credential store entries ([RFD 156])
+### Credential store entries ([RFD 156]) and crate boundaries
 
 Keys and authorized fingerprints live in `credentials.json` using two entry
 kinds under [RFD 156]:
@@ -147,13 +155,38 @@ kinds under [RFD 156]:
 |                  | (`"ml-dsa-65"`), PKCS#8 private key bytes      |                        |
 | `authorized_key` | `role` (`"worker"`), `fingerprint`, `added_at` | `role`, `fingerprint`  |
 
+Crate and process isolation rules:
+
+- **`jp_environment` stays credential-store-free:** The TLS stream constructors
+  in `jp_environment` take caller-supplied key material and expected peer
+  fingerprints, so `jp_environment` does not depend on `jp_credentials` or
+  `jp_config`.
+- **`jp_credentials` drops `jp_config`:** `jp_credentials` receives the store
+  directory path from its caller rather than calling
+  `jp_config::fs::user_data_dir()`, allowing the `jp-worker` binary to load
+  pinned keys through `jp_credentials` without linking `jp_config` ([RFD 159]).
+- **Protecting persistent worker keys from tool children:** In default ephemeral
+  mode, `jp-worker` stores nothing on disk.
+  On a persistent machine with a stored `worker` key, spawned tool and MCP
+  subprocesses must not be able to read or write `jp-worker`'s
+  `credentials.json` (enforced via per-call OS sandboxing in [RFD 075] denying
+  the worker data directory, or by running tool children under a separate
+  unprivileged OS user).
+
 ### Local testing parity
 
-`LocalEnvironment` ([RFD 159]) runs in-process without a byte stream.
-To keep TLS coverage in fast unit tests, the `jp_environment` compliance suite
-runs `RemoteEnvironment` and `WorkerServer` over an in-memory stream wrapped in
-this TLS 1.3 layer, covering ephemeral keys, wrong-fingerprint rejection,
-classical-only downgrade rejection, and mid-stream byte corruption.
+`LocalEnvironment` ([RFD 159]) runs in-process without a byte stream rather than
+paying TLS handshake overhead on every local tool invocation.
+To maintain contract and security parity, the `jp_environment` compliance suite
+runs the same behavioral tests across three targets:
+
+1. `LocalEnvironment` (direct in-process).
+2. `RemoteEnvironment` and `WorkerServer` over an in-memory TLS 1.3 stream
+   (additionally exercising ephemeral keys, wrong-fingerprint rejection,
+   classical-only downgrade rejection, empty `authorized_key` refusal, and
+   mid-stream byte corruption).
+3. A spawned `jp-worker` subprocess communicating over real OS pipes wrapped in
+   TLS 1.3.
 
 ## Drawbacks
 
@@ -219,9 +252,9 @@ Rejected.
   key, not hardware/TPM attestation of the guest OS or `jp-worker` binary.
 - **Traffic-analysis padding:** Frame sizes and timing remain observable to the
   runner transport.
-- **Frontend-to-Host network authentication:** Securing connections from the
-  `jp` CLI to a remote `jp host` is delegated to the configured transport (such
-  as SSH) in [RFD 158].
+- **Frontend-to-Host network authentication:** Securing connections from a
+  remote `jp` CLI client to `jp host` is delegated to the configured client
+  transport (such as SSH).
 
 ## Risks and Open Questions
 
@@ -240,18 +273,21 @@ identical.
 
 ### Replacing a pinned worker machine
 
-Because conversations pin their configuration, rotating a persistent VM whose
-`worker_key` was set in `.jp/config.toml` requires either copying
-`credentials.json` to the replacement VM or updating
-`plugins.runner.<name>.worker_key` on existing conversations via `--cfg`.
+Because `worker_key` lives on the operator-owned `[runners.<name>]` destination
+([RFD 160]) rather than inside pinned conversation configuration, replacing a
+persistent VM requires only copying `credentials.json` to the new VM or updating
+`[runners.<name>].worker_key` in user-global / user-workspace config.
+Changing `worker_key` invalidates any warm runner lease in the Host pool ([RFD
+160]) and applies to existing and new conversations immediately.
 
 ## Implementation Plan
 
-### Phase 1: Key entries in `jp_credentials` and `jp host worker-key`
+### Phase 1: Decouple `jp_credentials` and add key entries
 
-Add the `key` and `authorized_key` entry kinds to `jp_credentials` ([RFD 156]),
-ML-DSA-65 key generation and `sha256:<hex>` SPKI fingerprinting, and `jp host
-worker-key`.
+Remove the `jp_config` dependency from `jp_credentials` by passing the data
+directory from callers, add the `key` and `authorized_key` entry kinds ([RFD
+156]), add ML-DSA-65 key generation and `sha256:<hex>` SPKI fingerprinting, and
+add `jp host worker-key`.
 Depends on [RFD 156] and `T-28jmmvf`.
 Mergeable independently.
 
@@ -274,33 +310,38 @@ Mergeable independently.
 
 ### Phase 4: Optional pinning (`worker_key`, `jp-worker key`, `authorize`)
 
-Add `plugins.runner.<name>.worker_key` in `jp_config` and the `jp-worker key`
-and `jp-worker authorize` subcommands, plus user documentation on reported
-versus pinned trust.
+Add `[runners.<name>].worker_key` in `jp_config` ([RFD 160]), add `jp-worker
+key` and `jp-worker authorize` (enforcing strict pinned-mode refusal when
+`authorized_key` is empty), and document reported versus pinned trust and worker
+credential isolation.
 Depends on Phase 3.
 Mergeable independently.
 
 ## References
 
 - [RFD 159]: Workspace Execution Environment (`jp_environment` and `jp-worker`).
-- [RFD 160]: Turn Runners (`plugins.runner` and `jp-runner-ssh`).
+- [RFD 160]: Workspace Runners (`[runners]`, `plugins.runner`, and
+  `jp-runner-ssh`).
+- [RFD 075]: Tool Sandbox and Access Policy (OS-sandbox protection of worker
+  credentials).
 - [RFD 077]: Plugin Configuration and Trust Policy.
 - [RFD 156]: Forward-Compatible Credential Store.
-- [RFD 158]: Remote Host Targeting and Thin CLI Client.
 - [RFC 7250]: Using Raw Public Keys in Transport Layer Security (TLS).
 - [FIPS 203] and [FIPS 204]: Module-Lattice-Based Key-Encapsulation (ML-KEM) and
   Digital Signature (ML-DSA) standards.
 - [aws-lc-rs#1385]: Status of composite ML-DSA signature schemes.
 - `T-28jmjdx` and `T-28jmmvf`: Post-quantum cryptography migration across JP.
+- `crates/jp_credentials/src/store.rs`: Credential store path loading decoupled
+  from `jp_config`.
 
 [FIPS 203]: https://nvlpubs.nist.gov/nistpubs/fips/nist.fips.203.pdf
 [FIPS 204]: https://nvlpubs.nist.gov/nistpubs/fips/nist.fips.204.pdf
 [RFC 7250]: https://www.rfc-editor.org/rfc/rfc7250
+[RFD 075]: 075-tool-sandbox-and-access-policy.md
 [RFD 077]: 077-plugin-configuration-and-trust-policy.md
 [RFD 156]: 156-forward-compatible-credential-store.md
-[RFD 158]: 158-remote-host-targeting-and-thin-cli-client.md
 [RFD 159]: 159-workspace-execution-environment.md
-[RFD 160]: 160-turn-runners.md
+[RFD 160]: 160-workspace-runners.md
 [aws-lc-rs#1385]: https://github.com/aws/aws-lc-rs/issues/1385
 
 
