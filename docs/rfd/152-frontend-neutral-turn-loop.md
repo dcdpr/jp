@@ -82,8 +82,8 @@ here.
 
 | Family        | Direction   | Description                                                |
 | ------------- | ----------- | ---------------------------------------------------------- |
-| Stream change | to frontend | A conversation event was appended or amended, or a         |
-|               |             | streaming delta arrived from the provider.                 |
+| Stream change | to frontend | A conversation event was appended, amended, or retracted,  |
+|               |             | or a streaming delta arrived or was discarded.             |
 | Activity      | to frontend | Long-running work the turn is waiting on, from start to    |
 |               |             | completion.                                                |
 | Notice        | to frontend | A standalone user-facing line not tied to any conversation |
@@ -91,29 +91,44 @@ here.
 | Prompt        | to frontend | A prompt waiting on user input, or notification that an    |
 |               |             | open prompt has closed.                                    |
 | Outcome       | to frontend | How the turn ended.                                        |
-| Answer        | to turn     | The user's answer to an open prompt.                       |
+| Answer        | to turn     | The user's answer to an open prompt, or a frontend         |
+|               |             | `Decline` when the prompt kind cannot be presented.        |
 | Interrupt     | to turn     | An interrupt request, with or without an explicit action.  |
 
 ```rust
 /// Messages sent by a running turn to its frontend in chronological order.
 pub enum TurnToFrontend {
     /// Incremental content for a response part that the provider is still
-    /// streaming. Deltas are provisional until the part is finalized via
-    /// `Appended` or dropped via `Discarded`.
+    /// streaming. `index` is scoped to the active provider streaming cycle;
+    /// deltas at `index` stay provisional until finalized by `Appended` or
+    /// cleared by `Discarded`.
     Delta { index: usize, part: PartDelta },
 
-    /// A complete event appended to the conversation stream, including events
-    /// that also streamed as `Delta` messages.
-    Appended { id: EventId, event: ConversationEvent },
+    /// A complete event appended to the conversation stream. `index` names the
+    /// `Delta` slot in the active streaming cycle that this event finalizes, or
+    /// `None` for non-streamed events (`ChatRequest`, `ToolCallResponse`, and
+    /// inquiries).
+    Appended {
+        id: EventId,
+        index: Option<usize>,
+        event: ConversationEvent,
+    },
 
     /// An updated version of an already-appended event, such as a tool call
     /// after its argument formatter produces a description.
     Amended { id: EventId, event: ConversationEvent },
 
-    /// In-flight streaming parts were dropped because the response is being
-    /// retried or continued. Any unappended `Delta` messages for those parts
-    /// should be discarded.
-    Discarded,
+    /// Removes previously `Appended` events from the conversation stream (on a
+    /// provider refusal, a mid-stream retry after a flushed block, a
+    /// model-choice turn restart, or an `abort` interrupt).
+    Retracted { ids: Vec<EventId> },
+
+    /// Drops provisional `Delta` state without appending an event: `Some(index)`
+    /// when a flushed buffer produces no event (such as a whitespace-only
+    /// message) or an incomplete tool call is dropped at cycle end, or `None`
+    /// when all open `Delta` buffers reset on retry, continuation, refusal, or
+    /// abort.
+    Discarded { index: Option<usize> },
 
     /// An activity started, updated its status detail, emitted output, or
     /// ended.
@@ -141,8 +156,12 @@ pub enum TurnToFrontend {
 
 /// Messages sent by a frontend to a running turn.
 pub enum FrontendToTurn {
-    /// The answer to an open prompt.
+    /// The user's typed answer to an open prompt.
     Answer { id: PromptId, answer: Answer },
+
+    /// Declines an open prompt because the frontend cannot present that prompt
+    /// kind; distinct from a user answering "no" (`Skip`).
+    Decline { id: PromptId },
 
     /// An interrupt request without an explicit action. The turn applies its
     /// configured phase action or sends an interrupt prompt.
@@ -157,20 +176,24 @@ pub enum FrontendToTurn {
 
 A `Delta` carries the same four kinds of content as `EventPart` ([RFD 012]):
 message, reasoning, structured, and tool call.
-When the event builder finalizes the parts at an index into a
-`ConversationEvent`, the turn sends `Appended` with that event.
+`Delta.index` is scoped to the active provider streaming cycle, which providers
+may interleave and flush out of index order.
+When the event builder finalizes the parts at `index` into a
+`ConversationEvent`, the turn sends `Appended` with `index: Some(index)` so the
+frontend replaces that provisional slot without matching payloads.
+When flushing `index` produces no event (such as a whitespace-only message) or
+drops an incomplete tool call at cycle end, the turn sends `Discarded { index:
+Some(index) }`; resetting the whole cycle sends `Discarded { index: None }`.
 
 Every event the turn adds to the conversation stream reaches the frontend as
-`Appended`: the request, a reply, tool call requests and responses, and
-inquiries.
-A frontend that loads the stored conversation and applies subsequent
-stream-change messages observes the same event sequence as a full conversation
-replay.
-
-`Appended` and `Amended` identify each event by its Event ID ([RFD 097]).
-After `Ended` reports an aborted outcome, events from the discarded cycle are
-omitted from storage, so a frontend maintaining a transcript reloads the
-conversation.
+`Appended` (`index: None` for `ChatRequest`, `ToolCallResponse`, and inquiries).
+Whenever the turn removes events that were already announced via `Appended`
+(on `FinishReason::Refused`, on a mid-stream retry after a flushed block, on a
+model-choice turn restart, or on an `abort` interrupt), it emits `Retracted {
+ids }` naming the removed Event IDs ([RFD 097]).
+An append-only terminal frontend leaves lines already written to scrollback in
+place, whereas a transcript frontend removes the retracted events directly so
+its live state matches a full conversation replay without reloading from disk.
 
 Messages carry raw provider and tool content without styling or layout.
 The frontend applies `style.*` configuration and performs display sanitization
@@ -204,7 +227,7 @@ frontend renders reasoning deltas.
 | --------------- | -------------------------------------------- | --------------------------------------- |
 | Plugin approval | During turn preparation (before the opening  | Run for this turn, run and remember in  |
 |                 | request is stored), a plugin binary requires | the plugin approval store, or refuse.   |
-|                 | confirmation under [RFD 077].                |                                         |
+|                 | confirmation under [RFD 077].            |                                         |
 | Tool approval   | A tool call has run mode `ask` or `edit`,    | Run (with final arguments) or skip      |
 |                 | and no turn-scoped decision is active.       | (with an optional reason). Either       |
 |                 |                                              | decision can apply for the turn.        |
@@ -230,16 +253,19 @@ runner fails turn preparation before storing the opening `ChatRequest`.
   frontend.
   Printing tool arguments as JSON and editing them are terminal UI actions that
   resolve to a typed run answer.
-- **Any prompt can be declined.** A frontend sends a `decline` answer when it
-  cannot present a given prompt kind (such as a secret prompt on a chat
+- **Any prompt can be declined.** A frontend sends `FrontendToTurn::Decline`
+  when it cannot present a given prompt kind (such as a secret prompt on a chat
   surface).
-  Declining is distinct from a user answering "no", from a frontend
-  disconnecting (which sends no answer), and from starting a non-interactive
+  `Decline` is distinct from a user answering "no" (`Skip`), from a frontend
+  disconnecting (which sends no message), and from starting a non-interactive
   turn (`interactive = false`, which sends no prompts and auto-approves `ask`
   and `edit` tools until [RFD 049] lands).
-  A declined plugin, tool-approval, result-review, or model-choice prompt
-  refuses the action, a declined interrupt prompt stops the turn, and a declined
-  tool question uses its configured default or fails the call when none exists.
+  Before [RFD 049] lands, a declined plugin, tool-approval, result-review, or
+  model-choice prompt refuses the action (fail-closed, never falling back to
+  `!interactive` auto-approval), a declined interrupt prompt stops the turn, and
+  a declined tool question uses its configured default or fails the call when
+  none exists; once [RFD 049] lands, its configured `detached` policies govern
+  `Decline` overrides without blocking Phase 2 on [RFD 049].
 - **Prompts close.** `PromptClosed` closes an open prompt because the turn does
   not need its answer, matching the Closed Prompt concept in the glossary.
 - **Multiple prompts can be open concurrently.** The frontend may answer them in
@@ -271,8 +297,14 @@ or continues from the partial response if the provider closed it.
 The turn sends `InterruptTaken` when it acts on an `Interrupt` or an `Act`, and
 `Ended` implicitly rejects any `Interrupt` or `Act` messages that the turn did
 not consume.
-A `reply` action appends a `ChatRequest` to the conversation stream, which
-reaches the frontend as an `Appended` message.
+The effect of `reply` depends on the phase the turn is in:
+
+- **During streaming (or between phases):** Commits any partial assistant output
+  and appends a new `ChatRequest`, which reaches the frontend as `Appended`.
+- **During tool execution:** Cancels in-flight tool calls, records the reply
+  text on each cancelled call's `ToolCallResponse` (reaching the frontend as
+  `Appended`), and continues the turn into the next streaming cycle, matching
+  `[r] Stop & respond` in the tool interrupt menu.
 
 ### Ordering and delivery
 
@@ -288,6 +320,13 @@ reaches the frontend as an `Appended` message.
 5. Every message is serializable.
    Messages contain no writers, closures, or channels, and reference events,
    tool calls, and prompts by ID.
+6. If the `FrontendToTurn` stream closes before `Ended` (the frontend task
+   exited and dropped its sender), the turn treats closure as an immediate
+   `stop` interrupt: it closes open prompts, cancels running tools, persists
+   state under the current phase's `stop` rule, and ends the turn rather than
+   waiting on an unanswerable prompt.
+   A reconnectable host or broker keeps `FrontendToTurn` open across client
+   disconnects.
 
 ### Ownership
 
@@ -451,7 +490,7 @@ Depends on Phase 1.
 
 ### Phase 5: Stream changes
 
-Send `Delta`, `Appended`, `Amended`, and `Discarded`.
+Send `Delta`, `Appended`, `Amended`, `Retracted`, and `Discarded`.
 Move `TurnView` and `ToolRenderer` to the terminal frontend, and remove
 `Printer` from the turn-loop signature.
 Update W-00dxyb6 and add glossary entries for frontend and prompt.
@@ -461,8 +500,8 @@ Depends on Phases 2 through 4.
 
 - [RFD 012]: `EventPart`, the content kinds a delta carries.
 - [RFD 026]: agent loop extraction, which builds on this contract.
-- [RFD 027]: client-server queries, whose protocol tables are a wire form of
-  these messages.
+- [RFD 027]: client-server queries, whose protocol tables predate and should
+  align with these messages.
 - [RFD 045] and [RFD 092]: the signal router and interrupt escalation.
 - [RFD 049]: non-interactive prompt policies.
 - [RFD 077]: plugin binary admission policies and the approval store.

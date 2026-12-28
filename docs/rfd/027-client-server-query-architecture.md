@@ -32,8 +32,10 @@ It supersedes [RFD 024] (Detached Query Execution) and [RFD 025] (Live
 Re-Attachment to Detached Queries).
 
 > [!TIP]
-> [RFD 152] defines the output, prompt, and interrupt messages that this
-> protocol carries.
+> [RFD 152] defines the `TurnToFrontend` and `FrontendToTurn` message contract
+> that supersedes the `Event`, `Inquiry`, `Signal`, and `InterruptMenu` protocol
+> tables below; those tables require alignment with [RFD 152] before
+> implementation.
 
 ## Motivation
 
