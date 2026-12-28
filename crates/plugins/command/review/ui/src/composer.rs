@@ -39,6 +39,15 @@ pub struct Draft {
     /// Cannot be combined with a suggestion.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub question: bool,
+
+    /// Conversation ID to bind the review to on its first pass, as entered by
+    /// the user.
+    ///
+    /// Present (`Some`) only for pass drafts on unbound reviews.
+    /// An empty or whitespace-only value is omitted from the request so the
+    /// server starts a new conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
 }
 
 /// What a draft is.
@@ -108,6 +117,7 @@ impl Draft {
             replacement: None,
             share: false,
             question: false,
+            conversation: None,
         }
     }
 
@@ -153,6 +163,7 @@ impl Draft {
             replacement: comment.suggestion.clone(),
             share: false,
             question: comment.question,
+            conversation: None,
         })
     }
 
@@ -170,6 +181,7 @@ impl Draft {
             replacement: None,
             share: false,
             question: false,
+            conversation: None,
         })
     }
 
@@ -186,6 +198,7 @@ impl Draft {
             replacement: None,
             share: false,
             question: false,
+            conversation: None,
         })
     }
 
@@ -199,19 +212,41 @@ impl Draft {
             replacement: None,
             share: false,
             question: false,
+            conversation: None,
         }
     }
 
-    /// A message for the next pass.
+    /// Create a draft for the next pass.
+    ///
+    /// When `bound` is `false`, enables the conversation ID field so the pass
+    /// can bind the review to an existing conversation.
     #[must_use]
-    pub fn pass() -> Self {
+    pub fn pass(bound: bool) -> Self {
         Self {
             kind: Kind::Pass,
             body: String::new(),
             replacement: None,
             share: false,
             question: false,
+            conversation: (!bound).then(String::new),
         }
+    }
+
+    /// Return an updated copy of this draft for a bound review, or `None` if no
+    /// change is needed.
+    ///
+    /// Removes a blank conversation ID field so the composer hides it once the
+    /// review is bound.
+    /// Keeps a non-empty conversation ID so the server can reject the pass if
+    /// it does not match the review's bound conversation.
+    #[must_use]
+    pub fn once_bound(&self) -> Option<Self> {
+        let blank = self.conversation.is_some() && conversation(self).is_none();
+
+        blank.then(|| Self {
+            conversation: None,
+            ..self.clone()
+        })
     }
 
     /// Return the composer heading for this draft, using `"Ask about ..."` for
@@ -241,6 +276,7 @@ impl Draft {
             replacement: None,
             share: false,
             question: false,
+            conversation: None,
         }
     }
 }
@@ -394,7 +430,7 @@ pub fn call(id: &str, draft: &Draft) -> Call {
         Kind::Pass => Call::post(client::passes_url(id), &PassRequest {
             only: vec![],
             message: Some(body).filter(|body| !body.trim().is_empty()),
-            conversation: None,
+            conversation: conversation(draft).map(ToOwned::to_owned),
         }),
         Kind::Delegate { profile, .. } => {
             Call::post(client::delegations_url(id), &DelegationRequest {
@@ -408,6 +444,16 @@ pub fn call(id: &str, draft: &Draft) -> Call {
 /// Return `draft.replacement`, or `None` when `draft.question` is `true`.
 fn suggestion(draft: &Draft) -> Option<String> {
     draft.replacement.clone().filter(|_| !draft.question)
+}
+
+/// Return the trimmed conversation ID from `draft`, or `None` if absent or
+/// blank.
+fn conversation(draft: &Draft) -> Option<&str> {
+    draft
+        .conversation
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
 }
 
 /// What a request says a new comment on `on` is on.
@@ -469,8 +515,8 @@ pub fn decode_edited(text: &str) -> Option<Draft> {
     decode(text).filter(has_user_edits)
 }
 
-/// Return `true` if `draft` has user edits: a non-empty body, or a suggestion
-/// replacement that differs from the original excerpt.
+/// Return `true` if `draft` has user edits: a non-empty body, a suggestion
+/// replacement that differs from the original excerpt, or a conversation ID.
 #[must_use]
 pub fn has_user_edits(draft: &Draft) -> bool {
     let suggested = draft
@@ -478,7 +524,7 @@ pub fn has_user_edits(draft: &Draft) -> bool {
         .as_deref()
         .is_some_and(|replacement| Some(replacement) != draft.kind.excerpt());
 
-    !draft.body.trim().is_empty() || suggested
+    !draft.body.trim().is_empty() || suggested || conversation(draft).is_some()
 }
 
 #[cfg(test)]

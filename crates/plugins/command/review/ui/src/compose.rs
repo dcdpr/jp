@@ -257,6 +257,23 @@ impl Compose {
         }
     }
 
+    /// Update the open draft for a review that is bound to a conversation
+    /// ([`Draft::once_bound`]).
+    ///
+    /// Leaves the draft unchanged while a save is in flight, because [`save`]
+    /// closes the composer only if the submitted draft is still active.
+    pub(crate) fn on_review_bound(self) {
+        if self.saving.get_untracked() {
+            return;
+        }
+        let bound = self
+            .draft
+            .with_untracked(|draft| draft.as_ref().and_then(Draft::once_bound));
+        if let Some(bound) = bound {
+            self.draft.set(Some(bound));
+        }
+    }
+
     /// Close the composer, dropping its draft.
     pub(crate) fn close(self) {
         self.problem.set(None);
@@ -616,6 +633,7 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
             ask,
             suggest,
             body(compose, kind, asking),
+            matches!(kind, Kind::Pass).then(|| conversation(compose)),
             matches!(
                 kind,
                 Kind::Answer { endorse: false, .. } | Kind::Settle { endorse: false, .. }
@@ -768,6 +786,51 @@ fn question(compose: Compose) -> impl RenderHtml {
                         });
                     }),
                 span().child("Ask a question (answer without editing files)"),
+            ))
+        })
+    }
+}
+
+/// Render the conversation ID input for pass drafts on unbound reviews.
+fn conversation(compose: Compose) -> impl RenderHtml {
+    let show_input = Memo::new(move |_| {
+        compose.draft.with(|draft| {
+            draft
+                .as_ref()
+                .is_some_and(|draft| draft.conversation.is_some())
+        })
+    });
+
+    move || {
+        show_input.get().then(|| {
+            label().class(widget::FIELD).child((
+                span().child("Conversation for review passes (leave empty to start a new one)"),
+                input()
+                    .class(format!("{} font-mono", widget::INPUT))
+                    .attr("type", "text")
+                    .attr("placeholder", "jp-c17629384710")
+                    .attr("autocapitalize", "off")
+                    .attr("spellcheck", "false")
+                    .prop("value", move || {
+                        compose
+                            .draft
+                            .with(|draft| {
+                                draft.as_ref().and_then(|draft| draft.conversation.clone())
+                            })
+                            .unwrap_or_default()
+                    })
+                    .prop("disabled", move || compose.saving.get())
+                    .on(ev::keydown, move |event: KeyboardEvent| {
+                        save_on_enter(compose, &event);
+                    })
+                    .on(ev::input, move |event| {
+                        let value = event_target_value(&event);
+                        compose.draft.update(|draft| {
+                            if let Some(draft) = draft {
+                                draft.conversation = Some(value);
+                            }
+                        });
+                    }),
             ))
         })
     }

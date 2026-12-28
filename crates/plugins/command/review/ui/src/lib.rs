@@ -10,9 +10,9 @@
 //! [`start`] and talks to the server's JSON API, whose types it shares through
 //! `jp-review-api`.
 //!
-//! - `route`, `link`, `blocks`, `mapping`, `selection`, `layout`, `popover`,
-//!   `actions`, `composer`, `poll`, `text`, and the URLs, calls, and answers of
-//!   `client` are pure, and tested on the host.
+//! - `route`, `lines`, `link`, `blocks`, `mapping`, `selection`, `layout`,
+//!   `popover`, `actions`, `composer`, `poll`, `text`, and the URLs, calls, and
+//!   answers of `client` are pure, and tested on the host.
 //! - `client`, `dom`, `highlight`, `capture`, `seat`, and the views (`app`,
 //!   `list`, `review`, `card`, `compose`, `widget`) touch the browser:
 //!   `highlight` through the CSS Custom Highlight API, `capture` through the
@@ -36,6 +36,7 @@ pub mod composer;
 mod dom;
 pub mod highlight;
 pub mod layout;
+pub mod lines;
 pub mod link;
 mod list;
 pub mod mapping;
