@@ -117,6 +117,46 @@ No direction has been chosen.
 An RFD draft picks a direction and answers the open questions, or this is closed
 with the reason for leaving conversations as they are.
 
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-28T13:14:36Z
+
+Findings from the multi-frontend and remote-host design exploration:
+
+- **Per-frontend vs. cross-frontend presentation keys.** Once CLI, browser, and
+  mobile frontends attach to the same conversation, frontend-specific settings
+  (`editor.*`, terminal colors, typewriter delays) fit per-frontend
+  configuration (`plugins.frontend.<name>.options`, paired with
+  plugin-advertised JSON Schemas), while cross-frontend presentation choices
+  (`reasoning.display`, `tool_call.show`) need a typed shared section owned by
+  JP rather than overloading `'*'` defaults.
+- **Root-namespace exclusion lists leak into shared roots.** Splitting shared
+  vs. local-only strictly by top-level section (`style`, `editor`, `plugins`,
+  `user`) misses personal preferences and machine facts nested inside shared
+  sections, such as `conversation.tools.<name>.run`,
+  `conversation.tools.<name>.style`, and `providers.*`.
+- **`--local-cfg` plus an unpinned user display overlay.** Putting the scope
+  choice on the write (`--local-cfg` vs. `--cfg`) lets a user persist a
+  conversation-local override without projecting it, while an unpinned
+  user-local display overlay applied above stored conversation state lets global
+  theme edits reach existing conversations and override a teammate's projected
+  `[style]` settings (an explicit carve-out from [RFD 141]).
+- **Non-projected sidecar file over inline stream stripping.** Recording local
+  config deltas in a sidecar file inside the User-Workspace Directory (alongside
+  `metadata.local.json` from [RFD 114] and the query draft, anchored by
+  `EventId` from [RFD 097] so forks and replays preserve history) avoids
+  diverging `events.json` between user-local storage and `.jp/conversations/`
+  (where mtime-based load selection after `git pull` would drop local deltas,
+  and older `jp` builds would project unknown inline entry kinds).
+- **Workspaces without user-local storage.** Following existing user-local
+  degradation rules, local-only overrides apply for the single invocation rather
+  than falling back to `.jp/conversations/`.
+
 [RFD 031]: ../rfd/031-durable-conversation-storage-with-workspace-projection.md
+[RFD 097]: ../rfd/097-stable-event-identifiers.md
+[RFD 114]: ../rfd/114-plugin-workspace-scope-and-addressing.md
 [RFD 141]: ../rfd/141-conversations-resolve-from-their-stored-config.md
 [RFD 144]: ../rfd/144-stored-conversation-format-compatibility.md
