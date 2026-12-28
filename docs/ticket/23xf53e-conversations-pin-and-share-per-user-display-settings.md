@@ -126,34 +126,37 @@ with the reason for leaving conversations as they are.
 
 Findings from the multi-frontend and remote-host design exploration:
 
-- **Per-frontend vs. cross-frontend presentation keys.** Once CLI, browser, and
+- **Per-frontend vs. cross-frontend presentation keys.** When CLI, browser, and
   mobile frontends attach to the same conversation, frontend-specific settings
   (`editor.*`, terminal colors, typewriter delays) fit per-frontend
-  configuration (`plugins.frontend.<name>.options`, paired with
-  plugin-advertised JSON Schemas), while cross-frontend presentation choices
-  (`reasoning.display`, `tool_call.show`) need a typed shared section owned by
-  JP rather than overloading `'*'` defaults.
-- **Root-namespace exclusion lists leak into shared roots.** Splitting shared
-  vs. local-only strictly by top-level section (`style`, `editor`, `plugins`,
-  `user`) misses personal preferences and machine facts nested inside shared
-  sections, such as `conversation.tools.<name>.run`,
+  configuration (`plugins.frontend.<name>.options` with plugin-advertised JSON
+  Schemas).
+  Cross-frontend presentation choices (`style.reasoning.display`,
+  `style.tool_call.show`) need a typed shared section owned by JP rather than
+  overloading `'*'` defaults.
+- **Top-level exclusion lists miss local keys in shared sections.** Splitting
+  shared and local-only settings strictly by top-level section (`style`,
+  `editor`, `plugins`, `user`) misses personal preferences and machine-specific
+  settings inside other sections, such as `conversation.tools.<name>.run`,
   `conversation.tools.<name>.style`, and `providers.*`.
-- **`--local-cfg` plus an unpinned user display overlay.** Putting the scope
-  choice on the write (`--local-cfg` vs. `--cfg`) lets a user persist a
-  conversation-local override without projecting it, while an unpinned
-  user-local display overlay applied above stored conversation state lets global
-  theme edits reach existing conversations and override a teammate's projected
-  `[style]` settings (an explicit carve-out from [RFD 141]).
-- **Non-projected sidecar file over inline stream stripping.** Recording local
-  config deltas in a sidecar file inside the User-Workspace Directory (alongside
-  `metadata.local.json` from [RFD 114] and the query draft, anchored by
-  `EventId` from [RFD 097] so forks and replays preserve history) avoids
-  diverging `events.json` between user-local storage and `.jp/conversations/`
-  (where mtime-based load selection after `git pull` would drop local deltas,
-  and older `jp` builds would project unknown inline entry kinds).
+- **`--local-cfg` plus an unpinned user display overlay.** Choosing the scope at
+  write time (`--local-cfg` vs. `--cfg`) lets a user persist a user-local
+  override for a conversation without projecting it.
+  An unpinned user-local display overlay applied above stored conversation state
+  lets user-global theme edits reach existing conversations and override a
+  teammate's projected `[style]` settings (an explicit carve-out from [RFD
+  141]).
+- **Non-projected sidecar file over inline stream stripping.** Local config
+  deltas can be stored in a sidecar file inside the User-Workspace Directory
+  alongside `metadata.local.json` ([RFD 114]) and the query draft, anchored by
+  `EventId` ([RFD 097]) so forks and replays preserve history.
+  Keeping `events.json` identical between user-local storage and
+  `.jp/conversations/` prevents mtime-based load selection from dropping local
+  deltas after `git pull` and prevents older versions of `jp` from projecting
+  unknown inline entry kinds.
 - **Workspaces without user-local storage.** Following existing user-local
-  degradation rules, local-only overrides apply for the single invocation rather
-  than falling back to `.jp/conversations/`.
+  degradation rules, local-only overrides apply only to the current invocation
+  rather than writing to `.jp/conversations/`.
 
 [RFD 031]: ../rfd/031-durable-conversation-storage-with-workspace-projection.md
 [RFD 097]: ../rfd/097-stable-event-identifiers.md
