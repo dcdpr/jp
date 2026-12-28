@@ -36,9 +36,9 @@ laptop creates three problems:
   their laptop for local editing and runs `jp query` in that directory starts a
   separate conversation in local storage on the laptop using local credentials,
   rather than running on the always-on Host.
-- **Attaching laptop-local files is manual.** Attaching a file outside the
-  workspace (such as `~/Downloads/crash.png`) requires `scp` to a temporary path
-  on the remote machine before running `jp query`.
+- **Piped input and drafts are awkward across SSH.** Piping local command output
+  into `ssh host jp query` or round-tripping saved query drafts into a local
+  editor requires manual plumbing.
 
 ## Design
 
@@ -50,7 +50,7 @@ on the client machine (`~/.config/jp/config.toml`):
 ```toml
 [hosts.springfield]
 command = ["ssh", "-T", "springfield", "jp", "host", "connect"]
-checkout_match = ["path_hash", "basename", "ask"]
+# Default: ["remembered", "sole", "ask"]
 
 [hosts.routing]
 workspaces = { "otvo8" = "springfield" }
@@ -73,25 +73,26 @@ Running `jp conversation attach` later reconnects to the live turn.
 
 `--host` (or `JP_HOST`) overrides routing for a single invocation:
 
-| Invocation                        | Target Host                                          |
-| --------------------------------- | ---------------------------------------------------- |
-| `jp --host springfield c ls`      | Named remote Host `springfield`.                     |
-| `jp --host local query "..."`     | Local machine (`host.sock` or `--no-daemon`),        |
-|                                   | ignoring `hosts.routing` (for testing local builds). |
-| `jp query "..."` (no flag or env) | `hosts.routing.workspaces[<id>]`, falling back to    |
-|                                   | `hosts.routing.default`, or `local` when unset.      |
+| Invocation                        | Target Host                                           |
+| --------------------------------- | ----------------------------------------------------- |
+| `jp --host springfield c ls`      | Named remote Host `springfield`.                      |
+| `jp --host local query "..."`     | Local machine (embedded `HostService`, or `host.sock` |
+|                                   | under `--daemon` / `--detach`), ignoring              |
+|                                   | `hosts.routing` (for testing local builds).           |
+| `jp query "..."` (no flag or env) | `hosts.routing.workspaces[<id>]`, falling back to     |
+|                                   | `hosts.routing.default`, or `local` when unset.       |
 
 ### Client bootstrap and local config bypass
 
 Targeting a remote Host changes what `jp` loads during startup:
 
-| Concern                         | `local` target               | Remote `<name>` target                             |
-| ------------------------------- | ---------------------------- | -------------------------------------------------- |
-| User-global config on client    | Loaded into `ConfigPipeline` | Read only for `hosts.*`, `editor.*`, and `style.*` |
-| Local `.jp/config.toml` / `env` | Loaded into `ConfigPipeline` | **Not read**                                       |
-| Local `.jp/.id`                 | Identifies local `Workspace` | Read only to obtain `WorkspaceId` for routing      |
-| Local `Workspace` storage       | Opened via `host.sock`       | **Not opened and not written**                     |
-| Conversation `ConfigPipeline`   | Resolved by local Host       | Resolved solely by remote Host                     |
+| Concern                         | `local` target                        | Remote `<name>` target                             |
+| ------------------------------- | ------------------------------------- | -------------------------------------------------- |
+| User-global config on client    | Loaded into `ConfigPipeline`          | Read only for `hosts.*`, `editor.*`, and `style.*` |
+| Local `.jp/config.toml` / `env` | Loaded into `ConfigPipeline`          | **Not read**                                       |
+| Local `.jp/.id`                 | Identifies local `Workspace`          | Read only to obtain `WorkspaceId` for routing      |
+| Local `Workspace` storage       | Opened directly (or via `host.sock`)  | **Not opened and not written**                     |
+| Conversation `ConfigPipeline`   | Resolved by local Host                | Resolved solely by remote Host                     |
 
 Skipping the local workspace `ConfigPipeline` keeps one source of truth for turn
 configuration: the checkout and user-global files on the remote Host.
@@ -139,28 +140,39 @@ worktrees) on the remote Host, the client resolves `WorkspaceRef` against the
    - **No live checkouts on Host.** The command fails with an error naming the
      workspace ID and remote Host.
    - **One or more live checkouts on Host.** The client evaluates
-     `hosts.<name>.checkout_match` steps in order until one selects a single
-     remote root:
-     - `path_hash`: Compares the 16-character SHA-256 `root_key` of the
+     `hosts.<name>.checkout_match` (default: `["remembered", "sole", "ask"]`) in
+     order until one step selects a single remote root:
+     - `remembered`: Looks up `(host_name, workspace_id, client_root_key) ->
+       remote_root` in `$XDG_DATA_HOME/jp/remote-roots.json` on the client.
+       Before reusing a cached mapping, the client checks that `remote_root`
+       appears under `workspace_id` in the current `list_workspaces` response
+       and prunes the entry if it does not.
+     - `sole`: Selects the remote checkout when `list_workspaces` reports
+       exactly one live checkout for `workspace_id`.
+     - `path_hash` (opt-in): Compares the 16-character SHA-256 `root_key` of the
        canonical client checkout root against each remote checkout `root_key`.
        No client path is transmitted to the Host.
-     - `basename`: Matches the final directory name of the client checkout root
-       (such as `my-feature`) when exactly one live remote checkout of that
-       workspace shares that directory name.
+     - `basename` (opt-in): Matches the final directory name of the client
+       checkout root (such as `my-feature`) when exactly one live remote
+       checkout of that workspace shares that directory name.
        An ambiguous match across two remote checkouts with the same basename
        falls through to the next step.
      - `ask`: Prompts the user on `/dev/tty` to pick among the live remote
-       checkouts for that workspace, and caches `(host_name, client_root_key) ->
-       remote_root` in `$XDG_DATA_HOME/jp/remote-roots.json` on the client.
-       Before reusing a cached mapping, the client checks that `remote_root`
-       appears in the current `list_workspaces` response and prunes the entry if
-       it does not.
+       checkouts for that workspace (pre-selecting any `path_hash` or unique
+       `basename` match as the initial cursor position), and saves `(host_name,
+       workspace_id, client_root_key) -> remote_root` in `remote-roots.json`.
        In non-interactive mode, the client skips this step.
      - `fail`: Aborts and lists the remote checkouts so the user can pass `-w`.
-   - When a workspace has multiple live remote checkouts and selection came from
-     `basename` or a cached `ask` choice, the client prints `remote:
+   - When a workspace has multiple live remote checkouts and selection did not
+     come from an explicit `-w <remote_path>`, the client prints `remote:
      <host>:<remote_root>` to the `chrome` channel on `stderr` (suppressed by
-     `--quiet`) so an inferred worktree selection is always visible.
+     `--quiet`) so the target worktree is always visible.
+   - When the user invokes `jp` from a subdirectory inside a matched local
+     checkout (`<local_root>/crates/foo`), the client sends the `/`-separated
+     relative subdirectory as `rel_cwd` ([RFD 157]) so
+     `ExecutionContext::config_cwd` on the remote Host loads nested `.jp.toml`
+     files along `<remote_root>/crates/foo` when that subdirectory exists on the
+     Host (rejecting any `..` traversal).
 3. **Outside any local workspace (no `.jp/.id` and no `-w`).** The client uses
    the active remote workspace for the client session (`jp --host <name> w
    use`), falling back to the interactive remote workspace picker when
@@ -179,11 +191,12 @@ The thin CLI client translates local arguments and terminal interactions into
 | `--cfg key=value` / `key:=json`    | Parses locally and sends `ConfigDirective::Assign`.                     |
 | `--cfg <name>`                     | Sends verbatim as `ConfigDirective::Named` for the remote Host to       |
 |                                    | resolve.                                                                |
-| `--attach <rel-in-workspace>`      | Converts to workspace-relative `file:///<rel>` and sends                |
-|                                    | `AttachmentInput::Declared` so the Host reads the file from its own     |
-|                                    | checkout.                                                               |
-| `--attach <outside-workspace>`     | Reads from client disk and sends `AttachmentInput::Uploaded` (stored on |
-|                                    | the `ChatRequest` without modifying the remote working tree).           |
+| `--attach <rel-in-workspace>`      | Converts lexically to workspace-relative `file:///<rel>` (without       |
+|                                    | requiring the file on client disk) and sends `AttachmentInput::Declared`|
+|                                    | so the Host resolves it through the checkout's execution environment.   |
+| `--attach <outside-workspace>`     | Rejected on the CLI (matching local `jp query` workspace containment    |
+|                                    | until explicit external-file attachment syntax lands, so a path typo    |
+|                                    | never uploads a personal file outside the workspace).                   |
 | `--attach <non-file-uri>`          | Sends `AttachmentInput::Declared` for the Host to resolve.              |
 | Piped `stdin`                      | Reads on the client before connecting and includes the text in the      |
 |                                    | request.                                                                |
@@ -201,6 +214,9 @@ On first remote connection, the client generates a random 128-bit client ID in
 `client-<client_id>-<local_session_key>` in `connect.session_id`.
 That gives each terminal tab on the client machine an independent active
 conversation and active workspace cursor on the remote Host.
+Because the remote Host cannot check process liveness for a remote terminal PID,
+these records are stored with unknown liveness and retained under the rules of
+[RFD 130].
 
 ### Command surface
 
@@ -236,8 +252,9 @@ should recommend it.
 ### Unsynced working trees can diverge
 
 When a developer maintains checkouts on both laptop and remote Host synced via
-`rsync` or Git, `--attach src/main.rs` resolves `src/main.rs` on the remote Host
-so attachment content matches what tools on the Host grep and edit.
+`rsync` or Git, `--attach src/main.rs` resolves `src/main.rs` through the target
+checkout's execution environment on the remote Host so attachment content
+matches what tools grep and edit.
 If the developer edited `src/main.rs` locally and has not synced yet, the Host
 reads its older copy (or reports file-not-found for a new unsynced file).
 
@@ -258,7 +275,7 @@ dumb terminal printing `Print` messages and answering `Compose` prompts.
 Rejected because non-CLI frontends (web, macOS, iOS) still require the typed
 Host operations of [RFD 157], maintaining both would duplicate the remote API,
 and raw `argv` forwarding breaks client-local piped `stdin`, `--cfg
-./local.toml`, outside-workspace `--attach` uploads, and local `--format json`.
+./local.toml`, and local `--format json`.
 
 ### Send local workspace config to the Host
 
@@ -297,6 +314,10 @@ code or new attack surface to `jp`.
   remote Host stay up to date with the client machine is outside JP.
 - **Remote `jp provider` authentication flows.** OAuth browser callbacks and
   keychain access run on the machine holding `credentials.json`.
+- **Uploading arbitrary client files outside the workspace via `--attach`.**
+  [RFD 157] includes `AttachmentInput::Uploaded` for browser/mobile uploads,
+  piped input, and future explicit external-file attachment syntax, while CLI
+  `--attach <path>` preserves its workspace-containment rule.
 - **Non-projected per-conversation presentation settings.** Separating shared
   conversation config from user-local `style.*` overrides belongs to its own
   config RFD.
@@ -320,15 +341,15 @@ from the `StartTurn` / `AttachTurn` response and layer client user-global
 Decide the precedence between conversation `style` and client-local `style`
 before implementing this.
 
-### Stale cached `ask` checkout mappings
+### Repurposed Host aliases or checkout directories in `remote-roots.json`
 
-When a remote worktree is deleted and recreated, or a laptop directory is
-repurposed, a cached `(host_name, client_root_key) -> remote_root` mapping in
-`remote-roots.json` can point to the wrong target.
-Pruning entries absent from `list_workspaces` catches deleted remote checkouts,
-whereas a repurposed laptop directory pointing to a still-live remote checkout
-relies on the `remote: <host>:<remote_root>` notice and an explicit `-w`
-override.
+Keying `remote-roots.json` on `(host_name, workspace_id, client_root_key)` and
+verifying `remote_root` against `list_workspaces` catches deleted remote
+worktrees and local directories re-initialized with a new `.jp/.id`.
+If two sibling worktrees remain live and the user wants to rebind a local
+directory to a different remote worktree, passing `-w` (or clearing the entry)
+overrides the remembered mapping, and the `remote: <host>:<remote_root>` notice
+keeps the active binding visible.
 
 ## Implementation Plan
 
@@ -341,23 +362,25 @@ its own process group, and wire `jp --host <name> host status` and `jp --host
 Depends on [RFD 157] Phase 2.
 Mergeable independently.
 
-### Phase 2: Bootstrap bypass, checkout matching, and remote sessions
+### Phase 2: Bootstrap bypass, checkout matching, `rel_cwd`, and remote sessions
 
 Implement the remote bootstrap path (without running local `ConfigPipeline` or
 opening a local `Workspace`), the `checkout_match` resolution ladder
-(`path_hash`, `basename`, `ask` with `remote-roots.json`, `fail`) with `chrome`
-notices, and `client_id`-prefixed session IDs.
+(`remembered` keyed on `(host_name, workspace_id, client_root_key)`, `sole`,
+opt-in `path_hash` and `basename`, `ask`, `fail`) with `chrome` notices,
+`rel_cwd` forwarding for nested `.jp.toml` resolution, and `client_id`-prefixed
+session IDs.
 Wire `jp workspace` (`ls`, `show`, `use`) and read-only `jp conversation` (`ls`,
 `show`, `print`, `grep`, `use`) commands.
 Depends on Phase 1.
 Mergeable independently.
 
-### Phase 3: Remote `jp query`, drafts, uploads, and detach
+### Phase 3: Remote `jp query`, drafts, attachments, and detach
 
-Wire `jp query`, `jp conversation attach`, and `jp conversation kill` against
-the remote Host, including local `$EDITOR` draft round-tripping, `--cfg
-./local.toml` inline partial loading, outside-workspace `--attach` resource
-uploads, and `Ctrl+C` / `Ctrl+Z` handling.
+Wire `jp query`, `jp conversation attach` (including `--control` handoff), and
+`jp conversation kill` against the remote Host, including local `$EDITOR` draft
+round-tripping, `--cfg ./local.toml` inline partial loading, lexical
+workspace-relative `--attach` declarations, and `Ctrl+C` / `Ctrl+Z` handling.
 Depends on Phase 2 and [RFD 157] Phase 3.
 Mergeable independently.
 
@@ -381,6 +404,8 @@ Mergeable independently.
 - [RFD 088]: Unified Editor Service and Inline Reply Widget (`EditorBackend`).
 - [RFD 114]: Plugin Workspace Scope and Addressing (`WorkspaceRef` and
   `list_workspaces`).
+- [RFD 130]: Session Record Retention and Read Surface (unknown-liveness session
+  retention).
 - [RFD 141]: Conversations Resolve from Their Stored Config.
 - [RFD 152]: Frontend-Neutral Turn Loop (`TurnToFrontend` and `FrontendToTurn`).
 - `crates/jp_workspace/src/roots.rs`: `root_key` canonical path SHA-256 digest.
@@ -392,6 +417,7 @@ Mergeable independently.
 [RFD 087]: 087-session-scoped-active-workspace.md
 [RFD 088]: 088-unified-editor-service-and-inline-reply-widget.md
 [RFD 114]: 114-plugin-workspace-scope-and-addressing.md
+[RFD 130]: 130-session-record-retention-and-read-surface.md
 [RFD 141]: 141-conversations-resolve-from-their-stored-config.md
 [RFD 152]: 152-frontend-neutral-turn-loop.md
 [RFD 157]: 157-multi-client-host-daemon.md
