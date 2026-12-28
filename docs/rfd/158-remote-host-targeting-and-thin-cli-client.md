@@ -86,13 +86,13 @@ Running `jp conversation attach` later reconnects to the live turn.
 
 Targeting a remote Host changes what `jp` loads during startup:
 
-| Concern                         | `local` target                        | Remote `<name>` target                             |
-| ------------------------------- | ------------------------------------- | -------------------------------------------------- |
-| User-global config on client    | Loaded into `ConfigPipeline`          | Read only for `hosts.*`, `editor.*`, and `style.*` |
-| Local `.jp/config.toml` / `env` | Loaded into `ConfigPipeline`          | **Not read**                                       |
-| Local `.jp/.id`                 | Identifies local `Workspace`          | Read only to obtain `WorkspaceId` for routing      |
-| Local `Workspace` storage       | Opened directly (or via `host.sock`)  | **Not opened and not written**                     |
-| Conversation `ConfigPipeline`   | Resolved by local Host                | Resolved solely by remote Host                     |
+| Concern                         | `local` target                       | Remote `<name>` target                             |
+| ------------------------------- | ------------------------------------ | -------------------------------------------------- |
+| User-global config on client    | Loaded into `ConfigPipeline`         | Read only for `hosts.*`, `editor.*`, and `style.*` |
+| Local `.jp/config.toml` / `env` | Loaded into `ConfigPipeline`         | **Not read**                                       |
+| Local `.jp/.id`                 | Identifies local `Workspace`         | Read only to obtain `WorkspaceId` for routing      |
+| Local `Workspace` storage       | Opened directly (or via `host.sock`) | **Not opened and not written**                     |
+| Conversation `ConfigPipeline`   | Resolved by local Host               | Resolved solely by remote Host                     |
 
 Skipping the local workspace `ConfigPipeline` keeps one source of truth for turn
 configuration: the checkout and user-global files on the remote Host.
@@ -183,27 +183,27 @@ worktrees) on the remote Host, the client resolves `WorkspaceRef` against the
 The thin CLI client translates local arguments and terminal interactions into
 [RFD 157] protocol messages:
 
-| Local CLI feature                  | Thin client behavior                                                    |
-| ---------------------------------- | ----------------------------------------------------------------------- |
-| `--cfg NONE` / `WORKSPACE`         | Sends `ConfigDirective::Reset`.                                         |
-| `--cfg @path` or existing `./path` | Loads the file on the client (resolving local `extends` before          |
-|                                    | serialization) and sends `ConfigDirective::Inline(partial)`.            |
-| `--cfg key=value` / `key:=json`    | Parses locally and sends `ConfigDirective::Assign`.                     |
-| `--cfg <name>`                     | Sends verbatim as `ConfigDirective::Named` for the remote Host to       |
-|                                    | resolve.                                                                |
-| `--attach <rel-in-workspace>`      | Converts lexically to workspace-relative `file:///<rel>` (without       |
-|                                    | requiring the file on client disk) and sends `AttachmentInput::Declared`|
-|                                    | so the Host resolves it through the checkout's execution environment.   |
-| `--attach <outside-workspace>`     | Rejected on the CLI (matching local `jp query` workspace containment    |
-|                                    | until explicit external-file attachment syntax lands, so a path typo    |
-|                                    | never uploads a personal file outside the workspace).                   |
-| `--attach <non-file-uri>`          | Sends `AttachmentInput::Declared` for the Host to resolve.              |
-| Piped `stdin`                      | Reads on the client before connecting and includes the text in the      |
-|                                    | request.                                                                |
-| `$EDITOR` composition and edits    | Fetches the remote draft via `read_draft`, runs `TerminalEditorBackend` |
-|                                    | locally on a temporary file, and saves via `write_draft` or submits.    |
-| Output and `--format`              | Renders `TurnToFrontend` and command responses locally using client     |
-|                                    | terminal width, `--format`, and client `style.*`.                       |
+| Local CLI feature                  | Thin client behavior                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------ |
+| `--cfg NONE` / `WORKSPACE`         | Sends `ConfigDirective::Reset`.                                          |
+| `--cfg @path` or existing `./path` | Loads the file on the client (resolving local `extends` before           |
+|                                    | serialization) and sends `ConfigDirective::Inline(partial)`.             |
+| `--cfg key=value` / `key:=json`    | Parses locally and sends `ConfigDirective::Assign`.                      |
+| `--cfg <name>`                     | Sends verbatim as `ConfigDirective::Named` for the remote Host to        |
+|                                    | resolve.                                                                 |
+| `--attach <rel-in-workspace>`      | Converts lexically to workspace-relative `file:///<rel>` (without        |
+|                                    | requiring the file on client disk) and sends `AttachmentInput::Declared` |
+|                                    | so the Host resolves it through the checkout's execution environment.    |
+| `--attach <outside-workspace>`     | Rejected on the CLI (matching local `jp query` workspace containment     |
+|                                    | until explicit external-file attachment syntax lands, so a path typo     |
+|                                    | never uploads a personal file outside the workspace).                    |
+| `--attach <non-file-uri>`          | Sends `AttachmentInput::Declared` for the Host to resolve.               |
+| Piped `stdin`                      | Reads on the client before connecting and includes the text in the       |
+|                                    | request.                                                                 |
+| `$EDITOR` composition and edits    | Fetches the remote draft via `read_draft`, runs `TerminalEditorBackend`  |
+|                                    | locally on a temporary file, and saves via `write_draft` or submits.     |
+| Output and `--format`              | Renders `TurnToFrontend` and command responses locally using client      |
+|                                    | terminal width, `--format`, and client `style.*`.                        |
 
 #### Cross-machine session identity
 
