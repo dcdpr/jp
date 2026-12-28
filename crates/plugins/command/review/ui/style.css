@@ -444,9 +444,9 @@
     margin-top: 0;
   }
 
-  /* A section of a split table's lower part that an odd number of its rows
-     stayed above: its odd rows are the striped ones, so every row keeps the
-     stripe it had in the whole table. */
+  /* Invert zebra striping on a split lower table section when an odd number of
+     rows from that section remain above it, so each row keeps its original
+     background color. */
   .jp-split-odd > tr:nth-child(2n) {
     background: none;
   }

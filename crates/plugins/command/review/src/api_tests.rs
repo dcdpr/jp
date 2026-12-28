@@ -1374,10 +1374,8 @@ fn a_closed_review_takes_no_approval_and_no_line_read() {
     );
 }
 
-/// A pass request names its conversation in any spelling a conversation ID is
-/// read in, and text that is no conversation ID is a bad request.
 #[test]
-fn a_pass_request_names_the_conversation_to_run_in() {
+fn pass_request_accepts_conversation_id_and_rejects_invalid_input() {
     let id: ReviewId = "R-1h4k2m9".parse().unwrap();
     let named = |conversation: &str| {
         pass_request(id, PassRequest {

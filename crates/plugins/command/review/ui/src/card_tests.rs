@@ -11,8 +11,6 @@ fn a_cards_id_names_its_comment() {
     assert_eq!(number_of("summary"), None, "a heading's anchor");
 }
 
-/// An anchor written on `range` of version `version`, placed at `projected` (a
-/// version and the range there) in the version shown, or outdated in it.
 fn anchor(version: u32, range: Option<&str>, projected: Option<(u32, &str)>) -> AnchorView {
     AnchorView {
         version,
@@ -29,11 +27,8 @@ fn anchor(version: u32, range: Option<&str>, projected: Option<(u32, &str)>) -> 
     }
 }
 
-/// The link of a reply's change or reference leads to its passage as the
-/// version shown holds it: that version of the file, and the lines the passage
-/// is on there.
 #[test]
-fn a_replys_site_is_its_lines_in_the_version_shown() {
+fn reply_link_uses_projected_version_and_lines() {
     let here = ReviewView {
         file: Some("docs/a.md".to_owned()),
         resolved: true,
@@ -50,9 +45,8 @@ fn a_replys_site_is_its_lines_in_the_version_shown() {
     );
 }
 
-/// A passage outdated in the version shown is linked to where it was written.
 #[test]
-fn an_outdated_site_is_its_lines_in_the_version_it_was_written_in() {
+fn outdated_reply_link_uses_original_version_and_lines() {
     let outdated = anchor(2, Some("150-152"), None);
 
     let (to, range, lines) = site_route(&ReviewView::of("R-1h4k2m9"), "docs/b.md", &outdated);
@@ -65,7 +59,7 @@ fn an_outdated_site_is_its_lines_in_the_version_it_was_written_in() {
 }
 
 #[test]
-fn a_site_on_a_whole_file_names_no_lines() {
+fn whole_file_reply_link_omits_line_fragment() {
     let whole = anchor(2, None, None);
 
     let (to, range, lines) = site_route(&ReviewView::of("R-1h4k2m9"), "docs/b.md", &whole);

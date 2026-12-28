@@ -4,8 +4,6 @@ use pretty_assertions::assert_eq;
 use super::*;
 use crate::client::Method;
 
-/// Whether a pass draft's review is bound to a conversation, as [`Draft::pass`]
-/// takes it.
 const BOUND: bool = true;
 const UNBOUND: bool = false;
 
@@ -258,11 +256,8 @@ fn a_pass_sends_everything_pending_with_an_optional_message() {
     );
 }
 
-/// Only a review bound to no conversation has one to choose: its pass draft
-/// takes a conversation ID, sent trimmed, and an ID left empty is not sent, so
-/// the server starts a new conversation.
 #[test]
-fn a_pass_of_an_unbound_review_can_name_its_conversation() {
+fn unbound_review_pass_draft_sends_trimmed_conversation_id() {
     let unnamed = Draft::pass(UNBOUND);
     let blank = Draft {
         conversation: Some("  ".to_owned()),

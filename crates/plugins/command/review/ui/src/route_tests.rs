@@ -180,10 +180,8 @@ fn comparing_starts_at_the_version_shown() {
     assert_eq!(review("").show(Showing::Compare), review("changes=1"));
 }
 
-/// A file view shows the version it names, or any version when it names none,
-/// and a changes view names its versions in its span.
 #[test]
-fn a_view_says_whether_it_shows_a_version() {
+fn shows_version_matches_explicit_default_and_changes_views() {
     assert!(review("version=2").shows_version(2));
     assert!(!review("version=2").shows_version(4));
     assert!(review("").shows_version(4));

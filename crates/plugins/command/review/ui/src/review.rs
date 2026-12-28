@@ -68,7 +68,7 @@ enum Reveal {
     /// The heading with this anchor.
     Heading(String),
 
-    /// The lines the location names ([`Nav::lines`]).
+    /// The line range in the URL fragment ([`Nav::lines`]).
     Lines,
 }
 
@@ -193,7 +193,7 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
         notice: RwSignal::new(None),
         picked: RwSignal::new(None),
         // The heading the address names, as a link to one section does.
-        reveal: StoredValue::new(dom::heading().map(Reveal::Heading)),
+        reveal: StoredValue::new(dom::heading_anchor().map(Reveal::Heading)),
         panel: RwSignal::new(false),
         pane: NodeRef::new(),
         stage: NodeRef::new(),
@@ -522,14 +522,12 @@ fn entry<'a>(diff: &'a DiffView, file: &str) -> Option<&'a FileDiff> {
     diff.files.iter().find(|entry| entry.path == file)
 }
 
-/// Ask for the file to be scrolled to the lines the location names, each time
-/// it comes to name lines: when the page opens on a link to them, when a link
-/// to them is followed, and on the browser's back and forward.
+/// Schedule a scroll to the URL's line fragment whenever navigation sets one
+/// (initial load, line-link clicks, and browser back/forward).
 ///
-/// [`paint`] meets the request.
-/// The navigation that runs this effect runs [`paint`] again, which reads
-/// [`Nav::lines`] too, and [`paint`] reads the request in an animation frame,
-/// after this effect has run.
+/// [`paint`] consumes the pending [`Reveal::Lines`] request inside its
+/// animation frame after this effect runs, because both effects subscribe to
+/// [`Nav::lines`].
 fn follow_lines(page: Page) {
     Effect::new(move |_| {
         if page.nav.lines().is_some() {
@@ -538,15 +536,15 @@ fn follow_lines(page: Page) {
     });
 }
 
-/// Highlight, over the file in the pane, the comments' passages and the lines
-/// the location names in the file view, and the changed lines in the changes
-/// view, each time either changes; and scroll the file to what was asked for.
+/// Repaint highlights over the rendered file pane (comment passages and
+/// URL-linked lines in the file view, or changed lines in the changes view) and
+/// scroll to any pending [`Reveal`] target.
 fn paint(page: Page, inline: Memo<Option<Inline>>) {
     Effect::new(move |_| {
-        // Read before any early return: the lines the location names are
-        // scrolled to from here in both views, and only the file view
-        // highlights them.
-        let named = page.nav.lines();
+        // Subscribe to line-fragment navigation before any early return so
+        // both file and changes views re-run and scroll to the target lines
+        // (only the file view highlights them).
+        let lines = page.nav.lines();
         let element = page.pane.get();
         let shown = page.file.with(|file| {
             file.as_ref()
@@ -580,7 +578,7 @@ fn paint(page: Page, inline: Memo<Option<Inline>>) {
                     added,
                 )
             }),
-            None => (marks(page, &file, version, named, &source), vec![], vec![]),
+            None => (marks(page, &file, version, lines, &source), vec![], vec![]),
         };
 
         // Once the browser has laid the file out, which the effect may run
@@ -597,15 +595,14 @@ fn paint(page: Page, inline: Memo<Option<Inline>>) {
     on_cleanup(highlight::clear);
 }
 
-/// What the file view highlights in version `version` of `file`: the passages
-/// approved, the comments' passages, the range being commented on, the passage
-/// of the comment picked, and `named`, the lines the location names, where they
-/// are in `source`, the file's text.
+/// Collect the highlight ranges for `version` of `file`: approved passages,
+/// comment passages, the active composer range, the selected comment's passage,
+/// and any URL-linked `lines` resolved against `source`.
 fn marks(
     page: Page,
     file: &str,
     version: u32,
-    named: Option<Lines>,
+    lines: Option<Lines>,
     source: &str,
 ) -> Vec<(&'static str, [usize; 2])> {
     let resolved = page.view.with(|view| view.resolved);
@@ -638,13 +635,12 @@ fn marks(
         wanted.push((PENDING, bytes));
     }
     wanted.extend(picked.map(|bytes| (FOCUS, bytes)));
-    // The file drawn stays the version shown before until the review is read
-    // as the version the location names holds it, and the lines are that
-    // version's.
-    let named = named
+    // Wait until the rendered file matches the URL's requested version before
+    // highlighting `lines`, because line numbers belong to the target version.
+    let line_bytes = lines
         .filter(|_| page.view.with(|view| view.shows_version(version)))
         .and_then(|lines| lines.bytes(source));
-    wanted.extend(named.map(|bytes| (FOCUS, bytes)));
+    wanted.extend(line_bytes.map(|bytes| (FOCUS, bytes)));
 
     wanted
 }
@@ -700,12 +696,12 @@ fn reveal(
     scroll_to_bytes(page, inline, spans, source, passage);
 }
 
-/// Scroll the file, drawn in `spans` as version `version` of `source`, to the
-/// lines the location names, then clear the request.
+/// Scroll the rendered file (`spans` for `version` of `source`) to the line
+/// range in the URL fragment, then clear the pending reveal request.
 ///
-/// Preserves the request while the file drawn is another version than the
-/// location names ([`ReviewView::shows_version`]), and drops it when the
-/// location names no lines any more.
+/// Keeps the request pending if `version` does not yet match the route
+/// ([`ReviewView::shows_version`]), and clears it if the URL no longer has a
+/// line fragment.
 fn reveal_lines(
     page: Page,
     inline: Memo<Option<Inline>>,
@@ -724,8 +720,8 @@ fn reveal_lines(
     scroll_to_bytes(page, inline, spans, source, lines.bytes(source));
 }
 
-/// Scroll the page to the text of `source` that `bytes` covers in `spans`, the
-/// file drawn; a no-op when `bytes` is `None` or covers no rendered text.
+/// Scroll the page to the rendered text in `spans` covered by `bytes` in
+/// `source`; does nothing if `bytes` is `None` or maps to no rendered text.
 fn scroll_to_bytes(
     page: Page,
     inline: Memo<Option<Inline>>,

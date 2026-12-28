@@ -534,8 +534,8 @@ fn change_link(nav: Nav, here: &ReviewView, comment: &Comment, sent: &Reply) -> 
     )
 }
 
-/// Render the passage referenced by `sent` (a link to it ([`site_link`]), plus
-/// its quoted excerpt), or `None` when the reply has no reference.
+/// Render the passage referenced by `sent` as a [`site_link`] and quoted
+/// excerpt, or `None` when the reply has no reference.
 fn reference(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
     let site = sent.reference.as_ref()?;
     let path = site.anchor.path.as_deref()?;
@@ -569,14 +569,13 @@ fn reference(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
     )
 }
 
-/// Render a link to the passage `anchor` is on in `path`, where a reply made a
-/// change or which it refers to; `label` formats the link text from `path` and
-/// the passage's range.
+/// Render a link to the anchored passage in `path`, formatting the link text
+/// with `label`.
 ///
-/// The link leads to `path` in the version the passage is placed in
-/// ([`site_route`]), with the lines of the passage named in the location's
-/// fragment, which the page scrolls to and highlights.
-/// An anchor on the whole file links to the file.
+/// The URL points to the version resolved by [`site_route`] and includes the
+/// passage's line range in the fragment (`#L3` or `#L3-L5`) so the review page
+/// scrolls to and highlights those lines.
+/// Whole-file anchors link to the file without a fragment.
 fn site_link(
     nav: Nav,
     here: &ReviewView,
@@ -593,14 +592,14 @@ fn site_link(
     a().attr("href", lines.href(&to))
         .class(widget::LINK)
         .on(ev::click, move |event: MouseEvent| {
-            // A click asking for a new tab or window is left to the browser.
+            // Let the browser handle modified clicks (new tab, new window, download).
             if !plain(&event) {
                 return;
             }
             event.prevent_default();
-            // A click in a listed card otherwise reaches the page, which picks
-            // the card's comment and scrolls the file to that comment's
-            // passage in place of the lines linked to.
+            // Prevent the click from bubbling to the comment card handler, which
+            // would select the card's comment and scroll to its passage instead of
+            // the linked lines.
             event.stop_propagation();
             nav.go_to_lines(to.clone(), lines);
         })
@@ -608,8 +607,8 @@ fn site_link(
         .into_any()
 }
 
-/// Build the route to `path` at the version `anchor` projects onto, along with
-/// its displayed range there and the lines that range reaches into.
+/// Build the route to `path` at `anchor`'s projected version, along with its
+/// displayed line range string and parsed [`Lines`].
 fn site_route<'a>(
     here: &ReviewView,
     path: &str,
@@ -626,7 +625,7 @@ fn site_route<'a>(
         ..here.clone()
     });
 
-    (to, range, range.and_then(Lines::of))
+    (to, range, range.and_then(Lines::from_range))
 }
 
 /// Render a reply under a comment with its optional cross-file `change` link

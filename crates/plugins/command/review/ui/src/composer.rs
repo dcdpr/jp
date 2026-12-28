@@ -40,12 +40,12 @@ pub struct Draft {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub question: bool,
 
-    /// The ID of the conversation to run the review's passes in, as typed.
+    /// Conversation ID to bind the review to on its first pass, as entered by
+    /// the user.
     ///
-    /// `Some` only for a pass draft of a review that is bound to no
-    /// conversation.
-    /// A value holding only whitespace names none, so the pass starts a new
-    /// conversation.
+    /// Present (`Some`) only for pass drafts on unbound reviews.
+    /// An empty or whitespace-only value is omitted from the request so the
+    /// server starts a new conversation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
 }
@@ -216,10 +216,10 @@ impl Draft {
         }
     }
 
-    /// A message for the next pass.
+    /// Create a draft for the next pass.
     ///
-    /// When the review is not `bound` to a conversation, the draft can also
-    /// name the conversation to run the review's passes in.
+    /// When `bound` is `false`, enables the conversation ID field so the pass
+    /// can bind the review to an existing conversation.
     #[must_use]
     pub fn pass(bound: bool) -> Self {
         Self {
@@ -429,14 +429,14 @@ fn suggestion(draft: &Draft) -> Option<String> {
     draft.replacement.clone().filter(|_| !draft.question)
 }
 
-/// Return the conversation ID typed into `draft`, trimmed, or `None` when
-/// `draft` names no conversation.
+/// Return the trimmed conversation ID from `draft`, or `None` if absent or
+/// blank.
 fn conversation(draft: &Draft) -> Option<&str> {
     draft
         .conversation
         .as_deref()
         .map(str::trim)
-        .filter(|named| !named.is_empty())
+        .filter(|id| !id.is_empty())
 }
 
 /// What a request says a new comment on `on` is on.

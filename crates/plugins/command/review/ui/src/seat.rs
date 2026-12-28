@@ -7,17 +7,16 @@
 //! In a list it is inside the list item the range ends in, under the item's own
 //! text and over the lists nested in it: a list is one block however many items
 //! it holds, and the end of a long one is far from most of its items.
-//! [`under_part`] seats an element inside a code block or a table, directly
-//! beneath the line or the row where the range ends, by splitting the `<pre>`
-//! or the `<table>` into two elements ([`Seat::Line`], [`Seat::Row`]).
+//! [`under_part`] seats an element inside a code block or table directly
+//! beneath the line or row where the range ends by splitting the `<pre>` or
+//! `<table>` into two elements ([`Seat::Line`], [`Seat::Row`]).
 //! [`mend`] rejoins the split parts once no seated element remains between
 //! them.
 //!
-//! The two parts of a split table are tables of their own, whose columns the
-//! browser sizes by what each part holds.
-//! Splitting sets the widths the whole table's columns had as the minimum
-//! widths of each part's columns, so the columns of the two parts line up, and
-//! [`mend`] removes them once the table is whole.
+//! Because the browser sizes each half of a split table independently,
+//! splitting copies the computed column widths of the whole table onto each
+//! half as `min-width` so columns stay aligned.
+//! [`mend`] clears those inline `min-width` styles once the table is rejoined.
 //!
 //! The element is moved to its seat rather than drawn there, since the file's
 //! text is HTML the server rendered, which each block holds as it came.
@@ -29,29 +28,25 @@ use web_sys::{Element, HtmlElement, Node};
 
 use crate::highlight::{self, BLOCK, PLAIN};
 
-/// Class applied to the lower part of a split code block or table, and to the
-/// table section in it that continues a section of the upper part.
+/// Class applied to the lower half of a split code block or table, and to a
+/// lower table section (`<thead>` or `<tbody>`) split from the upper half.
 pub const SPLIT: &str = "jp-split";
 
-/// Class applied to the upper part of a split code block or table.
+/// Class applied to the upper half of a split code block or table.
 pub const SPLIT_TOP: &str = "jp-split-top";
 
-/// Class applied to a table section of a lower part ([`SPLIT`]) when an odd
-/// number of the section's rows stayed in the parts above it.
+/// Class applied to a split lower table section ([`SPLIT`]) when an odd number
+/// of rows from that section remain above it.
 ///
-/// The stylesheet stripes every second row of a section, so the rows of such a
-/// section are striped the other way round to keep the stripes they had.
+/// Used by CSS to invert zebra striping so each row keeps its original
+/// background color.
 pub const SPLIT_ODD: &str = "jp-split-odd";
 
 /// Marker class on a seated element that keeps an enclosing split code block or
 /// table open.
 const SPLITS: &str = "jp-splits";
 
-/// The CSS property that keeps a column of a split table's part as wide as the
-/// whole table's column was.
 const MIN_WIDTH: &str = "min-width";
-
-/// The selector of a table row.
 const ROW: &str = "tr";
 
 /// The selector of a list item.
@@ -73,8 +68,8 @@ pub enum Seat {
         nested: Option<Element>,
     },
 
-    /// Right after a block of the file, or after the first part of a code block
-    /// or a table split there.
+    /// Directly after a block element, or after the upper half of a split code
+    /// block or table.
     Block(Element),
 
     /// Inside the code block `pre`, right after the line ending `ending`, with
@@ -83,10 +78,9 @@ pub enum Seat {
     /// Taking the seat splits the code block there.
     Line { pre: Element, ending: Node },
 
-    /// Inside the table `table`, right after its row `row`, with more rows of
-    /// the table after it.
+    /// Inside `table` directly after `row`, when further rows follow.
     ///
-    /// Taking the seat splits the table there.
+    /// Taking this seat splits `table` after `row`.
     Row { table: Element, row: Element },
 }
 
@@ -107,22 +101,20 @@ pub fn under(pane: &Element, source: &str, bytes: [usize; 2]) -> Option<Seat> {
     seat_of(pane, &last_element(pane, source, bytes)?)
 }
 
-/// Find the seat beneath the line of a code block or the row of a table where
-/// `bytes` ends in `pane`, when more lines or rows follow (or the block is
-/// already split there); otherwise fall back to [`under`].
+/// Find the seat beneath the code-block line or table row where `bytes` ends in
+/// `pane` when more lines or rows follow (or the block is already split there);
+/// otherwise fall back to [`under`].
 #[must_use]
 pub fn under_part(pane: &Element, source: &str, bytes: [usize; 2]) -> Option<Seat> {
     let element = last_element(pane, source, bytes)?;
 
-    within(&element).or_else(|| seat_of(pane, &element))
+    inner_seat(&element).or_else(|| seat_of(pane, &element))
 }
 
-/// Return the [`Seat`] inside the code block or the table that holds `element`,
-/// beneath the line or the row `element` is in.
-///
-/// Returns `None` when `element` is in neither, or is in the last line or row
-/// of a block that is not split after it.
-fn within(element: &Element) -> Option<Seat> {
+/// Return an interior [`Seat`] beneath the code line or table row containing
+/// `element`, or `None` if `element` is outside a splittable block or on its
+/// unsplit final line or row.
+fn inner_seat(element: &Element) -> Option<Seat> {
     if let Some((pre, ending)) = line_ending(element) {
         if ending.next_sibling().is_some() {
             return Some(Seat::Line { pre, ending });
@@ -135,7 +127,7 @@ fn within(element: &Element) -> Option<Seat> {
     }
 
     let (table, row) = row_of(element)?;
-    if rows_follow(&row) {
+    if has_following_rows(&row) {
         return Some(Seat::Row { table, row });
     }
 
@@ -169,11 +161,9 @@ fn seat_of(pane: &Element, element: &Element) -> Option<Seat> {
     element.closest(BLOCK).ok().flatten().map(Seat::Block)
 }
 
-/// The byte of the source at which the text `seat` is under ends: that of the
-/// block, of the list item's own text, without the lists nested in it, of the
-/// line of a code block, or of the row of a table.
-///
-/// `None` when the seat is under no text of the file.
+/// Return the ending UTF-8 source byte offset of the text above `seat` (the
+/// block, the list item excluding nested lists, the code line, or the table
+/// row), or `None` if `seat` covers no mapped text.
 #[must_use]
 pub fn end(seat: &Seat) -> Option<usize> {
     let (within, nested) = match seat {
@@ -229,11 +219,10 @@ fn line_ending(element: &Element) -> Option<(Element, Node)> {
     None
 }
 
-/// Return the table that holds `element` and the row of it `element` is in.
+/// Return the enclosing `(table, row)` pair for `element`.
 ///
-/// Returns `None` when `element` is in no table row, or the row is not in a
-/// section (`<thead>`, `<tbody>`) of its table, as the rows of a table parsed
-/// from HTML are.
+/// Returns `None` if `element` is not inside a `<tr>` whose parent is a table
+/// section (`<thead>`, `<tbody>`, `<tfoot>`) directly under `<table>`.
 fn row_of(element: &Element) -> Option<(Element, Element)> {
     let row = element.closest(ROW).ok().flatten()?;
     let table = row.parent_element()?.parent_element().filter(is_table)?;
@@ -241,9 +230,9 @@ fn row_of(element: &Element) -> Option<(Element, Element)> {
     Some((table, row))
 }
 
-/// Return whether the table of `row` holds a row after `row`: in the section of
-/// `row`, or in a section after it.
-fn rows_follow(row: &Element) -> bool {
+/// Return `true` if any table row follows `row` in the same section or a later
+/// section.
+fn has_following_rows(row: &Element) -> bool {
     if row.next_element_sibling().is_some() {
         return true;
     }
@@ -271,8 +260,7 @@ fn is_table(element: &Element) -> bool {
 /// Moving an element takes the keyboard from a field in it, so one that sits
 /// where it should is left alone.
 ///
-/// Returns whether a code block or a table was split for it, which moves lines
-/// or rows to another element.
+/// Returns `true` if a code block or table was split to create the seat.
 pub fn take(host: &Element, seat: &Seat, order: Order) -> bool {
     let split = match seat {
         Seat::Line { pre, ending } => split_code(pre, ending).is_some(),
@@ -356,24 +344,23 @@ fn split_code(pre: &Element, ending: &Node) -> Option<()> {
     Some(())
 }
 
-/// Split `table` after `row`, moving the rows after `row` into a copy of
-/// `table` inserted immediately after `table`.
+/// Split `table` after `row`, moving subsequent rows into a cloned `<table>`
+/// inserted immediately after `table`.
 ///
-/// The rows that follow `row` in its section move into a copy of that section
-/// ([`SPLIT`]), and the sections after it move as they are.
-/// The copied section carries [`SPLIT_ODD`] when an odd number of the section's
-/// rows stay above it.
-/// The columns of both parts keep the widths the columns of `table` had
-/// ([`pin`]).
+/// Remaining rows in `row`'s section move into a cloned section marked with
+/// [`SPLIT`] (plus [`SPLIT_ODD`] if an odd number of rows stay above it), and
+/// later sections move intact.
+/// Both table halves receive the original computed column widths as `min-width`
+/// via [`set_column_min_widths`].
 ///
 /// Returns `None` without mutating the DOM if no row follows `row`.
 fn split_table(table: &Element, row: &Element) -> Option<()> {
-    if !rows_follow(row) {
+    if !has_following_rows(row) {
         return None;
     }
     let section = row.parent_element()?;
     let parent = table.parent_node()?;
-    // Read before any row moves: the columns are those of the whole table.
+    // Measure column widths before splitting while all rows are still in one table.
     let widths = column_widths(row);
 
     let below = table.clone_node().ok()?.dyn_into::<Element>().ok()?;
@@ -382,7 +369,7 @@ fn split_table(table: &Element, row: &Element) -> Option<()> {
         while let Some(node) = row.next_sibling() {
             rest.append_child(&node).ok()?;
         }
-        // A section that is itself a copy continues the rows above it.
+        // Account for an odd number of rows already split above this section.
         let above =
             u32::from(section.class_list().contains(SPLIT_ODD)) + section.child_element_count();
         rest.class_list().add_1(SPLIT).ok()?;
@@ -395,27 +382,28 @@ fn split_table(table: &Element, row: &Element) -> Option<()> {
         below.append_child(&node).ok()?;
     }
 
-    // A copy of a table split before is a split part as well.
+    // Cloning an already-split upper table copies `SPLIT_TOP`; mark the clone as
+    // a lower half instead.
     below.class_list().remove_1(SPLIT_TOP).ok()?;
     below.class_list().add_1(SPLIT).ok()?;
     parent
         .insert_before(&below, table.next_sibling().as_ref())
         .ok()?;
     drop(table.class_list().add_1(SPLIT_TOP));
-    pin(table, &widths);
-    pin(&below, &widths);
+    set_column_min_widths(table, &widths);
+    set_column_min_widths(&below, &widths);
 
     Some(())
 }
 
-/// Return the computed `width` of each cell of `row`, which is the width of the
-/// cell's column, or an empty list when a width can't be read.
+/// Return the computed CSS `width` of each cell in `row`, or an empty `Vec` if
+/// any cell's computed style cannot be read.
 fn column_widths(row: &Element) -> Vec<String> {
     let Some(window) = web_sys::window() else {
         return vec![];
     };
 
-    elements(row)
+    child_elements(row)
         .iter()
         .map(|cell| {
             let style = window.get_computed_style(cell).ok().flatten()?;
@@ -425,29 +413,28 @@ fn column_widths(row: &Element) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Set `widths` as the minimum widths of the columns of `table`, on the cells
-/// of its first row.
+/// Set `widths` as inline `min-width` styles on the cells of `table`'s first
+/// row so split table halves keep aligned columns.
 ///
-/// Each of `widths` is a computed `width` ([`column_widths`]), which measures
-/// the same box of a cell (`box-sizing`) as the `min-width` set from it.
-fn pin(table: &Element, widths: &[String]) {
+/// Computed `width` values from [`column_widths`] use the same `box-sizing` box
+/// as `min-width`.
+fn set_column_min_widths(table: &Element, widths: &[String]) {
     let Some(row) = table.query_selector(ROW).ok().flatten() else {
         return;
     };
 
-    for (cell, width) in elements(&row).iter().zip(widths) {
+    for (cell, width) in child_elements(&row).iter().zip(widths) {
         if let Some(cell) = cell.dyn_ref::<HtmlElement>() {
-            // A cell that can't take the width leaves its column to the
-            // browser, which sizes it by what this part of the table holds.
+            // Ignore style errors; the browser falls back to auto column sizing.
             drop(cell.style().set_property(MIN_WIDTH, width));
         }
     }
 }
 
-/// Remove the minimum widths [`pin`] set on the columns of `table`, unless
-/// `table` is still a part of a split table.
-fn unpin(table: &Element) {
-    if !is_table(table) || is_part(table) {
+/// Clear inline `min-width` styles applied by [`set_column_min_widths`] once
+/// `table` is no longer split.
+fn clear_column_min_widths(table: &Element) {
+    if !is_table(table) || is_split(table) {
         return;
     }
     let Ok(cells) = table.query_selector_all("th, td") else {
@@ -461,23 +448,22 @@ fn unpin(table: &Element) {
     }
 }
 
-/// Return whether `block` is a part of a split code block or table.
-fn is_part(block: &Element) -> bool {
+fn is_split(block: &Element) -> bool {
     let classes = block.class_list();
 
     classes.contains(SPLIT) || classes.contains(SPLIT_TOP)
 }
 
-/// Return the element children of `parent`, in document order.
-fn elements(parent: &Element) -> Vec<Element> {
-    let mut found = vec![];
+/// Return the direct element children of `parent` in document order.
+fn child_elements(parent: &Element) -> Vec<Element> {
+    let mut children = vec![];
     let mut next = parent.first_element_child();
     while let Some(element) = next {
         next = element.next_element_sibling();
-        found.push(element);
+        children.push(element);
     }
 
-    found
+    children
 }
 
 /// Rejoin every split code block and table in `pane` that no longer has a
@@ -487,7 +473,8 @@ fn elements(parent: &Element) -> Vec<Element> {
 /// repainting highlights).
 #[expect(
     clippy::must_use_candidate,
-    reason = "called to change the DOM, as `take` is; the result only reports whether it did"
+    reason = "mutates the DOM like `take`; return value only reports whether any block was \
+              rejoined"
 )]
 pub fn mend(pane: &Element) -> bool {
     let Ok(found) = pane.query_selector_all(&format!("pre.{SPLIT}, table.{SPLIT}")) else {
@@ -521,17 +508,16 @@ pub fn mend(pane: &Element) -> bool {
 
     mark_tops(pane);
     for block in &joined {
-        unpin(block);
+        clear_column_min_widths(block);
     }
 
     true
 }
 
-/// Move the contents of `below`, the lower part of a split code block or table,
-/// back into `above`, the part before it.
+/// Move the contents of the lower split half `below` back into `above`.
 ///
-/// Returns `false`, moving nothing, when the two are not parts of one code
-/// block or one table.
+/// Returns `false` without mutating the DOM if `above` and `below` are not
+/// matching halves of a code block or table.
 fn join(above: &Element, below: &Element) -> bool {
     if let Some((into, from)) = code_of(above).zip(code_of(below)) {
         move_children(&from, &into);
@@ -545,14 +531,13 @@ fn join(above: &Element, below: &Element) -> bool {
     false
 }
 
-/// Move the contents of the table `below` back into the table `above`, the part
-/// before it.
+/// Move the contents of split lower table `below` back into `above`.
 ///
-/// The rows of a section copied when the table was split ([`SPLIT`]) move back
-/// into the last section of `above`, which they were split from, and every
-/// other node moves as it is.
+/// Rows inside a continuation section marked [`SPLIT`] are appended back to
+/// `above`'s last section; all other child nodes move directly to `above`.
 fn join_tables(above: &Element, below: &Element) {
-    // Read before any section moves into `above` and becomes its last.
+    // Capture before appending later sections from `below` changes
+    // `last_element_child`.
     let last = above.last_element_child();
 
     while let Some(node) = below.first_child() {
@@ -564,17 +549,19 @@ fn join_tables(above: &Element, below: &Element) {
                 move_children(section, into);
                 section.remove();
             }
-            // A node that can't be moved would be the first child again.
+            // Stop on DOM error to avoid an infinite loop re-reading the same
+            // first child.
             None if above.append_child(&node).is_err() => return,
             None => {}
         }
     }
 }
 
-/// Move every child of `from` to the end of `into`.
+/// Move every child node of `from` to the end of `into`.
 fn move_children(from: &Node, into: &Node) {
     while let Some(child) = from.first_child() {
-        // A child that can't be moved would be the first child again.
+        // Stop on DOM error to avoid an infinite loop re-reading the same
+        // first child.
         if into.append_child(&child).is_err() {
             return;
         }

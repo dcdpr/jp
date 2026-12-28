@@ -9,9 +9,9 @@
 //! /reviews/R-1h4k2m9?from=1&to=3&diff=unified   versions 1 to 3, as a diff
 //! ```
 //!
-//! A location's fragment is not part of its [`Route`].
-//! It names a place in the file shown: a heading by its anchor (`#commenting`),
-//! or lines by their numbers (`#L42-L45`, [`crate::lines`]).
+//! URL fragments are outside [`Route`].
+//! A fragment identifies a target inside the displayed file: either a heading
+//! anchor (`#commenting`) or a line range (`#L42-L45`, see [`crate::lines`]).
 
 use std::fmt::Write as _;
 
@@ -259,15 +259,13 @@ impl ReviewView {
         }
     }
 
-    /// Whether `version` of the file is the version the view shows.
+    /// Return whether `version` matches the version requested by this view.
     ///
-    /// A file view shows the version it names, and any version when it names
-    /// none: the latest, whichever that is.
-    /// A changes view shows the versions its span names, so this is `true` for
-    /// every `version`.
+    /// Returns `true` for changes views, for file views with no explicit
+    /// version (latest), or when `self.version == Some(version)`.
     #[must_use]
     pub fn shows_version(&self, version: u32) -> bool {
-        self.changes.is_some() || self.version.is_none_or(|named| named == version)
+        self.changes.is_some() || self.version.is_none_or(|target| target == version)
     }
 }
 

@@ -195,11 +195,10 @@ pub fn refers_to(path: &str, range: Option<&str>) -> String {
     format!("Refers to {}", passage(path, range))
 }
 
-/// Format `path` with the lines `range` reaches into (for example, `"docs/b.md,
-/// lines 3-5"`), which are the lines a link to the passage names
-/// ([`Lines::of`]).
+/// Format `path` with the line bounds parsed by [`Lines::from_range`] (for
+/// example, `"docs/b.md, lines 3-5"`).
 fn passage(path: &str, range: Option<&str>) -> String {
-    match range.and_then(Lines::of) {
+    match range.and_then(Lines::from_range) {
         Some(Lines { first, last }) if first == last => format!("{path}, line {first}"),
         Some(Lines { first, last }) => format!("{path}, lines {first}-{last}"),
         None => path.to_owned(),

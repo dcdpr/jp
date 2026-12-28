@@ -35,19 +35,14 @@ const REST: f64 = 96.0;
 /// sheet over the bottom of a narrow screen.
 const OVER_SHEET: f64 = 0.42;
 
-/// What the page's location names.
+/// Parsed browser URL: route plus optional line-range fragment (`#L42-L45`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Location {
-    /// The page its path and query name.
     route: Route,
-
-    /// The lines of the file shown that its fragment names, as a link to a
-    /// passage does: lines 42 to 45 of `#L42-L45`.
     lines: Option<Lines>,
 }
 
 impl Location {
-    /// What the browser's location names.
     fn read() -> Self {
         let location = window().location();
         let path = location.pathname().unwrap_or_default();
@@ -55,25 +50,25 @@ impl Location {
 
         Self {
             route: Route::parse(&path, search.trim_start_matches('?')),
-            lines: fragment().as_deref().and_then(Lines::parse),
+            lines: fragment().as_deref().and_then(Lines::from_fragment),
         }
     }
 }
 
-/// Moves between the UI's pages without reloading, keeping the location and the
-/// history in step with the page shown.
+/// Client-side router that keeps browser history and reactive location state in
+/// sync without full page reloads.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Nav {
-    /// What the location names.
+    /// Current parsed URL.
     ///
-    /// Written on every navigation, including one to the lines the location
-    /// names already: following a link to them again scrolls the page to them
-    /// again.
+    /// Updated on every navigation, even when navigating to the same line range
+    /// again, so effects re-run and scroll back to the target lines.
     location: RwSignal<Location>,
 }
 
 impl Nav {
-    /// What the location names, following the browser's back and forward.
+    /// Create a [`Nav`] initialized from the current browser URL and subscribed
+    /// to `popstate` events for browser back/forward navigation.
     pub(crate) fn new() -> Self {
         let location = RwSignal::new(Location::read());
         let handle =
@@ -83,20 +78,21 @@ impl Nav {
         Self { location }
     }
 
-    /// The page the location names.
+    /// Return the current route, subscribing the caller to location updates.
     pub(crate) fn route(self) -> Route {
         self.location.with(|location| location.route.clone())
     }
 
-    /// The lines of the file shown that the location names in its fragment.
+    /// Return the line range from the URL fragment, subscribing the caller to
+    /// location updates.
     ///
-    /// An effect reading them runs again on every navigation, including one to
-    /// the lines the location names already.
+    /// Effects reading this signal re-run on every navigation, including
+    /// repeated clicks on the same line link.
     pub(crate) fn lines(self) -> Option<Lines> {
         self.location.with(|location| location.lines)
     }
 
-    /// [`Nav::lines`], read without tracking the location.
+    /// Untracked variant of [`Nav::lines`].
     pub(crate) fn lines_untracked(self) -> Option<Lines> {
         self.location.with_untracked(|location| location.lines)
     }
@@ -107,10 +103,10 @@ impl Nav {
     }
 
     /// Navigate to `to` and push a history entry, appending `#heading` if
-    /// provided so that reloads and copied URLs scroll to that anchor.
+    /// provided so reloads and copied URLs scroll to that anchor.
     ///
-    /// A `heading` that names lines (`L42`), as a link in a file can, is read
-    /// as the location's fragment is: the location names those lines.
+    /// If `heading` is a line fragment such as `L42` (for example from a
+    /// Markdown link in a reviewed file), parses it into `Location::lines`.
     pub(crate) fn go_to_heading(self, to: Route, heading: Option<&str>) {
         if self
             .location
@@ -122,35 +118,35 @@ impl Nav {
         if let Some(heading) = heading {
             href = format!("{href}#{heading}");
         }
-        push(&href);
+        push_history(&href);
         self.location.set(Location {
             route: to,
-            lines: heading.and_then(Lines::parse),
+            lines: heading.and_then(Lines::from_fragment),
         });
     }
 
-    /// Navigate to `to` with `lines` of its file named in the location's
-    /// fragment, so that reloads and copied URLs scroll to those lines.
+    /// Navigate to `to` with a line-range fragment (`#L42` or `#L42-L45`) so
+    /// reloads and copied URLs scroll to `lines`.
     ///
-    /// Pushes a history entry unless the location names `to` and `lines`
-    /// already; the page scrolls to the lines in both cases.
+    /// Pushes a history entry only when the route or line range changes, while
+    /// always updating the signal so clicking the same link re-scrolls to
+    /// `lines`.
     pub(crate) fn go_to_lines(self, to: Route, lines: Lines) {
         let href = lines.href(&to);
-        let named = Location {
+        let target = Location {
             route: to,
             lines: Some(lines),
         };
-        if self.location.with_untracked(|location| *location != named) {
-            push(&href);
+        if self.location.with_untracked(|location| *location != target) {
+            push_history(&href);
         }
-        self.location.set(named);
+        self.location.set(target);
     }
 }
 
-/// Add `href` to the history as the page's location.
-fn push(href: &str) {
-    // A history that can't be written to still shows the page; only back
-    // misses it.
+fn push_history(href: &str) {
+    // Ignore history errors so in-page navigation still succeeds even if
+    // browser history is restricted.
     if let Ok(history) = window().history() {
         drop(history.push_state_with_url(&JsValue::NULL, "", Some(href)));
     }
@@ -242,8 +238,8 @@ pub(crate) fn wide() -> bool {
     matches(WIDE)
 }
 
-/// The fragment of the page's address, unescaped and without its `#`; `None`
-/// when the address has none.
+/// Return the percent-decoded URL fragment without its leading `#`, or `None`
+/// when the URL has no fragment.
 fn fragment() -> Option<String> {
     let hash = window().location().hash().ok()?;
     let fragment = hash.trim_start_matches('#');
@@ -251,11 +247,11 @@ fn fragment() -> Option<String> {
     (!fragment.is_empty()).then(|| unescape(fragment, false))
 }
 
-/// The anchor of the heading the page's address names in its fragment, as a
-/// link to one heading does: `commenting` of `#commenting`; `None` when the
-/// fragment names lines, or the address has no fragment.
-pub(crate) fn heading() -> Option<String> {
-    fragment().filter(|fragment| Lines::parse(fragment).is_none())
+/// Return the heading anchor from the URL fragment (for example, `"commenting"`
+/// from `#commenting`), or `None` if the fragment is absent or names a line
+/// range (`#L42`).
+pub(crate) fn heading_anchor() -> Option<String> {
+    fragment().filter(|fragment| Lines::from_fragment(fragment).is_none())
 }
 
 /// Make `anchor` the fragment of the page's address, which scrolls the page to

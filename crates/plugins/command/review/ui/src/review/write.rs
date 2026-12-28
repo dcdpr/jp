@@ -318,11 +318,11 @@ pub(super) fn controls(page: Page) -> impl RenderHtml {
     }
 }
 
-/// The button that opens the composer for a pass message; disabled while
+/// Render the **Send** button that opens the pass composer; disabled while
 /// proposals await endorsement or dismissal.
 ///
-/// The composer also takes the conversation to run the passes in while the
-/// review is bound to none.
+/// When the review is unbound, the composer also includes a conversation ID
+/// input for the review's passes.
 fn send(page: Page) -> AnyView {
     let (pending, proposals, bound) = page.review.with(|review| {
         review.as_ref().map_or((0, 0, false), |review| {
@@ -804,7 +804,7 @@ pub(super) fn follow_history(page: Page) {
     // Registered after `Nav`'s `popstate` listener, so `page.view` already
     // reflects the new route when this handler runs.
     let listening = window_event_listener_untyped("popstate", move |_| {
-        let Some(anchor) = dom::heading().filter(|_| !page.gone()) else {
+        let Some(anchor) = dom::heading_anchor().filter(|_| !page.gone()) else {
             return;
         };
         let drawn = page.file.with_untracked(|file| {

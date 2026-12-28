@@ -1,17 +1,15 @@
-//! Lines of a file that a location names in its fragment, as a link to a
-//! passage does: `#L42`, or `#L42-L45`.
+//! URL line-range fragments (`#L42`, `#L42-L45`) and source byte lookup.
 //!
-//! [`Lines::of`] reads the lines an anchor's range reaches into,
-//! [`Lines::href`] writes the location of a page with them named,
-//! [`Lines::parse`] reads them back from a fragment, and [`Lines::bytes`] finds
-//! them in a file's source, for the page to scroll to and highlight.
+//! [`Lines`] converts between anchor line ranges ([`Lines::from_range`]), URL
+//! fragments ([`Lines::fragment`], [`Lines::from_fragment`], [`Lines::href`]),
+//! and UTF-8 source byte ranges ([`Lines::bytes`]).
 //!
-//! The other fragment a review's location takes is a heading's anchor, which is
-//! lowercase (`doc::heading`), so the `L` tells the two apart.
+//! Heading anchors are always lowercase (`doc::heading`), so the uppercase `L`
+//! prefix distinguishes line fragments from heading anchors.
 
 use crate::route::Route;
 
-/// A run of whole lines of a file, numbered from 1, both ends included.
+/// An inclusive 1-based range of whole line numbers (`first..=last`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lines {
     pub first: u32,
@@ -19,23 +17,21 @@ pub struct Lines {
 }
 
 impl Lines {
-    /// The lines the anchor range `range` reaches into: `3`, `3-5`, or
-    /// `3:2-5:4`, which reaches into lines 3 to 5.
+    /// Parse the line bounds covered by an anchor `range` (`"3"`, `"3-5"`, or
+    /// `"3:2-5:4"`), discarding column numbers.
     #[must_use]
-    pub fn of(range: &str) -> Option<Self> {
+    pub fn from_range(range: &str) -> Option<Self> {
         let line = |end: &str| end.split(':').next()?.parse().ok();
         let (first, last) = range.split_once('-').unwrap_or((range, range));
 
         Self::new(line(first)?, line(last)?)
     }
 
-    /// The lines `first` to `last`, when they are a run of lines: numbered from
-    /// 1, and not ending before they start.
     fn new(first: u32, last: u32) -> Option<Self> {
         (first > 0 && first <= last).then_some(Self { first, last })
     }
 
-    /// The fragment naming the lines: `L42`, or `L42-L45`.
+    /// Format the range as a URL fragment without `#` (`"L42"` or `"L42-L45"`).
     #[must_use]
     pub fn fragment(self) -> String {
         if self.first == self.last {
@@ -45,28 +41,29 @@ impl Lines {
         format!("L{}-L{}", self.first, self.last)
     }
 
-    /// The location of the page `to` with the lines named in its fragment.
+    /// Format `to` with this line range appended as a URL fragment.
     #[must_use]
     pub fn href(self, to: &Route) -> String {
         format!("{}#{}", to.href(), self.fragment())
     }
 
-    /// The lines the fragment `fragment`, read without its `#`, names; `None`
-    /// for any other fragment, such as a heading's anchor.
+    /// Parse a line fragment without its leading `#` (`"L42"` or `"L42-L45"`),
+    /// returning `None` for heading anchors or invalid syntax.
     #[must_use]
-    pub fn parse(fragment: &str) -> Option<Self> {
+    pub fn from_fragment(fragment: &str) -> Option<Self> {
         let line = |end: &str| end.strip_prefix('L')?.parse().ok();
         let (first, last) = fragment.split_once('-').unwrap_or((fragment, fragment));
 
         Self::new(line(first)?, line(last)?)
     }
 
-    /// The half-open byte range of `source` the lines cover, without the last
-    /// line's ending; `None` when `source` has fewer lines.
+    /// Return the half-open UTF-8 byte range in `source` covering these lines,
+    /// excluding the last line's line ending, or `None` if `source` has fewer
+    /// than `self.last` lines.
     ///
-    /// Lines are counted as the server counts them (`md_html::Lines`): a line
-    /// ends at `\n`, `\r\n`, or a `\r` not followed by `\n`, and text that ends
-    /// in a line ending has an empty last line after it.
+    /// Matches `md_html::Lines` line-counting rules: lines end at `\n`, `\r\n`,
+    /// or standalone `\r`, and a trailing line ending produces a final empty
+    /// line.
     #[must_use]
     pub fn bytes(self, source: &str) -> Option<[usize; 2]> {
         let mut start = None;
@@ -84,7 +81,7 @@ impl Lines {
             if number == self.last {
                 return Some([start?, offset + size]);
             }
-            // The line without an ending is the file's last.
+            // Reached EOF before `self.last`.
             if ending == 0 {
                 return None;
             }

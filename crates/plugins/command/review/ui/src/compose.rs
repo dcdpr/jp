@@ -774,10 +774,9 @@ fn question(compose: Compose) -> impl RenderHtml {
     }
 }
 
-/// Render the input for the ID of the conversation to run the review's passes
-/// in, for a pass draft that can name one.
+/// Render the conversation ID input for pass drafts on unbound reviews.
 fn conversation(compose: Compose) -> impl RenderHtml {
-    let offered = Memo::new(move |_| {
+    let show_input = Memo::new(move |_| {
         compose.draft.with(|draft| {
             draft
                 .as_ref()
@@ -786,11 +785,9 @@ fn conversation(compose: Compose) -> impl RenderHtml {
     });
 
     move || {
-        offered.get().then(|| {
+        show_input.get().then(|| {
             label().class(widget::FIELD).child((
-                span().child(
-                    "Conversation to run the review's passes in (a new one when left empty)",
-                ),
+                span().child("Conversation for review passes (leave empty to start a new one)"),
                 input()
                     .class(format!("{} font-mono", widget::INPUT))
                     .attr("type", "text")

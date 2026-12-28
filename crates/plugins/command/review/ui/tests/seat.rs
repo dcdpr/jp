@@ -386,9 +386,6 @@ fn table_rows(pane: &Element) -> Vec<String> {
         .collect()
 }
 
-/// A comment on the first row of the body sits under it, the rest of the table
-/// under the comment, and the table is whole again once the comment is put
-/// away.
 #[wasm_bindgen_test]
 fn under_a_row_of_a_table_splits_the_table_until_parked() {
     let pane = pane(&[TABLE_HTML]);
@@ -415,8 +412,6 @@ fn under_a_row_of_a_table_splits_the_table_until_parked() {
     assert_eq!(table_rows(&pane), ["h a b c"]);
 }
 
-/// Under the header row, the table's body moves to the lower part whole, and
-/// back.
 #[wasm_bindgen_test]
 fn under_the_header_row_the_body_moves_whole() {
     let pane = pane(&[TABLE_HTML]);
@@ -440,7 +435,6 @@ fn under_the_header_row_the_body_moves_whole() {
     assert_eq!(table_rows(&pane), ["h a b c"]);
 }
 
-/// The last row has nothing of the table under it to split off.
 #[wasm_bindgen_test]
 fn under_the_last_row_of_a_table_is_after_the_table() {
     let pane = pane(&[TABLE_HTML]);
@@ -450,8 +444,6 @@ fn under_the_last_row_of_a_table_is_after_the_table() {
     assert!(matches!(seat, Seat::Block(_)));
 }
 
-/// Moving to another row of the table splits it there instead, whether the row
-/// is in the lower part or the upper one.
 #[wasm_bindgen_test]
 fn moving_to_another_row_splits_the_table_there() {
     let pane = pane(&[TABLE_HTML]);
@@ -476,10 +468,8 @@ fn moving_to_another_row_splits_the_table_there() {
     assert_eq!(table_rows(&pane), ["h a", "b c"], "split once");
 }
 
-/// A row keeps the stripe it had in the whole table: the body of the lower part
-/// says when an odd number of the body's rows stayed above it.
 #[wasm_bindgen_test]
-fn the_lower_part_of_a_table_says_when_its_stripes_shift() {
+fn split_table_lower_section_marks_odd_preceding_rows() {
     let pane = pane(&[TABLE_HTML]);
     let (_home, host) = seated("thread");
     let sit = |bytes: [usize; 2]| {
@@ -498,13 +488,12 @@ fn the_lower_part_of_a_table_says_when_its_stripes_shift() {
     assert_eq!(sit([20, 21]), ["TBODY.jp-split"], "under `b`");
 }
 
-/// The parts of a split table are tables of their own, which keep the widths
-/// the whole table's columns had, until the table is whole again.
 #[wasm_bindgen_test]
-fn the_parts_of_a_split_table_keep_its_column_widths() {
+fn split_table_parts_preserve_column_widths() {
     let pane = pane(&[TABLE_HTML]);
     let (home, host) = seated("thread");
-    // The last row is the widest, and the upper part doesn't hold it.
+    // The last row is the widest and moves to the lower half, so the upper half
+    // only keeps the full width if column widths are locked before splitting.
     let widest = pane
         .query_selector("tbody tr:last-child span")
         .unwrap()
