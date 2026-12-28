@@ -165,6 +165,13 @@ Crate and process isolation rules:
   directory path from its caller rather than calling
   `jp_config::fs::user_data_dir()`, allowing the `jp-worker` binary to load
   pinned keys through `jp_credentials` without linking `jp_config` ([RFD 159]).
+- **Unreadable stored keys fail closed ([RFD 156] rule 3):** When no `key` entry
+  exists for the active role on a fresh installation, the Host generates and
+  stores a `host` key, and `jp-worker` generates an ephemeral key in memory.
+  If a `key` or `authorized_key` entry exists in `credentials.json` and cannot
+  be deserialized (for example after downgrading below a newer format or on file
+  corruption), startup fails closed with an error; neither peer may overwrite
+  the reserved entry or silently fall back to an ephemeral key.
 - **Protecting persistent worker keys from tool children:** In default ephemeral
   mode, `jp-worker` stores nothing on disk.
   On a persistent machine with a stored `worker` key, spawned tool and MCP
@@ -275,8 +282,12 @@ identical.
 
 Because `worker_key` lives on the operator-owned `[runners.<name>]` destination
 ([RFD 160]) rather than inside pinned conversation configuration, replacing a
-persistent VM requires only copying `credentials.json` to the new VM or updating
-`[runners.<name>].worker_key` in user-global / user-workspace config.
+persistent VM requires neither editing historical conversations nor copying an
+entire `credentials.json` file across machines (which could transfer unrelated
+credentials).
+The operator runs `jp-worker key` and `jp-worker authorize` on the replacement
+VM and updates `[runners.<name>].worker_key` in user-global or user-workspace
+config.
 Changing `worker_key` invalidates any warm runner lease in the Host pool ([RFD
 160]) and applies to existing and new conversations immediately.
 
@@ -286,8 +297,9 @@ Changing `worker_key` invalidates any warm runner lease in the Host pool ([RFD
 
 Remove the `jp_config` dependency from `jp_credentials` by passing the data
 directory from callers, add the `key` and `authorized_key` entry kinds ([RFD
-156]), add ML-DSA-65 key generation and `sha256:<hex>` SPKI fingerprinting, and
-add `jp host worker-key`.
+156], including fail-closed reservation handling when an existing key entry is
+unreadable), add ML-DSA-65 key generation and `sha256:<hex>` SPKI
+fingerprinting, and add `jp host worker-key`.
 Depends on [RFD 156] and `T-28jmmvf`.
 Mergeable independently.
 
