@@ -11,7 +11,6 @@ mod changed_files;
 mod commit;
 mod create_issue_bug;
 mod create_issue_enhancement;
-mod create_issue_rfd_tracking;
 mod issues;
 mod pr_checks;
 mod pr_commits;
@@ -25,7 +24,6 @@ mod review;
 use commit::github_commit;
 use create_issue_bug::github_create_issue_bug;
 use create_issue_enhancement::github_create_issue_enhancement;
-use create_issue_rfd_tracking::github_create_issue_rfd_tracking;
 use issues::github_issues;
 use pr_checks::github_pr_checks;
 use pr_commits::github_pr_commits;
@@ -97,7 +95,8 @@ impl Repository {
 
         match t.options.get("repository") {
             None | Some(Value::Null) => Err(format!(
-                "No default GitHub repository is configured. Set `{key}` to `<owner>/<repo>`."
+                "No default GitHub repository is configured. Set `{key}` to `<owner>/<repo>`. For \
+                 a conversation that predates this setting, pass `--cfg {key}=<owner>/<repo>`."
             )
             .into()),
             Some(value) => value
@@ -158,16 +157,6 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
             t.opt("resource_links")?,
             t.opt("labels")?,
             t.opt_or_empty("assignees")?,
-        )
-        .await
-        .map(Into::into),
-
-        "create_issue_rfd_tracking" => github_create_issue_rfd_tracking(
-            &Repository::configured(&t)?,
-            t.req("rfd_number")?,
-            t.req("rfd_title")?,
-            t.req("rfd_slug")?,
-            t.req("tasks")?,
         )
         .await
         .map(Into::into),

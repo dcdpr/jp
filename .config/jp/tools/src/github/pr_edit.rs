@@ -110,8 +110,8 @@ async fn format_for_approval(repository: &Repository, pull_number: u64, edit: &E
     // assistant's earlier read, so the diff reflects any concurrent edits on
     // GitHub.
     match fetch_pull_text(repository, pull_number).await {
-        Ok(current) => render_edit_preview(pull_number, &current, edit),
-        Err(e) => render_unverified_preview(pull_number, edit, &e.to_string()),
+        Ok(current) => render_edit_preview(repository, pull_number, &current, edit),
+        Err(e) => render_unverified_preview(repository, pull_number, edit, &e.to_string()),
     }
 }
 
@@ -132,8 +132,16 @@ async fn fetch_pull_text(repository: &Repository, pull_number: u64) -> Result<Pu
 
 /// Lay out the approval preview as one diff per edited field, against the pull
 /// request's current text.
-fn render_edit_preview(pull_number: u64, current: &PullText, edit: &Edit) -> String {
-    let mut sections = vec![format!("PR #{pull_number} \u{2014} edit {}", edit.fields())];
+fn render_edit_preview(
+    repository: &Repository,
+    pull_number: u64,
+    current: &PullText,
+    edit: &Edit,
+) -> String {
+    let mut sections = vec![format!(
+        "PR {repository}#{pull_number} \u{2014} edit {}",
+        edit.fields()
+    )];
 
     if let Some(title) = &edit.title {
         sections.push(render_field_diff("title", &current.title, title));
@@ -177,7 +185,12 @@ fn normalize_lines(text: &str) -> String {
 ///
 /// Renders the new title and description in a blockquote and includes the fetch
 /// error in the header.
-fn render_unverified_preview(pull_number: u64, edit: &Edit, reason: &str) -> String {
+fn render_unverified_preview(
+    repository: &Repository,
+    pull_number: u64,
+    edit: &Edit,
+    reason: &str,
+) -> String {
     let text = [edit.title.as_deref(), edit.description.as_deref()]
         .into_iter()
         .flatten()
@@ -187,7 +200,7 @@ fn render_unverified_preview(pull_number: u64, edit: &Edit, reason: &str) -> Str
 
     formatdoc!(
         "
-        PR #{pull_number} \u{2014} edit {fields} (current text unavailable: {reason})
+        PR {repository}#{pull_number} \u{2014} edit {fields} (current text unavailable: {reason})
 
         {quoted}",
         fields = edit.fields(),

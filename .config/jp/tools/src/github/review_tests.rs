@@ -212,6 +212,13 @@ fn diff_ranges_nearest_clamps_into_ranges() {
     assert_eq!(ranges.nearest(Side::Right, 700), Some(700));
 }
 
+fn repository() -> Repository {
+    Repository {
+        owner: "acme".to_owned(),
+        name: "widgets".to_owned(),
+    }
+}
+
 /// A preview as a terminal shows it, with the ANSI styling removed.
 fn strip_ansi(rendered: &str) -> String {
     String::from_utf8(strip_ansi_escapes::strip(rendered)).unwrap()
@@ -220,6 +227,7 @@ fn strip_ansi(rendered: &str) -> String {
 #[test]
 fn comment_preview_quotes_the_body() {
     let out = strip_ansi(&render_comment_preview(
+        &repository(),
         954,
         "src/search.rs:436 (RIGHT)",
         None,
@@ -231,7 +239,7 @@ fn comment_preview_quotes_the_body() {
     assert_eq!(
         out,
         concat!(
-            "PR #954 \u{2014} src/search.rs:436 (RIGHT)\n",
+            "PR acme/widgets#954 \u{2014} src/search.rs:436 (RIGHT)\n",
             "\n",
             "```rust\n",
             "    let x = 1;\n",
@@ -245,6 +253,7 @@ fn comment_preview_quotes_the_body() {
 #[test]
 fn comment_preview_keeps_the_anchor_warning_out_of_the_rail() {
     let out = strip_ansi(&render_comment_preview(
+        &repository(),
         954,
         "src/search.rs:436 (RIGHT)",
         Some("\u{26a0} not part of this PR's diff"),
@@ -256,7 +265,7 @@ fn comment_preview_keeps_the_anchor_warning_out_of_the_rail() {
     assert_eq!(
         out,
         concat!(
-            "PR #954 \u{2014} src/search.rs:436 (RIGHT)\n",
+            "PR acme/widgets#954 \u{2014} src/search.rs:436 (RIGHT)\n",
             "\n",
             "\u{26a0} not part of this PR's diff\n",
             "\n",
@@ -272,6 +281,7 @@ fn comment_preview_keeps_the_anchor_warning_out_of_the_rail() {
 #[test]
 fn reply_preview_nests_the_parent_inside_the_rail() {
     let out = strip_ansi(&render_reply_preview(
+        &repository(),
         954,
         "bartsimpson",
         "src/search.rs:436 (RIGHT)",
@@ -285,7 +295,7 @@ fn reply_preview_nests_the_parent_inside_the_rail() {
     assert_eq!(
         out,
         concat!(
-            "PR #954 \u{2014} replying to bartsimpson on src/search.rs:436 (RIGHT)\n",
+            "PR acme/widgets#954 \u{2014} replying to bartsimpson on src/search.rs:436 (RIGHT)\n",
             "\n",
             "> > nit: the stated ordering is wrong.\n",
             "> > \n",

@@ -259,6 +259,7 @@ async fn format_for_approval(
     };
 
     render_comment_preview(
+        repository,
         pull_number,
         &location,
         warning.as_deref(),
@@ -276,6 +277,7 @@ async fn format_for_approval(
 /// in the muted quote color is a warning nobody reads, and a fenced block is
 /// already unmistakable.
 fn render_comment_preview(
+    repository: &Repository,
     pull_number: u64,
     location: &str,
     warning: Option<&str>,
@@ -291,7 +293,7 @@ fn render_comment_preview(
 
     formatdoc!(
         "
-        PR #{pull_number} \u{2014} {location}
+        PR {repository}#{pull_number} \u{2014} {location}
         {warning}
         {highlighted}
         {quoted}"
@@ -676,7 +678,14 @@ async fn format_reply_for_approval(
                 .map_or("(unknown)", |u| u.login.as_str());
             let location = format_parent_location(&parent);
 
-            render_reply_preview(pull_number, author, &location, &parent.body, body)
+            render_reply_preview(
+                repository,
+                pull_number,
+                author,
+                &location,
+                &parent.body,
+                body,
+            )
         }
         Err(e) => {
             // Fail soft: still surface the proposed body so the user can
@@ -685,8 +694,8 @@ async fn format_reply_for_approval(
             let quoted = preview(body);
             formatdoc!(
                 "
-                PR #{pull_number} \u{2014} replying to comment id={comment_id} (parent preview \
-                 unavailable: {e})
+                PR {repository}#{pull_number} \u{2014} replying to comment id={comment_id} (parent \
+                 preview unavailable: {e})
 
                 {quoted}"
             )
@@ -700,6 +709,7 @@ async fn format_reply_for_approval(
 /// parent quoted one level deeper so it reads as the thing being answered
 /// rather than as part of the reply.
 fn render_reply_preview(
+    repository: &Repository,
     pull_number: u64,
     author: &str,
     location: &str,
@@ -710,7 +720,7 @@ fn render_reply_preview(
 
     formatdoc!(
         "
-        PR #{pull_number} \u{2014} replying to {author} on {location}
+        PR {repository}#{pull_number} \u{2014} replying to {author} on {location}
 
         {quoted}"
     )

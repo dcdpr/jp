@@ -135,7 +135,9 @@ async fn a_read_tool_without_a_repository_names_the_option_to_set() {
     assert_eq!(
         run(context("/tmp"), t).await.unwrap_err().to_string(),
         "No default GitHub repository is configured. Set \
-         `conversation.tools.github_issues.options.repository` to `<owner>/<repo>`."
+         `conversation.tools.github_issues.options.repository` to `<owner>/<repo>`. For a \
+         conversation that predates this setting, pass `--cfg \
+         conversation.tools.github_issues.options.repository=<owner>/<repo>`."
     );
 }
 
@@ -154,6 +156,8 @@ async fn a_write_tool_ignores_a_repository_argument() {
     assert_eq!(
         run(context("/tmp"), t).await.unwrap_err().to_string(),
         "No default GitHub repository is configured. Set \
-         `conversation.tools.github_pr_edit.options.repository` to `<owner>/<repo>`."
+         `conversation.tools.github_pr_edit.options.repository` to `<owner>/<repo>`. For a \
+         conversation that predates this setting, pass `--cfg \
+         conversation.tools.github_pr_edit.options.repository=<owner>/<repo>`."
     );
 }
