@@ -118,9 +118,10 @@ pub enum TurnToFrontend {
     /// after its argument formatter produces a description.
     Amended { id: EventId, event: ConversationEvent },
 
-    /// Removes previously `Appended` events from the conversation stream (on a
-    /// provider refusal, a mid-stream retry after a flushed block, a
-    /// model-choice turn restart, or an `abort` interrupt).
+    /// Removes events from the conversation stream relative to the stored
+    /// snapshot at session start (including `--replay` or `--no-edit` trims,
+    /// `sanitize` removals, provider refusals, mid-stream retries after a
+    /// flushed block, model-choice turn restarts, and `abort` interrupts).
     Retracted { ids: Vec<EventId> },
 
     /// Drops provisional `Delta` state without appending an event: `Some(index)`
@@ -185,15 +186,22 @@ When flushing `index` produces no event (such as a whitespace-only message) or
 drops an incomplete tool call at cycle end, the turn sends `Discarded { index:
 Some(index) }`; resetting the whole cycle sends `Discarded { index: None }`.
 
-Every event the turn adds to the conversation stream reaches the frontend as
+Stream-change messages apply relative to the stored conversation snapshot held
+under the conversation lock when the turn session opens.
+Every event the turn adds to the conversation stream (including synthetic
+responses added by `ConversationStream::sanitize`) reaches the frontend as
 `Appended` (`index: None` for `ChatRequest`, `ToolCallResponse`, and inquiries).
-Whenever the turn removes events that were already announced via `Appended`
-(on `FinishReason::Refused`, on a mid-stream retry after a flushed block, on a
-model-choice turn restart, or on an `abort` interrupt), it emits `Retracted {
-ids }` naming the removed Event IDs ([RFD 097]).
+Whenever the turn removes events from the conversation stream, whether they
+belonged to that initial stored snapshot (trimmed at the turn-start commit point
+by `--replay` or `--no-edit`, or dropped by `sanitize`) or were announced
+earlier in the turn via `Appended` (on `FinishReason::Refused`, on a mid-stream
+retry after a flushed block, on a model-choice turn restart, or on an `abort`
+interrupt), it emits `Retracted { ids }` naming the removed Event IDs ([RFD
+097]) before any replacement `Appended` events.
 An append-only terminal frontend leaves lines already written to scrollback in
-place, whereas a transcript frontend removes the retracted events directly so
-its live state matches a full conversation replay without reloading from disk.
+place, whereas a transcript frontend applies `Appended`, `Amended`, and
+`Retracted` against the starting snapshot so its live state matches a full
+conversation replay without reloading from disk.
 
 Messages carry raw provider and tool content without styling or layout.
 The frontend applies `style.*` configuration and performs display sanitization
@@ -258,14 +266,21 @@ runner fails turn preparation before storing the opening `ChatRequest`.
   surface).
   `Decline` is distinct from a user answering "no" (`Skip`), from a frontend
   disconnecting (which sends no message), and from starting a non-interactive
-  turn (`interactive = false`, which sends no prompts and auto-approves `ask`
-  and `edit` tools until [RFD 049] lands).
+  turn (`interactive = false`, which sends no prompts, refuses unapproved plugin
+  binaries under [RFD 077], and auto-approves `ask` and `edit` tools until [RFD
+  049] lands).
   Before [RFD 049] lands, a declined plugin, tool-approval, result-review, or
   model-choice prompt refuses the action (fail-closed, never falling back to
   `!interactive` auto-approval), a declined interrupt prompt stops the turn, and
   a declined tool question uses its configured default or fails the call when
-  none exists; once [RFD 049] lands, its configured `detached` policies govern
-  `Decline` overrides without blocking Phase 2 on [RFD 049].
+  none exists.
+  Once [RFD 049] lands, its configured `detached` policies (`detached.run`,
+  `detached.deliver`, `detached.tool`) govern `Decline` only for tool-approval,
+  result-review, and tool-question prompts without blocking Phase 2 on [RFD
+  049]; a declined plugin-approval prompt always refuses binary admission under
+  [RFD 077] regardless of any tool's `detached` policy, a declined model-choice
+  prompt always fails without substituting a model, and a declined interrupt
+  prompt always stops the turn.
 - **Prompts close.** `PromptClosed` closes an open prompt because the turn does
   not need its answer, matching the Closed Prompt concept in the glossary.
 - **Multiple prompts can be open concurrently.** The frontend may answer them in
@@ -320,7 +335,15 @@ The effect of `reply` depends on the phase the turn is in:
 5. Every message is serializable.
    Messages contain no writers, closures, or channels, and reference events,
    tool calls, and prompts by ID.
-6. If the `FrontendToTurn` stream closes before `Ended` (the frontend task
+6. A turn's message session opens in the outer turn driver before turn
+   preparation (attachment resolution, plugin binary admission, model lookup,
+   and MCP server startup) and spans preparation through the streaming and tool
+   loop.
+   The outer turn driver guarantees `Ended` is sent once on every exit path,
+   including preparation errors before the loop starts (`Ended(Failed)`, such as
+   a refused `--tool` plugin, failed MCP startup, or unknown model) and
+   pre-commit interrupts (`Ended(Stopped)`), before closing `TurnToFrontend`.
+7. If the `FrontendToTurn` stream closes before `Ended` (the frontend task
    exited and dropped its sender), the turn treats closure as an immediate
    `stop` interrupt: it closes open prompts, cancels running tools, persists
    state under the current phase's `stop` rule, and ends the turn rather than
@@ -461,8 +484,11 @@ Each phase preserves existing terminal output and can merge independently.
 ### Phase 1: Message types and two frontends
 
 Add `jp_turn` with the message types.
-Pass the two message streams into the turn loop alongside its existing
-parameters, and emit `Ended`.
+Open the two message streams in the outer turn driver spanning turn preparation
+(`TurnInputs::collect` and `TurnInputs::run`) and `run_turn_loop`, threading
+them alongside existing parameters and emitting `Ended` from that driver on
+every exit path (preparation failures, pre-commit interrupts, and loop
+completion).
 Add the terminal frontend task and the non-interactive frontend used for turns
 started over the plugin protocol.
 
