@@ -617,8 +617,8 @@ pub fn highlights<'a>(
 }
 
 /// The proposals listed on the page of `file`, by number, in the order the
-/// comments are listed: what endorsing or dismissing them all acts on, so a
-/// proposal the reader hasn't been shown is left as it is.
+/// comments are listed: what answering them all at once acts on, so a proposal
+/// the reader hasn't been shown is left as it is.
 #[must_use]
 pub fn proposals<'a>(comments: &[Comment], file: impl Into<Shown<'a>>) -> Vec<u32> {
     order(comments, file, false)

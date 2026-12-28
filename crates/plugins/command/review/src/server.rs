@@ -61,6 +61,7 @@ use tokio::{sync::watch, time};
 use crate::{
     api::{self, ApiError, Reply, Workspace},
     browser::Browser,
+    delegation::Answer,
     id::{CommentRef, ReviewId},
     options::{Options, Overrides},
     running::{self, Passes, Stop},
@@ -323,8 +324,10 @@ fn router(server: Arc<Server>) -> Router {
             post(move_comment),
         )
         .route("/api/reviews/{id}/comments/{number}/endorse", post(endorse))
+        .route("/api/reviews/{id}/comments/{number}/refer", post(refer))
         .route("/api/reviews/{id}/comments/{number}/dismiss", post(dismiss))
         .route("/api/reviews/{id}/proposals/endorse", post(endorse_all))
+        .route("/api/reviews/{id}/proposals/refer", post(refer_all))
         .route("/api/reviews/{id}/proposals/dismiss", post(dismiss_all))
         .route("/api/reviews/{id}/delegations", post(delegate))
         .route(
@@ -891,7 +894,15 @@ async fn endorse(
     Path((id, number)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
-    answer(&server, &id, &number, &body, true).await
+    answer(&server, &id, &number, &body, Answer::Endorse).await
+}
+
+async fn refer(
+    State(server): State<Arc<Server>>,
+    Path((id, number)): Path<(String, String)>,
+    body: Bytes,
+) -> Response {
+    answer(&server, &id, &number, &body, Answer::Refer).await
 }
 
 async fn dismiss(
@@ -899,17 +910,21 @@ async fn dismiss(
     Path((id, number)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
-    answer(&server, &id, &number, &body, false).await
+    // Whether the dismissal is shared is the request body's to say.
+    answer(&server, &id, &number, &body, Answer::Dismiss {
+        share: false,
+    })
+    .await
 }
 
-/// Endorse the proposal a request's path names, or dismiss it when `endorse` is
-/// `false`, with the note `body` holds.
-async fn answer(server: &Server, id: &str, number: &str, body: &[u8], endorse: bool) -> Response {
+/// Answer the proposal a request's path names as `how` says, with the note
+/// `body` holds.
+async fn answer(server: &Server, id: &str, number: &str, body: &[u8], how: Answer) -> Response {
     let answer = async {
         let comment = comment_in(id, number)?;
         let request: AnswerRequest = optional_body(body)?;
         server
-            .work(move |workspace| api::answer(&workspace.context(), comment, endorse, &request))
+            .work(move |workspace| api::answer(&workspace.context(), comment, how, &request))
             .await
     };
 
@@ -921,7 +936,15 @@ async fn endorse_all(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
-    settle(&server, &id, &body, true).await
+    settle(&server, &id, &body, Answer::Endorse).await
+}
+
+async fn refer_all(
+    State(server): State<Arc<Server>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    settle(&server, &id, &body, Answer::Refer).await
 }
 
 async fn dismiss_all(
@@ -929,17 +952,18 @@ async fn dismiss_all(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
-    settle(&server, &id, &body, false).await
+    // Whether the dismissals are shared is the request body's to say.
+    settle(&server, &id, &body, Answer::Dismiss { share: false }).await
 }
 
-/// Endorse the proposals a request's `body` names, or every one waiting, or
-/// dismiss them when `endorse` is `false`, with the note `body` holds.
-async fn settle(server: &Server, id: &str, body: &[u8], endorse: bool) -> Response {
+/// Answer the proposals a request's `body` names, or every one waiting, as
+/// `how` says, with the note `body` holds.
+async fn settle(server: &Server, id: &str, body: &[u8], how: Answer) -> Response {
     let answer = async {
         let id = api::review_id(id)?;
         let request: SettleRequest = optional_body(body)?;
         server
-            .work(move |workspace| api::settle(&workspace.context(), id, &request, endorse))
+            .work(move |workspace| api::settle(&workspace.context(), id, &request, how))
             .await
     };
 

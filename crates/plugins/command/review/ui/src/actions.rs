@@ -37,6 +37,10 @@ pub enum Action {
     /// next pass to send.
     Endorse,
 
+    /// Refer a delegated review's proposal to the assistant, with an optional
+    /// note, for it to evaluate before anything changes.
+    Refer,
+
     /// Dismiss a delegated review's proposal, with an optional note.
     Dismiss,
 }
@@ -56,15 +60,16 @@ impl Action {
             Self::Resolve => "Resolve",
             Self::Reopen => "Reopen",
             Self::Endorse => "Endorse",
+            Self::Refer => "Refer",
             Self::Dismiss => "Dismiss",
         }
     }
 }
 
-/// What a card offers to do with `comment`: endorse or dismiss a proposal; edit
-/// or withdraw a draft of the reviewer's own; reply, or edit or withdraw the
-/// draft reply, on a sent one, and resolve it; and open a resolved or dismissed
-/// one again.
+/// What a card offers to do with `comment`: endorse, refer, or dismiss a
+/// proposal; edit or withdraw a draft of the reviewer's own; reply, or edit or
+/// withdraw the draft reply, on a sent one, and resolve it; and open a resolved
+/// or dismissed one again.
 /// Draft and open range-anchored comments can also be moved (including endorsed
 /// proposals), unless they are suggestions; moving a proposed reply moves its
 /// thread ([`move_target`]).
@@ -74,7 +79,7 @@ impl Action {
 #[must_use]
 pub fn actions(comment: &Comment) -> Vec<Action> {
     let mut actions = match (comment.status, comment.draft_reply.is_some()) {
-        (Status::Proposed, _) => vec![Action::Endorse, Action::Dismiss],
+        (Status::Proposed, _) => vec![Action::Endorse, Action::Refer, Action::Dismiss],
         (Status::Draft, _) if comment.proposal.is_some() => vec![],
         (Status::Draft, _) => vec![Action::Edit, Action::Withdraw],
         (Status::Open, false) => vec![Action::Reply, Action::Resolve],
@@ -151,7 +156,7 @@ pub fn pending(comments: &[Comment]) -> usize {
         .count()
 }
 
-/// How many of `comments` are proposals waiting to be endorsed or dismissed,
+/// How many of `comments` are proposals waiting for the reviewer's answer,
 /// which hold the next pass back.
 #[must_use]
 pub fn proposals(comments: &[Comment]) -> usize {

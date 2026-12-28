@@ -1,6 +1,6 @@
-//! `jp review delegate`, `endorse`, and `dismiss`, run the way the host runs
-//! them, with the delegate's `review_propose` calls answered in sessions of
-//! their own while the turn runs.
+//! `jp review delegate`, `endorse`, `refer`, and `dismiss`, run the way the
+//! host runs them, with the delegate's `review_propose` calls answered in
+//! sessions of their own while the turn runs.
 
 use pretty_assertions::assert_eq;
 
@@ -70,8 +70,9 @@ fn a_delegated_review_proposes_comments_for_the_reviewer() {
         format!(
             "Delegated review 1 on a new conversation, {CONVERSATION}.\n#1  proposed  \
              docs/a.md:3:1-3:6: Name it.\n#2  proposed  the review: Too short.\nDelegated review \
-             1 completed: 2 proposals.\nEndorse or dismiss them before the next pass: `jp review \
-             endorse --all {id}`, or `jp review dismiss --all {id}`.\n"
+             1 completed: 2 proposals.\nEndorse, refer, or dismiss them before the next pass: `jp \
+             review endorse --all {id}`, `jp review refer --all {id}`, or `jp review dismiss \
+             --all {id}`.\n"
         )
     );
 
@@ -122,8 +123,9 @@ fn a_pass_waits_until_every_proposal_is_answered() {
         (
             1,
             Some(format!(
-                "2 proposals wait in {id}; endorse or dismiss them before sending a pass (`jp \
-                 review endorse --all {id}`, or `jp review dismiss --all {id}`)."
+                "2 proposals wait in {id}; endorse, refer, or dismiss them before sending a pass \
+                 (`jp review endorse --all {id}`, `jp review refer --all {id}`, or `jp review \
+                 dismiss --all {id}`)."
             ))
         )
     );
@@ -265,6 +267,71 @@ fn a_pass_says_who_wrote_a_delegated_comment_and_how_it_was_answered() {
              {id}#2 on the review, by rfd's delegated review, dismissed by the reviewer, who asks \
              for your view on the dismissal\n\nToo short.\n\n#### The reviewer's note\n\nI think \
              it's fine.\n"
+        )
+    );
+}
+
+/// The pass that sends a referred proposal says the reviewer referred it, with
+/// their note under it, and the delegate's next run hears that it was sent for
+/// the assistant to evaluate.
+#[test]
+fn a_referred_proposal_is_sent_for_the_assistant_to_evaluate() {
+    let root = workspace();
+    let id = start(root.path());
+    delegated(root.path(), &id);
+
+    let referred = run_args(root.path(), &[
+        "refer",
+        &format!("{id}#1"),
+        "-m",
+        "Is this right?",
+    ]);
+    run_args(root.path(), &["dismiss", &format!("{id}#2")]);
+    let shown = run_args(root.path(), &["show", &id]);
+    let messages = session(vec![
+        init_step(root.path(), &["submit", &id]),
+        created(),
+        completed(QueryOutcome::Finished),
+    ]);
+    let later = session(vec![
+        init_with(root.path(), &["delegate", &id], profiled()),
+        answered(QueryOutcome::Finished, None),
+    ]);
+
+    assert_eq!(
+        (referred.code, referred.text),
+        (0, format!("Referred {id}#1.\n"))
+    );
+    // Matched as a line, since the lines around it carry the time it ran at.
+    assert!(
+        shown.text.contains(
+            "\nProposed by rfd in delegated review 1, referred by the reviewer to the assistant\n"
+        ),
+        "{}",
+        shown.text
+    );
+    let content = &query_of(&messages).content;
+    let comments = content
+        .split_once("\n## Comments\n")
+        .map_or("", |(_, comments)| comments);
+    assert_eq!(
+        comments,
+        format!(
+            "\n### {id}#1 at docs/a.md:3:1-3:6, by rfd's delegated review, referred by the \
+             reviewer for evaluation\n\n> First\n\nName it.\n\n#### The reviewer's note\n\nIs \
+             this right?\n"
+        )
+    );
+    let fates = query_of(&later)
+        .content
+        .split_once("valid.\n\n")
+        .and_then(|(_, rest)| rest.split_once("\n\n## Comments\n"))
+        .map_or_else(String::new, |(fates, _)| fates.to_owned());
+    assert_eq!(
+        fates,
+        format!(
+            "- {id}#1: referred by the reviewer, and sent to the assistant to evaluate\n- {id}#2: \
+             dismissed by the reviewer"
         )
     );
 }

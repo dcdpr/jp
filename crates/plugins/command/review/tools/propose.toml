@@ -2,13 +2,15 @@
 [conversation.tools.review_propose]
 source = "plugin.command.review.propose"
 enable = false
-summary = "Propose a review comment, which the reviewer endorses or dismisses."
+summary = "Propose a review comment, which the reviewer endorses, refers, or dismisses."
 description = """
 Propose one comment for the reviewer: on the review as a whole, on a file, or
 on a line range in a file. The comment is yours, and the reviewer answers it:
 endorsed, it goes to the assistant that wrote the files with the reviewer's
-note; dismissed, it stays in the review with the reviewer's reason. Nothing you
-propose reaches that assistant until the reviewer answers it.
+note; referred, it goes to that assistant to evaluate, without the reviewer
+standing behind it; dismissed, it stays in the review with the reviewer's
+reason. Nothing you propose reaches that assistant until the reviewer answers
+it.
 
 Pass the review ID as the message names it (`R-1h4k2m9`) and the file path
 relative to the workspace root. Line numbers in `lines` are those of the
@@ -18,8 +20,8 @@ replacement text for the anchored range, which needs `lines`.
 
 Pass `comment` instead of a location (`path`/`lines`) to reply in that
 comment's thread, such as to answer the assistant's reply to one of your
-findings. A proposed reply is endorsed or dismissed like any other proposal,
-and once sent it joins the thread; it takes no `path`, `lines`, `quote`, or
+findings. A proposed reply is answered like any other proposal, and once sent
+it joins the thread; it takes no `path`, `lines`, `quote`, or
 `suggestion`, and the target comment must be open.
 
 A proposal is stored as soon as the call returns, so the reviewer reads it while

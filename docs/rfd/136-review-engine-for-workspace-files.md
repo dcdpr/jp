@@ -667,7 +667,9 @@ connection to the host so it can start turns with `query` and stop them with
 | `POST /api/reviews/{id}/comments/{n}/reopen`                       | Reopen a resolved comment or a dismissed proposal.                                            |
 | `POST /api/reviews/{id}/comments/{n}/move`                         | Move a range-anchored comment to another range; sent comments record the move in the thread.  |
 | `POST /api/reviews/{id}/comments/{n}/endorse`, `/dismiss`          | Endorse or dismiss a delegated review proposal ([RFD 150]).                               |
+| `POST /api/reviews/{id}/comments/{n}/refer`                        | Refer a delegated review proposal to the assistant ([RFD 150]).                           |
 | `POST /api/reviews/{id}/proposals/endorse`, `/dismiss`             | Endorse or dismiss the listed proposals, or all proposals ([RFD 150]).                    |
+| `POST /api/reviews/{id}/proposals/refer`                           | Refer the listed proposals, or all proposals ([RFD 150]).                                 |
 | `POST /api/reviews/{id}/delegations`                               | Start a delegated review ([RFD 150]).                                                     |
 | `POST /api/reviews/{id}/approvals`                                 | Approve a range of a file.                                                                    |
 | `DELETE /api/reviews/{id}/approvals/{n}`                           | Remove an approval.                                                                           |

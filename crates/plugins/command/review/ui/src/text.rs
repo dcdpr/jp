@@ -263,8 +263,8 @@ pub fn replies(count: usize) -> String {
 }
 
 /// Why a pass can't be sent while `count` proposals wait, as the disabled send
-/// button says it, in full and for a narrow screen: `3 proposals to endorse or
-/// dismiss` and `3 to answer`.
+/// button says it, in full and for a narrow screen: `3 proposals to answer` and
+/// `3 to answer`.
 #[must_use]
 pub fn proposals_waiting(count: usize) -> (String, String) {
     let proposals = if count == 1 {
@@ -274,7 +274,7 @@ pub fn proposals_waiting(count: usize) -> (String, String) {
     };
 
     (
-        format!("{proposals} to endorse or dismiss"),
+        format!("{proposals} to answer"),
         format!("{count} to answer"),
     )
 }
@@ -293,12 +293,20 @@ pub fn proposed(proposal: &Proposal, reply_to: Option<u32>) -> String {
         None => format!("From delegated review {}", proposal.delegation),
     };
 
-    match (proposal.endorsed_at, proposal.dismissed_at, proposal.shared) {
-        (Some(_), _, _) => format!("{from}, endorsed by you"),
-        (None, Some(_), true) => format!("{from}, dismissed by you and shown to the assistant"),
-        (None, Some(_), false) => format!("{from}, dismissed by you"),
-        (None, None, _) => format!("{from}, waiting for your answer"),
-    }
+    let answered = match (
+        proposal.endorsed_at,
+        proposal.referred_at,
+        proposal.dismissed_at,
+        proposal.shared,
+    ) {
+        (Some(_), ..) => "endorsed by you",
+        (None, Some(_), ..) => "referred by you to the assistant",
+        (None, None, Some(_), true) => "dismissed by you and shown to the assistant",
+        (None, None, Some(_), false) => "dismissed by you",
+        (None, None, None, _) => "waiting for your answer",
+    };
+
+    format!("{from}, {answered}")
 }
 
 /// How a delegated review ended: `Delegated review 1 (RFD review) completed`;

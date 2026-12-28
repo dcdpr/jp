@@ -4,8 +4,8 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use jp_review_api::{
     AnchorView, Change, Comment as CommentView, Counts, Delegation as DelegationView, Detail,
-    DiffView, Ended as EndedView, Move as MoveView, Pass as PassView, Placed, ReadUntil, Replaced,
-    Reply as ReplyView, Summary, Version,
+    DiffView, Ended as EndedView, Move as MoveView, Pass as PassView, Placed,
+    Proposal as ProposalView, ReadUntil, Replaced, Reply as ReplyView, Summary, Version,
 };
 
 use crate::{
@@ -205,6 +205,29 @@ pub(crate) fn read_through(read: &ReadUntil, shown: u32) -> String {
     }
 }
 
+/// The line saying which delegated review proposed a comment, the thread
+/// `reply_to` it replies in when it does, and how the reviewer answered it.
+fn proposed(proposal: &ProposalView, reply_to: Option<u32>) -> String {
+    let answered = match (
+        proposal.endorsed_at,
+        proposal.referred_at,
+        proposal.dismissed_at,
+        proposal.shared,
+    ) {
+        (Some(_), ..) => ", endorsed by the reviewer",
+        (None, Some(_), ..) => ", referred by the reviewer to the assistant",
+        (None, None, Some(_), true) => ", dismissed by the reviewer and shared with the assistant",
+        (None, None, Some(_), false) => ", dismissed by the reviewer",
+        (None, None, None, _) => "",
+    };
+    let reply_in = reply_to.map_or_else(String::new, |thread| format!(" as a reply in #{thread}"));
+
+    format!(
+        "Proposed by {} in delegated review {}{reply_in}{answered}\n",
+        proposal.profile, proposal.delegation
+    )
+}
+
 /// A comment, its anchor placed in version `shown`.
 pub(crate) fn comment(view: &CommentView, shown: u32) -> String {
     let kind = if view.suggestion.is_some() {
@@ -222,19 +245,7 @@ pub(crate) fn comment(view: &CommentView, shown: u32) -> String {
         time(view.created_at)
     ));
     if let Some(proposal) = &view.proposal {
-        let answered = match (proposal.endorsed_at, proposal.dismissed_at, proposal.shared) {
-            (Some(_), _, _) => ", endorsed by the reviewer",
-            (None, Some(_), true) => ", dismissed by the reviewer and shared with the assistant",
-            (None, Some(_), false) => ", dismissed by the reviewer",
-            (None, None, _) => "",
-        };
-        let reply_in = view
-            .reply_to
-            .map_or_else(String::new, |thread| format!(" as a reply in #{thread}"));
-        out.push_str(&format!(
-            "Proposed by {} in delegated review {}{reply_in}{answered}\n",
-            proposal.profile, proposal.delegation
-        ));
+        out.push_str(&proposed(proposal, view.reply_to));
     }
 
     out.push_str(&excerpt(view));

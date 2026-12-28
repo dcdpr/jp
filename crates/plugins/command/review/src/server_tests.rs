@@ -613,6 +613,49 @@ async fn a_profile_configured_later_reaches_an_open_page() {
     );
 }
 
+impl Served {
+    /// Leave in the review `id` what a delegated review under `rfd` leaves once
+    /// it has ended: a proposal on the review for each of `bodies`.
+    fn proposed(&self, id: &str, bodies: &[&str]) {
+        let id: ReviewId = id.parse().unwrap();
+        self.server
+            .workspace()
+            .store
+            .update(id, |review, _| {
+                let refused = |refusal: Refusal| refusal.message(id);
+                review
+                    .delegate(NewDelegation {
+                        profile: "rfd".to_owned(),
+                        author: "Jane".to_owned(),
+                        created_at: now(),
+                        version: 1,
+                        message: None,
+                    })
+                    .map_err(refused)?;
+                for body in bodies {
+                    let proposal = NewComment {
+                        role: Role::Reviewer,
+                        author: String::new(),
+                        created_at: now(),
+                        content: Content {
+                            anchor: Anchor {
+                                version: 1,
+                                target: Target::Review,
+                            },
+                            body: (*body).to_owned(),
+                            suggestion: None,
+                            question: false,
+                        },
+                    };
+                    review.propose(1, proposal).map_err(refused)?;
+                }
+                review.delegations.interrupt(now());
+                Ok::<_, String>(())
+            })
+            .unwrap();
+    }
+}
+
 /// The browser endorses one proposal with a note and dismisses the rest in
 /// bulk, sharing them with a note, and a pass waits until every one is
 /// answered.
@@ -620,43 +663,7 @@ async fn a_profile_configured_later_reaches_an_open_page() {
 async fn proposals_are_endorsed_and_dismissed_before_a_pass() {
     let served = served().await;
     let id = served.start();
-    let review_id: ReviewId = id.parse().unwrap();
-    let proposal = |body: &str| NewComment {
-        role: Role::Reviewer,
-        author: String::new(),
-        created_at: now(),
-        content: Content {
-            anchor: Anchor {
-                version: 1,
-                target: Target::Review,
-            },
-            body: body.to_owned(),
-            suggestion: None,
-            question: false,
-        },
-    };
-    // What a delegated review that proposed twice leaves.
-    served
-        .server
-        .workspace()
-        .store
-        .update(review_id, |review, _| {
-            let refused = |refusal: Refusal| refusal.message(review_id);
-            review
-                .delegate(NewDelegation {
-                    profile: "rfd".to_owned(),
-                    author: "Jane".to_owned(),
-                    created_at: now(),
-                    version: 1,
-                    message: None,
-                })
-                .map_err(refused)?;
-            review.propose(1, proposal("One.")).map_err(refused)?;
-            review.propose(1, proposal("Two.")).map_err(refused)?;
-            review.delegations.interrupt(now());
-            Ok::<_, String>(())
-        })
-        .unwrap();
+    served.proposed(&id, &["One.", "Two."]);
     let passes = format!("/api/reviews/{id}/passes");
 
     let waiting = served.send("POST", &passes, r#"{"message":"Go."}"#);
@@ -678,8 +685,9 @@ async fn proposals_are_endorsed_and_dismissed_before_a_pass() {
             409,
             json!({
                 "error": format!(
-                    "2 proposals wait in {id}; endorse or dismiss them before sending a pass (`jp \
-                     review endorse --all {id}`, or `jp review dismiss --all {id}`)."
+                    "2 proposals wait in {id}; endorse, refer, or dismiss them before sending a \
+                     pass (`jp review endorse --all {id}`, `jp review refer --all {id}`, or `jp \
+                     review dismiss --all {id}`)."
                 )
             })
         )
@@ -693,7 +701,7 @@ async fn proposals_are_endorsed_and_dismissed_before_a_pass() {
         dismissed,
         (
             200,
-            json!({ "review": id, "endorsed": [], "dismissed": [2] })
+            json!({ "review": id, "endorsed": [], "referred": [], "dismissed": [2] })
         )
     );
     let comments = &after["review"]["comments"];
@@ -702,6 +710,44 @@ async fn proposals_are_endorsed_and_dismissed_before_a_pass() {
     assert_eq!(comments[1]["status"], "draft");
     assert_eq!(comments[1]["proposal"]["shared"], true);
     assert_eq!(comments[1]["replies"][0]["body"], "Not now.");
+}
+
+/// The browser refers one proposal with a note and the rest in bulk: each goes
+/// with the next pass as a draft does, recorded as referred, and a referral is
+/// never shared, whatever the request says.
+#[tokio::test(flavor = "multi_thread")]
+async fn proposals_are_referred_one_at_a_time_and_in_bulk() {
+    let served = served().await;
+    let id = served.start();
+    served.proposed(&id, &["One.", "Two."]);
+
+    let referred = served.send(
+        "POST",
+        &format!("/api/reviews/{id}/comments/1/refer"),
+        r#"{"note":"Is this right?","share":true}"#,
+    );
+    let rest = served.send("POST", &format!("/api/reviews/{id}/proposals/refer"), "");
+    let (_, after) = served.get(&format!("/api/reviews/{id}"));
+
+    assert_eq!(
+        (referred.0, referred.1["status"].clone()),
+        (200, json!("draft"))
+    );
+    assert_eq!(referred.1["replies"][0]["body"], "Is this right?");
+    assert_eq!(
+        rest,
+        (
+            200,
+            json!({ "review": id, "endorsed": [], "referred": [2], "dismissed": [] })
+        )
+    );
+    let comments = &after["review"]["comments"];
+    assert_eq!(comments[0]["status"], "draft");
+    assert!(comments[0]["proposal"]["referred_at"].is_string());
+    assert_eq!(comments[0]["proposal"]["endorsed_at"], Value::Null);
+    assert_eq!(comments[0]["proposal"]["shared"], Value::Null);
+    assert_eq!(comments[1]["status"], "draft");
+    assert!(comments[1]["proposal"]["referred_at"].is_string());
 }
 
 /// A delegated review needs a configured profile, and the request can't name a

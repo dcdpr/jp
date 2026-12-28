@@ -25,8 +25,8 @@
 //! pass and runs a delegated turn; the assistant responds via `review_reply`,
 //! `review_apply`, `review_comment`, and `review_move`.
 //! `jp review delegate` runs a delegated review, in which a model proposes
-//! comments with `review_propose` that the reviewer endorses or dismisses
-//! (`delegation`, `delegate`).
+//! comments with `review_propose` that the reviewer endorses, refers, or
+//! dismisses (`delegation`, `delegate`).
 //!
 //! See: `docs/rfd/150-delegated-review.md`
 //!
@@ -142,11 +142,11 @@ enum Commands {
     /// Each reply and comment the assistant writes is printed as it is stored;
     /// Ctrl-C stops the turn, and what it left unanswered goes in the next
     /// pass.
-    /// Refused while pending proposals await endorsement or dismissal.
+    /// Refused while proposals wait to be endorsed, referred, or dismissed.
     Submit(SubmitArgs),
 
     /// Run a delegated review: a model reviews the files on your behalf and
-    /// proposes comments to endorse or dismiss before the next pass.
+    /// proposes comments to endorse, refer, or dismiss before the next pass.
     ///
     /// Runs under a profile from
     /// `plugins.command.review.options.delegate.profiles`, in a dedicated
@@ -324,6 +324,17 @@ enum Command {
     /// If any named proposal cannot be endorsed, no proposals in that review
     /// are changed.
     Endorse(AnswerArgs),
+
+    /// Refer proposals from a delegated review to the assistant without
+    /// endorsing them.
+    ///
+    /// The next pass sends each referred proposal, with your note, asking the
+    /// assistant whether the finding holds and what it would change, before it
+    /// changes anything.
+    /// Reply in the thread to ask for the change.
+    /// If any named proposal cannot be referred, no proposals in that review
+    /// are changed.
+    Refer(AnswerArgs),
 
     /// Dismiss proposals from a delegated review.
     ///
@@ -552,7 +563,8 @@ impl FromStr for StoreDir {
     }
 }
 
-/// Arguments for `jp review endorse` and `jp review dismiss`.
+/// Arguments for `jp review endorse`, `jp review refer`, and `jp review
+/// dismiss`.
 #[derive(Debug, clap::Args)]
 #[group(skip)]
 #[command(group(ArgGroup::new("which").required(true)))]
@@ -561,7 +573,7 @@ struct AnswerArgs {
     #[arg(group = "which", value_name = "COMMENT")]
     comments: Vec<CommentRef>,
 
-    /// Endorse or dismiss all pending proposals in this review.
+    /// Answer all pending proposals in this review.
     #[arg(long, group = "which", value_name = "ID")]
     all: Option<ReviewId>,
 
@@ -938,6 +950,7 @@ fn execute(ctx: &Context<'_>, command: Command, browser: &dyn Browser) -> Result
         Command::Move { comment, at } => comments::move_comment(ctx, comment, &at),
         Command::Withdraw { comment } => comments::withdraw(ctx, comment),
         Command::Endorse(answer) => answer.run(ctx, Answer::Endorse),
+        Command::Refer(answer) => answer.run(ctx, Answer::Refer),
         Command::Dismiss { answer, share } => answer.run(ctx, Answer::Dismiss { share }),
         Command::Resolve { comments, accepted } => comments::resolve(ctx, &comments, accepted),
         Command::Approve { id, at } => reading::approve(ctx, id, &at),

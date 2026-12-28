@@ -358,19 +358,25 @@ fn a_draft_round_trips_through_storage() {
 }
 
 /// An answer to a proposal sends its note when there is one, and only a
-/// dismissal can be shared: an endorsement goes with the next pass anyway.
+/// dismissal can be shared: an endorsement or a referral goes with the next
+/// pass anyway.
 #[test]
 fn an_answer_to_a_proposal_sends_its_note_and_shares_only_a_dismissal() {
     let proposal = comment(None, None, None);
     let dismissal = Draft {
         body: "  ".to_owned(),
         share: true,
-        ..Draft::answer(&proposal, false).unwrap()
+        ..Draft::answer(&proposal, Answer::Dismiss).unwrap()
     };
     let endorsement = Draft {
         body: "And say why.".to_owned(),
         share: true,
-        ..Draft::answer(&proposal, true).unwrap()
+        ..Draft::answer(&proposal, Answer::Endorse).unwrap()
+    };
+    let referral = Draft {
+        body: "Is this right?".to_owned(),
+        share: true,
+        ..Draft::answer(&proposal, Answer::Refer).unwrap()
     };
 
     assert_eq!(problem(&dismissal), None, "a note may be empty");
@@ -384,8 +390,21 @@ fn an_answer_to_a_proposal_sends_its_note_and_shares_only_a_dismissal() {
         url: "/api/reviews/R-1h4k2m9/comments/3/endorse".to_owned(),
         body: Some(r#"{"note":"And say why."}"#.to_owned()),
     });
+    assert_eq!(call("R-1h4k2m9", &referral), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/comments/3/refer".to_owned(),
+        body: Some(r#"{"note":"Is this right?"}"#.to_owned()),
+    });
     assert_eq!(dismissal.kind.title(), "Dismiss #3");
     assert_eq!(endorsement.kind.save(), "Endorse");
+    assert_eq!(referral.kind.title(), "Refer #3");
+    assert_eq!(referral.kind.save(), "Refer");
+    assert_eq!(
+        referral.kind.hint(),
+        "Optional note for the assistant, such as what you doubt (shown under the proposal)"
+    );
+    assert!(dismissal.kind.can_share());
+    assert!(!referral.kind.can_share());
 }
 
 /// Answering every listed proposal names them, with the note on each, and
@@ -395,11 +414,15 @@ fn answering_listed_proposals_names_them_with_the_note() {
     let dismissal = Draft {
         body: "Out of scope.".to_owned(),
         share: true,
-        ..Draft::settle(vec![3, 5], false)
+        ..Draft::settle(vec![3, 5], Answer::Dismiss)
     };
     let endorsement = Draft {
         share: true,
-        ..Draft::settle(vec![4], true)
+        ..Draft::settle(vec![4], Answer::Endorse)
+    };
+    let referral = Draft {
+        share: true,
+        ..Draft::settle(vec![6, 7], Answer::Refer)
     };
 
     assert_eq!(call("R-1h4k2m9", &dismissal), Call {
@@ -412,9 +435,16 @@ fn answering_listed_proposals_names_them_with_the_note() {
         url: "/api/reviews/R-1h4k2m9/proposals/endorse".to_owned(),
         body: Some(r#"{"comments":[4]}"#.to_owned()),
     });
+    assert_eq!(call("R-1h4k2m9", &referral), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/proposals/refer".to_owned(),
+        body: Some(r#"{"comments":[6,7]}"#.to_owned()),
+    });
     assert_eq!(dismissal.kind.title(), "Dismiss 2 proposals");
     assert_eq!(endorsement.kind.title(), "Endorse 1 proposal");
+    assert_eq!(referral.kind.title(), "Refer 2 proposals");
     assert_eq!(dismissal.kind.save(), "Dismiss all");
+    assert_eq!(referral.kind.save(), "Refer all");
 }
 
 /// A composer opened and left empty, as the Send button's is until the reviewer

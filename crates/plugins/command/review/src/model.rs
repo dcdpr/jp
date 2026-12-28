@@ -268,7 +268,7 @@ pub enum Refusal {
     /// proposes nothing.
     NotDelegating(u32),
 
-    /// This many proposals wait to be endorsed or dismissed, which a pass would
+    /// This many proposals wait for the reviewer's answer, which a pass would
     /// send unread.
     Proposals(usize),
 
@@ -316,11 +316,10 @@ pub enum Why {
     /// A reply to the assistant's own comment takes no verdict.
     VerdictRefused,
 
-    /// The comment is a proposal, to endorse or dismiss before anything else.
+    /// The comment is a proposal, to answer before anything else.
     Proposed,
 
-    /// The comment is no proposal waiting, so there is nothing to endorse or
-    /// dismiss.
+    /// The comment is no proposal waiting, so there is nothing to answer.
     NotProposed,
 
     /// The comment is a delegated review's, whose text the reviewer doesn't
@@ -376,8 +375,9 @@ impl Refusal {
                     format!("{count} proposals wait")
                 };
                 format!(
-                    "{them} in {id}; endorse or dismiss them before sending a pass (`jp review \
-                     endorse --all {id}`, or `jp review dismiss --all {id}`)."
+                    "{them} in {id}; endorse, refer, or dismiss them before sending a pass (`jp \
+                     review endorse --all {id}`, `jp review refer --all {id}`, or `jp review \
+                     dismiss --all {id}`)."
                 )
             }
             Self::ApprovalWithoutRange => {
@@ -441,7 +441,9 @@ impl Why {
             Self::VerdictRefused => {
                 format!("{comment} was opened by the assistant, so a reply to it takes no verdict.")
             }
-            Self::Proposed => format!("{comment} is a proposal; endorse or dismiss it first."),
+            Self::Proposed => {
+                format!("{comment} is a proposal; endorse, refer, or dismiss it first.")
+            }
             Self::NotProposed => format!("{comment} is not a pending proposal."),
             Self::Delegated => format!(
                 "{comment} is a delegated review's, and its text stays as written; reply to it, \
@@ -815,8 +817,9 @@ impl Comment {
     /// Where the comment stands.
     ///
     /// A delegated review's comment is proposed until the reviewer answers it;
-    /// endorsed, or dismissed and shared, it is a draft until a pass sends it,
-    /// as the reviewer's own are; dismissed and not shared, it stays dismissed.
+    /// endorsed, referred, or dismissed and shared, it is a draft until a pass
+    /// sends it, as the reviewer's own are; dismissed and not shared, it stays
+    /// dismissed.
     pub fn status(&self) -> Status {
         let unsent = self.role == Role::Reviewer && self.pass.is_none();
         let proposal = self.proposal.as_ref().filter(|_| unsent);
@@ -825,9 +828,11 @@ impl Comment {
             Status::Resolved
         } else if proposal.is_some_and(|found| found.dismissed_at.is_some() && !found.shared) {
             Status::Dismissed
-        } else if proposal
-            .is_some_and(|found| found.endorsed_at.is_none() && found.dismissed_at.is_none())
-        {
+        } else if proposal.is_some_and(|found| {
+            found.endorsed_at.is_none()
+                && found.referred_at.is_none()
+                && found.dismissed_at.is_none()
+        }) {
             Status::Proposed
         } else if unsent {
             Status::Draft

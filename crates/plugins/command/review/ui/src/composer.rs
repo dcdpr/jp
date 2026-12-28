@@ -70,14 +70,12 @@ pub enum Kind {
     /// The reviewer's draft reply on comment `number`.
     Reply { number: u32 },
 
-    /// The reviewer's answer to the proposal `number`: endorsing it, or
-    /// dismissing it when `endorse` is `false`, with an optional note.
-    Answer { number: u32, endorse: bool },
+    /// The reviewer's answer to the proposal `number`, with an optional note.
+    Answer { number: u32, answer: Answer },
 
     /// The reviewer's answer to every proposal in `numbers`, the ones the page
-    /// listed: endorsing them, or dismissing them when `endorse` is `false`,
-    /// with an optional note on each.
-    Settle { numbers: Vec<u32>, endorse: bool },
+    /// listed, with an optional note on each.
+    Settle { numbers: Vec<u32>, answer: Answer },
 
     /// A message beside the comments the next pass sends.
     Pass,
@@ -85,6 +83,32 @@ pub enum Kind {
     /// A message to the delegate of a delegated review run under the profile
     /// `profile`, which reads as `label`.
     Delegate { profile: String, label: String },
+}
+
+/// How the reviewer answers a proposal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    /// The reviewer stands behind it: the next pass sends it.
+    Endorse,
+
+    /// The reviewer hasn't judged it: the next pass sends it for the assistant
+    /// to evaluate before changing anything.
+    Refer,
+
+    /// The reviewer disagrees: it stays out of the passes unless shared.
+    Dismiss,
+}
+
+impl Answer {
+    /// The verb a heading or button names the answer with.
+    fn verb(self) -> &'static str {
+        match self {
+            Self::Endorse => "Endorse",
+            Self::Refer => "Refer",
+            Self::Dismiss => "Dismiss",
+        }
+    }
 }
 
 /// What a new comment is on.
@@ -185,14 +209,13 @@ impl Draft {
         })
     }
 
-    /// The reviewer's answer to the proposal `comment`: endorsing it, or
-    /// dismissing it when `endorse` is `false`.
+    /// The reviewer's `answer` to the proposal `comment`.
     #[must_use]
-    pub fn answer(comment: &Comment, endorse: bool) -> Option<Self> {
+    pub fn answer(comment: &Comment, answer: Answer) -> Option<Self> {
         Some(Self {
             kind: Kind::Answer {
                 number: actions::number(comment)?,
-                endorse,
+                answer,
             },
             body: String::new(),
             replacement: None,
@@ -202,12 +225,11 @@ impl Draft {
         })
     }
 
-    /// The reviewer's answer to every proposal in `numbers`: endorsing them, or
-    /// dismissing them when `endorse` is `false`.
+    /// The reviewer's `answer` to every proposal in `numbers`.
     #[must_use]
-    pub fn settle(numbers: Vec<u32>, endorse: bool) -> Self {
+    pub fn settle(numbers: Vec<u32>, answer: Answer) -> Self {
         Self {
-            kind: Kind::Settle { numbers, endorse },
+            kind: Kind::Settle { numbers, answer },
             body: String::new(),
             replacement: None,
             share: false,
@@ -307,6 +329,51 @@ impl Kind {
         matches!(self, Self::Comment { .. })
     }
 
+    /// Whether the draft's answer can be shared with the assistant, which only
+    /// a dismissal can: any other answer goes with the next pass anyway.
+    #[must_use]
+    pub fn can_share(&self) -> bool {
+        matches!(
+            self,
+            Self::Answer {
+                answer: Answer::Dismiss,
+                ..
+            } | Self::Settle {
+                answer: Answer::Dismiss,
+                ..
+            }
+        )
+    }
+
+    /// The label of the field the draft's body is written in.
+    #[must_use]
+    pub fn hint(&self) -> &'static str {
+        match self {
+            Self::Comment { .. } | Self::Edit { .. } => "Comment, in Markdown",
+            Self::Reply { .. } => "Reply, in Markdown",
+            Self::Answer { answer, .. } => match answer {
+                Answer::Endorse => "Optional note for the assistant (shown under the proposal)",
+                Answer::Refer => {
+                    "Optional note for the assistant, such as what you doubt (shown under the \
+                     proposal)"
+                }
+                Answer::Dismiss => "Optional reason for dismissing (read by the delegate)",
+            },
+            Self::Settle { answer, .. } => match answer {
+                Answer::Endorse => "Optional note for the assistant (shown under each proposal)",
+                Answer::Refer => {
+                    "Optional note for the assistant, such as what you doubt (shown under each \
+                     proposal)"
+                }
+                Answer::Dismiss => "Optional reason for dismissing each (read by the delegate)",
+            },
+            Self::Pass => "A message to the assistant beside the comments (optional)",
+            Self::Delegate { .. } => {
+                "Optional instructions for the delegate (e.g. a section or concern to focus on)"
+            }
+        }
+    }
+
     /// Return the composer heading for non-question drafts (see
     /// [`Draft::title`]).
     #[must_use]
@@ -315,16 +382,9 @@ impl Kind {
             Self::Comment { on } => format!("Comment on {}", on.description()),
             Self::Edit { number, .. } => format!("Edit #{number}"),
             Self::Reply { number } => format!("Reply to #{number}"),
-            Self::Answer {
-                number,
-                endorse: true,
-            } => format!("Endorse #{number}"),
-            Self::Answer {
-                number,
-                endorse: false,
-            } => format!("Dismiss #{number}"),
-            Self::Settle { numbers, endorse } => {
-                let verb = if *endorse { "Endorse" } else { "Dismiss" };
+            Self::Answer { number, answer } => format!("{} #{number}", answer.verb()),
+            Self::Settle { numbers, answer } => {
+                let verb = answer.verb();
                 match numbers.len() {
                     1 => format!("{verb} 1 proposal"),
                     count => format!("{verb} {count} proposals"),
@@ -341,10 +401,19 @@ impl Kind {
         match self {
             Self::Comment { .. } | Self::Reply { .. } => "Save draft",
             Self::Edit { .. } => "Save",
-            Self::Answer { endorse: true, .. } => "Endorse",
-            Self::Answer { endorse: false, .. } => "Dismiss",
-            Self::Settle { endorse: true, .. } => "Endorse all",
-            Self::Settle { endorse: false, .. } => "Dismiss all",
+            Self::Answer { answer, .. } => answer.verb(),
+            Self::Settle {
+                answer: Answer::Endorse,
+                ..
+            } => "Endorse all",
+            Self::Settle {
+                answer: Answer::Refer,
+                ..
+            } => "Refer all",
+            Self::Settle {
+                answer: Answer::Dismiss,
+                ..
+            } => "Dismiss all",
             Self::Pass => "Send",
             Self::Delegate { .. } => "Start",
         }
@@ -414,17 +483,17 @@ pub fn call(id: &str, draft: &Draft) -> Call {
         Kind::Reply { number } => {
             Call::post(client::replies_url(id, *number), &ReplyRequest { body })
         }
-        Kind::Answer { number, endorse } => {
-            Call::post(client::answer_url(id, *number, *endorse), &AnswerRequest {
+        Kind::Answer { number, answer } => {
+            Call::post(client::answer_url(id, *number, *answer), &AnswerRequest {
                 note: Some(body).filter(|body| !body.trim().is_empty()),
-                share: draft.share && !endorse,
+                share: draft.share && draft.kind.can_share(),
             })
         }
-        Kind::Settle { numbers, endorse } => {
-            Call::post(client::proposals_url(id, *endorse), &SettleRequest {
+        Kind::Settle { numbers, answer } => {
+            Call::post(client::proposals_url(id, *answer), &SettleRequest {
                 comments: numbers.clone(),
                 note: Some(body).filter(|body| !body.trim().is_empty()),
-                share: draft.share && !endorse,
+                share: draft.share && draft.kind.can_share(),
             })
         }
         Kind::Pass => Call::post(client::passes_url(id), &PassRequest {

@@ -43,7 +43,7 @@ use std::collections::BTreeSet;
 use jp_review_api::{Comment as CommentView, DiffView, Proposal as ProposalView};
 
 use crate::{
-    delegation::Delegation,
+    delegation::{Delegation, Proposal},
     id::ReviewId,
     model::{Comment, Review, Role, Status},
     pass::{Carry, Pass},
@@ -397,8 +397,8 @@ pub(crate) fn delegation_message(prompt: &DelegationPrompt<'_>) -> String {
 }
 
 /// What became of the proposals of the earlier runs in the delegate's
-/// conversation: waiting, endorsed, dismissed (shared or not), sent, or
-/// resolved, and the replies sent into a thread; the reviewer's notes are in
+/// conversation: waiting, endorsed, referred, dismissed (shared or not), sent,
+/// or resolved, and the replies sent into a thread; the reviewer's notes are in
 /// the threads after.
 fn fates(prompt: &DelegationPrompt<'_>) -> String {
     let review = prompt.review;
@@ -418,21 +418,12 @@ fn fates(prompt: &DelegationPrompt<'_>) -> String {
             if proposal.delegation != earlier.number {
                 continue;
             }
-            let dismissed = proposal.dismissed_at.is_some();
-            let fate = match comment.status() {
-                Status::Proposed => "still waiting for the reviewer",
-                Status::Dismissed => "dismissed by the reviewer",
-                Status::Draft if dismissed => {
-                    "dismissed by the reviewer, who asks the assistant's view on it"
-                }
-                Status::Draft => "endorsed by the reviewer, for the next pass",
-                Status::Open if dismissed => {
-                    "dismissed by the reviewer, and sent to the assistant for its view"
-                }
-                Status::Open => "endorsed by the reviewer, and sent to the assistant",
-                Status::Resolved => "sent to the assistant, and resolved",
-            };
-            lines.push_str(&format!("- {}#{}: {fate}\n", prompt.id, comment.number));
+            lines.push_str(&format!(
+                "- {}#{}: {}\n",
+                prompt.id,
+                comment.number,
+                fate(comment, proposal)
+            ));
         }
         for comment in &review.comments {
             for proposed in comment
@@ -459,6 +450,31 @@ fn fates(prompt: &DelegationPrompt<'_>) -> String {
          are in the threads below. Don't re-propose a dismissed finding unless the text changed \
          in a way that makes it valid.\n\n{lines}"
     )
+}
+
+/// What became of `comment`, which a delegated review proposed as `proposal`
+/// records: how the reviewer answered it, and whether a pass sent it.
+fn fate(comment: &Comment, proposal: &Proposal) -> &'static str {
+    let dismissed = proposal.dismissed_at.is_some();
+    let referred = proposal.referred_at.is_some();
+
+    match comment.status() {
+        Status::Proposed => "still waiting for the reviewer",
+        Status::Dismissed => "dismissed by the reviewer",
+        Status::Draft if dismissed => {
+            "dismissed by the reviewer, who asks the assistant's view on it"
+        }
+        Status::Draft if referred => "referred by the reviewer to the assistant, for the next pass",
+        Status::Draft => "endorsed by the reviewer, for the next pass",
+        Status::Open if dismissed => {
+            "dismissed by the reviewer, and sent to the assistant for its view"
+        }
+        Status::Open if referred => {
+            "referred by the reviewer, and sent to the assistant to evaluate"
+        }
+        Status::Open => "endorsed by the reviewer, and sent to the assistant",
+        Status::Resolved => "sent to the assistant, and resolved",
+    }
 }
 
 /// Every comment the review holds and its whole thread, as they read now in the
@@ -552,13 +568,19 @@ fn heading(view: &CommentView, shown: u32, status: bool) -> String {
 /// Who wrote a delegate's comment or reply, and how the reviewer answered it:
 /// `by rfd's delegated review, endorsed by the reviewer`.
 fn by_delegate(proposal: &ProposalView) -> String {
-    let answer = match (proposal.endorsed_at, proposal.dismissed_at, proposal.shared) {
-        (Some(_), _, _) => "endorsed by the reviewer",
-        (None, Some(_), true) => {
+    let answer = match (
+        proposal.endorsed_at,
+        proposal.referred_at,
+        proposal.dismissed_at,
+        proposal.shared,
+    ) {
+        (Some(_), ..) => "endorsed by the reviewer",
+        (None, Some(_), ..) => "referred by the reviewer for evaluation",
+        (None, None, Some(_), true) => {
             "dismissed by the reviewer, who asks for your view on the dismissal"
         }
-        (None, Some(_), false) => "dismissed by the reviewer",
-        (None, None, _) => "waiting for the reviewer",
+        (None, None, Some(_), false) => "dismissed by the reviewer",
+        (None, None, None, _) => "waiting for the reviewer",
     };
 
     format!("by {}'s delegated review, {answer}", proposal.profile)

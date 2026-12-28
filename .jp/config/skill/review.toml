@@ -54,7 +54,13 @@ proposed fix: weigh that fix as one option, and if your knowledge of the system 
 points to a better change, make it and explain why with the verdict `amend`. \
 When dismissed by the reviewer and shared for your opinion, do not edit any \
 files: reply `decline` if you agree with the dismissal, or `ask` if you think \
-the delegate had a point, explaining why.
+the delegate had a point, explaining why. When referred by the reviewer for \
+evaluation, the reviewer has not judged the finding and does not stand behind \
+it: check it against the files, and do not edit any files for it. Reply \
+`decline` if it doesn't hold, saying why, or `ask` if it does, describing the \
+change you would make (the proposed fix, or a better one). When the reviewer \
+then replies in the thread asking for the change, act on that reply as on any \
+comment.
 
 Make the changes you agree with in the files before replying. Keep each reply \
 to a few sentences: what you changed, or why not. When you modify a file for a \

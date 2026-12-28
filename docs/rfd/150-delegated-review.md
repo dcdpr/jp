@@ -1,22 +1,24 @@
 # RFD 150: Delegated Review
 
-- **Status**: Discussion
+- **Status**: Implemented
 - **Category**: Design
 - **Authors**: jp
 - **Date**: 2026-12-08
 - **Extends**: [RFD 136], [RFD 140]
 - **Summary**: Lets a model propose anchored review comments that the reviewer
-  endorses or dismisses, with notes of their own, before sending a pass.
+  endorses, refers, or dismisses, with notes of their own, before sending a
+  pass.
 
 ## Summary
 
 A reviewer can hand a review to a model before writing comments of their own.
 The model reads the files, earlier passes, and existing comments, and
-**proposes** comments; the reviewer answers each, endorsing it or dismissing it,
-with a note of their own when they have one, and only then sends a pass to the
-assistant.
+**proposes** comments; the reviewer answers each, endorsing it, referring it, or
+dismissing it, with a note of their own when they have one, and only then sends
+a pass to the assistant.
 The assistant reads an endorsed comment as the delegate's, endorsed by the
-reviewer, and a dismissed one only when the reviewer asks for its view.
+reviewer, a referred one as a finding to evaluate before changing anything, and
+a dismissed one only when the reviewer asks for its view.
 
 ## Terminology
 
@@ -25,11 +27,13 @@ reviewer, and a dismissed one only when the reviewer asks for its view.
   It submits nothing to the assistant and records no verdicts.
 - **Delegate**: the model running a delegated review, in a conversation of its
   own.
-- **Proposal**: a comment a delegated review wrote, which the reviewer endorses
-  or dismisses.
+- **Proposal**: a comment a delegated review wrote, which the reviewer endorses,
+  refers, or dismisses.
   It stays the delegate's comment whatever the answer.
 - **Endorse**: the reviewer's answer that the next pass sends a proposal to the
   assistant, with the reviewer's note under it.
+- **Refer**: the reviewer's answer that the next pass sends a proposal to the
+  assistant to evaluate, without the reviewer standing behind it.
 - **Dismiss**: the reviewer's answer that a proposal stays out of the passes,
   unless the reviewer shares it for the assistant's view.
 - **Profile**: a named configuration a delegated review runs under, such as
@@ -78,10 +82,14 @@ already does.
 
 Each proposal is highlighted on its passage in a style of its own.
 Its card names the profile's label as its author (`RFD review`), says `From
-delegated review 1, waiting for your answer`, and offers two actions, each
+delegated review 1, waiting for your answer`, and offers three actions, each
 opening the composer for an optional note:
 
 - **Endorse**: the next pass sends the proposal, with the note under it.
+- **Refer**: the next pass sends the proposal, with the note under it, for the
+  assistant to evaluate.
+  The reviewer has not judged the finding, and the assistant changes nothing for
+  it until the reviewer asks ([Referred proposals](#referred-proposals)).
 - **Dismiss**: the proposal stays in the review, closed, with the note as the
   reason the delegate's next run reads.
   A **Share with the assistant** checkbox sends it with the next pass for the
@@ -93,15 +101,14 @@ A dismissed proposal is hidden with the resolved comments, and **Reopen**
 proposes it again.
 
 While proposals wait, a row under the comments panel's heading offers **Endorse
-all** and **Dismiss all**, each opening the same composer for a note on every
-proposal, and the checkbox for a dismissal.
+all**, **Refer all**, and **Dismiss all**, each opening the same composer for a
+note on every proposal, and the checkbox for a dismissal.
 Each acts on the proposals the panel lists for the file shown, which the browser
 names in its request: a proposal the delegate wrote after the page last polled
 is left for the reviewer to see first.
 The panel shows how the latest delegated review ended, opening to its closing
 message, with earlier ones folded under it.
-While one waits, **Send** is disabled and says why (`3 proposals to endorse or
-dismiss`).
+While one waits, **Send** is disabled and says why (`3 proposals to answer`).
 
 From the terminal:
 
@@ -110,11 +117,14 @@ $ jp review delegate R-1h4k2m9 --profile rfd -m "Focus on the Security section."
 Delegated review 1 on a new conversation, jp-c17650000000.
 #4  proposed  docs/rfd/150-delegated-review.md:42:5-42:31: This contradicts the Store section.
 #5  proposed  docs/rfd/150-delegated-review.md:88-90, suggestion: Shorter.
-Delegated review 1 completed: 2 proposals.
-Endorse or dismiss them before the next pass: `jp review endorse --all R-1h4k2m9`, or `jp review dismiss --all R-1h4k2m9`.
+#6  proposed  docs/rfd/150-delegated-review.md:157: The lock is taken too late.
+Delegated review 1 completed: 3 proposals.
+Endorse, refer, or dismiss them before the next pass: `jp review endorse --all R-1h4k2m9`, `jp review refer --all R-1h4k2m9`, or `jp review dismiss --all R-1h4k2m9`.
 
 $ jp review endorse R-1h4k2m9#4 -m "And name the section."
 Endorsed R-1h4k2m9#4.
+$ jp review refer R-1h4k2m9#6 -m "Is it?"
+Referred R-1h4k2m9#6.
 $ jp review dismiss R-1h4k2m9#5 --share -m "I think the length is right."
 Dismissed, and shared with the assistant, R-1h4k2m9#5.
 $ jp review submit R-1h4k2m9
@@ -187,14 +197,15 @@ Its status follows the answer:
 | ----------------- | ----------- | ---------------------------------------------- |
 | none yet          | `proposed`  | is refused                                     |
 | endorsed          | `draft`     | sends it, with the note                        |
+| referred          | `draft`     | sends it, with the note, for an evaluation     |
 | dismissed, shared | `draft`     | sends it, with the note, asking for an opinion |
 | dismissed         | `dismissed` | omits it                                       |
 
 `proposed` and `dismissed` are two statuses beside `draft`, `open`, and
 `resolved`.
-Answering records `endorsed_at` or `dismissed_at` (and `shared`), and adds the
-note, when there is one, as the reviewer's reply; a pass sends the note with the
-proposal.
+Answering records `endorsed_at`, `referred_at`, or `dismissed_at` (and
+`shared`), and adds the note, when there is one, as the reviewer's reply; a pass
+sends the note with the proposal.
 Nothing is removed: a dismissed proposal stays in the review, and reopening it
 proposes it again.
 A note goes with the answer it was written on: the note on a dismissal that was
@@ -221,6 +232,36 @@ A delegated review may start while proposals from another one wait: running
 Proposals are anchored to the version the delegated review started with, not to
 the working tree when the tool is called, so the line numbers the delegate read
 in its prompt stay valid even if the reviewer saves the file during the run.
+
+### Referred proposals
+
+A reviewer who can't tell whether a finding holds refers it.
+The pass sends it as it sends an endorsed proposal, with the reviewer's note,
+under a heading that says `referred by the reviewer for evaluation`.
+
+`review.toml` tells the assistant that the reviewer does not stand behind a
+referred comment.
+The assistant checks the finding against the files and edits nothing for it.
+It replies `decline` when the finding doesn't hold, or `ask` when it does,
+describing the change it would make: the delegate's fix, or a better one.
+The reviewer then decides.
+A reply in the thread asking for the change goes with the next pass, and the
+assistant acts on it as on any comment; resolving the comment closes it with no
+change.
+
+The assistant answers with the verdicts that make no change because `accept` and
+`amend` say a change was made: `review_reply` records their `lines` as the
+change, and `jp review resolve --accepted` resolves the comments they answer.
+
+`review_apply` refuses a referred suggestion until the assistant has replied to
+it, and applies it once the reviewer has written in its thread again.
+
+A referral and a shared dismissal are both sent without the reviewer's
+endorsement, and differ in what the reviewer says.
+Sharing a dismissal says the reviewer disagrees with the finding and asks
+whether the assistant does too.
+Referring says the reviewer has no view yet.
+The delegate's next run reads which of the two happened.
 
 ### The delegate's conversation
 
@@ -271,7 +312,7 @@ The date is wrong.
 
 A later run in the same conversation carries the diff since that conversation's
 last run, then how the reviewer answered its proposals (waiting, endorsed,
-dismissed, shared, sent).
+referred, dismissed, shared, sent).
 Every run carries every comment and its whole thread as it reads now, the
 delegate's own proposals included with the reviewer's notes and the assistant's
 replies: a thread changes in place, which a list of what is new since the last
@@ -281,8 +322,9 @@ why, and what the reviewer and the assistant made of the rest.
 
 A comment a delegated review proposed says so in its heading, in a pass's
 message as in a delegated review's, with the reviewer's answer: `R-1h4k2m9#4 at
-docs/a.md:42:5-42:31, by rfd's delegated review, endorsed by the reviewer`, or
-`dismissed by the reviewer, who asks for your view on the dismissal`.
+docs/a.md:42:5-42:31, by rfd's delegated review, endorsed by the reviewer`,
+`referred by the reviewer for evaluation`, or `dismissed by the reviewer, who
+asks for your view on the dismissal`.
 In a pass's message the reviewer's note follows under `The reviewer's note`, so
 the assistant reads who wrote the point and who stood behind it, as a commit's
 author and committer read apart.
@@ -382,8 +424,10 @@ delegate` says how to add one.
 | `POST /api/reviews/{id}/delegations`                   | Start a delegated review: `{ "profile": "rfd", "message": "…" }`, both optional. |
 | `POST /api/reviews/{id}/stop`                          | Gains `delegation`, beside `pass`, naming what to stop; answers with its `kind`. |
 | `POST /api/reviews/{id}/comments/{n}/endorse`          | Endorse a proposal: `{ "note": "…" }`, optional.                                 |
+| `POST /api/reviews/{id}/comments/{n}/refer`            | Refer a proposal: `{ "note": "…" }`, optional.                                   |
 | `POST /api/reviews/{id}/comments/{n}/dismiss`          | Dismiss a proposal: `{ "note": "…", "share": true }`, both optional.             |
 | `POST /api/reviews/{id}/proposals/endorse`, `/dismiss` | Endorse, or dismiss without sharing, the proposals the body lists, or every one. |
+| `POST /api/reviews/{id}/proposals/refer`               | Refer the proposals the body lists, or every one.                                |
 
 `GET /api/reviews/{id}` reports a running delegated review the way it reports a
 running pass (`running` gains `kind`), lists delegated reviews beside passes,
@@ -401,16 +445,17 @@ Each operation is offered wherever its side of the review works: the reviewer's
 in the CLI and the browser, the assistant's and the delegate's in their tools.
 A cell left empty says why.
 
-| Operation                                 | CLI                                | Browser                          | Tools                                   |
-| ----------------------------------------- | ---------------------------------- | -------------------------------- | --------------------------------------- |
-| List profiles                             | `profiles`                         | the picker                       | none: only the reviewer starts a run    |
-| Start a delegated review                  | `delegate`                         | **Review with…**                 | none: a tool call can't start a turn    |
-| Stop one                                  | Ctrl-C where it runs               | **Stop**, where the server ran   | none: as passes                         |
-| Propose, or reply in a thread             | none: the delegate's               | none: the delegate's             | `review_propose`                        |
-| Endorse or dismiss, with a note, sharing  | `endorse`, `dismiss -m`, `--share` | card, composer                   | none: the reviewer's answer             |
-| The same in bulk                          | `--all`                            | **Endorse all**, **Dismiss all** | none: the reviewer's answer             |
-| Reopen a dismissal                        | `reopen`                           | **Reopen**                       | none: the reviewer's answer             |
-| Read delegated reviews and their messages | `show`                             | the panel                        | `review_show`, from the delegate's side |
+| Operation                                 | CLI                                | Browser                        | Tools                                   |
+| ----------------------------------------- | ---------------------------------- | ------------------------------ | --------------------------------------- |
+| List profiles                             | `profiles`                         | the picker                     | none: only the reviewer starts a run    |
+| Start a delegated review                  | `delegate`                         | **Review with…**               | none: a tool call can't start a turn    |
+| Stop one                                  | Ctrl-C where it runs               | **Stop**, where the server ran | none: as passes                         |
+| Propose, or reply in a thread             | none: the delegate's               | none: the delegate's           | `review_propose`                        |
+| Endorse or dismiss, with a note, sharing  | `endorse`, `dismiss -m`, `--share` | card, composer                 | none: the reviewer's answer             |
+| Refer, with a note                        | `refer -m`                         | card, composer                 | none: the reviewer's answer             |
+| The same in bulk                          | `--all`                            | the row of **… all** buttons   | none: the reviewer's answer             |
+| Reopen a dismissal                        | `reopen`                           | **Reopen**                     | none: the reviewer's answer             |
+| Read delegated reviews and their messages | `show`                             | the panel                      | `review_show`, from the delegate's side |
 
 The reasons fall in two kinds.
 A tool call is a process of its own that the host closes after `init` ([RFD
@@ -418,6 +463,8 @@ A tool call is a process of its own that the host closes after `init` ([RFD
 And the reviewer is the gate between a delegate's findings and the assistant
 that acts on them, so no tool answers a proposal: an assistant endorsing what
 its reviewer found would answer its own review.
+Referring keeps the gate: the assistant says what it would change, and the
+reviewer decides whether it does.
 
 ## Drawbacks
 
@@ -468,6 +515,9 @@ its reviewer found would answer its own review.
   pass.
 - **Endorsing proposals automatically**, or sending a pass straight from a
   delegated review.
+- **A reply that carries a change for the reviewer to apply.** The assistant
+  describes the change it would make to a referred finding, and making it takes
+  another pass.
 - **Running a pass and a delegated review at once.**
 - **Migrating `just rfd-review` and `just pr-review`.** Moving the recipes onto
   delegated reviews is [T-1r5ydxf]'s work once this lands.
@@ -495,8 +545,8 @@ its reviewer found would answer its own review.
 ### Phase 1: Engine and CLI
 
 Add delegated reviews and proposals to the model and store, the `proposed` and
-`dismissed` statuses, and the pass refusal; `jp review delegate`, `endorse`, and
-`dismiss`; `review_propose`, `review_show`, and `review_diff`; and
+`dismissed` statuses, and the pass refusal; `jp review delegate`, `endorse`,
+`refer`, and `dismiss`; `review_propose`, `review_show`, and `review_diff`; and
 `delegate.toml` in `jp review init`.
 After this phase the whole loop works from the terminal.
 Mergeable on its own.
@@ -510,8 +560,8 @@ Depends on Phase 1.
 ### Phase 3: Browser UI
 
 **Review with…** and its composer, the running state and the disabled buttons,
-proposal highlights and cards with Endorse and Dismiss and their note, the bulk
-actions, and the reason **Send** is disabled.
+proposal highlights and cards with Endorse, Refer, and Dismiss and their note,
+the bulk actions, and the reason **Send** is disabled.
 Depends on Phase 2.
 
 ### Phase 4: Profiles for this workspace

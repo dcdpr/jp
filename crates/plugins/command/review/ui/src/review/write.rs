@@ -30,7 +30,7 @@ use crate::{
     card::{self, Actor},
     client::{self, Call},
     compose::{Mark, PLAIN, Pending, SETTLE},
-    composer::{Draft, Target},
+    composer::{Answer, Draft, Target},
     dom::{self, document_listener},
     layout::{self, Outside, Site},
     link,
@@ -116,13 +116,18 @@ fn act(page: Page, action: Action, comment: &Comment) {
             page,
             Call::post_empty(client::reopen_comment_url(&id, number)),
         ),
-        // Opened rather than sent, for the note the reviewer may add.
-        Action::Endorse | Action::Dismiss => {
-            if let Some(draft) = Draft::answer(comment, action == Action::Endorse) {
-                page.picked.set(Some(number));
-                page.compose().open(draft);
-            }
-        }
+        Action::Endorse => answer(page, comment, number, Answer::Endorse),
+        Action::Refer => answer(page, comment, number, Answer::Refer),
+        Action::Dismiss => answer(page, comment, number, Answer::Dismiss),
+    }
+}
+
+/// Open the composer that answers the proposal `comment`, numbered `number`, as
+/// `answer` says: opened rather than sent, for the note the reviewer may add.
+fn answer(page: Page, comment: &Comment, number: u32, answer: Answer) {
+    if let Some(draft) = Draft::answer(comment, answer) {
+        page.picked.set(Some(number));
+        page.compose().open(draft);
     }
 }
 
@@ -177,18 +182,17 @@ fn withdraw(page: Page, id: &str, number: u32, draft: Drafted) {
     write(page, Call::delete(client::withdraw_url(id, number, draft)));
 }
 
-/// Open the composer that endorses the proposals `numbers`, the ones the page
-/// lists, or dismisses them when `endorse` is `false`, for the note the
-/// reviewer may add to each.
+/// Open the composer that answers the proposals `numbers`, the ones the page
+/// lists, as `answer` says, for the note the reviewer may add to each.
 ///
 /// Named rather than left to mean every one waiting, so a proposal the delegate
 /// wrote after the page last polled is left for the reader to see first.
-pub(super) fn settle(page: Page, endorse: bool, numbers: Vec<u32>) {
+pub(super) fn settle(page: Page, answer: Answer, numbers: Vec<u32>) {
     if numbers.is_empty() {
         return;
     }
 
-    page.compose().open(Draft::settle(numbers, endorse));
+    page.compose().open(Draft::settle(numbers, answer));
 }
 
 /// Make `call`, polling at once when the server took it, and saying why when it
@@ -319,7 +323,7 @@ pub(super) fn controls(page: Page) -> impl RenderHtml {
 }
 
 /// Render the **Send** button that opens the pass composer; disabled while
-/// proposals await endorsement or dismissal.
+/// proposals wait for the reviewer's answer.
 ///
 /// When the review is unbound, the composer also includes a conversation ID
 /// input for the review's passes.
@@ -344,7 +348,7 @@ fn send(page: Page) -> AnyView {
             .attr("disabled", true)
             .attr(
                 "title",
-                "Endorse or dismiss all proposals before sending a pass.",
+                "Endorse, refer, or dismiss all proposals before sending a pass.",
             )
             .child(
                 span()

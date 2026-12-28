@@ -1,6 +1,6 @@
 # Browser Frontend for the Review Engine
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-11-23
 - **Label**: package=jp-review
@@ -11,7 +11,7 @@ Tracking ticket for [RFD 140].
 
 ## Implementation plan
 
-- [ ] **Add API crate and server extensions**: Extract request and response
+- [x] **Add API crate and server extensions**: Extract request and response
       types into `jp-review-api` and add the server additions: diff byte ranges,
       the working-tree flag with `POST /api/reviews/{id}/versions`, `body_html`
       on comments and replies, the `pass` number on stop, and the closing
@@ -19,7 +19,7 @@ Tracking ticket for [RFD 140].
       Also adds the HTML shell, `/ui/...` bundle routes, web app manifest, and
       placeholder page.
       Mergeable independently; `/` serves the placeholder until Phase 2.
-- [ ] **Build the read-only browser UI**: Create `jp-review-ui` with the review
+- [x] **Build the read-only browser UI**: Create `jp-review-ui` with the review
       list and review detail page in the mobile-first layout (the comments in a
       sheet, and beside the file from 1024 CSS pixels), CSS Custom Highlight
       ranges, version switcher, outdated-comment links, rendered and unified
@@ -30,7 +30,7 @@ Tracking ticket for [RFD 140].
       the pinned Tailwind CSS CLI, `wasm_check`/`wasm_test` tool options, `web`
       CI workflow).
       Depends on Phase 1 and RFD 139.
-- [ ] **Add interactive commenting and pass controls**: Add selection-to-bytes
+- [x] **Add interactive commenting and pass controls**: Add selection-to-bytes
       mapping and the actions beside a selection, the comment and suggestion
       composer as a bottom sheet that survives a reload, **Add comment** for
       file-level and review-level comments, picking between cards and passages,

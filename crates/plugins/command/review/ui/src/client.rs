@@ -14,7 +14,10 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Request, RequestInit, Response};
 
-use crate::route::{Span, encode};
+use crate::{
+    composer::Answer,
+    route::{Span, encode},
+};
 
 /// The HTTP statuses of an answer that did what was asked.
 const SUCCESS: Range<u16> = 200..300;
@@ -149,23 +152,27 @@ pub fn delegations_url(id: &str) -> String {
     format!("/api/reviews/{}/delegations", encode(id))
 }
 
-/// `POST /api/reviews/{id}/comments/{number}/endorse`, or `/dismiss` when
-/// `endorse` is `false`.
+/// `POST /api/reviews/{id}/comments/{number}/endorse`, `/refer`, or `/dismiss`,
+/// as `answer` says.
 #[must_use]
-pub fn answer_url(id: &str, number: u32, endorse: bool) -> String {
-    format!("{}/{}", comment_url(id, number), answer(endorse))
+pub fn answer_url(id: &str, number: u32, answer: Answer) -> String {
+    format!("{}/{}", comment_url(id, number), segment(answer))
 }
 
-/// `POST /api/reviews/{id}/proposals/endorse`, or `/dismiss` when `endorse` is
-/// `false`.
+/// `POST /api/reviews/{id}/proposals/endorse`, `/refer`, or `/dismiss`, as
+/// `answer` says.
 #[must_use]
-pub fn proposals_url(id: &str, endorse: bool) -> String {
-    format!("/api/reviews/{}/proposals/{}", encode(id), answer(endorse))
+pub fn proposals_url(id: &str, answer: Answer) -> String {
+    format!("/api/reviews/{}/proposals/{}", encode(id), segment(answer))
 }
 
-/// The path segment that answers a proposal.
-fn answer(endorse: bool) -> &'static str {
-    if endorse { "endorse" } else { "dismiss" }
+/// The path segment that answers a proposal as `answer` says.
+fn segment(answer: Answer) -> &'static str {
+    match answer {
+        Answer::Endorse => "endorse",
+        Answer::Refer => "refer",
+        Answer::Dismiss => "dismiss",
+    }
 }
 
 /// `POST /api/reviews/{id}/stop`.

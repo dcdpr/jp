@@ -106,6 +106,7 @@ fn a_proposal_is_the_delegates_comment_waiting_for_an_answer() {
             delegation: 1,
             notes_from: 0,
             endorsed_at: None,
+            referred_at: None,
             dismissed_at: None,
             shared: false,
         })
@@ -178,6 +179,49 @@ fn endorsing_a_proposal_readies_it_for_the_next_pass() {
     assert_eq!(
         review.answer_proposal(1, Answer::Endorse, at(5), None),
         Err(Refusal::Comment(1, Why::NotProposed))
+    );
+}
+
+/// A referred proposal goes with the next pass, with the reviewer's note, as an
+/// endorsed one does, and records that the reviewer referred it.
+#[test]
+fn a_referred_proposal_goes_with_the_next_pass() {
+    let mut review = proposing();
+    review.delegations.end(1, ended(at(3)));
+
+    review
+        .answer_proposal(1, Answer::Refer, at(4), Some(note("Is this right?", 4)))
+        .unwrap();
+
+    let comment = review.comment(1).unwrap();
+    assert_eq!(comment.status(), Status::Draft);
+    assert!(comment.awaits_assistant());
+    assert_eq!(
+        comment.proposal,
+        Some(Proposal {
+            delegation: 1,
+            notes_from: 0,
+            endorsed_at: None,
+            referred_at: Some(at(4)),
+            dismissed_at: None,
+            shared: false,
+        })
+    );
+    assert_eq!(review.proposals(), Vec::<u32>::new());
+    assert_eq!(
+        review.answer_proposal(1, Answer::Endorse, at(5), None),
+        Err(Refusal::Comment(1, Why::NotProposed))
+    );
+
+    let number = review.submit(pass(6)).unwrap();
+
+    let comment = review.comment(1).unwrap();
+    assert_eq!(comment.status(), Status::Open);
+    assert_eq!(review.passes.get(number).unwrap().comments, [1]);
+    assert_eq!(
+        comment.replies[0].pass,
+        Some(number),
+        "the note went with it"
     );
 }
 
@@ -435,7 +479,7 @@ fn a_pass_sends_a_proposed_reply_into_its_thread() {
 }
 
 /// A pass would send a proposal unread, so it waits until every proposal is
-/// endorsed or dismissed.
+/// answered.
 #[test]
 fn a_pass_is_refused_while_proposals_wait() {
     let mut review = proposing();
