@@ -87,14 +87,14 @@ connection if its `authorized_key` list is empty rather than falling back to
 
 ### Reported versus pinned fingerprints
 
-| Aspect                   | Reported (default)                  | Pinned                                         |
-| ------------------------ | ----------------------------------- | ---------------------------------------------- |
-| Host expects             | Fingerprint in runner `ready`       | `[runners.<name>].worker_key`                  |
-| Worker expects           | `--accept <fingerprint>` CLI flag   | Stored `authorized_key` entries (`--accept`    |
-|                          |                                     | ignored; empty list refuses all connections)   |
-| Worker private key       | Generated at startup in memory      | Stored in worker `credentials.json`            |
-| User setup               | None (supports `--rm` containers)   | One-time fingerprint exchange                  |
-| Startup trust assumption | Integrity of runner startup channel | Integrity of out-of-band pin setup             |
+| Aspect                   | Reported (default)                  | Pinned                                       |
+| ------------------------ | ----------------------------------- | -------------------------------------------- |
+| Host expects             | Fingerprint in runner `ready`       | `[runners.<name>].worker_key`                |
+| Worker expects           | `--accept <fingerprint>` CLI flag   | Stored `authorized_key` entries (`--accept`  |
+|                          |                                     | ignored; empty list refuses all connections) |
+| Worker private key       | Generated at startup in memory      | Stored in worker `credentials.json`          |
+| User setup               | None (supports `--rm` containers)   | One-time fingerprint exchange                |
+| Startup trust assumption | Integrity of runner startup channel | Integrity of out-of-band pin setup           |
 
 In the reported flow, only public-key SHA-256 fingerprints cross the runner
 startup channel.
