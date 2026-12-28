@@ -179,23 +179,23 @@ stream (`AsyncRead + AsyncWrite`).
 Unlike [RFD 072], where the Host spawns a child and sends `init`, the client
 initiates the connection:
 
-| Direction | Message      | Purpose                                                      |
-| --------- | ------------ | ------------------------------------------------------------ |
-| -> Host   | `connect`    | Supported protocol versions, build digest, client name,      |
-|           |              | prompt capabilities (`can_prompt`, `supports_secrets`),      |
-|           |              | and optional durable client `session_id`.                    |
-| <- Host   | `ready`      | Selected protocol version, Host build digest, and            |
-|           |              | persistent vs. on-demand mode.                               |
-| <- Host   | `exit`       | Connection refused (incompatible protocol version),          |
-|           |              | with a user-facing `reason`.                                 |
-| -> Host   | `<request>`  | Correlated workspace, conversation, or turn request          |
-|           |              | carrying `id: RequestId`.                                    |
-| <- Host   | `<response>` | Correlated response echoing `id` (or `error` naming          |
-|           |              | `id` and an error code).                                     |
-| <- Host   | `turn_event` | Asynchronous push carrying `turn_id`, `seq`,                 |
-|           |              | `conversation`, and a `TurnToFrontend` or control notice.    |
-| -> Host   | `to_turn`    | Controller input carrying `turn_id`, `control_token`,        |
-|           |              | and a `FrontendToTurn` message ([RFD 152]) or `decline`. |
+| Direction | Message      | Purpose                                                   |
+| --------- | ------------ | --------------------------------------------------------- |
+| -> Host   | `connect`    | Supported protocol versions, build digest, client name,   |
+|           |              | prompt capabilities (`can_prompt`, `supports_secrets`),   |
+|           |              | and optional durable client `session_id`.                 |
+| <- Host   | `ready`      | Selected protocol version, Host build digest, and         |
+|           |              | persistent vs. on-demand mode.                            |
+| <- Host   | `exit`       | Connection refused (incompatible protocol version),       |
+|           |              | with a user-facing `reason`.                              |
+| -> Host   | `<request>`  | Correlated workspace, conversation, or turn request       |
+|           |              | carrying `id: RequestId`.                                 |
+| <- Host   | `<response>` | Correlated response echoing `id` (or `error` naming       |
+|           |              | `id` and an error code).                                  |
+| <- Host   | `turn_event` | Asynchronous push carrying `turn_id`, `seq`,              |
+|           |              | `conversation`, and a `TurnToFrontend` or control notice. |
+| -> Host   | `to_turn`    | Controller input carrying `turn_id`, `control_token`,     |
+|           |              | and a `FrontendToTurn` message ([RFD 152]).           |
 
 #### Workspace and conversation operations
 
@@ -308,9 +308,27 @@ pub enum AttachmentInput {
 }
 ```
 
-When the Host creates a conversation without an explicit title, it schedules
-background title generation and turn summaries through `TaskHandler`, matching
-`jp query`.
+#### Turn startup sequence
+
+Because turn preparation can emit prompts such as `Prompt::PluginApproval`
+before the opening `ChatRequest` is persisted ([RFD 152]), `start_turn` returns
+turn control to the caller before preparation begins:
+
+1. Validate `StartTurnRequest` and the target checkout.
+2. Create or open the target conversation and acquire its `ConversationLock`.
+3. Register `TurnBroker` (assigning `turn_id` and, when `attach: true` and
+   `can_prompt: true`, attaching the caller and minting its `control_token`).
+4. Return `StartTurnResponse { conversation_id, turn_id, control_token,
+   snapshot_seq }` to the caller.
+5. Run turn preparation and the turn loop asynchronously, streaming `turn_event`
+   messages through `TurnBroker` and scheduling background title generation and
+   turn summaries through `TaskHandler` when creating an untitled conversation.
+6. Emit `TurnToFrontend::Ended` as the final `turn_event`, release
+   `ConversationLock`, and retire `TurnBroker`.
+
+If the client loses its connection before receiving `StartTurnResponse`, it must
+not resubmit `start_turn` automatically (request deduplication is deferred to
+future work).
 
 ### Multi-client Turn Broker
 
@@ -330,26 +348,38 @@ while at most **one** connection holds active control at a time.
 #### Atomic `attach_turn` and sequence-numbered replay
 
 `TurnBroker` assigns a monotonically increasing `seq: u64` to every outgoing
-message of a turn and retains all `Delta` messages emitted since the last
-`Appended` or `Discarded` event, the current set of in-flight `Activity` states,
-and any open `Prompt` (`PromptId -> Prompt`).
+message of a turn and maintains the turn's live in-memory state:
 
-`attach_turn` takes the target conversation (or `turn_id`), a `ControlMode`
-(`auto`, `observe`, or `take_control`), and an optional `after_event_id:
-Option<EventId>` cursor, and executes atomically inside `TurnBroker`:
+- **Live transcript:** Starts from the stored conversation snapshot acquired
+  under `ConversationLock` and applies `Appended`, `Inserted`, `Amended`, and
+  `Retracted` messages ([RFD 152]) in order.
+- **Per-index provisional deltas:** Retains buffered `Delta` parts keyed by
+  streaming `index` (`BTreeMap<usize, Vec<PartDelta>>`).
+  `Appended { index: Some(i), .. }` and `Discarded { index: Some(i) }` clear
+  only slot `i` so concurrently interleaved parts at other indices remain
+  intact; `Discarded { index: None }` clears all provisional slots.
+- **Activities and prompts:** Retains active `Activity` entries and any open
+  `Prompt` (`PromptId -> Prompt`).
 
-1. Collects all persisted `ConversationEvent`s after `after_event_id` (or the
-   full persisted transcript when `after_event_id` is `None`).
-2. Captures `TurnSnapshot` at the current `snapshot_seq` (buffered `Delta`s,
-   active `Activity` entries, and either the open `Prompt` if this connection is
-   the controller or a `WaitingForInput` indicator if it is an observer).
+`attach_turn` takes the target conversation (or `turn_id`) and a `ControlMode`
+(`auto`, `observe`, or `take_control`), and executes atomically inside
+`TurnBroker`:
+
+1. Captures the full current live transcript from `TurnBroker` (reflecting all
+   prior `Appended`, `Inserted`, `Amended`, and `Retracted` mutations).
+2. Captures `TurnSnapshot` at the current `snapshot_seq` (per-`index`
+   provisional `Delta`s, active `Activity` entries, and either the open `Prompt`
+   when this connection is an eligible controller or a `WaitingForInput`
+   indicator otherwise).
 3. Subscribes the connection's bounded outbound queue starting strictly at
-   `snapshot_seq + 1` before releasing the broker state, so no event flushed
+   `snapshot_seq + 1` before releasing the broker state, so no message emitted
    during attachment can be missed or duplicated.
 
 Each client connection has a bounded outbound queue so a stalled observer never
 blocks the turn loop; a client whose queue overflows is disconnected with a
-`Lagged` notice and re-attaches using its last received `EventId`.
+`Lagged` notice and re-attaches from a fresh atomic snapshot.
+Incremental sequence-log replay (`since_seq`) can be added later as a transport
+optimization without changing the snapshot model.
 
 #### Single controller, observers, and `take_control` handoff
 
@@ -371,27 +401,31 @@ interrupt prompt has paused the provider stream:
   `ControlLost` to the previous controller (which closes any open terminal
   prompt via `jp_inquire`'s `ClosedPrompt` and downgrades that client to an
   observer), and sends any open `Prompt` to the new controller.
-- **Token validation.** `to_turn` messages (`Answer`, `Interrupt`, `Act`, and
-  `DeclinePrompt`) must carry the active `control_token`.
+- **Token validation.** `to_turn` messages (`Answer`, `Decline`, `Interrupt`,
+  and `Act` from [RFD 152]) must carry the active `control_token`.
   Messages carrying a stale token (including a late `$EDITOR` exit from a
   replaced controller) are rejected with a correlated error and never mutate the
   turn.
-- **Capability decline.** If the active controller cannot display a specific
-  prompt kind (such as a secret prompt when `supports_secrets` is `false`), it
-  sends `DeclinePrompt { id }`, and `TurnBroker` resolves that prompt with [RFD
-  152]'s declined-prompt refusal rule.
+- **Capability decline.** For any delivered prompt that the active controller
+  cannot render, the controller sends `FrontendToTurn::Decline { id }`, and the
+  turn resolves that prompt with [RFD 152]'s fail-closed decline rule.
 
 #### Detached prompt waiting and timeouts
 
-When an interactive turn (`interactive: true`) emits or holds an open `Prompt`
-with no active controller attached, `TurnBroker` holds the prompt in
-`waiting_for_input` state up to `host.detached_prompt_timeout`:
+When an interactive turn (`interactive: true`) holds an open `Prompt` that has
+no eligible active controller (either because no controller is attached, or
+because the prompt requires `supports_secrets == true` and the active controller
+lacks secret-input support), `TurnBroker` places the turn in `waiting_for_input`
+state up to `host.detached_prompt_timeout`:
 
 - For tool-approval, plugin-approval, tool-question, result-review, and
   model-choice prompts, the timeout is configurable and defaults to `1h` (`none`
   waits indefinitely).
-  If the deadline expires with no answer, `TurnBroker` refuses the prompted
-  action (never auto-approving).
+  The deadline is fixed when the prompt first becomes unanswerable; disconnects,
+  reconnects, or `take_control` handoffs to another ineligible client do not
+  reset the timer.
+  If the deadline expires without an eligible answer, `TurnBroker` refuses the
+  prompted action (never auto-approving).
 - For an open interrupt menu prompt (which pauses reading the provider HTTP
   stream), a shorter `60s` timeout stops the turn cleanly before the upstream
   connection drops.
@@ -402,12 +436,20 @@ with no active controller attached, `TurnBroker` holds the prompt in
 
 #### Secret prompts
 
-Prompts marked secret ([RFD 152]) are delivered only to a controller that
-advertised `supports_secrets == true` in `connect` (`TerminalPromptBackend`
-no-echo input or secure UI fields), and observers see only that secret input is
-pending.
-Secret answers are never logged and are redacted in stored inquiry events ([RFD
-082]).
+Prompt eligibility for secret inquiries ([RFD 152]) is evaluated separately from
+turn control:
+
+- Prompts marked secret are delivered only when the active controller advertised
+  `supports_secrets == true` in `connect` (`TerminalPromptBackend` no-echo input
+  or secure UI fields).
+- If the active controller has `supports_secrets == false` (such as a chat
+  bridge), `TurnBroker` never transmits the secret prompt payload to that
+  controller; instead, it broadcasts `WaitingForInput` indicating that a
+  secret-capable frontend is required and starts the
+  `host.detached_prompt_timeout` timer so a capable frontend can take control
+  and answer it.
+- Secret answers are never logged and are redacted in stored inquiry events
+  ([RFD 082]).
 
 ### Pipelines and signals
 
@@ -429,12 +471,29 @@ Secret answers are never logged and are redacted in stored inquiry events ([RFD
 
 ### Convergence with command-plugin frontends
 
-Multi-workspace frontend plugins (`jp-serve-web`, `jp-serve-chat`) connect to
-`host.sock` (auto-starting an on-demand Host if none is running) rather than
-holding an isolated `Workspace` cache inside a parent `jp` process.
+Frontend plugins (`jp-serve-web`, `jp-serve-chat`) connect to `host.sock`
+(auto-starting an on-demand Host if none is running) rather than holding an
+isolated `Workspace` cache inside a parent `jp` process.
 `jp-serve-web` subscribes to `turn_event` streams for open browser tabs (via SSE
 or WebSocket) and forwards `Prompt` and `Answer` messages for tool approvals and
 inquiries instead of polling `read_events`.
+
+Because `host.sock` can reach every workspace registered for the OS user while
+`jp-serve-web` has no HTTP authentication ([RFD 114] Non-Goals), `jp-serve-web`
+enforces three boundary rules:
+
+- **Loopback by default, explicit non-loopback acknowledgement:** Listening on a
+  non-loopback address is refused unless the user passes an explicit
+  acknowledgement flag or plugin option accepting unauthenticated network
+  exposure.
+- **Single-workspace default, explicit multi-workspace opt-in:** Invoking `jp
+  serve web` scopes browser access to the selected launch workspace unless
+  multi-workspace access is explicitly enabled via flag or plugin configuration.
+- **Per-browser-view controller leases:** Each open browser view that claims
+  turn control holds an independent controller identity (or virtual client
+  session) rather than sharing one server-wide token, so closing a browser tab
+  releases turn control without waiting for the `jp-serve-web` process to exit.
+
 Single-workspace command plugins (`jp ticket`, `jp rfd`, `jp wiki`, `jp review`)
 use [RFD 072] child-process stdio dispatch.
 
@@ -543,13 +602,12 @@ The `1h` default for `host.detached_prompt_timeout`, the `60s` paused-stream
 interrupt timeout, and the `30s` controller heartbeat window need validation
 against real laptop-sleep and mobile-handoff workflows.
 
-### Multi-workspace exposure through unauthenticated `jp serve web`
+### HTTP authentication for network-exposed web frontends
 
-Connecting `jp-serve-web` to a multi-workspace `host.sock` exposes every
-workspace reachable by the Host over `jp-serve-web`'s HTTP listener, which has
-no authentication ([RFD 114] Non-Goals).
-Binding `jp-serve-web` to a non-loopback address without an authenticating proxy
-or SSH tunnel remains unsafe and must warn prominently on startup.
+The loopback default, explicit multi-workspace opt-in, and non-loopback
+acknowledgement rules limit accidental exposure of `jp-serve-web`, while full
+HTTP user authentication for untrusted networks remains future work outside `jp`
+core ([RFD 114]).
 
 ### Windows named-pipe security descriptors
 
@@ -582,7 +640,7 @@ Depends on Phase 1.
 ### Phase 3: Detach, atomic attach, controller handoff, and kill
 
 Add `--detach`, `Ctrl+Z` detach on daemon-backed turns, `jp conversation attach`
-(with `after_event_id`, sequence-numbered `TurnSnapshot` replay, `--control`
+(with atomic full-transcript + per-`index` `TurnSnapshot` replay, `--control`
 handoff, and `--tail`), `jp conversation kill`, and live `running` /
 `waiting-for-input` status in `jp conversation ls`.
 Retire [RFD 027] as Abandoned upon acceptance.
