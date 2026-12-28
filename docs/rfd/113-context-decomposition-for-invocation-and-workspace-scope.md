@@ -5,7 +5,7 @@
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-09-08
 - **Extends**: [RFD 087]
-- **Required by**: [RFD 114]
+- **Required by**: [RFD 114], [RFD 159]
 - **Summary**: Splits the CLI context into invocation and per-checkout workspace
   halves, resolving turn config per checkout through one pipeline.
 
@@ -442,3 +442,4 @@ independently.
 [RFD 099]: 099-native-macos-app-for-browsing-conversations.md
 [RFD 114]: 114-plugin-workspace-scope-and-addressing.md
 [RFD 152]: 152-frontend-neutral-turn-loop.md
+[RFD 159]: 159-workspace-execution-environment.md
