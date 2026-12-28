@@ -15,8 +15,8 @@ elliptic curves (X25519, P-256, Ed25519) are weaker than assumed.
 `rustls` and OpenSSH prefer a hybrid ML-KEM key exchange by default, and
 `rustls`, OpenSSH, and GitLab have added ML-DSA for authentication.
 
-This ticket tracks each place JP uses public-key cryptography, so that none
-stays classical by oversight.
+This ticket tracks migrating JP's existing public-key cryptography off
+classical-only algorithms, so that none stays classical by oversight.
 
 ## Where JP stands
 
@@ -25,11 +25,14 @@ stays classical by oversight.
   `ring` crypto provider.
   `ring` does not support ML-KEM, so every key exchange is classical.
   `rustls` 0.23.48 deprecates the `ring` provider [for that reason][rust].
-- **Runner connections.** The secure runner connection design specifies TLS 1.3
-  with the `X25519MLKEM768` key exchange and ML-DSA-65 keys.
-  None of it is implemented yet.
-- **Blob encryption.** Draft D55 encrypts blobs to classic `age` recipients,
-  which are X25519 keys.
+- **Blob encryption.** Draft D55 encrypts blobs to classic `age1...`,
+  `ssh-ed25519`, and legacy `age1yubikey1...` recipients rather than
+  post-quantum hybrid recipients.
+- **Runner connections.** Runner connections do not exist in JP yet.
+  Their design RFD specifies TLS 1.3 with `X25519MLKEM768` and ML-DSA-65 from
+  the start (building on the `aws-lc-rs` provider from T-28jmmvf) and carries
+  its own handshake and classical-downgrade rejection tests once accepted, so
+  there is no existing classical runner implementation to migrate here.
 - **Integrity checks.** Plugin binaries and MCP servers are pinned by SHA-256
   checksum, which the advisory does not affect.
   RFD 123 plans release attestations signed by Sigstore outside JP.
@@ -43,7 +46,7 @@ stays classical by oversight.
   `graviola` builds with `rustc` alone and supports hybrid key exchange, but not
   ML-DSA.
 - **Hybrid key exchange.** JP offers `X25519MLKEM768` first on every connection
-  it opens, and accepts nothing else on a connection to an agent.
+  it opens, and accepts nothing else on a runner connection to a worker.
 
 ## Outside JP
 
@@ -53,8 +56,7 @@ stays classical by oversight.
 
 ## Done when
 
-Every ticket under this one is closed, secure runner connections use
-post-quantum TLS, and `ring` is out of the dependency graph.
+Every ticket under this one is closed and `ring` is out of the dependency graph.
 
 [nsa]: https://words.filippo.io/nsa-advisory/
 [rust]: https://rustfoundation.org/media/rust-post-quantum-cryptography-and-you/
