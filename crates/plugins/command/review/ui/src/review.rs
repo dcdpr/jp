@@ -394,8 +394,8 @@ async fn read(
         .running
         .as_ref()
         .map(|running| (running.kind, running.number));
-    // Read the binding from the reply rather than `page.review`: a review held
-    // back below is still the review the server runs the next pass on.
+    // Check binding on the poll reply rather than `page.review`, because a
+    // review held back below is still already bound on the server.
     report_binding(page, reply.review.as_ref());
     if let Some(review) = reply.review.filter(|review| !held_back(page, review)) {
         cursor.set(Some((asked, reply.revision)));
@@ -425,10 +425,11 @@ async fn read(
 }
 
 /// Update the open composer draft when `review` is bound to a conversation
-/// ([`Compose::review_bound`]); does nothing for `None` or an unbound review.
+/// ([`Compose::on_review_bound`]); does nothing for `None` or an unbound
+/// review.
 fn report_binding(page: Page, review: Option<&Detail>) {
     if review.is_some_and(|review| review.conversation.is_some()) {
-        page.compose().review_bound();
+        page.compose().on_review_bound();
     }
 }
 

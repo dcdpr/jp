@@ -232,13 +232,13 @@ impl Draft {
         }
     }
 
-    /// Return this draft as it applies once its review is bound to a
-    /// conversation, or `None` when the draft applies unchanged.
+    /// Return an updated copy of this draft for a bound review, or `None` if no
+    /// change is needed.
     ///
-    /// A blank conversation ID field is removed, because a pass that names no
-    /// conversation runs in the review's conversation and starts no new one.
-    /// A field holding a conversation ID is kept; the server refuses the pass
-    /// when the ID names a conversation other than the review's.
+    /// Removes a blank conversation ID field so the composer hides it once the
+    /// review is bound.
+    /// Keeps a non-empty conversation ID so the server can reject the pass if
+    /// it does not match the review's bound conversation.
     #[must_use]
     pub fn once_bound(&self) -> Option<Self> {
         let blank = self.conversation.is_some() && conversation(self).is_none();

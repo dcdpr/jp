@@ -259,13 +259,11 @@ impl ReviewView {
         }
     }
 
-    /// Return whether `version` is the version this view shows, given the
-    /// number of the review's `latest` version (`None` until the review is
-    /// loaded).
+    /// Return whether `version` matches the version requested by this view,
+    /// given the review's `latest` version number (`None` until loaded).
     ///
-    /// A file view shows the version it names, or `latest` when it names none.
-    /// A changes view names its versions in its span, so this returns `true`
-    /// for every `version`.
+    /// Returns `true` for changes views, or for file views when
+    /// `self.version.or(latest) == Some(version)`.
     #[must_use]
     pub fn shows_version(&self, version: u32, latest: Option<u32>) -> bool {
         self.changes.is_some() || self.version.or(latest) == Some(version)

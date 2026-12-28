@@ -527,9 +527,9 @@ fn split_table_parts_preserve_column_widths() {
 fn split_table_lower_half_starts_at_upper_scroll_position() {
     let pane = pane(&[TABLE_HTML]);
     let (_home, host) = seated("thread");
-    // The test page loads no stylesheet, so make the table the horizontal
-    // scroll container the review stylesheet makes it. The lower half is a
-    // clone of the table element and gets the same inline styles.
+    // The test page loads no stylesheet, so apply the review stylesheet's
+    // horizontal-scroll styles inline; cloning the table copies them to the
+    // lower half.
     let table = pane.query_selector("table").unwrap().unwrap();
     table
         .set_attribute("style", "display: block; overflow-x: auto; width: 100px")

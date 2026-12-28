@@ -393,9 +393,9 @@ fn split_table(table: &Element, row: &Element) -> Option<()> {
     drop(table.class_list().add_1(SPLIT_TOP));
     set_column_min_widths(table, &widths);
     set_column_min_widths(&below, &widths);
-    // Each half is its own horizontal scroll container (`overflow-x: auto` in
-    // the stylesheet), and the clone starts unscrolled. Set after the column
-    // widths, which give the lower half the scroll range of the upper half.
+    // Each half is its own horizontal scroll container (`overflow-x: auto`),
+    // and the clone starts unscrolled. Copy `scroll_left` after applying
+    // column min-widths so the lower half has the full scrollable width.
     below.set_scroll_left(table.scroll_left());
 
     Some(())

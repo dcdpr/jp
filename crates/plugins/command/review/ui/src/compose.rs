@@ -260,9 +260,9 @@ impl Compose {
     /// Update the open draft for a review that is bound to a conversation
     /// ([`Draft::once_bound`]).
     ///
-    /// Leaves the draft unchanged while a save is in flight: [`save`] closes
-    /// the composer only if the draft it sent is still the open draft.
-    pub(crate) fn review_bound(self) {
+    /// Leaves the draft unchanged while a save is in flight, because [`save`]
+    /// closes the composer only if the submitted draft is still active.
+    pub(crate) fn on_review_bound(self) {
         if self.saving.get_untracked() {
             return;
         }
