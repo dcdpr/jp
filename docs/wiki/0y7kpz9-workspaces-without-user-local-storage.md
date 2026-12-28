@@ -18,13 +18,14 @@ Commands that run against a workspace (`Workspace::open`, `LoadIntent::Run`)
 create and attach this directory on setup, and propagate an error if creating it
 fails rather than falling back to running without it.
 
-A `Workspace` has no user-local storage configured in two cases:
+A filesystem-backed `Workspace` (`FsStorageBackend`) has no user-local storage
+configured in two cases:
 
 - **Tests** that construct `FsStorageBackend::new` without calling
   `with_user_storage`.
-- **Read-only inspection commands** (`LoadIntent::Inspect`, such as `jp doctor`
-  and `jp workspace show`), which call `Workspace::open_read_only` and attach
-  the User-Workspace Directory only if it already exists on disk.
+- **Read-only workspace opens** (`LoadIntent::Inspect`, used by `jp doctor` and
+  `jp workspace show`), which call `Workspace::open_read_only` and attach the
+  User-Workspace Directory only if it already exists on disk.
 
 Neither case is a primary workflow to build fallback storage for.
 
@@ -48,13 +49,15 @@ user-local root is configured.
 
 ## Behavior by state
 
-| State                         | Without user-local storage                                                               |
-| ----------------------------- | ---------------------------------------------------------------------------------------- |
-| Conversation session mappings | Loading returns `None`, and saving returns an error                                      |
-| External mount approvals      | The approval store loads as empty, and new approvals are not saved                       |
-| Query drafts                  | Plugin draft operations and reply-draft saves report no draft available                  |
-| Conversations                 | Conversations are written to workspace storage only, and workspace projection is ignored |
-| Locks                         | Per-conversation and store-wide lock files are created in `.jp/locks/`                   |
+In a filesystem-backed workspace with no user-local root configured:
+
+| State                         | Without user-local storage                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Conversation session mappings | Loading returns `None`, and saving returns an error                                                                      |
+| External mount approvals      | The approval store loads as empty, and new approvals are not saved                                                       |
+| Query drafts                  | Plugin `read_draft` returns an empty draft, `write_draft` returns an error, and `ReplyDraft::save` returns `Unavailable` |
+| Conversations                 | Conversations are written to workspace storage only, and workspace projection is ignored                                 |
+| Locks                         | Per-conversation and store-wide lock files are created in `.jp/locks/`                                                   |
 
 Only conversations and locks fall back to workspace storage.
 
@@ -68,5 +71,6 @@ Only conversations and locks fall back to workspace storage.
 - `Storage::try_lock_conversation` and `Storage::lock_store` in
   `crates/jp_storage/src/lock.rs`.
 - `load_approval_store` in `crates/jp_cli/src/cmd/query/mounts.rs`.
-- `ReplyDraft::save` in `crates/jp_cli/src/cmd/query/draft.rs` and `draft_path`
-  in `crates/jp_cli/src/cmd/plugin/dispatch.rs`.
+- `ReplyDraft::save` in `crates/jp_cli/src/cmd/query/draft.rs`, and
+  `draft_path`, `handle_read_draft`, and `handle_write_draft` in
+  `crates/jp_cli/src/cmd/plugin/dispatch.rs`.
