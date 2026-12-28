@@ -216,8 +216,10 @@ three-message NDJSON handshake before passing the pipes to `RemoteEnvironment`
 
 ### Environment leases
 
-Inside `HostService` ([RFD 157]), opening a runner acquires an `Environment`
-lease from the Host environment pool:
+`CliCtx` ([RFD 113]) holds the process-wide `Environment` lease pool alongside
+its MCP server lease pool, so isolated execution works in standalone `jp query`,
+in long-running plugin hosts (`jp serve web`, `jp serve chat`), and in `jp host
+serve` ([RFD 157]) without requiring [RFD 157] to land first:
 
 - **`lifecycle = "turn"` (default):** Each turn or workspace command acquires a
   dedicated runner instance and tears it down immediately when that operation
@@ -227,12 +229,13 @@ lease from the Host environment pool:
   across operations; whether the underlying guest OS and working files persist
   depends on the runner (`docker run --rm -i` destroys the container, whereas
   SSH into a persistent VM leaves guest disk files intact).
-- **`lifecycle = "warm"` (opt-in):** In a long-lived Host (`jp host serve` from
-  [RFD 157], backing `--daemon` / `--detach` queries, `jp serve web`, `jp serve
-  chat`, and remote CLI clients), the runner plugin, `jp-worker`, and any
-  `stdio` MCP servers leased inside that environment ([RFD 159]) stay alive
-  after a turn ends until an idle timeout with zero active consumers expires or
-  the Host shuts down.
+- **`lifecycle = "warm"` (opt-in):** In any long-lived Host process holding
+  `CliCtx` across turns (`jp serve web`, `jp serve chat`, or `jp host serve`
+  from [RFD 157]), the runner plugin, `jp-worker`, and any `stdio` MCP servers
+  leased inside that environment ([RFD 159]) stay alive after an operation ends
+  until an idle timeout with zero active consumers expires or the Host process
+  exits (a standalone one-shot CLI command exits with `CliCtx` when its
+  operation finishes).
   Warm leases are keyed by `(workspace_id, host_root, destination_name,
   plugin_name, admitted_plugin_sha256, canonical_options_json,
   expected_worker_identity)`.
@@ -389,8 +392,8 @@ the stray shell output).
 Add `[runners]` and `[runners.routing]` resolved from user-global and
 user-workspace files independently of `ConfigPipeline` (surviving `--cfg NONE` /
 `WORKSPACE` and excluded from conversation snapshots/deltas), `--runner` /
-`conversation.runner` 5-step selection and validation, and the Host environment
-lease pool wrapping `LocalEnvironment` ([RFD 159]).
+`conversation.runner` 5-step selection and validation, and the `CliCtx`
+environment lease pool ([RFD 113]) wrapping `LocalEnvironment` ([RFD 159]).
 Depends on [RFD 159].
 Mergeable independently.
 
@@ -409,8 +412,9 @@ Mergeable independently.
 ### Phase 3: `jp-runner-ssh` and user guide
 
 Implement `jp-runner-ssh` (`crates/plugins/runner/ssh`), `jp-worker` release
-manifest wiring, and setup guides for SSH, Lima, and Vagrant VMs (contrasting
-unshared clones with read-only `.jp/` shared mounts).
+manifest wiring, setup guides for SSH, Lima, and Vagrant VMs (contrasting
+unshared clones with read-only `.jp/` shared mounts), and the `Runner` glossary
+entry in `W-00dxybd`.
 Gate external runner distribution on the companion mutual TLS RFD.
 Depends on Phase 2.
 Mergeable independently.
