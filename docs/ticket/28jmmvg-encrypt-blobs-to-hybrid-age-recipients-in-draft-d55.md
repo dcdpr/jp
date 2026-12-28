@@ -24,10 +24,13 @@ Cargo features.
       `ssh-ed25519`, and `age1yubikey1...`) with post-quantum recipients
       (`age1pq1...` / `age1tagpq1...`)
 - [ ] Specify D55's policy across all three non-post-quantum recipient classes:
-      classic `age1...`, `ssh-*` (including whether to omit `age`'s `legacy` and
-      `ssh` Cargo features since D55 has no pre-existing blobs), and
-      `age1<plugin>1...` plugin recipients that do not assert the C2SP
-      `postquantum` label
-- [ ] If D55 permits any legacy or unverified plugin recipient with a warning,
-      specify the JP diagnostic (since the `age` library emits none) and how
-      blobs encrypted to legacy recipients are re-encrypted
+      classic `age1...`, `ssh-*` (including whether to disable `age`'s default
+      `legacy` feature via `default-features = false` and omit `ssh` since D55
+      has no pre-existing blobs), and `age1<plugin>1...` plugin recipients that
+      do not assert the C2SP `postquantum` label
+- [ ] Specify D55's diagnostic when a recipient list mixes post-quantum and
+      classic or unlabeled plugin keys (which `age` rejects with
+      `EncryptError::IncompatibleRecipients`), and if D55 permits all-legacy or
+      unverified plugin recipient lists with a warning, specify the JP
+      diagnostic (since the `age` library emits none) and how those blobs are
+      re-encrypted

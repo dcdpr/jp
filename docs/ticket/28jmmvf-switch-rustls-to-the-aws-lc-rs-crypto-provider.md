@@ -46,10 +46,12 @@ places `X25519MLKEM768` first unconditionally without needing the
       feature, and install
       `rustls::crypto::aws_lc_rs::default_provider().install_default()` at
       startup in each binary (and test harness) that opens TLS connections
-- [ ] Confirm `ring` is removed from `Cargo.lock`, and fail CI (`deny.toml`) if
-      it returns
-- [ ] Test that a `jp` HTTP client negotiates `X25519MLKEM768` with a local
-      server that offers it
+- [ ] Confirm `ring` is removed from `Cargo.lock`, ban `ring` in `deny.toml`,
+      and fail CI if `ring` reappears in `Cargo.lock` (since `deny-ci` runs
+      `cargo deny check` without `--all-features`)
+- [ ] Test that a `jp` HTTP client offers `X25519MLKEM768` first (for example
+      against a local server accepting both `X25519` and `X25519MLKEM768`, so a
+      classical-first regression does not pass via `HelloRetryRequest`)
 - [ ] Build on every CI target, because `aws-lc-rs` compiles C code
 
 `ring` also keeps `getrandom` 0.2 in the dependency graph (T-0jrnyy1).
