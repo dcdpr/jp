@@ -422,7 +422,7 @@ fn fates(prompt: &DelegationPrompt<'_>) -> String {
                 "- {}#{}: {}\n",
                 prompt.id,
                 comment.number,
-                fate(comment, proposal)
+                proposal_status(comment, proposal)
             ));
         }
         for comment in &review.comments {
@@ -452,9 +452,9 @@ fn fates(prompt: &DelegationPrompt<'_>) -> String {
     )
 }
 
-/// What became of `comment`, which a delegated review proposed as `proposal`
-/// records: how the reviewer answered it, and whether a pass sent it.
-fn fate(comment: &Comment, proposal: &Proposal) -> &'static str {
+/// Describe the reviewer's answer and pass delivery status for a delegated
+/// proposal.
+fn proposal_status(comment: &Comment, proposal: &Proposal) -> &'static str {
     let dismissed = proposal.dismissed_at.is_some();
     let referred = proposal.referred_at.is_some();
 

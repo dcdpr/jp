@@ -37,8 +37,8 @@ pub enum Action {
     /// next pass to send.
     Endorse,
 
-    /// Refer a delegated review's proposal to the assistant, with an optional
-    /// note, for it to evaluate before anything changes.
+    /// Refer a delegated review's proposal to the assistant for evaluation,
+    /// with an optional note, without editing any files.
     Refer,
 
     /// Dismiss a delegated review's proposal, with an optional note.
@@ -66,13 +66,14 @@ impl Action {
     }
 }
 
-/// What a card offers to do with `comment`: endorse, refer, or dismiss a
-/// proposal; edit or withdraw a draft of the reviewer's own; reply, or edit or
-/// withdraw the draft reply, on a sent one, and resolve it; and open a resolved
-/// or dismissed one again.
-/// Draft and open range-anchored comments can also be moved (including endorsed
-/// proposals), unless they are suggestions; moving a proposed reply moves its
-/// thread ([`move_target`]).
+/// Return the available card actions for `comment`.
+///
+/// Pending proposals can be endorsed, referred, or dismissed; reviewer drafts
+/// can be edited or withdrawn; open comments can be replied to or resolved;
+/// resolved and dismissed comments can be reopened.
+/// Draft and open range-anchored comments (including answered proposals) can
+/// also be moved unless they are suggestions; moving a proposed reply moves its
+/// parent thread ([`move_target`]).
 ///
 /// An answered proposal from a delegated review waits for the next pass as
 /// written: its body cannot be edited, though its anchor can still be moved.
@@ -156,8 +157,8 @@ pub fn pending(comments: &[Comment]) -> usize {
         .count()
 }
 
-/// How many of `comments` are proposals waiting for the reviewer's answer,
-/// which hold the next pass back.
+/// Count pending proposals awaiting the reviewer's answer (which block the next
+/// pass).
 #[must_use]
 pub fn proposals(comments: &[Comment]) -> usize {
     comments

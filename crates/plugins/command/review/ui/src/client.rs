@@ -152,21 +152,20 @@ pub fn delegations_url(id: &str) -> String {
     format!("/api/reviews/{}/delegations", encode(id))
 }
 
-/// `POST /api/reviews/{id}/comments/{number}/endorse`, `/refer`, or `/dismiss`,
-/// as `answer` says.
+/// `POST /api/reviews/{id}/comments/{number}/{endorse,refer,dismiss}` for
+/// `answer`.
 #[must_use]
 pub fn answer_url(id: &str, number: u32, answer: Answer) -> String {
     format!("{}/{}", comment_url(id, number), segment(answer))
 }
 
-/// `POST /api/reviews/{id}/proposals/endorse`, `/refer`, or `/dismiss`, as
-/// `answer` says.
+/// `POST /api/reviews/{id}/proposals/{endorse,refer,dismiss}` for `answer`.
 #[must_use]
 pub fn proposals_url(id: &str, answer: Answer) -> String {
     format!("/api/reviews/{}/proposals/{}", encode(id), segment(answer))
 }
 
-/// The path segment that answers a proposal as `answer` says.
+/// Return the URL path segment for `answer`.
 fn segment(answer: Answer) -> &'static str {
     match answer {
         Answer::Endorse => "endorse",

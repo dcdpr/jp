@@ -21,10 +21,10 @@
 //!
 //! A delegated review is not a pass: it sends nothing to the assistant, binds
 //! no conversation to the review, and records no verdicts.
-//! What it proposes is the delegate's, written under its profile's label, until
-//! the reviewer endorses it, which sends it with the next pass, refers it,
-//! which sends it for the assistant to evaluate, or dismisses it, which keeps
-//! it from the assistant unless the reviewer shares it.
+//! Proposed comments belong to the delegate (authored under its profile's
+//! label) until the reviewer answers them: endorsing sends the proposal on the
+//! next pass, referring sends it for the assistant to evaluate, and dismissing
+//! omits it from passes unless the reviewer shares it.
 //! It takes the review's `.pass` lock all the same, so a pass and a delegated
 //! review never run at once.
 
@@ -88,8 +88,8 @@ pub struct Proposal {
     #[serde(default, alias = "kept_at", skip_serializing_if = "Option::is_none")]
     pub endorsed_at: Option<DateTime<Utc>>,
 
-    /// When the reviewer referred it, which sends it with the next pass for the
-    /// assistant to evaluate, without the reviewer standing behind it.
+    /// Timestamp when the reviewer referred the proposal to the assistant for
+    /// evaluation without endorsing it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub referred_at: Option<DateTime<Utc>>,
 
@@ -152,8 +152,9 @@ pub enum Answer {
     /// The reviewer stands behind it: the next pass sends it.
     Endorse,
 
-    /// The reviewer hasn't judged it: the next pass sends it for the assistant
-    /// to evaluate, and to say what it would change, before changing anything.
+    /// The reviewer has not judged the finding.
+    /// The next pass sends it for the assistant to evaluate and propose a
+    /// change without editing any files.
     Refer,
 
     /// The reviewer disagrees; `share` sends it with the next pass all the

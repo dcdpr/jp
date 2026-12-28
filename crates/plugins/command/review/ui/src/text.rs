@@ -262,9 +262,9 @@ pub fn replies(count: usize) -> String {
     format!("{count} replies")
 }
 
-/// Why a pass can't be sent while `count` proposals wait, as the disabled send
-/// button says it, in full and for a narrow screen: `3 proposals to answer` and
-/// `3 to answer`.
+/// Format the disabled Send button label when `count` proposals are pending,
+/// returning the full and compact forms (`3 proposals to answer` and `3 to
+/// answer`).
 #[must_use]
 pub fn proposals_waiting(count: usize) -> (String, String) {
     let proposals = if count == 1 {

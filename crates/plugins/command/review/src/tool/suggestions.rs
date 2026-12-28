@@ -317,9 +317,10 @@ fn write_file(root: &Utf8Path, path: &str, base: &str, text: &str) -> Result<(),
 /// The edit applying the suggestion of `comment` to the text its file holds in
 /// version `before`, with the file's path.
 ///
-/// Refused when the comment is no suggestion waiting on the assistant, the
-/// reviewer didn't ask for its change ([`asked_for`]), the call may not change
-/// its file, or the text it replaces changed since it was written.
+/// Refused when the comment is not a suggestion waiting on the assistant, the
+/// proposal cannot be applied yet ([`check_apply_allowed`]), the call may not
+/// modify its file, or the target text changed since the suggestion was
+/// written.
 fn edit_for(
     policy: &ToolContext,
     review: &Review,
@@ -337,7 +338,7 @@ fn edit_for(
             "it suggests no change; make the change and reply with `review_reply`.".to_owned(),
         );
     };
-    asked_for(found)?;
+    check_apply_allowed(found)?;
     if found.status() != Status::Open || !found.awaits_assistant() {
         return Err(format!(
             "it isn't waiting on you: it is {}, and you spoke last or it wasn't sent.",
@@ -363,15 +364,13 @@ fn edit_for(
     }))
 }
 
-/// Refuse to apply the suggestion of `comment` when a delegated review proposed
-/// it and the reviewer didn't ask for its change.
+/// Verify that a delegated proposal's suggestion may be applied directly.
 ///
-/// The reviewer who dismissed it and shared it asks only for the assistant's
-/// view.
-/// The reviewer who referred it asks for an evaluation first, so it applies
-/// once the assistant has replied to it and the reviewer wrote in its thread
-/// again.
-fn asked_for(comment: &Comment) -> Result<(), String> {
+/// Dismissed (shared) proposals ask only for the assistant's opinion.
+/// Referred proposals require an assistant evaluation reply first, so the
+/// suggestion can only be applied after the assistant has replied and the
+/// reviewer responds in the thread.
+fn check_apply_allowed(comment: &Comment) -> Result<(), String> {
     let Some(proposal) = &comment.proposal else {
         return Ok(());
     };

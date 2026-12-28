@@ -616,9 +616,8 @@ pub fn highlights<'a>(
     wanted
 }
 
-/// The proposals listed on the page of `file`, by number, in the order the
-/// comments are listed: what answering them all at once acts on, so a proposal
-/// the reader hasn't been shown is left as it is.
+/// Return the comment numbers of pending proposals shown for `file`, in display
+/// order, so bulk actions only affect proposals visible on the page.
 #[must_use]
 pub fn proposals<'a>(comments: &[Comment], file: impl Into<Shown<'a>>) -> Vec<u32> {
     order(comments, file, false)

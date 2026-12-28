@@ -85,23 +85,23 @@ pub enum Kind {
     Delegate { profile: String, label: String },
 }
 
-/// How the reviewer answers a proposal.
+/// Reviewer decision for a delegated proposal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
-    /// The reviewer stands behind it: the next pass sends it.
+    /// Stand behind the finding and send it on the next pass.
     Endorse,
 
-    /// The reviewer hasn't judged it: the next pass sends it for the assistant
-    /// to evaluate before changing anything.
+    /// Send the finding on the next pass for the assistant to evaluate without
+    /// editing any files.
     Refer,
 
-    /// The reviewer disagrees: it stays out of the passes unless shared.
+    /// Keep the proposal out of passes unless explicitly shared.
     Dismiss,
 }
 
 impl Answer {
-    /// The verb a heading or button names the answer with.
+    /// Action label used in composer headings and buttons.
     fn verb(self) -> &'static str {
         match self {
             Self::Endorse => "Endorse",
@@ -329,8 +329,10 @@ impl Kind {
         matches!(self, Self::Comment { .. })
     }
 
-    /// Whether the draft's answer can be shared with the assistant, which only
-    /// a dismissal can: any other answer goes with the next pass anyway.
+    /// Return whether this draft can be shared with the assistant.
+    ///
+    /// Only dismissals have a share toggle because endorsed and referred
+    /// proposals are already sent on the next pass.
     #[must_use]
     pub fn can_share(&self) -> bool {
         matches!(
@@ -345,7 +347,7 @@ impl Kind {
         )
     }
 
-    /// The label of the field the draft's body is written in.
+    /// Return the placeholder text for the composer's body field.
     #[must_use]
     pub fn hint(&self) -> &'static str {
         match self {
@@ -354,7 +356,7 @@ impl Kind {
             Self::Answer { answer, .. } => match answer {
                 Answer::Endorse => "Optional note for the assistant (shown under the proposal)",
                 Answer::Refer => {
-                    "Optional note for the assistant, such as what you doubt (shown under the \
+                    "Optional note for the assistant, such as what to check (shown under the \
                      proposal)"
                 }
                 Answer::Dismiss => "Optional reason for dismissing (read by the delegate)",
@@ -362,7 +364,7 @@ impl Kind {
             Self::Settle { answer, .. } => match answer {
                 Answer::Endorse => "Optional note for the assistant (shown under each proposal)",
                 Answer::Refer => {
-                    "Optional note for the assistant, such as what you doubt (shown under each \
+                    "Optional note for the assistant, such as what to check (shown under each \
                      proposal)"
                 }
                 Answer::Dismiss => "Optional reason for dismissing each (read by the delegate)",

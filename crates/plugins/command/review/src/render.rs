@@ -205,9 +205,9 @@ pub(crate) fn read_through(read: &ReadUntil, shown: u32) -> String {
     }
 }
 
-/// The line saying which delegated review proposed a comment, the thread
-/// `reply_to` it replies in when it does, and how the reviewer answered it.
-fn proposed(proposal: &ProposalView, reply_to: Option<u32>) -> String {
+/// Format the provenance line for a delegated proposal, including the target
+/// thread (when it is a proposed reply) and the reviewer's answer.
+fn proposal_line(proposal: &ProposalView, reply_to: Option<u32>) -> String {
     let answered = match (
         proposal.endorsed_at,
         proposal.referred_at,
@@ -245,7 +245,7 @@ pub(crate) fn comment(view: &CommentView, shown: u32) -> String {
         time(view.created_at)
     ));
     if let Some(proposal) = &view.proposal {
-        out.push_str(&proposed(proposal, view.reply_to));
+        out.push_str(&proposal_line(proposal, view.reply_to));
     }
 
     out.push_str(&excerpt(view));

@@ -614,9 +614,9 @@ async fn a_profile_configured_later_reaches_an_open_page() {
 }
 
 impl Served {
-    /// Leave in the review `id` what a delegated review under `rfd` leaves once
-    /// it has ended: a proposal on the review for each of `bodies`.
-    fn proposed(&self, id: &str, bodies: &[&str]) {
+    /// Record a completed `rfd` delegated review on `id` with one review-level
+    /// proposal for each body.
+    fn seed_proposals(&self, id: &str, bodies: &[&str]) {
         let id: ReviewId = id.parse().unwrap();
         self.server
             .workspace()
@@ -663,7 +663,7 @@ impl Served {
 async fn proposals_are_endorsed_and_dismissed_before_a_pass() {
     let served = served().await;
     let id = served.start();
-    served.proposed(&id, &["One.", "Two."]);
+    served.seed_proposals(&id, &["One.", "Two."]);
     let passes = format!("/api/reviews/{id}/passes");
 
     let waiting = served.send("POST", &passes, r#"{"message":"Go."}"#);
@@ -712,14 +712,13 @@ async fn proposals_are_endorsed_and_dismissed_before_a_pass() {
     assert_eq!(comments[1]["replies"][0]["body"], "Not now.");
 }
 
-/// The browser refers one proposal with a note and the rest in bulk: each goes
-/// with the next pass as a draft does, recorded as referred, and a referral is
-/// never shared, whatever the request says.
+/// Referring a proposal individually or in bulk marks it as a referred draft
+/// for the next pass and ignores `share: true`.
 #[tokio::test(flavor = "multi_thread")]
 async fn proposals_are_referred_one_at_a_time_and_in_bulk() {
     let served = served().await;
     let id = served.start();
-    served.proposed(&id, &["One.", "Two."]);
+    served.seed_proposals(&id, &["One.", "Two."]);
 
     let referred = served.send(
         "POST",

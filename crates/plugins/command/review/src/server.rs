@@ -910,25 +910,25 @@ async fn dismiss(
     Path((id, number)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
-    // Whether the dismissal is shared is the request body's to say.
+    // The `share` flag is read from the request body in `api::answer`.
     answer(&server, &id, &number, &body, Answer::Dismiss {
         share: false,
     })
     .await
 }
 
-/// Answer the proposal a request's path names as `how` says, with the note
-/// `body` holds.
-async fn answer(server: &Server, id: &str, number: &str, body: &[u8], how: Answer) -> Response {
-    let answer = async {
+/// Apply `answer` to the proposal identified by `id` and `number`, using the
+/// optional note and `share` flag from `body`.
+async fn answer(server: &Server, id: &str, number: &str, body: &[u8], answer: Answer) -> Response {
+    let result = async {
         let comment = comment_in(id, number)?;
         let request: AnswerRequest = optional_body(body)?;
         server
-            .work(move |workspace| api::answer(&workspace.context(), comment, how, &request))
+            .work(move |workspace| api::answer(&workspace.context(), comment, answer, &request))
             .await
     };
 
-    server.respond(answer.await)
+    server.respond(result.await)
 }
 
 async fn endorse_all(
@@ -952,22 +952,22 @@ async fn dismiss_all(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
-    // Whether the dismissals are shared is the request body's to say.
+    // The `share` flag is read from the request body in `api::settle`.
     settle(&server, &id, &body, Answer::Dismiss { share: false }).await
 }
 
-/// Answer the proposals a request's `body` names, or every one waiting, as
-/// `how` says, with the note `body` holds.
-async fn settle(server: &Server, id: &str, body: &[u8], how: Answer) -> Response {
-    let answer = async {
+/// Apply `answer` to the proposals listed in `body`, or all pending proposals
+/// when none are listed, using the optional note and `share` flag from `body`.
+async fn settle(server: &Server, id: &str, body: &[u8], answer: Answer) -> Response {
+    let result = async {
         let id = api::review_id(id)?;
         let request: SettleRequest = optional_body(body)?;
         server
-            .work(move |workspace| api::settle(&workspace.context(), id, &request, how))
+            .work(move |workspace| api::settle(&workspace.context(), id, &request, answer))
             .await
     };
 
-    server.respond(answer.await)
+    server.respond(result.await)
 }
 
 async fn stop(State(server): State<Arc<Server>>, Path(id): Path<String>, body: Bytes) -> Response {

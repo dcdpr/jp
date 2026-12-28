@@ -754,8 +754,10 @@ pub(crate) fn unstoppable(store: &Store, id: ReviewId) -> Result<Reply, ApiError
 }
 
 /// `POST /api/reviews/{id}/comments/{n}/endorse`, `/refer`, and `/dismiss`:
-/// answer a proposal as `answer` says, with the reviewer's note when `request`
-/// holds one; a dismissal `request` shares goes to the assistant all the same.
+/// answer a proposal with `answer` and the optional note in `request`.
+///
+/// For dismissals, `request.share` sends the proposal to the assistant on the
+/// next pass.
 pub(crate) fn answer(
     ctx: &Context<'_>,
     comment: CommentRef,
@@ -766,7 +768,7 @@ pub(crate) fn answer(
     exists(&ctx.store, id)?;
     let at = now();
     let note = note(ctx, at, request.note.as_deref())?;
-    let answer = answer_of(answer, request.share);
+    let answer = with_share(answer, request.share);
 
     ctx.store.update(id, |review, _| {
         review
@@ -781,8 +783,11 @@ pub(crate) fn answer(
 }
 
 /// `POST /api/reviews/{id}/proposals/endorse`, `/refer`, and `/dismiss`: answer
-/// the proposals `request` names, or every one waiting, as `answer` says, each
-/// with the note `request` holds; none of them when one can't be.
+/// the proposals listed in `request`, or all pending proposals when none are
+/// listed, attaching `request.note` to each.
+///
+/// Rejects the entire batch without modifying any proposal if any target cannot
+/// be answered.
 pub(crate) fn settle(
     ctx: &Context<'_>,
     id: ReviewId,
@@ -793,7 +798,7 @@ pub(crate) fn settle(
     let named = (!request.comments.is_empty()).then_some(request.comments.as_slice());
     let at = now();
     let note = note(ctx, at, request.note.as_deref())?;
-    let answer = answer_of(answer, request.share);
+    let answer = with_share(answer, request.share);
     let numbers = ctx.store.update(id, |review, _| {
         delegate::answer_all(review, named, answer, at, note.as_ref())
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -813,9 +818,8 @@ pub(crate) fn settle(
     Reply::new(StatusCode::OK, &settled)
 }
 
-/// `answer` as a request gives it: a dismissal is shared when `share` says so,
-/// and no other answer is.
-fn answer_of(answer: Answer, share: bool) -> Answer {
+/// Apply `share` to dismissals and ignore it for other answers.
+fn with_share(answer: Answer, share: bool) -> Answer {
     match answer {
         Answer::Dismiss { .. } => Answer::Dismiss { share },
         Answer::Endorse | Answer::Refer => answer,

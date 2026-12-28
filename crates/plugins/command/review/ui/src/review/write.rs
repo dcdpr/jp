@@ -122,8 +122,8 @@ fn act(page: Page, action: Action, comment: &Comment) {
     }
 }
 
-/// Open the composer that answers the proposal `comment`, numbered `number`, as
-/// `answer` says: opened rather than sent, for the note the reviewer may add.
+/// Open the composer to apply `answer` to proposal `comment` (`number`) so the
+/// reviewer can attach an optional note before submitting.
 fn answer(page: Page, comment: &Comment, number: u32, answer: Answer) {
     if let Some(draft) = Draft::answer(comment, answer) {
         page.picked.set(Some(number));
@@ -182,11 +182,11 @@ fn withdraw(page: Page, id: &str, number: u32, draft: Drafted) {
     write(page, Call::delete(client::withdraw_url(id, number, draft)));
 }
 
-/// Open the composer that answers the proposals `numbers`, the ones the page
-/// lists, as `answer` says, for the note the reviewer may add to each.
+/// Open the composer to apply `answer` to the listed proposal `numbers` with an
+/// optional note on each.
 ///
-/// Named rather than left to mean every one waiting, so a proposal the delegate
-/// wrote after the page last polled is left for the reader to see first.
+/// Passing explicit comment numbers instead of targeting all pending proposals
+/// prevents answering proposals added after the page last polled.
 pub(super) fn settle(page: Page, answer: Answer, numbers: Vec<u32>) {
     if numbers.is_empty() {
         return;

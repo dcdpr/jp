@@ -328,10 +328,10 @@ enum Command {
     /// Refer proposals from a delegated review to the assistant without
     /// endorsing them.
     ///
-    /// The next pass sends each referred proposal, with your note, asking the
-    /// assistant whether the finding holds and what it would change, before it
-    /// changes anything.
-    /// Reply in the thread to ask for the change.
+    /// The next pass sends each referred proposal and your note, asking the
+    /// assistant whether the finding holds and what it would change without
+    /// editing any files.
+    /// Reply in the thread to request the change.
     /// If any named proposal cannot be referred, no proposals in that review
     /// are changed.
     Refer(AnswerArgs),

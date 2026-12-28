@@ -128,10 +128,11 @@ fn resolved(page: Page) -> Option<impl RenderHtml> {
     (count > 0).then(|| link(page.nav, to, widget::small_button_class(Tone::Quiet), label))
 }
 
-/// Endorsing, referring, or dismissing at once every proposal listed for the
-/// file shown, in a row of its own under the heading, while any wait in a
-/// review that takes changes; each opens the composer, for a note on all of
-/// them.
+/// Render the bulk action row (**Endorse all**, **Refer all**, **Dismiss all**)
+/// for proposals listed on the current file.
+///
+/// Returns `None` when no proposals are listed or the review is not writable.
+/// Each button opens the composer for an optional shared note.
 fn settle(page: Page) -> Option<impl RenderHtml> {
     let file = page.shown.get()?;
     let listed = page.review.with(|review| {

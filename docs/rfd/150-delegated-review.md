@@ -6,19 +6,18 @@
 - **Date**: 2026-12-08
 - **Extends**: [RFD 136], [RFD 140]
 - **Summary**: Lets a model propose anchored review comments that the reviewer
-  endorses, refers, or dismisses, with notes of their own, before sending a
-  pass.
+  endorses, refers, or dismisses before sending a pass.
 
 ## Summary
 
 A reviewer can hand a review to a model before writing comments of their own.
 The model reads the files, earlier passes, and existing comments, and
-**proposes** comments; the reviewer answers each, endorsing it, referring it, or
-dismissing it, with a note of their own when they have one, and only then sends
-a pass to the assistant.
-The assistant reads an endorsed comment as the delegate's, endorsed by the
-reviewer, a referred one as a finding to evaluate before changing anything, and
-a dismissed one only when the reviewer asks for its view.
+**proposes** comments.
+The reviewer answers each proposal by endorsing, referring, or dismissing it
+(with an optional note), and only then sends a pass to the assistant.
+The assistant reads an endorsed comment as backed by the reviewer, a referred
+comment as a finding to evaluate without editing files, and a dismissed comment
+only when the reviewer shares it for an opinion.
 
 ## Terminology
 
@@ -100,7 +99,7 @@ differently says so in the note, or writes a comment of their own.
 A dismissed proposal is hidden with the resolved comments, and **Reopen**
 proposes it again.
 
-While proposals wait, a row under the comments panel's heading offers **Endorse
+While proposals wait, a row under the comments panel heading offers **Endorse
 all**, **Refer all**, and **Dismiss all**, each opening the same composer for a
 note on every proposal, and the checkbox for a dismissal.
 Each acts on the proposals the panel lists for the file shown, which the browser
@@ -235,33 +234,34 @@ in its prompt stay valid even if the reviewer saves the file during the run.
 
 ### Referred proposals
 
-A reviewer who can't tell whether a finding holds refers it.
-The pass sends it as it sends an endorsed proposal, with the reviewer's note,
-under a heading that says `referred by the reviewer for evaluation`.
+When a reviewer is unsure whether a finding holds, they refer the proposal.
+The next pass sends the proposal and any reviewer note under a heading that says
+`referred by the reviewer for evaluation`.
 
 `review.toml` tells the assistant that the reviewer does not stand behind a
 referred comment.
 The assistant checks the finding against the files and edits nothing for it.
 It replies `decline` when the finding doesn't hold, or `ask` when it does,
-describing the change it would make: the delegate's fix, or a better one.
+describing the change it would make (the delegate's fix or a better one).
 The reviewer then decides.
-A reply in the thread asking for the change goes with the next pass, and the
-assistant acts on it as on any comment; resolving the comment closes it with no
-change.
+Replying in the thread to request the change sends that reply on the next pass,
+and the assistant acts on it like any other comment; resolving the comment
+closes it without changes.
 
-The assistant answers with the verdicts that make no change because `accept` and
-`amend` say a change was made: `review_reply` records their `lines` as the
-change, and `jp review resolve --accepted` resolves the comments they answer.
+The assistant replies with `decline` or `ask` rather than `accept` or `amend`,
+because `accept` and `amend` signal that a file was edited: `review_reply`
+records their `lines` as the modified range, and `jp review resolve --accepted`
+resolves comments carrying those verdicts.
 
 `review_apply` refuses a referred suggestion until the assistant has replied to
-it, and applies it once the reviewer has written in its thread again.
+it, and applies it once the reviewer replies in the thread.
 
 A referral and a shared dismissal are both sent without the reviewer's
 endorsement, and differ in what the reviewer says.
 Sharing a dismissal says the reviewer disagrees with the finding and asks
 whether the assistant does too.
 Referring says the reviewer has no view yet.
-The delegate's next run reads which of the two happened.
+The delegate's next run sees which answer the reviewer chose.
 
 ### The delegate's conversation
 
@@ -464,7 +464,7 @@ And the reviewer is the gate between a delegate's findings and the assistant
 that acts on them, so no tool answers a proposal: an assistant endorsing what
 its reviewer found would answer its own review.
 Referring keeps the gate: the assistant says what it would change, and the
-reviewer decides whether it does.
+reviewer decides whether to make the change.
 
 ## Drawbacks
 

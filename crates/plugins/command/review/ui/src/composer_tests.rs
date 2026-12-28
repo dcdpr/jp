@@ -401,7 +401,7 @@ fn an_answer_to_a_proposal_sends_its_note_and_shares_only_a_dismissal() {
     assert_eq!(referral.kind.save(), "Refer");
     assert_eq!(
         referral.kind.hint(),
-        "Optional note for the assistant, such as what you doubt (shown under the proposal)"
+        "Optional note for the assistant, such as what to check (shown under the proposal)"
     );
     assert!(dismissal.kind.can_share());
     assert!(!referral.kind.can_share());

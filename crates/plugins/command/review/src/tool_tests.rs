@@ -1043,9 +1043,8 @@ fn referred() -> (Utf8TempDir, ReviewId, File) {
     (root, id, pass)
 }
 
-/// The reviewer referred the suggestion without judging it, so it is evaluated
-/// before it is applied: `review_apply` refuses it until the assistant has
-/// answered it, and applies it once the reviewer wrote in its thread again.
+/// `review_apply` refuses a referred suggestion until the assistant has replied
+/// with an evaluation and the reviewer asks for the change in the thread.
 #[test]
 fn a_referred_suggestion_applies_only_after_it_was_evaluated() {
     let (root, id, _pass) = referred();

@@ -268,8 +268,7 @@ pub enum Refusal {
     /// proposes nothing.
     NotDelegating(u32),
 
-    /// This many proposals wait for the reviewer's answer, which a pass would
-    /// send unread.
+    /// Number of pending proposals awaiting the reviewer's answer.
     Proposals(usize),
 
     /// An approval is of a range of a file, and the anchor names none.
@@ -316,10 +315,10 @@ pub enum Why {
     /// A reply to the assistant's own comment takes no verdict.
     VerdictRefused,
 
-    /// The comment is a proposal, to answer before anything else.
+    /// The comment is a pending proposal and must be answered first.
     Proposed,
 
-    /// The comment is no proposal waiting, so there is nothing to answer.
+    /// The comment is not a pending proposal.
     NotProposed,
 
     /// The comment is a delegated review's, whose text the reviewer doesn't
@@ -814,12 +813,12 @@ fn missing(comments: &[Comment], last: u32, number: u32) -> Refusal {
 }
 
 impl Comment {
-    /// Where the comment stands.
+    /// Return the comment's current lifecycle status.
     ///
-    /// A delegated review's comment is proposed until the reviewer answers it;
-    /// endorsed, referred, or dismissed and shared, it is a draft until a pass
-    /// sends it, as the reviewer's own are; dismissed and not shared, it stays
-    /// dismissed.
+    /// A delegated proposal starts as `Proposed`.
+    /// Once endorsed, referred, or dismissed with `share`, it becomes `Draft`
+    /// until a pass sends it.
+    /// A dismissal without `share` stays `Dismissed`.
     pub fn status(&self) -> Status {
         let unsent = self.role == Role::Reviewer && self.pass.is_none();
         let proposal = self.proposal.as_ref().filter(|_| unsent);
