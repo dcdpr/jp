@@ -319,7 +319,9 @@ turn control to the caller before preparation begins:
 3. Register `TurnBroker` (assigning `turn_id` and, when `attach: true` and
    `can_prompt: true`, attaching the caller and minting its `control_token`).
 4. Return `StartTurnResponse { conversation_id, turn_id, control_token,
-   snapshot_seq }` to the caller.
+   snapshot_seq, style }` to the caller (including the turn's resolved
+   `StyleConfig` so remote frontends apply conversation-pinned display
+   settings).
 5. Run turn preparation and the turn loop asynchronously, streaming `turn_event`
    messages through `TurnBroker` and scheduling background title generation and
    turn summaries through `TaskHandler` when creating an untitled conversation.
@@ -367,10 +369,10 @@ message of a turn and maintains the turn's live in-memory state:
 
 1. Captures the full current live transcript from `TurnBroker` (reflecting all
    prior `Appended`, `Inserted`, `Amended`, and `Retracted` mutations).
-2. Captures `TurnSnapshot` at the current `snapshot_seq` (per-`index`
-   provisional `Delta`s, active `Activity` entries, and either the open `Prompt`
-   when this connection is an eligible controller or a `WaitingForInput`
-   indicator otherwise).
+2. Captures `TurnSnapshot` at the current `snapshot_seq` (the turn's resolved
+   `StyleConfig`, per-`index` provisional `Delta`s, active `Activity` entries,
+   and either the open `Prompt` when this connection is an eligible controller
+   or a `WaitingForInput` indicator otherwise).
 3. Subscribes the connection's bounded outbound queue starting strictly at
    `snapshot_seq + 1` before releasing the broker state, so no message emitted
    during attachment can be missed or duplicated.
@@ -497,6 +499,18 @@ enforces three boundary rules:
 Single-workspace command plugins (`jp ticket`, `jp rfd`, `jp wiki`, `jp review`)
 use [RFD 072] child-process stdio dispatch.
 
+### Crate boundary
+
+`HostService`, `TurnBroker`, and the Client-to-Host protocol types depend on
+`jp_turn`, `jp_workspace`, `jp_config`, `jp_conversation`, `jp_llm`, `jp_mcp`,
+and `jp_task`, and must not depend on terminal crates (`jp_printer`,
+`jp_inquire`, `jp_md`, `jp_term`, or `jp_editor`).
+Phase 1 introduces `HostService` behind a terminal-free module boundary inside
+`jp_cli`; once [RFD 113] Phase 2 finishes decoupling CLI commands from `Ctx`,
+`HostService` and `TurnBroker` extract into a standalone `jp_host` crate (the
+application-layer crate anticipated by [RFD 113]), leaving `jp_cli` responsible
+only for CLI parsing, the terminal frontend, and the `jp host` subcommands.
+
 ## Drawbacks
 
 ### Embedded queries cannot detach mid-turn without opting into the daemon
@@ -609,6 +623,16 @@ acknowledgement rules limit accidental exposure of `jp-serve-web`, while full
 HTTP user authentication for untrusted networks remains future work outside `jp`
 core ([RFD 114]).
 
+### Overlap with RFD 026
+
+[RFD 026] proposes extracting the turn loop into `jp_agent` with `Printer`,
+`PromptBackend`, and `&mut dyn ConversationStore` in its signature.
+[RFD 152] replaces `Printer` and `PromptBackend` with `jp_turn`, and `jp_host`
+extracts turn orchestration and conversation locking above `jp_turn`.
+Before [RFD 026] is accepted or built, it must either be abandoned in favor of
+[RFD 152] and `jp_host`, or narrowed to a pure `jp_turn`-based turn-loop crate
+beneath `jp_host`.
+
 ### Windows named-pipe security descriptors
 
 Unix `0700` directory permissions enforce same-user access portably through
@@ -651,6 +675,8 @@ Depends on Phase 2.
 Migrate `jp-serve-web` and `jp-serve-chat` to connect to `host.sock` and consume
 `turn_event` streams, observer views, and `take_control` / `Prompt` / `Answer`
 messages (resolving `T-1hva7by` and `T-1hetcnt`).
+Extract `jp_host` once [RFD 113] Phase 2 completes, and add the `Host` glossary
+entry to `W-00dxybd` (distinguishing it from `MCP Host`).
 Depends on Phases 2 and 3.
 
 ## References
@@ -658,6 +684,7 @@ Depends on Phases 2 and 3.
 - [RFD 020]: Parallel Conversations; per-session active conversation mappings
   and conversation locks.
 - [RFD 023]: Resumable Conversation Turns (`IncompleteTurn` persistence).
+- [RFD 026]: Agent Loop Extraction; superseded or narrowed beneath `jp_host`.
 - [RFD 027]: Client-Server Query Architecture; the single-query IPC server
   design abandoned by this RFD.
 - [RFD 038]: Config Reset Keywords (`NONE` and `WORKSPACE`).
@@ -683,6 +710,7 @@ Depends on Phases 2 and 3.
 
 [RFD 020]: 020-parallel-conversations.md
 [RFD 023]: 023-resumable-conversation-turns.md
+[RFD 026]: 026-agent-loop-extraction.md
 [RFD 027]: 027-client-server-query-architecture.md
 [RFD 038]: 038-config-reset-keywords.md
 [RFD 049]: 049-non-interactive-mode-and-detached-prompt-policy.md
