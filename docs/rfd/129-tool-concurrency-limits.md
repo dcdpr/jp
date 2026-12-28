@@ -14,7 +14,7 @@ A tool's `concurrency` setting limits how many of its executions run
 concurrently across separate calls and fan-out operations, starting them in the
 order the assistant wrote them.
 Tools that share a concurrency key share a single limit, and a tool that touches
-several resources can list several keys.
+multiple resources can list a key for each.
 This setting replaces `fan_out.concurrency`, leaving `fan_out` with `enabled`
 and `on_error`.
 
@@ -47,7 +47,7 @@ The same failure occurs between different tools:
 - `fs_modify_file` and `markdown_format` ran on the same file.
   `markdown_format` read the file before the edit was written and wrote its
   reformatted copy afterwards, discarding the edit.
-- `git_stage_patch` and `git_commit` ran together.
+- `git_stage_patch` and `git_commit` ran concurrently.
   `git_commit` started before the patch reached the index and failed with
   "nothing added to commit".
 
@@ -104,8 +104,8 @@ concurrency = { key = "github", limit = 4 }
 concurrency = { key = "github", limit = 4 }
 ```
 
-The value is a number, one entry, or a list of entries.
-An entry is a key or a `{ key, limit }` table:
+The value is an integer, a single entry, or a list of entries.
+An entry is a key string or a `{ key, limit }` table:
 
 | Value              | Concurrency key            | Limit         |
 | ------------------ | -------------------------- | ------------- |
@@ -154,8 +154,8 @@ All executions of tools with the same key count against a single shared limit.
 
 Two tools with the default limit never overlap if they have at least one key in
 common.
-A tool lists a key for every resource it writes, and for every resource whose
-earlier writes in the batch it has to see.
+A tool lists a key for every resource it writes, and for every resource where it
+must observe earlier writes in the same batch.
 
 The shipped plugin definitions set these keys on their mutating tools, and leave
 the tools that only read (such as `list` and `show`) unset:
@@ -175,23 +175,24 @@ ticket a draft is promoted from, and the others rewrite references in tickets.
 `workspace` is the key for files in the checkout that no narrower key covers.
 A review can cover any file, including an RFD, a ticket, or a wiki page, so the
 `review_*` tools list `workspace` and the keys of the other plugins.
-`review_apply` replaces the reviewed files, and the other tools snapshot those
-files or take line numbers in them.
+`review_apply` replaces the reviewed files, and the other `review_*` tools
+snapshot those files or take line numbers in them.
 Without the `rfd` key, `review_apply` and `rfd_require` could rewrite the same
 RFD at once, and one write would discard the other.
 
 This repository's definitions under `.jp/mcp/tools/` keep the shipped keys and
 add `git` for the index.
-Tools that can touch any file list every content key.
+Tools that can touch any file list all four content keys (`workspace`, `rfd`,
+`ticket`, and `wiki`).
 `fs_modify_file` and `markdown_format`, for example, use `["workspace", "rfd",
 "ticket", "wiki"]`, and `git_stage_patch` adds `git` because it reads the
 working tree and writes the index.
 `git_commit` only uses the index, so its key is `git`.
 The tracking ticket lists the keys of every tool.
 
-Tools that only read or search files stay unset so that they keep running in
-parallel.
-A read batched with a write may therefore see the file from before or after the
+Tools that only read or search files leave `concurrency` unset so they keep
+running in parallel.
+As a result, a read batched with a write can see the file before or after the
 write.
 
 ### `fan_out`
@@ -222,14 +223,14 @@ concurrency = 1, on_error = "stop" }` would keep `stop`, lose its limit, and
 fail validation when the conversation is resumed.
 A stored tool without `stop` would silently lose its limit.
 
-`jp_conversation::compat` therefore moves
+To preserve those limits, `jp_conversation::compat` moves
 `conversation.tools.<name>.fan_out.concurrency` to
-`conversation.tools.<name>.concurrency` before it strips unknown fields:
+`conversation.tools.<name>.concurrency` before stripping unknown fields:
 
-- The move applies to config snapshots and config deltas, to tool maps that
-  state a merge strategy, and to the cleared paths (`unsets`) a delta records.
-- A `concurrency` value that is already stored on the tool is kept.
-- A `fan_out` table that the move leaves empty is kept, because an empty table
+- The migration applies to config snapshots, config deltas, tool maps with a
+  merge strategy, and cleared paths (`unsets`) recorded in a delta.
+- An existing `concurrency` value on the tool is preserved.
+- A `fan_out` table left empty by the migration is kept, because an empty table
   still enables fan-out.
 
 ### Scheduling
@@ -253,15 +254,16 @@ Scheduling within a batch works as follows:
 4. When an execution finishes, every parked call that has become eligible is
    released, in the order the assistant wrote them.
 
-A call takes the slots for all its keys at once, and a parked call holds none.
-The earliest parked call therefore only ever waits for running executions, so
-calls with overlapping keys cannot deadlock.
+A call acquires slots for all of its keys at once, and a parked call holds no
+slots.
+Because the earliest parked call waits only on running executions, calls with
+overlapping keys cannot deadlock.
 
-A parked call holds back later calls on every key it lists, including keys that
-have a free slot.
-In a batch of `cargo_test`, `git_stage_patch`, and `git_commit`, the patch waits
-for the tests because both use `workspace`, and the commit waits for the patch
-because both use `git`.
+A parked call blocks later calls on every key it lists, including keys with a
+free slot.
+In a batch of `cargo_test`, `git_stage_patch`, and `git_commit`,
+`git_stage_patch` waits for `cargo_test` because both use `workspace`, and
+`git_commit` waits for `git_stage_patch` because both use `git`.
 
 A failed call does not abort subsequent calls with the same key; each separate
 call made by the assistant still runs and receives its own response.
@@ -304,15 +306,12 @@ Host-side scheduling covers both routes.
 The server's fan-out `Gate` drops its concurrency limit and ordering logic,
 retaining only the `stop` check: if an earlier operation in the fan-out call has
 failed, a newly released operation is skipped.
-This relies on the server recording an operation's failure in the `Gate` before
-it sends `Interaction::Settled`, because the Host can release the next operation
+This relies on the server recording every operation failure in the `Gate` before
+sending `Interaction::Settled`, because the Host can release the next operation
 as soon as it sees the settlement.
-`run_call` already does this for an operation that executed.
-An operation that fails before it executes, such as one with invalid arguments
-or a failing argument formatter, is recorded only after the Host has
-acknowledged the settlement.
-The ordering logic in `Gate` currently covers that gap, so removing it requires
-recording these failures before the settlement too.
+That applies both to executions that fail in `run_call` and to operations that
+fail before execution (such as invalid arguments or a failing argument
+formatter).
 
 Removing the stateful ordering marks from `Gate` also resolves ticket `0ya5qnf`,
 where restarting a batch could reorder sequential fan-out operations, because
@@ -322,18 +321,18 @@ stored marks (see Scheduling).
 ### Changes by Crate
 
 - **`jp_config`**: Add `concurrency` to `ToolConfig` (accepting an integer, a
-  key, a `{ key, limit }` table, or a list of keys and tables) with
+  key string, a `{ key, limit }` table, or a list of entries) with
   `AssignKeyValue`, `PartialConfigDelta`, and `ToPartial` implementations, plus
   an accessor on `ToolConfigWithDefaults` that resolves the setting to a list of
   keys and limits.
   Remove `concurrency` from `FanOutConfig` and `FanOut`.
   Validate that every tool sharing a key specifies the same limit, that no tool
   lists a key twice, and that `on_error = "stop"` is only used when at least one
-  of the tool's limits is bounded.
+  concurrency limit on the tool is bounded.
 - **`jp_conversation`**: Migrate `fan_out.concurrency` in stored configurations
   (see Stored Conversations).
 - **`jp_mcp`**: Simplify the fan-out `Gate` to retain only the `on_error =
-  "stop"` check, and record every failed operation in it before sending
+  "stop"` check, and record every failed operation in the `Gate` before sending
   `Interaction::Settled`.
 - **`jp_cli`**: Update `ToolCoordinator::release` to release only eligible calls
   and park the rest in `Wait::Release`, and update the step handler to release
@@ -369,7 +368,7 @@ configure limits in JP.
 Command plugins avoid this limitation because they ship their own JP tool
 definitions.
 
-**Overlaps must be declared.** JP cannot tell that two tools without a common
+**Overlaps must be declared.** JP cannot detect that two tools without a shared
 key touch the same files.
 A new plugin that writes under `docs/` with a key of its own races with
 `markdown_format` until that key is added to `markdown_format` and every other
@@ -404,8 +403,8 @@ executions, a central table may become worthwhile.
 to use the same key.
 Because `markdown_format` can rewrite an RFD draft, a user who adds it would
 have to override the key of every `rfd_*` definition the plugin ships.
-With several keys, the shipped definitions stay as they are and only
-`markdown_format` lists more.
+With multiple keys, the shipped definitions stay unchanged and only
+`markdown_format` lists the additional keys.
 
 **List keys inside one table (`{ key = ["workspace", "git"], limit = 1 }`).**
 One `limit` would apply to every key in the list, so a tool could not combine a
@@ -413,8 +412,8 @@ key limited to `4` with a key limited to `1`.
 Any later per-key setting, such as shared access (see Future Work), would have
 the same problem.
 
-**Take an omitted limit from other tools with the same key.** This would avoid
-repeating `limit`, but the meaning of a definition would then depend on which
+**Infer an omitted limit from other tools with the same key.** This avoids
+repeating `limit`, but the meaning of a tool definition would depend on which
 other definitions are loaded.
 
 **Locking inside each tool.** In-tool locking would protect against concurrent
@@ -470,11 +469,11 @@ concurrency = [{ key = "workspace", shared = true }, "git"]
 ```
 
 Shared executions with the same key could overlap each other, but not an
-execution without `shared`.
-`limit` would count only the executions without `shared`, so existing
-configurations would keep their meaning.
+exclusive execution (without `shared`).
+`limit` would count only exclusive executions, so existing configurations would
+keep their meaning.
 The ordering rule would stay the same: a shared call written after a parked edit
-waits for that edit, so a series of reads cannot hold back a write indefinitely.
+waits for that edit, so a series of reads cannot starve a write.
 Read tools such as `fs_read_file` could then use shared keys to see earlier
 edits in the batch while still running in parallel with each other.
 
@@ -501,11 +500,11 @@ with its accessor, validation, and tests, and implement Host-side scheduling in
 `ToolCoordinator`.
 Retain `fan_out.concurrency` during this phase to avoid regressions.
 Add coordinator tests covering execution order within a key, concurrency limits
-within a key, parallel execution across distinct keys, calls with several keys
-(including a parked call holding back a later call on a free key), entries with
-a limit of `0` not holding back later calls, slot retention while prompting the
-user, slot release after a failure, cancellation of parked calls, fan-out
-operations counting against their tool's key, and batch restart order.
+within a key, parallel execution across distinct keys, calls with multiple keys
+(including a parked call blocking a later call on a free key), entries with a
+limit of `0` not blocking later calls, slot retention while prompting the user,
+slot release after a failure, cancellation of parked calls, fan-out operations
+counting against their tool's key, and batch restart order.
 
 **Phase 2: Remove `fan_out.concurrency`.** Remove `concurrency` from
 `FanOutConfig` and `FanOut`, reduce the fan-out `Gate` to the `stop` check, add
@@ -516,12 +515,12 @@ both in `.jp/mcp/tools/` and in the definitions shipped by `jp-review`,
 fields.
 `fan_out = { concurrency = N }` becomes `fan_out = true` with `concurrency = N`,
 and a tool that sets `on_error` keeps it.
-Record failures that happen before execution in the `Gate` before settling the
-operation, with a regression test in which the first operation has invalid
-arguments and the valid second operation must not run.
+Record pre-execution failures in the `Gate` before settling the operation, with
+a regression test in which the first operation has invalid arguments and the
+valid second operation must not run.
 Migrate stored configurations, with a fixture of the old form ([RFD 144]) and
-tests that resume a conversation whose stored tool sets `{ concurrency = 1,
-on_error = "stop" }` and one whose stored tool sets only `{ concurrency = 1 }`.
+tests that resume conversations whose stored tool definitions set `{ concurrency
+= 1, on_error = "stop" }` or only `{ concurrency = 1 }`.
 Close ticket `0ya5qnf`.
 Depends on Phase 1.
 

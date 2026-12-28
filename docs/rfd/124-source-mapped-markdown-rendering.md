@@ -262,9 +262,9 @@ lines as described in [Motivation](#motivation).
 Create `crates/internal/md-html` with `render`, byte-to-`line:column` conversion
 helpers, and unit tests covering each span type and each range adjustment.
 
-The tests assert exact HTML for Markdown written in the tests themselves, and
-also cover nested constructs, such as a table inside a list item.
-They do not read JP's documents, so editing a document cannot fail them.
+The tests assert exact HTML against inline Markdown fixtures, including nested
+constructs such as a table inside a list item.
+They do not read JP's documents, so editing a document cannot break them.
 
 This phase is self-contained and mergeable before any consumer is wired up.
 
