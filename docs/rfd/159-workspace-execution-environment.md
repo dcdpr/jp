@@ -202,14 +202,9 @@ built-in workspace-file tools ([RFD 145], [RFD 146]) read files through
 `environment.fs().resolve_bin` and spawns `stdio` servers via
 `environment.spawn_stdio`.
 HTTP MCP servers (`type = "http"`) connect from the Host so HTTP authentication
-headers stay outside `jp-worker` and air-gapped workers remain supported.
-Workspace and projected conversation configuration cannot independently
-authorize Host-side integrations to read Host credentials or probe private Host
-networks: any HTTP MCP entry that reads a Host environment secret (such as
-`bearer_token_env`) or resolves to a loopback, link-local, or private IP range
-is refused unless declared in a user-owned configuration layer (or explicitly
-approved by the user naming both the destination URL and the credential
-variable).
+headers stay outside `jp-worker` and air-gapped workers remain supported,
+operating under the same Host configuration trust boundary as `providers.llm.*`
+endpoints (see [Non-Goals](#non-goals)).
 Routing HTTP MCP connections through the worker is left to a future setting.
 
 #### Attachments and labels
@@ -467,6 +462,14 @@ running them unmodified inside the sandbox.
   separate RFD for secure runner connections.
 - **Host-less workspaces.** The Host requires a checkout directory containing
   `.jp/` on its own disk for config resolution and workspace projections.
+- **Restricting which Host-side settings a repository or projected conversation
+  may set.** Stored conversation configurations ([RFD 141]) do not retain
+  per-field file-layer provenance, and repository `.jp/config.toml` or projected
+  conversations can configure Host-evaluated settings such as
+  `providers.llm.*.base_url`, HTTP `providers.mcp` endpoints and
+  `bearer_token_env`, `plugins.command.*.run`, and `editor.cmd`.
+  Constraining untrusted workspace and projected configuration is separate,
+  cross-cutting configuration-trust work.
 - **Interactive PTY tools ([RFD 010]).** `spawn_stdio` covers pipe-based `stdio`
   processes.
   Terminal PTY allocation across `jp-worker` can extend the stream protocol once
@@ -525,14 +528,14 @@ Depends on Phase 1.
 Thread `Arc<dyn Environment>` through `jp_mcp::server` (with per-plugin narrowed
 `InitMessage` payloads for non-`local` plugin tools), `jp_mcp::Client` (keying
 [RFD 113] `stdio` server leases by `(EnvironmentId, server_id, config,
-spawn_dir)` and guarding Host-credential and private-network HTTP MCP targets),
-`jp_attachment_file_content`, `jp_attachment_cmd_output`, lexical CLI attachment
-path parsing in `parser.rs`, `jp_cli::cmd::label::resolve` (including `fork`),
-environment-scoped `compile_fs` and `plugin-approvals.json` records, and
-cross-platform command-plugin tool admission.
+spawn_dir)`), `jp_attachment_file_content`, `jp_attachment_cmd_output`, lexical
+CLI attachment path parsing in `parser.rs`, `jp_cli::cmd::label::resolve`
+(including `fork`), environment-scoped `compile_fs` and `plugin-approvals.json`
+records, and cross-platform command-plugin tool admission.
 Wire `jp_cli` to construct `LocalEnvironment` for checkout workspace operations,
-and run the existing query integration suite with both `LocalEnvironment` and an
-in-process `RemoteEnvironment` fixture.
+run the existing query integration suite with both `LocalEnvironment` and an
+in-process `RemoteEnvironment` fixture, and add the `Execution Environment`
+glossary entry to `W-00dxybd`.
 Depends on Phases 1 and 2, and on [RFD 113] Phase 1.
 
 ## References
@@ -553,6 +556,7 @@ Depends on Phases 1 and 2, and on [RFD 113] Phase 1.
   Host).
 - [RFD 110]: Anthropic Subscription Queries via ACP (`claude-agent-acp`).
 - [RFD 113]: Context Decomposition and per-turn MCP server pool leases.
+- [RFD 141]: Conversations Resolve from Their Stored Config.
 - [RFD 146]: Access Grants for Built-in Tools.
 - [RFD 152]: Frontend-Neutral Turn Loop.
 - [RFD 157]: Multi-Client Host Daemon.
@@ -585,6 +589,7 @@ Depends on Phases 1 and 2, and on [RFD 113] Phase 1.
 [RFD 109]: 109-in-process-jp-mcp-server.md
 [RFD 110]: 110-anthropic-subscription-queries-via-acp.md
 [RFD 113]: 113-context-decomposition-for-invocation-and-workspace-scope.md
+[RFD 141]: 141-conversations-resolve-from-their-stored-config.md
 [RFD 145]: 145-built-in-add_attachment-tool.md
 [RFD 146]: 146-access-grants-for-built-in-tools.md
 [RFD 152]: 152-frontend-neutral-turn-loop.md
