@@ -193,7 +193,8 @@ The same pass found two inaccuracies in block-level `sourcepos` ranges, which
   `md-html` or differ between the two views.
 - **Coupling to comrak's column accounting.** A comrak upgrade that changes how
   column offsets are calculated could invalidate one of the range adjustments.
-  The corpus test over JP's documentation catches regressions at test time.
+  Unit tests that assert the exact HTML of each construct, including nested
+  ones, catch regressions at test time.
 - **Larger HTML output.** Wrapping every text node and code line in a `<span>`
   increases HTML size compared to plain comrak output.
 
@@ -261,10 +262,9 @@ lines as described in [Motivation](#motivation).
 Create `crates/internal/md-html` with `render`, byte-to-`line:column` conversion
 helpers, and unit tests covering each span type and each range adjustment.
 
-Include a corpus test that renders every Markdown file under `docs/rfd`,
-`docs/wiki`, and `docs/ticket` and asserts that no text node or code span is
-emitted as `unmapped`, catching comrak regressions or newly introduced edge
-cases in CI.
+The tests assert exact HTML against inline Markdown fixtures, including nested
+constructs such as a table inside a list item.
+They do not read JP's documents, so editing a document cannot break them.
 
 This phase is self-contained and mergeable before any consumer is wired up.
 
