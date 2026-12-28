@@ -382,6 +382,28 @@ async fn list_patches_without_files_discovers_all_changes() {
     assert!(content.contains("+new_b"));
 }
 
+/// With the default `core.quotePath`, git escapes non-ASCII names in line-based
+/// output.
+#[tokio::test]
+async fn list_patches_discovers_a_file_with_a_non_ascii_name() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    commit_then_modify(&root, "café.txt", "old\n", "new\n");
+
+    let content = run_ok(ctx(&root), tool("git_list_patches", &json!({}))).await;
+
+    let expected = run_ok(
+        ctx(&root),
+        tool("git_list_patches", &json!({"files": ["café.txt"]})),
+    )
+    .await;
+    assert!(expected.contains("<path>café.txt</path>"), "{expected}");
+    assert_eq!(content, expected);
+}
+
 #[tokio::test]
 async fn list_patches_shows_hunks_with_line_indices() {
     if !has_git() {
@@ -3350,6 +3372,39 @@ async fn listing_patches_names_a_conflicted_file_and_lists_the_others() {
     </patch>
 </patches>"
         )
+    );
+}
+
+/// A conflict in a generated file blocks the rebase like any other, so it is
+/// reported by path instead of being folded into the `<generated>` summary.
+#[tokio::test]
+async fn listing_patches_names_a_conflicted_generated_file() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    fs::write(
+        root.join(".git/info/attributes"),
+        "*.txt linguist-generated\n",
+    )
+    .unwrap();
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    let content = run_ok(ctx(&root), tool("git_list_patches", &json!({}))).await;
+
+    assert_eq!(
+        content,
+        "<patches>
+    <warnings>
+        <message>a.txt: the file is in conflict, so it cannot be staged by patch. Resolve the \
+         conflict, then mark the file as resolved with `git_resolve`.</message>
+    </warnings>
+</patches>"
     );
 }
 
