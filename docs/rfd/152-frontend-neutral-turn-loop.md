@@ -82,8 +82,8 @@ here.
 
 | Family        | Direction   | Description                                                |
 | ------------- | ----------- | ---------------------------------------------------------- |
-| Stream change | to frontend | A conversation event was appended, amended, or retracted,  |
-|               |             | or a streaming delta arrived or was discarded.             |
+| Stream change | to frontend | A conversation event was appended, inserted, amended, or   |
+|               |             | retracted, or a streaming delta arrived or was discarded.  |
 | Activity      | to frontend | Long-running work the turn is waiting on, from start to    |
 |               |             | completion.                                                |
 | Notice        | to frontend | A standalone user-facing line not tied to any conversation |
@@ -104,13 +104,23 @@ pub enum TurnToFrontend {
     /// cleared by `Discarded`.
     Delta { index: usize, part: PartDelta },
 
-    /// A complete event appended to the conversation stream. `index` names the
-    /// `Delta` slot in the active streaming cycle that this event finalizes, or
-    /// `None` for non-streamed events (`ChatRequest`, `ToolCallResponse`, and
-    /// inquiries).
+    /// A complete event appended to the tail of the conversation stream.
+    /// `index` names the `Delta` slot in the active streaming cycle that this
+    /// event finalizes, or `None` for non-streamed events (`ChatRequest`,
+    /// `ToolCallResponse`, and inquiries).
     Appended {
         id: EventId,
         index: Option<usize>,
+        event: ConversationEvent,
+    },
+
+    /// A non-tail event inserted into the conversation stream immediately
+    /// after `after` (or at index 0 when `None`), such as a synthetic
+    /// interrupted `ToolCallResponse` inserted after an orphaned request by
+    /// `ConversationStream::sanitize`.
+    Inserted {
+        id: EventId,
+        after: Option<EventId>,
         event: ConversationEvent,
     },
 
@@ -188,20 +198,24 @@ Some(index) }`; resetting the whole cycle sends `Discarded { index: None }`.
 
 Stream-change messages apply relative to the stored conversation snapshot held
 under the conversation lock when the turn session opens.
-Every event the turn adds to the conversation stream (including synthetic
-responses added by `ConversationStream::sanitize`) reaches the frontend as
-`Appended` (`index: None` for `ChatRequest`, `ToolCallResponse`, and inquiries).
+Every event the turn appends to the tail of the conversation stream reaches the
+frontend as `Appended` (`index: None` for `ChatRequest`, `ToolCallResponse`, and
+inquiries), while any interior event spliced into the stream (such as a
+synthetic `ToolCallResponse` inserted immediately after an orphaned
+`ToolCallRequest` by `ConversationStream::sanitize`) reaches the frontend as
+`Inserted { id, after, event }`.
 Whenever the turn removes events from the conversation stream, whether they
 belonged to that initial stored snapshot (trimmed at the turn-start commit point
 by `--replay` or `--no-edit`, or dropped by `sanitize`) or were announced
-earlier in the turn via `Appended` (on `FinishReason::Refused`, on a mid-stream
-retry after a flushed block, on a model-choice turn restart, or on an `abort`
-interrupt), it emits `Retracted { ids }` naming the removed Event IDs ([RFD
-097]) before any replacement `Appended` events.
+earlier in the turn via `Appended` or `Inserted` (on `FinishReason::Refused`, on
+a mid-stream retry after a flushed block, on a model-choice turn restart, or on
+an `abort` interrupt), it emits `Retracted { ids }` naming the removed Event IDs
+([RFD 097]) before any replacement events.
 An append-only terminal frontend leaves lines already written to scrollback in
-place, whereas a transcript frontend applies `Appended`, `Amended`, and
-`Retracted` against the starting snapshot so its live state matches a full
-conversation replay without reloading from disk.
+place (and ignores historical `Inserted` repairs), whereas a transcript frontend
+applies `Appended`, `Inserted`, `Amended`, and `Retracted` against the starting
+snapshot so its live state matches a full conversation replay without reloading
+from disk.
 
 Messages carry raw provider and tool content without styling or layout.
 The frontend applies `style.*` configuration and performs display sanitization
@@ -252,8 +266,9 @@ frontend renders reasoning deltas.
 A plugin approval prompt carries the plugin name and kind, the binary path and
 SHA-256 digest, the environment where it runs, and why confirmation is needed.
 Refusing an optional tool-serving plugin omits its tools from the turn with a
-`Notice`; refusing a plugin required by an explicit `--tool` flag or execution
-runner fails turn preparation before storing the opening `ChatRequest`.
+`Notice`; refusing a plugin required by a forced tool (`--tool-use` /
+`assistant.tool_choice`) or execution runner fails turn preparation before
+storing the opening `ChatRequest`.
 
 - **Answers are typed.** A prompt carries the question and the data needed to
   decide.
@@ -341,7 +356,7 @@ The effect of `reply` depends on the phase the turn is in:
    loop.
    The outer turn driver guarantees `Ended` is sent once on every exit path,
    including preparation errors before the loop starts (`Ended(Failed)`, such as
-   a refused `--tool` plugin, failed MCP startup, or unknown model) and
+   a refused `--tool-use` plugin, failed MCP startup, or unknown model) and
    pre-commit interrupts (`Ended(Stopped)`), before closing `TurnToFrontend`.
 7. If the `FrontendToTurn` stream closes before `Ended` (the frontend task
    exited and dropped its sender), the turn treats closure as an immediate
@@ -516,7 +531,7 @@ Depends on Phase 1.
 
 ### Phase 5: Stream changes
 
-Send `Delta`, `Appended`, `Amended`, `Retracted`, and `Discarded`.
+Send `Delta`, `Appended`, `Inserted`, `Amended`, `Retracted`, and `Discarded`.
 Move `TurnView` and `ToolRenderer` to the terminal frontend, and remove
 `Printer` from the turn-loop signature.
 Update W-00dxyb6 and add glossary entries for frontend and prompt.
