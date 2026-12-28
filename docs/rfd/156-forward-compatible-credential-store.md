@@ -124,6 +124,10 @@ name, fields, and identity key.
    - any entry it cannot fully deserialize into a known `kind` (including an
      unrecognized `kind`, an unknown `type`, or a missing required field);
    - any unrecognized field on an entry or at the top level of the document.
+   In-place updates to a readable entry that keep its identity and `generation`
+   (such as token rotation or cooldown updates) preserve its unrecognized
+   fields, whereas removing or replacing an entry (logout or a new login)
+   discards the previous entry in full.
 3. `jp` never uses, modifies, or removes an entry it cannot deserialize, and
    leaves those operations to the version of `jp` that stored it.
    If `jp` can still read the identity fields of the entry (such as `category`,
@@ -131,10 +135,13 @@ name, fields, and identity key.
    - `jp` checks reserved identities before starting interactive or external
      credential acquisition, and rechecks under the store mutation lock before
      persisting, refusing to create or store another entry under that identity.
-   - Reserved `login` entries still count as stored profiles for listing,
-     bare-name classification, and unnamed singleton selection (`logout` without
-     `--name` and bare `subscription`), so mixed profiles remain ambiguous and a
-     sole unreadable profile does not report as missing.
+   - Wherever an operation enumerates or selects from stored profiles (`logout`
+     without `--name`, bare-name classification, and store-backed bare
+     `subscription` selectors), reserved `login` entries count as stored
+     profiles so mixed profiles remain ambiguous and a sole unreadable profile
+     does not report as missing.
+     Flows that do not consult the store (such as an inherited runtime login)
+     are unaffected.
    - For an unrecognized `type`, `jp` reports that a newer version of `jp`
      stored the entry; for a known `type` whose fields fail deserialization,
      `jp` reports that the stored entry is malformed while still preserving and
@@ -157,8 +164,8 @@ name, fields, and identity key.
    A round-trip test modifies one known entry in a document containing an
    unknown `kind` and unknown fields, and asserts that both are preserved
    unchanged.
-   Unnamed `logout` and bare `subscription` tests cover mixed readable and
-   unreadable profiles for the same provider.
+   Unnamed `logout` and store-backed bare `subscription` tests cover mixed
+   readable and unreadable profiles for the same provider.
 
 ### Storage backends
 
@@ -181,13 +188,17 @@ preserving unknown entries and fields, and handling the `login` kind.
 Provider code continues to address logins by category, provider, and profile,
 with profile lookup distinguishing readable, reserved-unreadable, and absent
 profiles.
+Looking up a reserved-unreadable profile surfaces the reservation error rather
+than `None`, so callers never fall back to a same-name configuration mapping or
+alternate credential.
 
 ## Drawbacks
 
 - **One-time breaking upgrade.** Versions of `jp` supporting only schema
   versions 1 and 2 cannot load `credentials.json` after a newer version writes
   version 3, and cannot log in because logging in writes the store.
-  API keys from environment variables continue to work.
+  Auth chains that do not reference stored profiles (such as the default
+  `["api_key"]` chain) continue to work.
 - **Opaque preserved secrets.** Older versions of `jp` carry and rewrite unknown
   entries without being able to inspect or describe the secrets inside them.
 - **Unrecognized entries remain on disk.** An unreadable entry stays in
