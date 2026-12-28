@@ -299,6 +299,28 @@ fg = "yellow"
 [conversation.tools.'*']
 run = "ask"
 
+# The repository each `github_*` tool works on. Tools that take a `repository`
+# argument use this when it is omitted; the others always use it. Set here rather
+# than in `mcp/tools/github/`, so a workspace that reuses those definitions has
+# to name its own repository. `'*'` has no `options`, so each tool is listed.
+[conversation.tools]
+github_code_search.options.repository = "dcdpr/jp"
+github_commit.options.repository = "dcdpr/jp"
+github_create_issue_bug.options.repository = "dcdpr/jp"
+github_create_issue_enhancement.options.repository = "dcdpr/jp"
+github_create_issue_rfd_tracking.options.repository = "dcdpr/jp"
+github_issues.options.repository = "dcdpr/jp"
+github_list_files.options.repository = "dcdpr/jp"
+github_pr_checks.options.repository = "dcdpr/jp"
+github_pr_commits.options.repository = "dcdpr/jp"
+github_pr_diff.options.repository = "dcdpr/jp"
+github_pr_edit.options.repository = "dcdpr/jp"
+github_pr_review_add_comment.options.repository = "dcdpr/jp"
+github_pr_review_add_reply.options.repository = "dcdpr/jp"
+github_pr_reviews.options.repository = "dcdpr/jp"
+github_pulls.options.repository = "dcdpr/jp"
+github_read_file.options.repository = "dcdpr/jp"
+
 # Record the VCS context a conversation was started in, so it can be found back
 # with `jp c ls --label=branch=<name>`. Re-resolved on fork, because a fork is a
 # new conversation started here and now, not a copy of where the source began.

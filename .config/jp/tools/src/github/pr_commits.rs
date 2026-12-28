@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 
-use super::{auth_optional, parse_repo};
+use super::{Repository, auth_optional};
 use crate::{Result, github::handle_404, to_xml};
 
 /// Commits per page when listing a pull request's commits.
@@ -24,13 +24,13 @@ struct Commits {
 }
 
 pub(crate) async fn github_pr_commits(
-    repository: Option<String>,
+    repository: Repository,
     number: u64,
     page: Option<u64>,
 ) -> Result<String> {
     auth_optional().await?;
 
-    let (owner, repo) = parse_repo(repository)?;
+    let Repository { owner, name: repo } = repository;
     let page = page.unwrap_or(1).max(1);
 
     let commits = jp_github::instance()

@@ -3,13 +3,10 @@ use std::{borrow::Cow, fmt};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
 
-use super::{auth, auth_optional, parse_repo};
+use super::{Repository, auth, auth_optional};
 use crate::{Result, to_list_with_root, to_xml};
 
-pub(crate) async fn github_code_search(
-    repository: Option<String>,
-    query: String,
-) -> Result<String> {
+pub(crate) async fn github_code_search(repository: Repository, query: String) -> Result<String> {
     #[derive(serde::Serialize)]
     struct CodeMatches {
         matches: Vec<CodeMatch>,
@@ -24,8 +21,6 @@ pub(crate) async fn github_code_search(
 
     auth().await?;
 
-    let (owner, repo) = parse_repo(repository)?;
-    let repository = format!("{owner}/{repo}");
     let page = jp_github::instance()
         .search()
         .code(&format!("{query} repo:{repository}"))
@@ -39,7 +34,7 @@ pub(crate) async fn github_code_search(
         .map(|code| CodeMatch {
             path: code.path,
             sha: code.sha,
-            repository: repository.clone(),
+            repository: repository.to_string(),
         })
         .collect();
 
@@ -54,7 +49,7 @@ pub(crate) async fn github_code_search(
 const MAX_LINES_WITHOUT_RANGE: usize = 2000;
 
 pub(crate) async fn github_read_file(
-    repository: Option<String>,
+    repository: Repository,
     ref_: Option<String>,
     path: String,
     start_line: Option<usize>,
@@ -87,7 +82,7 @@ pub(crate) async fn github_read_file(
         return Err("`start_line` must be less than or equal to `end_line`".into());
     }
 
-    let (owner, repo) = parse_repo(repository)?;
+    let Repository { owner, name: repo } = repository;
 
     let client = jp_github::instance();
     let files = client.repos(&owner, &repo);
@@ -233,7 +228,7 @@ fn format_listing(files: &[RepoFile]) -> String {
 }
 
 pub(crate) async fn github_list_files(
-    repository: Option<String>,
+    repository: Repository,
     ref_: Option<String>,
     path: Option<String>,
 ) -> Result<String> {
@@ -323,7 +318,7 @@ pub(crate) async fn github_list_files(
 
     auth().await?;
 
-    let (owner, repo) = parse_repo(repository)?;
+    let Repository { owner, name: repo } = repository;
 
     let prefix = path.unwrap_or_default();
     let ref_ = ref_.unwrap_or_else(|| "HEAD".to_owned());

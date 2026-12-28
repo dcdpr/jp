@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use jp_github::models::pulls::{Review, ReviewComment, ReviewState, ReviewThread, Side};
 
-use super::{auth_optional, handle_404, parse_repo, read_token, review::format_location};
+use super::{Repository, auth_optional, handle_404, read_token, review::format_location};
 use crate::{Result, to_xml};
 
 /// Review threads per page of tool output.
@@ -22,11 +22,11 @@ const MISSING_TOKEN_ERROR: &str = "Reading pull request reviews requires a GitHu
                                    repositories.";
 
 pub(crate) async fn github_pr_reviews(
-    repository: Option<String>,
+    repository: Repository,
     number: u64,
     page: Option<usize>,
 ) -> Result<String> {
-    let (owner, repo) = parse_repo(repository)?;
+    let Repository { owner, name: repo } = repository;
 
     if read_token().is_none() {
         return Err(MISSING_TOKEN_ERROR.into());

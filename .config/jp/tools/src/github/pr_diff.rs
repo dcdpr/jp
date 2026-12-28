@@ -1,9 +1,8 @@
 use jp_github::models::repos::DiffEntryStatus;
 
 use super::{
-    auth_optional,
+    Repository, auth_optional,
     changed_files::{ChangedFile, format_changed_files, format_not_found},
-    parse_repo,
 };
 use crate::{Result, github::handle_404, to_xml, util::OneOrMany};
 
@@ -23,14 +22,14 @@ fn format_enumeration(number: u64, page: u64, total: u64, files: &[ChangedFile])
 }
 
 pub(crate) async fn github_pr_diff(
-    repository: Option<String>,
+    repository: Repository,
     number: u64,
     files: Option<OneOrMany<String>>,
     page: Option<u64>,
 ) -> Result<String> {
     auth_optional().await?;
 
-    let (owner, repo) = parse_repo(repository)?;
+    let Repository { owner, name: repo } = repository;
     let page = page.unwrap_or(1).max(1);
     let files = files.unwrap_or_default();
 

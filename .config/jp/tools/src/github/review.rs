@@ -6,13 +6,14 @@ use jp_md::format::Formatter;
 use super::auth;
 use crate::{
     Context, Result,
-    github::{ORG, REPO, handle_404},
+    github::{Repository, handle_404},
     util::{ToolResult, error, lang_from_path, preview, quote},
 };
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn github_pr_review_add_comment(
     ctx: Context,
+    repository: &Repository,
     pull_number: u64,
     path: String,
     line: u64,
@@ -28,6 +29,7 @@ pub(crate) async fn github_pr_review_add_comment(
 
     if ctx.action.is_format_arguments() {
         return Ok(format_for_approval(
+            repository,
             pull_number,
             &path,
             line,
@@ -79,7 +81,7 @@ pub(crate) async fn github_pr_review_add_comment(
     // renders — the comment silently vanishes. Rejecting here (before
     // `ensure_pending_review`, for the same reason as the range check above)
     // turns that silent loss into an actionable error.
-    match fetch_file_diff(pull_number, &path).await? {
+    match fetch_file_diff(repository, pull_number, &path).await? {
         FileDiff::NotInDiff => {
             return error(format!(
                 "`{path}` is not among the files changed by PR #{pull_number}; review comments \
@@ -113,13 +115,13 @@ pub(crate) async fn github_pr_review_add_comment(
         start_side: resolved_start_side,
     };
 
-    let review_node_id = ensure_pending_review(pull_number).await?;
+    let review_node_id = ensure_pending_review(repository, pull_number).await?;
 
     let thread = jp_github::instance()
-        .pulls(ORG, REPO)
+        .pulls(&repository.owner, &repository.name)
         .add_review_thread(&review_node_id, &comment)
         .await
-        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {ORG}/{REPO}")))?;
+        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {repository}")))?;
 
     let location = format_location(&path, line, start_line, resolved_side, resolved_start_side);
 
@@ -146,14 +148,14 @@ pub(crate) async fn github_pr_review_add_comment(
 /// Find the current user's pending review on the PR, or lazily create an empty
 /// one.
 /// Returns the review's GraphQL `node_id`.
-async fn ensure_pending_review(pull_number: u64) -> Result<String> {
+async fn ensure_pending_review(repository: &Repository, pull_number: u64) -> Result<String> {
     let me = jp_github::instance().current().user().await?;
 
     let page = jp_github::instance()
-        .pulls(ORG, REPO)
+        .pulls(&repository.owner, &repository.name)
         .list_reviews(pull_number)
         .await
-        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {ORG}/{REPO}")))?;
+        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {repository}")))?;
 
     let reviews = jp_github::instance().all_pages(page).await?;
 
@@ -169,11 +171,11 @@ async fn ensure_pending_review(pull_number: u64) -> Result<String> {
     }
 
     let review = jp_github::instance()
-        .pulls(ORG, REPO)
+        .pulls(&repository.owner, &repository.name)
         .create_review(pull_number)
         .send()
         .await
-        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {ORG}/{REPO}")))?;
+        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {repository}")))?;
 
     if review.node_id.is_empty() {
         return Err("created review has no node_id; cannot append further comments".into());
@@ -202,6 +204,7 @@ pub(super) fn format_location(
 }
 
 async fn format_for_approval(
+    repository: &Repository,
     pull_number: u64,
     path: &str,
     line: u64,
@@ -220,7 +223,16 @@ async fn format_for_approval(
     };
     let location = format_location(path, line, start_line, resolved_side, resolved_start_side);
 
-    let snippet = match fetch_snippet(pull_number, path, line, start_line, resolved_side).await {
+    let snippet = match fetch_snippet(
+        repository,
+        pull_number,
+        path,
+        line,
+        start_line,
+        resolved_side,
+    )
+    .await
+    {
         Ok(text) => text,
         Err(e) => format!("(snippet unavailable: {e})"),
     };
@@ -229,7 +241,7 @@ async fn format_for_approval(
     // rendered from the full file, so an out-of-diff anchor otherwise looks
     // perfectly plausible. Fails quiet — the preview must not break over the
     // extra API call, and the execute path re-validates with a hard error.
-    let warning = match fetch_file_diff(pull_number, path).await {
+    let warning = match fetch_file_diff(repository, pull_number, path).await {
         Ok(FileDiff::NotInDiff) => Some(format!(
             "\u{26a0} `{path}` is not part of this PR's diff; posting will be rejected."
         )),
@@ -292,6 +304,7 @@ fn render_comment_preview(
 /// For `LEFT` side, fetch the base.
 /// Falls back to an error message if any step fails.
 async fn fetch_snippet(
+    repository: &Repository,
     pull_number: u64,
     path: &str,
     line: u64,
@@ -301,10 +314,10 @@ async fn fetch_snippet(
     auth().await?;
 
     let pr = jp_github::instance()
-        .pulls(ORG, REPO)
+        .pulls(&repository.owner, &repository.name)
         .get(pull_number)
         .await
-        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {ORG}/{REPO}")))?;
+        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {repository}")))?;
 
     let git_ref = match side {
         Side::Right => pr.head.as_ref(),
@@ -313,7 +326,7 @@ async fn fetch_snippet(
     .ok_or("PR has no head/base reference")?;
 
     let items = jp_github::instance()
-        .repos(ORG, REPO)
+        .repos(&repository.owner, &repository.name)
         .get_content()
         .path(path)
         .r#ref(&git_ref.sha)
@@ -561,20 +574,24 @@ enum FileDiff {
 /// Authenticates defensively (like [`fetch_snippet`]): the approval-preview
 /// path calls this without a prior successful [`auth`], and an uninitialized
 /// client panics rather than erroring.
-async fn fetch_file_diff(pull_number: u64, path: &str) -> Result<FileDiff> {
+async fn fetch_file_diff(
+    repository: &Repository,
+    pull_number: u64,
+    path: &str,
+) -> Result<FileDiff> {
     auth().await?;
 
     let mut page = 1;
 
     loop {
         let entries = jp_github::instance()
-            .pulls(ORG, REPO)
+            .pulls(&repository.owner, &repository.name)
             .list_files(pull_number)
             .page(page)
             .per_page(FILES_PER_PAGE)
             .send()
             .await
-            .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {ORG}/{REPO}")))?;
+            .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {repository}")))?;
         let full_page = entries.len() == usize::from(FILES_PER_PAGE);
 
         if let Some(entry) = entries.into_iter().find(|e| e.filename == path) {
@@ -601,14 +618,17 @@ const fn side_str(side: Side) -> &'static str {
 
 pub(crate) async fn github_pr_review_add_reply(
     ctx: Context,
+    repository: &Repository,
     pull_number: u64,
     comment_id: u64,
     body: String,
 ) -> ToolResult {
     if ctx.action.is_format_arguments() {
-        return Ok(format_reply_for_approval(pull_number, comment_id, &body)
-            .await
-            .into());
+        return Ok(
+            format_reply_for_approval(repository, pull_number, comment_id, &body)
+                .await
+                .into(),
+        );
     }
 
     auth().await?;
@@ -617,9 +637,9 @@ pub(crate) async fn github_pr_review_add_reply(
         return error("`body` must not be empty");
     }
 
-    let review_node_id = ensure_pending_review(pull_number).await?;
+    let review_node_id = ensure_pending_review(repository, pull_number).await?;
     let thread_node_id = jp_github::instance()
-        .pulls(ORG, REPO)
+        .pulls(&repository.owner, &repository.name)
         .fetch_thread_id_for_comment(pull_number, comment_id)
         .await
         .map_err(|e| {
@@ -630,20 +650,25 @@ pub(crate) async fn github_pr_review_add_reply(
         })?;
 
     jp_github::instance()
-        .pulls(ORG, REPO)
+        .pulls(&repository.owner, &repository.name)
         .add_review_thread_reply(&thread_node_id, &review_node_id, &body)
         .await
-        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {ORG}/{REPO}")))?;
+        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {repository}")))?;
 
     Ok(format!("Reply queued on PR #{pull_number} (in reply to comment id={comment_id}).").into())
 }
 
-async fn format_reply_for_approval(pull_number: u64, comment_id: u64, body: &str) -> String {
+async fn format_reply_for_approval(
+    repository: &Repository,
+    pull_number: u64,
+    comment_id: u64,
+    body: &str,
+) -> String {
     // Re-fetch the parent comment instead of trusting whatever the LLM
     // saw via the attachment: the user is approving the post, the bot
     // saw a snapshot, and the human deserves a fresh view of what's
     // actually being replied to.
-    match fetch_parent_comment(pull_number, comment_id).await {
+    match fetch_parent_comment(repository, pull_number, comment_id).await {
         Ok(parent) => {
             let author = parent
                 .user
@@ -691,10 +716,14 @@ fn render_reply_preview(
     )
 }
 
-async fn fetch_parent_comment(pull_number: u64, comment_id: u64) -> Result<ReviewComment> {
+async fn fetch_parent_comment(
+    repository: &Repository,
+    pull_number: u64,
+    comment_id: u64,
+) -> Result<ReviewComment> {
     auth().await?;
     let comments = jp_github::instance()
-        .pulls(ORG, REPO)
+        .pulls(&repository.owner, &repository.name)
         .fetch_review_comments(pull_number)
         .await?;
     comments

@@ -1,12 +1,7 @@
 use url::Url;
 
 use super::auth;
-use crate::{
-    Result,
-    github::{ORG, REPO},
-    to_xml,
-    util::OneOrMany,
-};
+use crate::{Result, github::Repository, to_xml, util::OneOrMany};
 
 /// Create a tracking issue for an RFD.
 ///
@@ -14,6 +9,7 @@ use crate::{
 /// Only the RFD number, title text, filename slug, and task list are
 /// caller-provided.
 pub(crate) async fn github_create_issue_rfd_tracking(
+    repository: &Repository,
     rfd_number: String,
     rfd_title: String,
     rfd_slug: String,
@@ -46,7 +42,7 @@ pub(crate) async fn github_create_issue_rfd_tracking(
     );
 
     let issue = jp_github::instance()
-        .issues(ORG, REPO)
+        .issues(&repository.owner, &repository.name)
         .create(&issue_title)
         .body(&body)
         .labels(Some(vec!["rfd".to_owned()]))

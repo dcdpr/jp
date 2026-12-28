@@ -6,7 +6,7 @@ use jp_github::models::checks::{
     Status, StatusState,
 };
 
-use super::{auth_optional, handle_404, parse_repo, read_token};
+use super::{Repository, auth_optional, handle_404, read_token};
 use crate::{Error, Result, to_xml, util::truncate};
 
 /// Maximum bytes of diagnostics extracted from a job log.
@@ -25,7 +25,7 @@ const LOG_NEEDS_TOKEN: &str = "Reading a job's log needs a GitHub token: set `JP
                                on a public repository.";
 
 pub(crate) async fn github_pr_checks(
-    repository: Option<String>,
+    repository: Repository,
     number: u64,
     job: Option<String>,
 ) -> Result<String> {
@@ -37,7 +37,7 @@ pub(crate) async fn github_pr_checks(
 
     auth_optional().await?;
 
-    let (owner, repo) = parse_repo(repository)?;
+    let Repository { owner, name: repo } = repository;
     let client = jp_github::instance();
 
     let pull = client

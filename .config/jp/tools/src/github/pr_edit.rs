@@ -3,7 +3,7 @@ use indoc::formatdoc;
 use super::auth;
 use crate::{
     Context, Result,
-    github::{ORG, REPO, handle_404},
+    github::{Repository, handle_404},
     util::{
         ToolResult,
         diff::{colored_diff, text_diff, unified_diff},
@@ -13,6 +13,7 @@ use crate::{
 
 pub(crate) async fn github_pr_edit(
     ctx: Context,
+    repository: &Repository,
     pull_number: u64,
     title: Option<String>,
     description: Option<String>,
@@ -23,12 +24,16 @@ pub(crate) async fn github_pr_edit(
     };
 
     if ctx.action.is_format_arguments() {
-        return Ok(format_for_approval(pull_number, &edit).await.into());
+        return Ok(format_for_approval(repository, pull_number, &edit)
+            .await
+            .into());
     }
 
     auth().await?;
 
-    let mut request = jp_github::instance().pulls(ORG, REPO).update(pull_number);
+    let mut request = jp_github::instance()
+        .pulls(&repository.owner, &repository.name)
+        .update(pull_number);
     if let Some(title) = &edit.title {
         request = request.title(title);
     }
@@ -39,7 +44,7 @@ pub(crate) async fn github_pr_edit(
     let pull = request
         .send()
         .await
-        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {ORG}/{REPO}")))?;
+        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {repository}")))?;
 
     let url = pull
         .html_url
@@ -100,24 +105,24 @@ struct PullText {
     description: String,
 }
 
-async fn format_for_approval(pull_number: u64, edit: &Edit) -> String {
+async fn format_for_approval(repository: &Repository, pull_number: u64, edit: &Edit) -> String {
     // Fetch the current PR text at approval time rather than relying on the
     // assistant's earlier read, so the diff reflects any concurrent edits on
     // GitHub.
-    match fetch_pull_text(pull_number).await {
+    match fetch_pull_text(repository, pull_number).await {
         Ok(current) => render_edit_preview(pull_number, &current, edit),
         Err(e) => render_unverified_preview(pull_number, edit, &e.to_string()),
     }
 }
 
-async fn fetch_pull_text(pull_number: u64) -> Result<PullText> {
+async fn fetch_pull_text(repository: &Repository, pull_number: u64) -> Result<PullText> {
     auth().await?;
 
     let pull = jp_github::instance()
-        .pulls(ORG, REPO)
+        .pulls(&repository.owner, &repository.name)
         .get(pull_number)
         .await
-        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {ORG}/{REPO}")))?;
+        .map_err(|e| handle_404(e, format!("Pull #{pull_number} not found in {repository}")))?;
 
     Ok(PullText {
         title: pull.title.unwrap_or_default(),

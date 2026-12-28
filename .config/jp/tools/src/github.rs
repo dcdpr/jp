@@ -1,3 +1,7 @@
+use std::fmt;
+
+use serde_json::Value;
+
 use crate::{
     Context, Error, Result, Tool,
     util::{ToolResult, unknown_tool},
@@ -32,9 +36,6 @@ use pulls::github_pulls;
 use repo::{github_code_search, github_list_files, github_read_file};
 use review::{github_pr_review_add_comment, github_pr_review_add_reply};
 
-const ORG: &str = "dcdpr";
-const REPO: &str = "jp";
-
 /// Tool-level state filter for `github_issues` and `github_pulls`.
 ///
 /// The underlying GitHub API supports `all` too, but exposing it explicitly is
@@ -48,20 +49,71 @@ pub enum State {
     Closed,
 }
 
-/// Parse a `repository` argument of the form `owner/repo`, defaulting to the
-/// project's own repo when unset.
-///
-/// Rejects malformed shapes (`owner/repo/extra`, `/repo`, `owner/`, `owner`) at
-/// the boundary rather than letting them interpolate into GitHub API paths and
-/// surface as opaque 404s.
-pub(crate) fn parse_repo(repository: Option<String>) -> Result<(String, String)> {
-    let repository = repository.unwrap_or_else(|| format!("{ORG}/{REPO}"));
-    let parts: Vec<&str> = repository.split('/').collect();
-    match parts.as_slice() {
-        [owner, repo] if !owner.is_empty() && !repo.is_empty() => {
-            Ok(((*owner).to_owned(), (*repo).to_owned()))
+/// A GitHub repository, displayed as `owner/repo`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Repository {
+    owner: String,
+    name: String,
+}
+
+impl Repository {
+    /// Parse a repository of the form `owner/repo`.
+    ///
+    /// Returns `None` for malformed shapes (`owner/repo/extra`, `/repo`,
+    /// `owner/`, `owner`), which would otherwise interpolate into GitHub API
+    /// paths and surface as opaque 404s.
+    fn parse(value: &str) -> Option<Self> {
+        let (owner, name) = value.split_once('/')?;
+        if owner.is_empty() || name.is_empty() || name.contains('/') {
+            return None;
         }
-        _ => Err("`repository` must be in the form of <owner>/<repo>".into()),
+
+        Some(Self {
+            owner: owner.to_owned(),
+            name: name.to_owned(),
+        })
+    }
+
+    /// Read the repository from the `repository` argument, falling back to the
+    /// `repository` tool option when the argument is omitted.
+    fn requested(t: &Tool) -> Result<Self> {
+        let Some(value) = t.opt_or_empty::<String>("repository")? else {
+            return Self::configured(t);
+        };
+
+        Self::parse(&value)
+            .ok_or("`repository` must be in the form of <owner>/<repo>")
+            .map_err(Into::into)
+    }
+
+    /// Read the repository from the `repository` tool option, ignoring any
+    /// `repository` argument.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the option is unset or malformed.
+    fn configured(t: &Tool) -> Result<Self> {
+        let key = format!("conversation.tools.{}.options.repository", t.name);
+
+        match t.options.get("repository") {
+            None | Some(Value::Null) => Err(format!(
+                "No default GitHub repository is configured. Set `{key}` to `<owner>/<repo>`."
+            )
+            .into()),
+            Some(value) => value
+                .as_str()
+                .and_then(Self::parse)
+                .ok_or_else(|| {
+                    format!("`{key}` must be in the form of <owner>/<repo>, got `{value}`.")
+                })
+                .map_err(Into::into),
+        }
+    }
+}
+
+impl fmt::Display for Repository {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.owner, self.name)
     }
 }
 
@@ -69,7 +121,7 @@ pub(crate) fn parse_repo(repository: Option<String>) -> Result<(String, String)>
 pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     match t.name.trim_start_matches("github_") {
         "issues" => github_issues(
-            t.opt_or_empty("repository")?,
+            Repository::requested(&t)?,
             t.opt_or_empty("number")?,
             t.opt("state")?,
             t.opt("page")?,
@@ -78,6 +130,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         .map(Into::into),
 
         "create_issue_bug" => github_create_issue_bug(
+            &Repository::configured(&t)?,
             t.req("title")?,
             t.req("description")?,
             t.req("expected_behavior")?,
@@ -94,6 +147,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         .map(Into::into),
 
         "create_issue_enhancement" => github_create_issue_enhancement(
+            &Repository::configured(&t)?,
             t.req("title")?,
             t.req("description")?,
             t.req("context")?,
@@ -109,6 +163,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         .map(Into::into),
 
         "create_issue_rfd_tracking" => github_create_issue_rfd_tracking(
+            &Repository::configured(&t)?,
             t.req("rfd_number")?,
             t.req("rfd_title")?,
             t.req("rfd_slug")?,
@@ -118,7 +173,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         .map(Into::into),
 
         "pulls" => github_pulls(
-            t.opt_or_empty("repository")?,
+            Repository::requested(&t)?,
             t.opt("number")?,
             t.opt("state")?,
             t.opt("page")?,
@@ -127,7 +182,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         .map(Into::into),
 
         "pr_diff" => github_pr_diff(
-            t.opt_or_empty("repository")?,
+            Repository::requested(&t)?,
             t.req("number")?,
             t.opt("files")?,
             t.opt("page")?,
@@ -138,6 +193,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         "pr_edit" => {
             github_pr_edit(
                 ctx,
+                &Repository::configured(&t)?,
                 t.req("pull_number")?,
                 t.opt("title")?,
                 t.opt("description")?,
@@ -145,32 +201,28 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
             .await
         }
 
-        "pr_commits" => github_pr_commits(
-            t.opt_or_empty("repository")?,
-            t.req("number")?,
-            t.opt("page")?,
-        )
-        .await
-        .map(Into::into),
+        "pr_commits" => {
+            github_pr_commits(Repository::requested(&t)?, t.req("number")?, t.opt("page")?)
+                .await
+                .map(Into::into)
+        }
 
         "pr_checks" => github_pr_checks(
-            t.opt_or_empty("repository")?,
+            Repository::requested(&t)?,
             t.req("number")?,
             t.opt_or_empty("job")?,
         )
         .await
         .map(Into::into),
 
-        "pr_reviews" => github_pr_reviews(
-            t.opt_or_empty("repository")?,
-            t.req("number")?,
-            t.opt("page")?,
-        )
-        .await
-        .map(Into::into),
+        "pr_reviews" => {
+            github_pr_reviews(Repository::requested(&t)?, t.req("number")?, t.opt("page")?)
+                .await
+                .map(Into::into)
+        }
 
         "commit" => github_commit(
-            t.opt_or_empty("repository")?,
+            Repository::requested(&t)?,
             t.req("ref")?,
             t.opt("files")?,
             t.opt("page")?,
@@ -181,6 +233,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         "pr_review_add_comment" => {
             github_pr_review_add_comment(
                 ctx,
+                &Repository::configured(&t)?,
                 t.req("pull_number")?,
                 t.req("path")?,
                 t.req("line")?,
@@ -195,6 +248,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         "pr_review_add_reply" => {
             github_pr_review_add_reply(
                 ctx,
+                &Repository::configured(&t)?,
                 t.req("pull_number")?,
                 t.req("comment_id")?,
                 t.req("body")?,
@@ -202,12 +256,12 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
             .await
         }
 
-        "code_search" => github_code_search(t.opt_or_empty("repository")?, t.req("query")?)
+        "code_search" => github_code_search(Repository::requested(&t)?, t.req("query")?)
             .await
             .map(Into::into),
 
         "read_file" => github_read_file(
-            t.opt_or_empty("repository")?,
+            Repository::requested(&t)?,
             t.opt_or_empty("ref")?,
             t.req("path")?,
             t.opt("start_line")?,
@@ -217,7 +271,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         .map(Into::into),
 
         "list_files" => github_list_files(
-            t.opt_or_empty("repository")?,
+            Repository::requested(&t)?,
             t.opt_or_empty("ref")?,
             t.opt_or_empty("path")?,
         )
