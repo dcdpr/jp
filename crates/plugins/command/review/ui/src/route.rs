@@ -8,6 +8,10 @@
 //! /reviews/R-1h4k2m9?file=docs/a.md&pass=2      what pass 2 changed
 //! /reviews/R-1h4k2m9?from=1&to=3&diff=unified   versions 1 to 3, as a diff
 //! ```
+//!
+//! A location's fragment is not part of its [`Route`].
+//! It names a place in the file shown: a heading by its anchor (`#commenting`),
+//! or lines by their numbers (`#L42-L45`, [`crate::lines`]).
 
 use std::fmt::Write as _;
 
@@ -253,6 +257,17 @@ impl ReviewView {
             changes,
             ..self.clone()
         }
+    }
+
+    /// Whether `version` of the file is the version the view shows.
+    ///
+    /// A file view shows the version it names, and any version when it names
+    /// none: the latest, whichever that is.
+    /// A changes view shows the versions its span names, so this is `true` for
+    /// every `version`.
+    #[must_use]
+    pub fn shows_version(&self, version: u32) -> bool {
+        self.changes.is_some() || self.version.is_none_or(|named| named == version)
     }
 }
 

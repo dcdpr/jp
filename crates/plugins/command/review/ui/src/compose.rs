@@ -616,6 +616,7 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
             ask,
             suggest,
             body(compose, kind, asking),
+            matches!(kind, Kind::Pass).then(|| conversation(compose)),
             matches!(
                 kind,
                 Kind::Answer { endorse: false, .. } | Kind::Settle { endorse: false, .. }
@@ -768,6 +769,54 @@ fn question(compose: Compose) -> impl RenderHtml {
                         });
                     }),
                 span().child("Ask a question (answer without editing files)"),
+            ))
+        })
+    }
+}
+
+/// Render the input for the ID of the conversation to run the review's passes
+/// in, for a pass draft that can name one.
+fn conversation(compose: Compose) -> impl RenderHtml {
+    let offered = Memo::new(move |_| {
+        compose.draft.with(|draft| {
+            draft
+                .as_ref()
+                .is_some_and(|draft| draft.conversation.is_some())
+        })
+    });
+
+    move || {
+        offered.get().then(|| {
+            label().class(widget::FIELD).child((
+                span().child(
+                    "Conversation to run the review's passes in (a new one when left empty)",
+                ),
+                input()
+                    .class(format!("{} font-mono", widget::INPUT))
+                    .attr("type", "text")
+                    .attr("placeholder", "jp-c17629384710")
+                    .attr("autocapitalize", "off")
+                    .attr("spellcheck", "false")
+                    .prop("value", move || {
+                        compose
+                            .draft
+                            .with(|draft| {
+                                draft.as_ref().and_then(|draft| draft.conversation.clone())
+                            })
+                            .unwrap_or_default()
+                    })
+                    .prop("disabled", move || compose.saving.get())
+                    .on(ev::keydown, move |event: KeyboardEvent| {
+                        save_on_enter(compose, &event);
+                    })
+                    .on(ev::input, move |event| {
+                        let value = event_target_value(&event);
+                        compose.draft.update(|draft| {
+                            if let Some(draft) = draft {
+                                draft.conversation = Some(value);
+                            }
+                        });
+                    }),
             ))
         })
     }

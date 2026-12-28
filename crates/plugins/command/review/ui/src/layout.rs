@@ -71,7 +71,8 @@ pub const CHANGED: &str = "jp-changed";
 /// reader is offered to comment on, or the range the composer writes about.
 pub const PENDING: &str = "jp-pending";
 
-/// The highlight drawn over the passage of the comment picked.
+/// The highlight drawn over the passage of the comment picked, and over the
+/// lines the location names.
 pub const FOCUS: &str = "jp-focus";
 
 /// Every highlight the UI draws, a later one over an earlier one where two

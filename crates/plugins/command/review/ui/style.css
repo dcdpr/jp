@@ -435,6 +435,26 @@
     border-top-right-radius: 0;
   }
 
+  /* Table split around an inline comment thread. */
+  table.jp-split-top {
+    margin-bottom: 0;
+  }
+
+  table.jp-split {
+    margin-top: 0;
+  }
+
+  /* A section of a split table's lower part that an odd number of its rows
+     stayed above: its odd rows are the striped ones, so every row keeps the
+     stripe it had in the whole table. */
+  .jp-split-odd > tr:nth-child(2n) {
+    background: none;
+  }
+
+  .jp-split-odd > tr:nth-child(2n + 1) {
+    background: var(--jp-surface);
+  }
+
   :is(.jp-text pre :where(code):not(:where(.jp-plain *)), .jp-body pre :where(code)) {
     padding: 0;
     color: inherit;

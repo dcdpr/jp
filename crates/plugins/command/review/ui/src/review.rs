@@ -53,6 +53,7 @@ use crate::{
     dom::{self, Nav, keep_polling},
     highlight,
     layout::{self, APPROVED, CHANGED, FOCUS, Inline, PENDING, Shown, Site},
+    lines::Lines,
     mapping, poll,
     route::{Changes, ReviewView, Route, Span},
     seat::{self, Order, Seat},
@@ -66,6 +67,9 @@ enum Reveal {
 
     /// The heading with this anchor.
     Heading(String),
+
+    /// The lines the location names ([`Nav::lines`]).
+    Lines,
 }
 
 /// What every poll says of a review, beside the review itself.
@@ -166,7 +170,7 @@ const STAGE_UNDER_SHEET: &str = "relative min-w-0 px-4 py-6 max-lg:pb-[60dvh] lg
 /// The page of the review `id`, which notes the workspace each answer names in
 /// `seen`.
 pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl RenderHtml {
-    let view = Memo::new(move |_| match nav.route.get() {
+    let view = Memo::new(move |_| match nav.route() {
         Route::Review(view) => view,
         Route::List | Route::Unknown(_) => ReviewView::default(),
     });
@@ -189,7 +193,7 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
         notice: RwSignal::new(None),
         picked: RwSignal::new(None),
         // The heading the address names, as a link to one section does.
-        reveal: StoredValue::new(dom::fragment().map(Reveal::Heading)),
+        reveal: StoredValue::new(dom::heading().map(Reveal::Heading)),
         panel: RwSignal::new(false),
         pane: NodeRef::new(),
         stage: NodeRef::new(),
@@ -198,6 +202,7 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
     let site = site(page, inline);
 
     follow(page, id.clone(), seen);
+    follow_lines(page);
     fetch_diff(page, id.clone());
     fetch_file(page, id);
     paint(page, inline);
@@ -288,7 +293,7 @@ fn columns(page: Page, inline: Memo<Option<Inline>>, site: Memo<Option<Site>>) -
 /// of the text is drawn.
 ///
 /// `find` names the seat under the bytes: [`seat::under`], or
-/// [`seat::under_line`] for a seat inside a code block.
+/// [`seat::under_part`] for a seat inside a code block or a table.
 ///
 /// Returns where `host` sits in the file's text, or `None` when it was parked.
 fn seat_under(
@@ -313,7 +318,8 @@ fn seat_under(
         seat::park(host, stage);
         (None, false)
     };
-    // Rejoin any code block previously split by `host` now that it moved.
+    // Rejoin any code block or table previously split by `host` now that it
+    // moved.
     let mended = pane.is_some_and(|pane| seat::mend(pane));
     // Splitting or rejoining moves DOM nodes, collapsing highlight ranges.
     if split || mended {
@@ -516,11 +522,31 @@ fn entry<'a>(diff: &'a DiffView, file: &str) -> Option<&'a FileDiff> {
     diff.files.iter().find(|entry| entry.path == file)
 }
 
-/// Highlight, over the file in the pane, the comments' passages in the file
-/// view, and the changed lines in the changes view, each time either changes;
-/// and scroll the file to what was asked for.
+/// Ask for the file to be scrolled to the lines the location names, each time
+/// it comes to name lines: when the page opens on a link to them, when a link
+/// to them is followed, and on the browser's back and forward.
+///
+/// [`paint`] meets the request.
+/// The navigation that runs this effect runs [`paint`] again, which reads
+/// [`Nav::lines`] too, and [`paint`] reads the request in an animation frame,
+/// after this effect has run.
+fn follow_lines(page: Page) {
+    Effect::new(move |_| {
+        if page.nav.lines().is_some() {
+            page.reveal.set_value(Some(Reveal::Lines));
+        }
+    });
+}
+
+/// Highlight, over the file in the pane, the comments' passages and the lines
+/// the location names in the file view, and the changed lines in the changes
+/// view, each time either changes; and scroll the file to what was asked for.
 fn paint(page: Page, inline: Memo<Option<Inline>>) {
     Effect::new(move |_| {
+        // Read before any early return: the lines the location names are
+        // scrolled to from here in both views, and only the file view
+        // highlights them.
+        let named = page.nav.lines();
         let element = page.pane.get();
         let shown = page.file.with(|file| {
             file.as_ref()
@@ -554,7 +580,7 @@ fn paint(page: Page, inline: Memo<Option<Inline>>) {
                     added,
                 )
             }),
-            None => (marks(page, &file, version), vec![], vec![]),
+            None => (marks(page, &file, version, named, &source), vec![], vec![]),
         };
 
         // Once the browser has laid the file out, which the effect may run
@@ -572,9 +598,16 @@ fn paint(page: Page, inline: Memo<Option<Inline>>) {
 }
 
 /// What the file view highlights in version `version` of `file`: the passages
-/// approved, the comments' passages, the range being commented on, and the
-/// passage of the comment picked.
-fn marks(page: Page, file: &str, version: u32) -> Vec<(&'static str, [usize; 2])> {
+/// approved, the comments' passages, the range being commented on, the passage
+/// of the comment picked, and `named`, the lines the location names, where they
+/// are in `source`, the file's text.
+fn marks(
+    page: Page,
+    file: &str,
+    version: u32,
+    named: Option<Lines>,
+    source: &str,
+) -> Vec<(&'static str, [usize; 2])> {
     let resolved = page.view.with(|view| view.resolved);
     let picked = page.picked.get();
     let (mut wanted, picked) = page.review.with(|review| {
@@ -605,6 +638,13 @@ fn marks(page: Page, file: &str, version: u32) -> Vec<(&'static str, [usize; 2])
         wanted.push((PENDING, bytes));
     }
     wanted.extend(picked.map(|bytes| (FOCUS, bytes)));
+    // The file drawn stays the version shown before until the review is read
+    // as the version the location names holds it, and the lines are that
+    // version's.
+    let named = named
+        .filter(|_| page.view.with(|view| view.shows_version(version)))
+        .and_then(|lines| lines.bytes(source));
+    wanted.extend(named.map(|bytes| (FOCUS, bytes)));
 
     wanted
 }
@@ -634,6 +674,7 @@ fn reveal(
             page.reveal.set_value(None);
             return dom::show_heading(pane, &anchor);
         }
+        Some(Reveal::Lines) => return reveal_lines(page, inline, spans, source, version),
         Some(Reveal::Passage(number)) => number,
     };
     let placed = page
@@ -656,12 +697,47 @@ fn reveal(
 
         with_shown_untracked(page, &file, |shown| layout::passage(comment, shown))
     });
-    // Position the inline thread host before measuring the target passage.
+    scroll_to_bytes(page, inline, spans, source, passage);
+}
+
+/// Scroll the file, drawn in `spans` as version `version` of `source`, to the
+/// lines the location names, then clear the request.
+///
+/// Preserves the request while the file drawn is another version than the
+/// location names ([`ReviewView::shows_version`]), and drops it when the
+/// location names no lines any more.
+fn reveal_lines(
+    page: Page,
+    inline: Memo<Option<Inline>>,
+    spans: &[(Element, mapping::Span)],
+    source: &str,
+    version: u32,
+) {
+    let Some(lines) = page.nav.lines_untracked() else {
+        return page.reveal.set_value(None);
+    };
+    if !page.view.with_untracked(|view| view.shows_version(version)) {
+        return;
+    }
+    page.reveal.set_value(None);
+
+    scroll_to_bytes(page, inline, spans, source, lines.bytes(source));
+}
+
+/// Scroll the page to the text of `source` that `bytes` covers in `spans`, the
+/// file drawn; a no-op when `bytes` is `None` or covers no rendered text.
+fn scroll_to_bytes(
+    page: Page,
+    inline: Memo<Option<Inline>>,
+    spans: &[(Element, mapping::Span)],
+    source: &str,
+    bytes: Option<[usize; 2]>,
+) {
+    // Position the inline thread host before measuring the target text.
     // `thread::seat` runs in a separate animation frame that may execute after
-    // this callback, leaving a previously open thread above the target passage.
+    // this callback, leaving a previously open thread above the target text.
     thread::place(page, inline.get_untracked().map(Inline::bytes));
-    let range =
-        passage.and_then(|bytes| highlight::ranges(spans, source, bytes).into_iter().next());
+    let range = bytes.and_then(|bytes| highlight::ranges(spans, source, bytes).into_iter().next());
     if let Some(range) = range {
         dom::scroll_to(&range);
     }

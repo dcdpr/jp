@@ -368,8 +368,9 @@ A review started by `review_start` is bound to the conversation that called it,
 and `jp review start --id` binds one to a named conversation, so the first pass
 runs there and keeps the context of the conversation that produced the files.
 An unbound review, such as one started in the browser, is bound by its first
-pass: to the conversation `submit --id` names, or to a new one (`query` with
-`new = true`) titled after the review.
+pass: to the conversation `submit --id` or the `conversation` field of `POST
+/api/reviews/{id}/passes` names, or to a new one (`query` with `new = true`)
+titled after the review.
 Subsequent passes reuse the bound conversation.
 
 Config overlays from `options.cfg` and any `--cfg` flags passed to `submit` are

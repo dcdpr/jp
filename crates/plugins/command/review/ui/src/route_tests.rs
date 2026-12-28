@@ -180,6 +180,16 @@ fn comparing_starts_at_the_version_shown() {
     assert_eq!(review("").show(Showing::Compare), review("changes=1"));
 }
 
+/// A file view shows the version it names, or any version when it names none,
+/// and a changes view names its versions in its span.
+#[test]
+fn a_view_says_whether_it_shows_a_version() {
+    assert!(review("version=2").shows_version(2));
+    assert!(!review("version=2").shows_version(4));
+    assert!(review("").shows_version(4));
+    assert!(review("version=2&pass=3").shows_version(4));
+}
+
 #[test]
 fn an_option_of_the_picker_reads_back_as_what_it_shows() {
     let all = [

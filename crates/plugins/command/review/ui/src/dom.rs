@@ -16,7 +16,9 @@ use web_sys::{
 };
 
 use crate::{
-    client, layout, poll,
+    client, layout,
+    lines::Lines,
+    poll,
     popover::Rect,
     route::{Route, unescape},
 };
@@ -33,21 +35,70 @@ const REST: f64 = 96.0;
 /// sheet over the bottom of a narrow screen.
 const OVER_SHEET: f64 = 0.42;
 
+/// What the page's location names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Location {
+    /// The page its path and query name.
+    route: Route,
+
+    /// The lines of the file shown that its fragment names, as a link to a
+    /// passage does: lines 42 to 45 of `#L42-L45`.
+    lines: Option<Lines>,
+}
+
+impl Location {
+    /// What the browser's location names.
+    fn read() -> Self {
+        let location = window().location();
+        let path = location.pathname().unwrap_or_default();
+        let search = location.search().unwrap_or_default();
+
+        Self {
+            route: Route::parse(&path, search.trim_start_matches('?')),
+            lines: fragment().as_deref().and_then(Lines::parse),
+        }
+    }
+}
+
 /// Moves between the UI's pages without reloading, keeping the location and the
 /// history in step with the page shown.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Nav {
-    pub route: RwSignal<Route>,
+    /// What the location names.
+    ///
+    /// Written on every navigation, including one to the lines the location
+    /// names already: following a link to them again scrolls the page to them
+    /// again.
+    location: RwSignal<Location>,
 }
 
 impl Nav {
-    /// The page the location names, following the browser's back and forward.
+    /// What the location names, following the browser's back and forward.
     pub(crate) fn new() -> Self {
-        let route = RwSignal::new(location());
-        let handle = window_event_listener_untyped("popstate", move |_| route.set(location()));
+        let location = RwSignal::new(Location::read());
+        let handle =
+            window_event_listener_untyped("popstate", move |_| location.set(Location::read()));
         on_cleanup(move || handle.remove());
 
-        Self { route }
+        Self { location }
+    }
+
+    /// The page the location names.
+    pub(crate) fn route(self) -> Route {
+        self.location.with(|location| location.route.clone())
+    }
+
+    /// The lines of the file shown that the location names in its fragment.
+    ///
+    /// An effect reading them runs again on every navigation, including one to
+    /// the lines the location names already.
+    pub(crate) fn lines(self) -> Option<Lines> {
+        self.location.with(|location| location.lines)
+    }
+
+    /// [`Nav::lines`], read without tracking the location.
+    pub(crate) fn lines_untracked(self) -> Option<Lines> {
+        self.location.with_untracked(|location| location.lines)
     }
 
     /// Show `to`, adding it to the history.
@@ -57,30 +108,52 @@ impl Nav {
 
     /// Navigate to `to` and push a history entry, appending `#heading` if
     /// provided so that reloads and copied URLs scroll to that anchor.
+    ///
+    /// A `heading` that names lines (`L42`), as a link in a file can, is read
+    /// as the location's fragment is: the location names those lines.
     pub(crate) fn go_to_heading(self, to: Route, heading: Option<&str>) {
-        if self.route.get_untracked() == to {
+        if self
+            .location
+            .with_untracked(|location| location.route == to)
+        {
             return;
         }
         let mut href = to.href();
         if let Some(heading) = heading {
             href = format!("{href}#{heading}");
         }
-        // A history that can't be written to still shows the page; only back
-        // misses it.
-        if let Ok(history) = window().history() {
-            drop(history.push_state_with_url(&JsValue::NULL, "", Some(&href)));
+        push(&href);
+        self.location.set(Location {
+            route: to,
+            lines: heading.and_then(Lines::parse),
+        });
+    }
+
+    /// Navigate to `to` with `lines` of its file named in the location's
+    /// fragment, so that reloads and copied URLs scroll to those lines.
+    ///
+    /// Pushes a history entry unless the location names `to` and `lines`
+    /// already; the page scrolls to the lines in both cases.
+    pub(crate) fn go_to_lines(self, to: Route, lines: Lines) {
+        let href = lines.href(&to);
+        let named = Location {
+            route: to,
+            lines: Some(lines),
+        };
+        if self.location.with_untracked(|location| *location != named) {
+            push(&href);
         }
-        self.route.set(to);
+        self.location.set(named);
     }
 }
 
-/// The route the browser's location names.
-pub(crate) fn location() -> Route {
-    let location = window().location();
-    let path = location.pathname().unwrap_or_default();
-    let search = location.search().unwrap_or_default();
-
-    Route::parse(&path, search.trim_start_matches('?'))
+/// Add `href` to the history as the page's location.
+fn push(href: &str) {
+    // A history that can't be written to still shows the page; only back
+    // misses it.
+    if let Ok(history) = window().history() {
+        drop(history.push_state_with_url(&JsValue::NULL, "", Some(href)));
+    }
 }
 
 /// A link to `to`, followed without reloading the page on a plain click; a
@@ -169,13 +242,20 @@ pub(crate) fn wide() -> bool {
     matches(WIDE)
 }
 
-/// The fragment of the page's address, as a link to one heading ends in:
-/// `commenting` of `#commenting`; `None` when the address has none.
-pub(crate) fn fragment() -> Option<String> {
+/// The fragment of the page's address, unescaped and without its `#`; `None`
+/// when the address has none.
+fn fragment() -> Option<String> {
     let hash = window().location().hash().ok()?;
     let fragment = hash.trim_start_matches('#');
 
     (!fragment.is_empty()).then(|| unescape(fragment, false))
+}
+
+/// The anchor of the heading the page's address names in its fragment, as a
+/// link to one heading does: `commenting` of `#commenting`; `None` when the
+/// fragment names lines, or the address has no fragment.
+pub(crate) fn heading() -> Option<String> {
+    fragment().filter(|fragment| Lines::parse(fragment).is_none())
 }
 
 /// Make `anchor` the fragment of the page's address, which scrolls the page to

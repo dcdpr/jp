@@ -4,6 +4,11 @@ use pretty_assertions::assert_eq;
 use super::*;
 use crate::client::Method;
 
+/// Whether a pass draft's review is bound to a conversation, as [`Draft::pass`]
+/// takes it.
+const BOUND: bool = true;
+const UNBOUND: bool = false;
+
 fn range() -> Target {
     Target::Range {
         path: "docs/a.md".to_owned(),
@@ -236,10 +241,10 @@ fn a_reply_starts_from_the_draft_reply_and_replaces_it() {
 /// there is one.
 #[test]
 fn a_pass_sends_everything_pending_with_an_optional_message() {
-    let silent = Draft::pass();
+    let silent = Draft::pass(BOUND);
     let message = Draft {
         body: "Focus on the intro.".to_owned(),
-        ..Draft::pass()
+        ..Draft::pass(BOUND)
     };
 
     assert_eq!(call("R-1h4k2m9", &silent), Call {
@@ -251,6 +256,35 @@ fn a_pass_sends_everything_pending_with_an_optional_message() {
         call("R-1h4k2m9", &message).body.as_deref(),
         Some(r#"{"message":"Focus on the intro."}"#)
     );
+}
+
+/// Only a review bound to no conversation has one to choose: its pass draft
+/// takes a conversation ID, sent trimmed, and an ID left empty is not sent, so
+/// the server starts a new conversation.
+#[test]
+fn a_pass_of_an_unbound_review_can_name_its_conversation() {
+    let unnamed = Draft::pass(UNBOUND);
+    let blank = Draft {
+        conversation: Some("  ".to_owned()),
+        ..Draft::pass(UNBOUND)
+    };
+    let named = Draft {
+        body: "Focus on the intro.".to_owned(),
+        conversation: Some(" jp-c17629384710\n".to_owned()),
+        ..Draft::pass(UNBOUND)
+    };
+
+    assert_eq!(Draft::pass(BOUND).conversation, None);
+    assert_eq!(unnamed.conversation.as_deref(), Some(""));
+    assert_eq!(call("R-1h4k2m9", &unnamed).body.as_deref(), Some("{}"));
+    assert_eq!(call("R-1h4k2m9", &blank).body.as_deref(), Some("{}"));
+    assert_eq!(call("R-1h4k2m9", &named), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/passes".to_owned(),
+        body: Some(
+            r#"{"message":"Focus on the intro.","conversation":"jp-c17629384710"}"#.to_owned()
+        ),
+    });
 }
 
 #[test]
@@ -272,7 +306,8 @@ fn a_draft_needs_something_to_say_before_it_saves() {
         problem(&Draft::reply(&comment(None, None, None)).unwrap()),
         Some("Write a reply.")
     );
-    assert_eq!(problem(&Draft::pass()), None);
+    assert_eq!(problem(&Draft::pass(BOUND)), None);
+    assert_eq!(problem(&Draft::pass(UNBOUND)), None);
 }
 
 #[test]
@@ -367,10 +402,15 @@ fn answering_listed_proposals_names_them_with_the_note() {
 /// types, is gone after a reload rather than open again.
 #[test]
 fn only_a_draft_something_was_written_in_is_kept() {
-    let empty = Draft::pass();
+    let empty = Draft::pass(BOUND);
     let message = Draft {
         body: "Focus on the intro.".to_owned(),
-        ..Draft::pass()
+        ..Draft::pass(BOUND)
+    };
+    let unnamed = Draft::pass(UNBOUND);
+    let named = Draft {
+        conversation: Some("jp-c17629384710".to_owned()),
+        ..Draft::pass(UNBOUND)
     };
     let untouched = Draft::suggestion(range());
     let suggested = Draft {
@@ -380,6 +420,11 @@ fn only_a_draft_something_was_written_in_is_kept() {
 
     assert_eq!(encode_edited(None), None);
     assert_eq!(encode_edited(Some(&empty)), None);
+    assert_eq!(encode_edited(Some(&unnamed)), None);
+    assert_eq!(
+        encode_edited(Some(&named)).as_deref(),
+        Some(r#"{"kind":"pass","body":"","conversation":"jp-c17629384710"}"#)
+    );
     assert_eq!(
         encode_edited(Some(&untouched)),
         None,
@@ -394,6 +439,7 @@ fn only_a_draft_something_was_written_in_is_kept() {
         "stored by an older build"
     );
     assert_eq!(decode_edited(&encode(&message)), Some(message));
+    assert_eq!(decode_edited(&encode(&named)), Some(named));
 }
 
 #[test]

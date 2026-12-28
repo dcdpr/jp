@@ -249,6 +249,14 @@ On a wide screen, the comments sit beside the file:
   When a reply's change targets a different file than the comment, the reply
   renders a link below its body (`Changed in docs/b.md, line 3`) pointing to
   that file in the version where the change resolves.
+- **Links to lines.** The link to a reply's change and the link to a passage a
+  reply refers to (`Refers to docs/b.md, line 3`) name the passage's lines in
+  the URL fragment (`#L3`, or `#L3-L5` for several lines).
+  A URL with such a fragment scrolls the file to those lines and highlights them
+  with the style of a selected comment's passage, whether it is opened in a new
+  tab, reloaded, or reached by following the link in place.
+  Following the same link again scrolls back to the lines.
+  Heading anchors are lowercase, so a line fragment never matches a heading.
 - **Working-tree changes notice.** When any tracked file on disk differs from
   the review's latest recorded version and no pass is running, a banner above
   the file offers to snapshot the working tree as a new version and switch the
@@ -303,10 +311,15 @@ selection with **Comment** and **Suggest**:
   such as `**` that do not appear in the rendered text).
 - On wide viewports, the composer for a range-anchored item (a new range
   comment, an edit, or a reply) opens inline in the document flow, matching the
-  column width, directly below the block where the range ends: after a
-  paragraph, heading, table, or code block, or inside a list item below the
-  item's own content and before any nested lists (so a comment on an early list
-  item does not open at the bottom of a long list).
+  column width, directly below the text where the range ends: after a paragraph
+  or a heading, or inside a list item below the item's own content and before
+  any nested lists (so a comment on an early list item does not open at the
+  bottom of a long list).
+  Inside a code block or a table, the composer and the selected comment's inline
+  thread open directly below the line or the row where the range ends: the block
+  is split in two around them, and joined again when they close.
+  The two parts of a split table keep the column widths and the row stripes of
+  the whole table.
   Subsequent document content shifts down to make room, and the composer
   receives focus.
   The composer DOM node is reparented into place rather than re-rendered inside
@@ -350,6 +363,10 @@ progress through text they have no comment on (as defined in [RFD 136]):
 - **Send** submits all pending draft comments, draft replies, and unanswered
   reviewer comments with an optional pass message (`POST
   /api/reviews/{id}/passes`), matching `jp review submit` without `--only`.
+  While the review is bound to no conversation, the composer also takes the ID
+  of an existing conversation to run the review's passes in (`conversation` in
+  the request body), matching `submit --id`.
+  When the ID is left empty, the first pass starts a new conversation.
 - While a pass is running, the header displays the pass status, and assistant
   replies and newly opened comments appear as they are written to the store.
   The header shows **Stop** (`POST /api/reviews/{id}/stop`) only when the API

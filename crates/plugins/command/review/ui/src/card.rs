@@ -11,7 +11,7 @@ use jp_review_api::{AnchorView, Comment, Reply, Role, Status, Verdict};
 use reactive_graph::{prelude::*, signal::RwSignal};
 use tachys::{
     html::{
-        element::{article, blockquote, button, div, header, p, pre, span},
+        element::{a, article, blockquote, button, div, header, p, pre, span},
         event as ev,
     },
     prelude::*,
@@ -21,8 +21,9 @@ use web_sys::MouseEvent;
 use crate::{
     actions::{self, Action},
     compose::INLINE,
-    dom::{Nav, link},
+    dom::{Nav, link, plain},
     layout,
+    lines::Lines,
     route::{ReviewView, Route},
     text::{self, Line},
     widget::{self, Tone},
@@ -519,27 +520,25 @@ fn on(comment: &Comment, quoted: bool) -> Option<AnyView> {
     }
 }
 
-/// Render a link to the file and version where `sent` (a reply to `comment`)
-/// made its change; returns `None` when the change is in `comment`'s own file,
-/// which renders the change inline ([`layout::changed_elsewhere`]).
+/// Render a link to the passage where `sent` (a reply to `comment`) made its
+/// change ([`site_link`]); returns `None` when the change is in `comment`'s own
+/// file, which renders the change inline ([`layout::changed_elsewhere`]).
 fn change_link(nav: Nav, here: &ReviewView, comment: &Comment, sent: &Reply) -> Option<AnyView> {
     let change = sent.change.as_ref()?;
     let path = layout::changed_elsewhere(comment, change)?;
-    let (to, range) = site_route(here, path, &change.anchor);
 
     Some(
         p().class("mt-1 text-xs text-muted")
-            .child(link(nav, to, widget::LINK, text::change_at(path, range)))
+            .child(site_link(nav, here, path, &change.anchor, text::change_at))
             .into_any(),
     )
 }
 
-/// Render the passage referenced by `sent` (a link to its file and version,
-/// plus its quoted excerpt), or `None` when the reply has no reference.
+/// Render the passage referenced by `sent` (a link to it ([`site_link`]), plus
+/// its quoted excerpt), or `None` when the reply has no reference.
 fn reference(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
     let site = sent.reference.as_ref()?;
     let path = site.anchor.path.as_deref()?;
-    let (to, range) = site_route(here, path, &site.anchor);
     let quoted = site
         .excerpt
         .as_ref()
@@ -557,11 +556,12 @@ fn reference(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
         div()
             .class("mt-1.5")
             .child((
-                p().class("text-xs text-muted").child(link(
+                p().class("text-xs text-muted").child(site_link(
                     nav,
-                    to,
-                    widget::LINK,
-                    text::refers_to(path, range),
+                    here,
+                    path,
+                    &site.anchor,
+                    text::refers_to,
                 )),
                 quoted,
             ))
@@ -569,13 +569,52 @@ fn reference(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
     )
 }
 
+/// Render a link to the passage `anchor` is on in `path`, where a reply made a
+/// change or which it refers to; `label` formats the link text from `path` and
+/// the passage's range.
+///
+/// The link leads to `path` in the version the passage is placed in
+/// ([`site_route`]), with the lines of the passage named in the location's
+/// fragment, which the page scrolls to and highlights.
+/// An anchor on the whole file links to the file.
+fn site_link(
+    nav: Nav,
+    here: &ReviewView,
+    path: &str,
+    anchor: &AnchorView,
+    label: fn(&str, Option<&str>) -> String,
+) -> AnyView {
+    let (to, range, lines) = site_route(here, path, anchor);
+    let label = label(path, range);
+    let Some(lines) = lines else {
+        return link(nav, to, widget::LINK, label).into_any();
+    };
+
+    a().attr("href", lines.href(&to))
+        .class(widget::LINK)
+        .on(ev::click, move |event: MouseEvent| {
+            // A click asking for a new tab or window is left to the browser.
+            if !plain(&event) {
+                return;
+            }
+            event.prevent_default();
+            // A click in a listed card otherwise reaches the page, which picks
+            // the card's comment and scrolls the file to that comment's
+            // passage in place of the lines linked to.
+            event.stop_propagation();
+            nav.go_to_lines(to.clone(), lines);
+        })
+        .child(label)
+        .into_any()
+}
+
 /// Build the route to `path` at the version `anchor` projects onto, along with
-/// its displayed line range.
+/// its displayed range there and the lines that range reaches into.
 fn site_route<'a>(
     here: &ReviewView,
     path: &str,
     anchor: &'a AnchorView,
-) -> (Route, Option<&'a str>) {
+) -> (Route, Option<&'a str>, Option<Lines>) {
     let placed = anchor.projected.as_ref();
     let range = placed
         .and_then(|placed| placed.range.as_deref())
@@ -587,7 +626,7 @@ fn site_route<'a>(
         ..here.clone()
     });
 
-    (to, range)
+    (to, range, range.and_then(Lines::of))
 }
 
 /// Render a reply under a comment with its optional cross-file `change` link

@@ -5,7 +5,7 @@ use jp_review_api::{
     Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Version,
 };
 
-use crate::route::Showing;
+use crate::{lines::Lines, route::Showing};
 
 /// What a line of a diff is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,19 +195,15 @@ pub fn refers_to(path: &str, range: Option<&str>) -> String {
     format!("Refers to {}", passage(path, range))
 }
 
-/// Format `path` with optional line numbers from `range` (for example,
-/// `"docs/b.md, lines 3-5"`).
+/// Format `path` with the lines `range` reaches into (for example, `"docs/b.md,
+/// lines 3-5"`), which are the lines a link to the passage names
+/// ([`Lines::of`]).
 fn passage(path: &str, range: Option<&str>) -> String {
-    let line = |end: &str| end.split(':').next().unwrap_or(end).to_owned();
-    let lines = range.map(|range| match range.split_once('-') {
-        Some((first, last)) if line(first) != line(last) => {
-            format!(", lines {}-{}", line(first), line(last))
-        }
-        Some((first, _)) => format!(", line {}", line(first)),
-        None => format!(", line {}", line(range)),
-    });
-
-    format!("{path}{}", lines.unwrap_or_default())
+    match range.and_then(Lines::of) {
+        Some(Lines { first, last }) if first == last => format!("{path}, line {first}"),
+        Some(Lines { first, last }) => format!("{path}, lines {first}-{last}"),
+        None => path.to_owned(),
+    }
 }
 
 /// Format the header badge naming the conversation a review's passes run in.

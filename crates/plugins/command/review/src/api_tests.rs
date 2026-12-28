@@ -1374,6 +1374,40 @@ fn a_closed_review_takes_no_approval_and_no_line_read() {
     );
 }
 
+/// A pass request names its conversation in any spelling a conversation ID is
+/// read in, and text that is no conversation ID is a bad request.
+#[test]
+fn a_pass_request_names_the_conversation_to_run_in() {
+    let id: ReviewId = "R-1h4k2m9".parse().unwrap();
+    let named = |conversation: &str| {
+        pass_request(id, PassRequest {
+            only: vec![],
+            message: None,
+            conversation: Some(conversation.to_owned()),
+        })
+        .map(|request| request.conversation)
+    };
+
+    assert_eq!(
+        named("jp-c17629384710"),
+        Ok(Some("jp-c17629384710".to_owned()))
+    );
+    assert_eq!(
+        named(" 17629384710 "),
+        Ok(Some("jp-c17629384710".to_owned()))
+    );
+    assert_eq!(
+        named("the drafting one"),
+        Err(ApiError::invalid(
+            "`the drafting one` is not a conversation (try jp-c17629384710)."
+        ))
+    );
+    assert_eq!(
+        pass_request(id, PassRequest::default()).map(|request| request.conversation),
+        Ok(None)
+    );
+}
+
 #[test]
 fn a_refusal_answers_with_the_status_that_fits_it() {
     let id: ReviewId = "R-1h4k2m9".parse().unwrap();
