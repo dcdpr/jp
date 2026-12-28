@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 
 use super::{
     apply::{apply_patch_to_index, build_patch},
-    hunk::{hunk_id, split_hunks},
+    hunk::{UNMERGED_MESSAGE, hunk_id, is_unmerged, split_hunks},
 };
 use crate::util::ToolResult;
 
@@ -117,6 +117,10 @@ fn fetch_hunk<R: ProcessRunner>(
 
     if !status.is_success() {
         return Err(format!("Failed to get diff for '{path}': {stderr}").into());
+    }
+
+    if is_unmerged(&stdout) {
+        return Err(format!("{path}: {UNMERGED_MESSAGE}").into());
     }
 
     let hunks = split_hunks(&stdout);

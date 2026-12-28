@@ -102,8 +102,8 @@ fn discovered_generated_files_are_omitted_and_summarized() {
 
     let runner = MockProcessRunner::builder()
         .expect("git")
-        .args(&["diff-files", "--name-only"])
-        .returns_success("lib.rs\nfixtures/a.snap\nfixtures/b.snap\n")
+        .args(&["diff-files", "--name-only", "-z"])
+        .returns_success("lib.rs\0fixtures/a.snap\0fixtures/b.snap\0")
         .expect("git")
         .args(&["check-attr", "--stdin", "-z", "linguist-generated"])
         .returns_success(concat!(
@@ -111,6 +111,9 @@ fn discovered_generated_files_are_omitted_and_summarized() {
             "fixtures/a.snap\0linguist-generated\0set\0",
             "fixtures/b.snap\0linguist-generated\0set\0",
         ))
+        .expect("git")
+        .args(&["diff", "--name-only", "--diff-filter=U", "-z"])
+        .returns_success("")
         .expect("git")
         .args(&[
             "diff-files",

@@ -8,7 +8,8 @@ use serde_json::{Map, Value};
 use super::{
     attributes::generated_paths,
     fold::{Folded, fold_generated, generated_label},
-    hunk::{hunk_id, split_hunks},
+    hunk::{UNMERGED_MESSAGE, hunk_id, is_unmerged, split_hunks},
+    unmerged_paths,
 };
 use crate::{
     to_simple_xml_with_root,
@@ -56,13 +57,18 @@ fn discover_changed_files<R: ProcessRunner>(
     runner: &R,
     env: &[(&str, &str)],
 ) -> Result<Vec<String>, std::io::Error> {
-    let output = runner.run_with_env("git", &["diff-files", "--name-only"], root, env)?;
-    Ok(output
+    // `-z` prints paths verbatim; line-based output escapes non-ASCII names.
+    let output = runner.run_with_env("git", &["diff-files", "--name-only", "-z"], root, env)?;
+    let mut files: Vec<String> = output
         .stdout
-        .lines()
-        .filter(|l| !l.is_empty())
+        .split('\0')
+        .filter(|path| !path.is_empty())
         .map(str::to_string)
-        .collect())
+        .collect();
+
+    // Git prints a conflicted path twice in a row.
+    files.dedup();
+    Ok(files)
 }
 
 fn git_list_patches_impl<R: ProcessRunner>(
@@ -78,10 +84,15 @@ fn git_list_patches_impl<R: ProcessRunner>(
     } else {
         let changed = discover_changed_files(root, runner, env)?;
         let paths: Vec<&str> = changed.iter().map(String::as_str).collect();
-        let generated = match generated_paths(root, &paths, runner, env)? {
+        let mut generated = match generated_paths(root, &paths, runner, env)? {
             Ok(generated) => generated,
             Err(message) => return error(message),
         };
+
+        // Never fold a conflicted file, even if it is marked generated.
+        for path in unmerged_paths(root, runner, env)? {
+            generated.remove(&path);
+        }
         split_generated(&changed, &generated)
     };
 
@@ -105,6 +116,14 @@ fn git_list_patches_impl<R: ProcessRunner>(
         if !status.is_success() {
             warnings.push(Warning {
                 message: format!("Failed to list patches for '{path}': {stderr}"),
+            });
+
+            continue;
+        }
+
+        if is_unmerged(&stdout) {
+            warnings.push(Warning {
+                message: format!("{path}: {UNMERGED_MESSAGE}"),
             });
 
             continue;

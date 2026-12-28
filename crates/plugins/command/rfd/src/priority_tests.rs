@@ -2,7 +2,6 @@ use camino_tempfile::Utf8TempDir;
 use serde_json::json;
 
 use super::*;
-use crate::tests::jp_root;
 
 fn board(raw: &Value) -> Priority {
     Priority::normalize(raw)
@@ -112,14 +111,40 @@ fn the_board_file_is_written_the_way_the_site_writes_it() {
     );
 }
 
-/// JP's own board file reads and writes back unchanged, which is what keeps a
-/// command from leaving a formatting diff behind.
+/// A board file reads and writes back unchanged, which is what keeps a command
+/// from leaving a formatting diff behind.
 #[test]
-fn the_jp_board_file_round_trips() {
-    let dir = jp_root().join("docs/rfd");
-    let source = fs::read_to_string(dir.join(PRIORITY_FILE)).unwrap();
+fn a_board_file_round_trips() {
+    let dir = Utf8TempDir::new().unwrap();
+    let source = r#"{
+  "planned": [
+    {
+      "milestone": "First",
+      "ids": [
+        "090",
+        "D63"
+      ]
+    },
+    {
+      "milestone": "Second",
+      "ids": []
+    },
+    {
+      "milestone": null,
+      "ids": [
+        "053"
+      ]
+    }
+  ],
+  "backlog": [
+    "010",
+    "D01"
+  ]
+}
+"#;
+    fs::write(dir.path().join(PRIORITY_FILE), source).unwrap();
 
-    let priority = read(&dir).unwrap().unwrap();
+    let priority = read(dir.path()).unwrap().unwrap();
 
     assert_eq!(priority.render(), source);
 }

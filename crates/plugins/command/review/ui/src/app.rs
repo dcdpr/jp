@@ -31,7 +31,7 @@ pub(crate) fn app() -> impl RenderHtml {
     let nav = Nav::new();
     let served = dom::workspace();
     let seen = RwSignal::new(None::<String>);
-    let page = Memo::new(move |_| match nav.route.get() {
+    let page = Memo::new(move |_| match nav.route() {
         Route::List => Page::List,
         Route::Review(view) => Page::Review(view.id),
         Route::Unknown(path) => Page::Unknown(path),

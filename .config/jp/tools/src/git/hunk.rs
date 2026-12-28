@@ -19,6 +19,11 @@ use sha1::{Digest, Sha1};
 
 const HUNK_ID_HEX_LEN: usize = 12;
 
+/// Diagnostic message for a path with an unresolved conflict.
+pub const UNMERGED_MESSAGE: &str = "the file is in conflict, so it cannot be staged by patch. \
+                                    Resolve the conflict, then mark the file as resolved with \
+                                    `git_resolve`.";
+
 /// Compute a stable identifier for a hunk from its raw text.
 ///
 /// The hunk text should be the full `@@ ...` form including the header.
@@ -59,6 +64,20 @@ pub fn split_hunks(diff_stdout: &str) -> Vec<String> {
 /// b/...` that `git apply` needs to correctly stage deletions and renames.
 pub fn diff_header(diff_stdout: &str) -> Option<&str> {
     diff_stdout.split_once("\n@@ ").map(|(header, _)| header)
+}
+
+/// Return `true` if a `git diff-files -p` output describes a path with an
+/// unresolved conflict.
+///
+/// The index holds up to three conflict stages for an unmerged path and no
+/// merged entry, so `git apply --cached` rejects any patch for that path,
+/// including the ordinary hunks git prints when one side deleted the file.
+pub fn is_unmerged(diff_stdout: &str) -> bool {
+    // Hunk body lines start with ` `, `+`, `-`, or `\`, so file content never
+    // matches.
+    diff_stdout
+        .lines()
+        .any(|line| line.starts_with("diff --cc ") || line.starts_with("* Unmerged path "))
 }
 
 /// Parsed counts and start positions extracted from a `@@ ... @@` header.

@@ -7,7 +7,7 @@
 
 #![cfg(target_arch = "wasm32")]
 
-use jp_review_ui::seat::{Order, Seat, end, mend, park, take, under, under_line};
+use jp_review_ui::seat::{Order, Seat, end, mend, park, take, under, under_part};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use web_sys::{Document, Element, HtmlElement};
@@ -192,7 +192,7 @@ fn under_a_line_of_a_code_block_splits_the_block_until_parked() {
     let pane = pane(&[CODE_HTML, NEXT]);
     let (home, host) = seated("thread");
 
-    let seat = under_line(&pane, CODE_SOURCE, [8, 16]).unwrap();
+    let seat = under_part(&pane, CODE_SOURCE, [8, 16]).unwrap();
     assert!(matches!(seat, Seat::Line { .. }));
     assert_eq!(end(&seat), Some(16));
     assert!(take(&host, &seat, Order::First), "split");
@@ -233,7 +233,7 @@ fn a_code_block_in_a_list_item_splits_inside_the_item() {
 
     take(
         &host,
-        &under_line(&pane, ITEM_SOURCE, [12, 13]).unwrap(),
+        &under_part(&pane, ITEM_SOURCE, [12, 13]).unwrap(),
         Order::First,
     );
 
@@ -264,7 +264,7 @@ fn a_highlighted_code_block_splits_between_its_lines() {
     let (_home, host) = seated("thread");
 
     // `let`, the first token of the first line.
-    let seat = under_line(&pane, source, [8, 11]).unwrap();
+    let seat = under_part(&pane, source, [8, 11]).unwrap();
     assert_eq!(end(&seat), Some(16), "the whole first line");
     assert!(take(&host, &seat, Order::First));
 
@@ -281,7 +281,7 @@ fn a_split_block_is_split_once_however_often_the_seat_is_taken() {
     for _ in 0..3 {
         take(
             &host,
-            &under_line(&pane, CODE_SOURCE, [8, 16]).unwrap(),
+            &under_part(&pane, CODE_SOURCE, [8, 16]).unwrap(),
             Order::First,
         );
         mend(&pane);
@@ -297,14 +297,14 @@ fn moving_to_another_line_splits_the_block_there() {
     let (_home, host) = seated("thread");
     take(
         &host,
-        &under_line(&pane, CODE_SOURCE, [8, 16]).unwrap(),
+        &under_part(&pane, CODE_SOURCE, [8, 16]).unwrap(),
         Order::First,
     );
     mend(&pane);
 
     take(
         &host,
-        &under_line(&pane, CODE_SOURCE, [17, 25]).unwrap(),
+        &under_part(&pane, CODE_SOURCE, [17, 25]).unwrap(),
         Order::First,
     );
     mend(&pane);
@@ -317,7 +317,7 @@ fn moving_to_another_line_splits_the_block_there() {
 fn under_the_last_line_of_a_code_block_is_after_the_block() {
     let pane = pane(&[CODE_HTML, NEXT]);
 
-    let seat = under_line(&pane, CODE_SOURCE, [26, 36]).unwrap();
+    let seat = under_part(&pane, CODE_SOURCE, [26, 36]).unwrap();
 
     assert!(matches!(seat, Seat::Block(_)));
 }
@@ -331,7 +331,7 @@ fn what_else_sits_in_a_split_block_does_not_keep_it_split() {
     let (_other, line) = seated("line");
     take(
         &thread,
-        &under_line(&pane, CODE_SOURCE, [8, 16]).unwrap(),
+        &under_part(&pane, CODE_SOURCE, [8, 16]).unwrap(),
         Order::First,
     );
     take(
@@ -350,6 +350,206 @@ fn what_else_sits_in_a_split_block_does_not_keep_it_split() {
         "DIV.jp-text"
     ]);
     assert_eq!(code_lines(&pane), ["line one\nline two\nline three\n"]);
+}
+
+/// A table of a header row, `h`, and three rows, `a` to `c`.
+const TABLE_SOURCE: &str = "| h |\n| - |\n| a |\n| b |\n| c |\n";
+
+/// [`TABLE_SOURCE`], as `md-html` renders it.
+const TABLE_HTML: &str = concat!(
+    "<table>\n<thead>\n<tr>\n",
+    r#"<th><span data-s="2" data-e="3">h</span></th>"#,
+    "\n</tr>\n</thead>\n<tbody>\n<tr>\n",
+    r#"<td><span data-s="14" data-e="15">a</span></td>"#,
+    "\n</tr>\n<tr>\n",
+    r#"<td><span data-s="20" data-e="21">b</span></td>"#,
+    "\n</tr>\n<tr>\n",
+    r#"<td><span data-s="26" data-e="27">c</span></td>"#,
+    "\n</tr>\n</tbody>\n</table>",
+);
+
+/// The text of the rows of each table in `pane`, table by table.
+fn table_rows(pane: &Element) -> Vec<String> {
+    let tables = pane.query_selector_all("table").unwrap();
+    (0..tables.length())
+        .map(|index| {
+            let table: Element = tables.item(index).unwrap().unchecked_into();
+            let rows = table.query_selector_all("tr").unwrap();
+            (0..rows.length())
+                .map(|index| {
+                    let text = rows.item(index).unwrap().text_content().unwrap();
+                    text.trim().to_owned()
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+#[wasm_bindgen_test]
+fn under_a_row_of_a_table_splits_the_table_until_parked() {
+    let pane = pane(&[TABLE_HTML]);
+    let (home, host) = seated("thread");
+
+    let seat = under_part(&pane, TABLE_SOURCE, [14, 15]).unwrap();
+    assert!(matches!(seat, Seat::Row { .. }));
+    assert_eq!(end(&seat), Some(15));
+    assert!(take(&host, &seat, Order::First), "split");
+    assert!(!mend(&pane), "the comment keeps it split");
+
+    let block = pane.first_element_child().unwrap();
+    assert_eq!(children(&block), [
+        "TABLE.jp-split-top",
+        "DIV.jp-plain thread jp-splits",
+        "TABLE.jp-split"
+    ]);
+    assert_eq!(table_rows(&pane), ["h a", "b c"]);
+
+    park(&host, &home);
+    assert!(mend(&pane), "joined");
+
+    assert_eq!(children(&block), ["TABLE."]);
+    assert_eq!(table_rows(&pane), ["h a b c"]);
+}
+
+#[wasm_bindgen_test]
+fn under_the_header_row_the_body_moves_whole() {
+    let pane = pane(&[TABLE_HTML]);
+    let (home, host) = seated("thread");
+
+    take(
+        &host,
+        &under_part(&pane, TABLE_SOURCE, [2, 3]).unwrap(),
+        Order::First,
+    );
+
+    assert_eq!(table_rows(&pane), ["h", "a b c"]);
+    let below = pane.query_selector("table.jp-split").unwrap().unwrap();
+    assert_eq!(children(&below), ["TBODY."]);
+
+    park(&host, &home);
+    mend(&pane);
+
+    let table = pane.query_selector("table").unwrap().unwrap();
+    assert_eq!(children(&table), ["THEAD.", "TBODY."]);
+    assert_eq!(table_rows(&pane), ["h a b c"]);
+}
+
+#[wasm_bindgen_test]
+fn under_the_last_row_of_a_table_is_after_the_table() {
+    let pane = pane(&[TABLE_HTML]);
+
+    let seat = under_part(&pane, TABLE_SOURCE, [26, 27]).unwrap();
+
+    assert!(matches!(seat, Seat::Block(_)));
+}
+
+#[wasm_bindgen_test]
+fn moving_to_another_row_splits_the_table_there() {
+    let pane = pane(&[TABLE_HTML]);
+    let (_home, host) = seated("thread");
+    let sit = |bytes: [usize; 2]| {
+        take(
+            &host,
+            &under_part(&pane, TABLE_SOURCE, bytes).unwrap(),
+            Order::First,
+        );
+        mend(&pane);
+    };
+    sit([14, 15]);
+
+    sit([20, 21]);
+    assert_eq!(table_rows(&pane), ["h a b", "c"]);
+
+    sit([14, 15]);
+    assert_eq!(table_rows(&pane), ["h a", "b c"]);
+
+    sit([14, 15]);
+    assert_eq!(table_rows(&pane), ["h a", "b c"], "split once");
+}
+
+#[wasm_bindgen_test]
+fn split_table_lower_section_marks_odd_preceding_rows() {
+    let pane = pane(&[TABLE_HTML]);
+    let (_home, host) = seated("thread");
+    let sit = |bytes: [usize; 2]| {
+        take(
+            &host,
+            &under_part(&pane, TABLE_SOURCE, bytes).unwrap(),
+            Order::First,
+        );
+        mend(&pane);
+
+        let below = pane.query_selector("table.jp-split").unwrap().unwrap();
+        children(&below)
+    };
+
+    assert_eq!(sit([14, 15]), ["TBODY.jp-split jp-split-odd"], "under `a`");
+    assert_eq!(sit([20, 21]), ["TBODY.jp-split"], "under `b`");
+}
+
+#[wasm_bindgen_test]
+fn split_table_parts_preserve_column_widths() {
+    let pane = pane(&[TABLE_HTML]);
+    let (home, host) = seated("thread");
+    // The last row is the widest and moves to the lower half, so the upper half
+    // only keeps the full width if column widths are locked before splitting.
+    let widest = pane
+        .query_selector("tbody tr:last-child span")
+        .unwrap()
+        .unwrap();
+    widest.set_text_content(Some(&"wide".repeat(20)));
+    let width = |selector: &str| {
+        let cell = pane.query_selector(selector).unwrap().unwrap();
+        cell.get_bounding_client_rect().width()
+    };
+    let whole = width("th");
+
+    take(
+        &host,
+        &under_part(&pane, TABLE_SOURCE, [14, 15]).unwrap(),
+        Order::First,
+    );
+
+    let upper = width("table.jp-split-top th");
+    let lower = width("table.jp-split td");
+    assert!((upper - whole).abs() < 0.5, "{upper} of {whole} above");
+    assert!((lower - whole).abs() < 0.5, "{lower} of {whole} below");
+
+    park(&host, &home);
+    mend(&pane);
+
+    let header: HtmlElement = pane.query_selector("th").unwrap().unwrap().unchecked_into();
+    assert_eq!(header.style().get_property_value("min-width").unwrap(), "");
+}
+
+#[wasm_bindgen_test]
+fn split_table_lower_half_starts_at_upper_scroll_position() {
+    let pane = pane(&[TABLE_HTML]);
+    let (_home, host) = seated("thread");
+    // The test page loads no stylesheet, so apply the review stylesheet's
+    // horizontal-scroll styles inline; cloning the table copies them to the
+    // lower half.
+    let table = pane.query_selector("table").unwrap().unwrap();
+    table
+        .set_attribute("style", "display: block; overflow-x: auto; width: 100px")
+        .unwrap();
+    let widest = pane
+        .query_selector("tbody tr:last-child span")
+        .unwrap()
+        .unwrap();
+    widest.set_text_content(Some(&"wide".repeat(40)));
+    table.set_scroll_left(60);
+    assert_eq!(table.scroll_left(), 60, "the table scrolls horizontally");
+
+    take(
+        &host,
+        &under_part(&pane, TABLE_SOURCE, [14, 15]).unwrap(),
+        Order::First,
+    );
+
+    let below = pane.query_selector("table.jp-split").unwrap().unwrap();
+    assert_eq!((table.scroll_left(), below.scroll_left()), (60, 60));
 }
 
 #[wasm_bindgen_test]
