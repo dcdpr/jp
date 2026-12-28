@@ -117,14 +117,20 @@ three hazards:
 
 Authority rules:
 
-- **Operator-only namespaces:** `[runners]` and `[plugins.runner]` are valid
-  only in user-global and user-workspace config files (and `--cfg` directives
-  that do not persist to projections).
-  Loading either section from repository `.jp/config.toml`, `.jp.toml`, or a
-  stored conversation snapshot/delta is rejected, and `[runners]` is excluded
-  from stored conversation snapshots and `ConfigDelta` entries (matching
-  non-persisted loader directives in `AppConfig`).
+- **Independent operator-policy resolution:** The Host resolves `[runners]` and
+  `[plugins.runner]` in a dedicated pass directly from user-global and
+  user-workspace configuration files (rejecting `extends` targets outside those
+  user-owned roots), independent of the conversation `ConfigPipeline` ([RFD
+  038], [RFD 141]).
+  `--cfg NONE`, `--cfg WORKSPACE`, `--cfg` assignments or inline partials,
+  repository `.jp/config.toml` or `.jp.toml` files, and stored conversation
+  snapshots or `ConfigDelta` entries cannot clear, redefine, or contribute to
+  `[runners]` or `[plugins.runner]`.
+  Both sections are rejected if present in untrusted layers and excluded from
+  stored conversation snapshots and `ConfigDelta` entries.
+
 - **Destination fields (`[runners.<name>]`):**
+
   - `plugin`: Runner plugin name (`jp-runner-<plugin>`).
   - `lifecycle`: `"turn"` (default) or `"warm"` (see [Environment
     leases](#environment-leases)).
@@ -132,13 +138,23 @@ Authority rules:
     rather than share a warm worker (default: `false`).
   - `options`: Opaque key-value table forwarded to `jp-runner-<plugin>` in
     `init`.
-- **Selection within operator bounds:** When an operator defines multiple
-  destinations, `--runner <name>` (or `conversation.runner = "<name>"`, storing
-  only the logical name) selects among destinations permitted by
-  `[runners.routing]` (`checkouts[<host_root>]` / `default`, `allowed`, and
-  `allow_local`).
-  Requesting `"local"` when `allow_local = false` or naming an undeclared
-  destination fails before any workspace command runs.
+
+- **Selection precedence and fail-closed validation:** The Host determines the
+  requested destination from the first matching entry in this order:
+
+  1. Explicit `--runner <name>` flag on the invocation.
+  2. Effective `conversation.runner` (holding only a logical destination name)
+     when a conversation is targeted; workspace commands without a conversation
+     skip this step.
+  3. Checkout-specific operator default (`runners.routing.checkouts[<root>]`).
+  4. Operator default (`runners.routing.default`).
+  5. `"local"`.
+
+  The selected candidate is then validated against operator policy
+  (`allow_local` for `"local"`, or presence in `[runners]` and
+  `runners.routing.allowed` when `allowed` is set).
+  An unauthorized or undefined destination fails immediately before any
+  workspace process starts rather than falling back to the next entry.
 
 ### The `runner` plugin kind
 
@@ -206,10 +222,11 @@ lease from the Host environment pool:
 - **`lifecycle = "turn"` (default):** Each turn or workspace command acquires a
   dedicated runner instance and tears it down immediately when that operation
   finishes.
-  Defaulting to `"turn"` prevents background processes, temporary files, or MCP
-  server state from carrying over across turns or conversations unless the
-  operator explicitly opts into reuse, and fits disposable containers (`docker
-  run --rm -i`).
+  Defaulting to `"turn"` ensures JP never reuses an execution connection, its
+  `jp-worker` process, or the child processes and `stdio` MCP servers it spawned
+  across operations; whether the underlying guest OS and working files persist
+  depends on the runner (`docker run --rm -i` destroys the container, whereas
+  SSH into a persistent VM leaves guest disk files intact).
 - **`lifecycle = "warm"` (opt-in):** In a long-lived Host (`jp host serve` from
   [RFD 157], backing `--daemon` / `--detach` queries, `jp serve web`, `jp serve
   chat`, and remote CLI clients), the runner plugin, `jp-worker`, and any
@@ -219,9 +236,10 @@ lease from the Host environment pool:
   Warm leases are keyed by `(workspace_id, host_root, destination_name,
   plugin_name, admitted_plugin_sha256, canonical_options_json,
   expected_worker_identity)`.
-  Changing destination options, revoking or updating a plugin binary, or
-  rotating a pinned worker identity invalidates any existing lease so subsequent
-  operations never reuse a connection established under stale policy.
+  Every lease acquisition also re-verifies current `[runners.routing]` policy
+  (`allowed`, `allow_local`, and `exclusive`): changing destination options,
+  routing permissions, plugin admission, or a pinned worker identity invalidates
+  or blocks reuse of any connection established under earlier policy.
   When `exclusive = true`, concurrent operations targeting the same warm
   destination wait for the active lease holder rather than sharing the worker.
 - **`local`:** Target `"local"` (when permitted by `allow_local`) returns
@@ -366,12 +384,13 @@ the stray shell output).
 
 ## Implementation Plan
 
-### Phase 1: `[runners]` destinations, routing authority, and `"local"`
+### Phase 1: `[runners]` destinations, independent policy loading, and `"local"`
 
-Add `[runners]` and `[runners.routing]` (restricted to user-global and
-user-workspace layers and excluded from conversation snapshots/deltas),
-`--runner` / `conversation.runner` logical name selection, and the Host
-environment lease pool wrapping `LocalEnvironment` ([RFD 159]).
+Add `[runners]` and `[runners.routing]` resolved from user-global and
+user-workspace files independently of `ConfigPipeline` (surviving `--cfg NONE` /
+`WORKSPACE` and excluded from conversation snapshots/deltas), `--runner` /
+`conversation.runner` 5-step selection and validation, and the Host environment
+lease pool wrapping `LocalEnvironment` ([RFD 159]).
 Depends on [RFD 159].
 Mergeable independently.
 
@@ -400,6 +419,8 @@ Mergeable independently.
 
 - [RFD 159]: Workspace Execution Environment (`Environment`,
   `RemoteEnvironment`, and `jp-worker`).
+- [RFD 038] and [RFD 141]: Config Reset Keywords (`NONE`, `WORKSPACE`) and
+  stored conversation configuration resolution.
 - [RFD 072] and [RFD 077]: Command plugins, plugin kinds, registry schema, and
   binary admission.
 - [RFD 087]: Session-Scoped Active Workspace (`child_cwd`).
@@ -411,12 +432,14 @@ Mergeable independently.
   `crates/jp_cli/src/cmd/plugin/admission.rs`: Existing plugin registry and
   admission implementation.
 
+[RFD 038]: 038-config-reset-keywords.md
 [RFD 072]: 072-command-plugin-system.md
 [RFD 077]: 077-plugin-configuration-and-trust-policy.md
 [RFD 087]: 087-session-scoped-active-workspace.md
 [RFD 113]: 113-context-decomposition-for-invocation-and-workspace-scope.md
 [RFD 122]: 122-release-pipeline.md
 [RFD 123]: 123-distributing-the-jp-binary.md
+[RFD 141]: 141-conversations-resolve-from-their-stored-config.md
 [RFD 152]: 152-frontend-neutral-turn-loop.md
 [RFD 157]: 157-multi-client-host-daemon.md
 [RFD 159]: 159-workspace-execution-environment.md
