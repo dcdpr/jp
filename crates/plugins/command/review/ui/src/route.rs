@@ -8,6 +8,10 @@
 //! /reviews/R-1h4k2m9?file=docs/a.md&pass=2      what pass 2 changed
 //! /reviews/R-1h4k2m9?from=1&to=3&diff=unified   versions 1 to 3, as a diff
 //! ```
+//!
+//! URL fragments are outside [`Route`].
+//! A fragment identifies a target inside the displayed file: either a heading
+//! anchor (`#commenting`) or a line range (`#L42-L45`, see [`crate::lines`]).
 
 use std::fmt::Write as _;
 
@@ -253,6 +257,16 @@ impl ReviewView {
             changes,
             ..self.clone()
         }
+    }
+
+    /// Return whether `version` matches the version requested by this view,
+    /// given the review's `latest` version number (`None` until loaded).
+    ///
+    /// Returns `true` for changes views, or for file views when
+    /// `self.version.or(latest) == Some(version)`.
+    #[must_use]
+    pub fn shows_version(&self, version: u32, latest: Option<u32>) -> bool {
+        self.changes.is_some() || self.version.or(latest) == Some(version)
     }
 }
 

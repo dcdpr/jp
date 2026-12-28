@@ -266,7 +266,7 @@ pub(super) fn place(page: Page, under: Option<[usize; 2]>) {
         return;
     };
     // Seat beneath the passage (above any read-progress line); inside a
-    // code block, split directly beneath the target line.
+    // code block or a table, split directly beneath the target line or row.
     let under = under.map(|bytes| (bytes, Order::First));
     drop(seat_under(
         page,
@@ -274,6 +274,6 @@ pub(super) fn place(page: Page, under: Option<[usize; 2]>) {
         page.pane.get_untracked().as_ref(),
         &stage,
         under,
-        seat::under_line,
+        seat::under_part,
     ));
 }

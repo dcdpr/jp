@@ -25,6 +25,10 @@ summarized in `<generated>` entries. To stage generated files, get their \
 names with `git_status` and the reported directory in `paths`, then pass \
 those files in `files`. Pass files, not a directory: each patch is labeled \
 with the path it was requested under.
+
+A file in conflict during a rebase, merge, or cherry-pick has no patches and is \
+reported in a warning, even after its conflict markers are removed. Mark it as \
+resolved with `git_resolve`.
 """
 
 examples = """

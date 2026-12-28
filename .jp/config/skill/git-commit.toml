@@ -21,6 +21,8 @@ a single call to reduce round-trips.
 `git_list_patches` contains mixed changes on adjacent lines that need to be staged partially.
 - git_unstage: Unstage (restore/reset) one or more staged files, undoing the effects of \
 `git_stage_patch`.
+- git_resolve: Mark conflicted paths as resolved. A file in conflict during a rebase, merge, or \
+cherry-pick cannot be staged with `git_stage_patch`, even after its conflict markers are removed.
 - git_commit: Commit the staged changes with the given message.
 
 Use these tools in a typical workflow: `git_add_intent` for new files, then `git_list_patches` \
@@ -34,6 +36,7 @@ git_list_patches = { enable = true, run = "allow", result = "allow", style.inlin
 git_stage_patch = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
 git_stage_patch_lines = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
 git_unstage = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
+git_resolve = { enable = true, run = "allow", result = "allow" }
 git_commit = { enable = true, run = "allow", result = "allow", style.inline_results = "off", style.results_file_link = "off" }
 
 [[assistant.instructions]]

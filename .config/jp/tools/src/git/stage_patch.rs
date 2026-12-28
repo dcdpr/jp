@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use super::{
     apply::apply_patch_to_index,
-    hunk::{diff_header, hunk_id, rewrite_hunk_y, split_hunks},
+    hunk::{UNMERGED_MESSAGE, diff_header, hunk_id, is_unmerged, rewrite_hunk_y, split_hunks},
 };
 use crate::util::{OneOrMany, ToolResult};
 
@@ -156,6 +156,10 @@ fn build_file_patch<R: ProcessRunner>(
 
     if !status.is_success() {
         return Err(format!("Failed to get diff: {stderr}").into());
+    }
+
+    if is_unmerged(&stdout) {
+        return Err(UNMERGED_MESSAGE.into());
     }
 
     // Preserve the original diff header (everything before the first hunk).
