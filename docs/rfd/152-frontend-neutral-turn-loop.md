@@ -35,9 +35,9 @@ The turn loop is coupled to the local terminal in four places:
 - **Status.** The waiting indicator, model lookup, MCP startup, stream retry,
   reasoning window, tool preparation, and tool progress are status regions ([RFD
   091]) that `Printer` renders and refreshes on a timer.
-- **Prompts.** Tool approval, tool questions, result review, and model fallback
-  go through `PromptBackend`, whose methods write to a terminal writer and
-  return keypresses or menu choices.
+- **Prompts.** Pre-turn plugin binary approval, tool approval, tool questions,
+  result review, and model fallback go through `PromptBackend`, whose methods
+  write to a terminal writer and return keypresses or menu choices.
   The approval prompt is the menu `y/Y/n/N/p/r/e`.
 - **Interrupts.** The turn loop registers handlers on `SignalRouter` and
   displays the interrupt menu.
@@ -63,11 +63,12 @@ Three areas depend on removing this coupling:
 In a terminal, `jp query` produces the same output, prompts, and interrupt
 menus, rendered by the terminal frontend in `jp_cli` from turn-loop messages.
 
-A turn started over the plugin protocol gets a frontend that discards output,
-declines every prompt, and forwards plugin `interrupt` requests.
-It behaves like `jp query --no-interactive` with output discarded.
-Relaying the messages to the plugin is separate work (T-1hva7by) that uses the
-message types defined here.
+Until plugin prompt forwarding lands (T-1hva7by), a turn started over the plugin
+protocol continues to start in non-interactive mode (`interactive = false`,
+sending no prompts) with a frontend that discards output and forwards plugin
+`interrupt` requests.
+Relaying the messages and prompts to plugins uses the message types defined
+here.
 
 ### Two message streams
 
@@ -199,21 +200,29 @@ frontend renders reasoning deltas.
 
 ### Prompts
 
-| Prompt        | Sent when                                  | Answers                               |
-| ------------- | ------------------------------------------ | ------------------------------------- |
-| Tool approval | A tool call has run mode `ask` or `edit`,  | Run (with final arguments) or skip    |
-|               | and no turn-scoped decision is active.     | (with an optional reason). Either     |
-|               |                                            | decision can apply for the turn.      |
-| Tool question | A tool raises an inquiry routed to the     | An answer value, or cancelled.        |
-|               | user.                                      |                                       |
-| Result review | A tool call has result mode `ask` or       | Deliver, skip, or replace with edited |
-|               | `edit`.                                    | text.                                 |
-| Interrupt     | An `Interrupt` arrives and the configured  | While streaming: continue, reply with |
-|               | action is `prompt`.                        | text, stop, abort.                    |
-|               |                                            | While tools run: continue, respond    |
-|               |                                            | with optional text, stop, restart.    |
-| Model choice  | The provider does not serve the configured | One of the available models from the  |
-|               | model.                                     | provider, or none.                    |
+| Prompt          | Sent when                                    | Answers                                 |
+| --------------- | -------------------------------------------- | --------------------------------------- |
+| Plugin approval | During turn preparation (before the opening  | Run for this turn, run and remember in  |
+|                 | request is stored), a plugin binary requires | the plugin approval store, or refuse.   |
+|                 | confirmation under [RFD 077].                |                                         |
+| Tool approval   | A tool call has run mode `ask` or `edit`,    | Run (with final arguments) or skip      |
+|                 | and no turn-scoped decision is active.       | (with an optional reason). Either       |
+|                 |                                              | decision can apply for the turn.        |
+| Tool question   | A tool raises an inquiry routed to the user. | An answer value, or cancelled.          |
+| Result review   | A tool call has result mode `ask` or `edit`. | Deliver, skip, or replace with edited   |
+|                 |                                              | text.                                   |
+| Interrupt       | An `Interrupt` arrives and the configured    | While streaming: continue, reply with   |
+|                 | action is `prompt`.                          | text, stop, abort.                      |
+|                 |                                              | While tools run: continue, respond with |
+|                 |                                              | optional text, stop, restart.           |
+| Model choice    | The provider does not serve the configured   | One of the available models from the    |
+|                 | model.                                       | provider, or none.                      |
+
+A plugin approval prompt carries the plugin name and kind, the binary path and
+SHA-256 digest, the environment where it runs, and why confirmation is needed.
+Refusing an optional tool-serving plugin omits its tools from the turn with a
+`Notice`; refusing a plugin required by an explicit `--tool` flag or execution
+runner fails turn preparation before storing the opening `ChatRequest`.
 
 - **Answers are typed.** A prompt carries the question and the data needed to
   decide.
@@ -221,10 +230,16 @@ frontend renders reasoning deltas.
   frontend.
   Printing tool arguments as JSON and editing them are terminal UI actions that
   resolve to a typed run answer.
-- **Any prompt can be declined.** The turn resolves a declined prompt with the
-  same fallback behavior as a non-interactive turn, whereas a turn started in
-  non-interactive mode sends no prompts at all.
-  Configurable policies from [RFD 049] apply to declined prompts as well.
+- **Any prompt can be declined.** A frontend sends a `decline` answer when it
+  cannot present a given prompt kind (such as a secret prompt on a chat
+  surface).
+  Declining is distinct from a user answering "no", from a frontend
+  disconnecting (which sends no answer), and from starting a non-interactive
+  turn (`interactive = false`, which sends no prompts and auto-approves `ask`
+  and `edit` tools until [RFD 049] lands).
+  A declined plugin, tool-approval, result-review, or model-choice prompt
+  refuses the action, a declined interrupt prompt stops the turn, and a declined
+  tool question uses its configured default or fails the call when none exists.
 - **Prompts close.** `PromptClosed` closes an open prompt because the turn does
   not need its answer, matching the Closed Prompt concept in the glossary.
 - **Multiple prompts can be open concurrently.** The frontend may answer them in
@@ -414,8 +429,10 @@ started over the plugin protocol.
 
 ### Phase 2: Prompts
 
-Send tool approval, tool question, result review, and model choice as prompts.
-Move `ToolPrompter` to the terminal frontend.
+Send plugin approval, tool approval, tool question, result review, and model
+choice as prompts.
+Move `ToolPrompter` and plugin admission prompt rendering to the terminal
+frontend.
 Update turn-loop tests to respond with typed `Answer` values.
 Depends on Phase 1.
 
@@ -447,7 +464,8 @@ Depends on Phases 2 through 4.
 - [RFD 027]: client-server queries, whose protocol tables are a wire form of
   these messages.
 - [RFD 045] and [RFD 092]: the signal router and interrupt escalation.
-- [RFD 049]: non-interactive and declined prompt policies.
+- [RFD 049]: non-interactive prompt policies.
+- [RFD 077]: plugin binary admission policies and the approval store.
 - [RFD 082]: inquiry recording.
 - [RFD 088]: the editor service and inline reply widget.
 - [RFD 091]: status regions.
@@ -468,6 +486,7 @@ Depends on Phases 2 through 4.
 [RFD 027]: 027-client-server-query-architecture.md
 [RFD 045]: 045-layered-interrupt-handler-stack.md
 [RFD 049]: 049-non-interactive-mode-and-detached-prompt-policy.md
+[RFD 077]: 077-plugin-configuration-and-trust-policy.md
 [RFD 082]: 082-unified-inquiry-event-recording.md
 [RFD 088]: 088-unified-editor-service-and-inline-reply-widget.md
 [RFD 091]: 091-printer-owned-status-region.md
