@@ -232,6 +232,23 @@ impl Draft {
         }
     }
 
+    /// Return this draft as it applies once its review is bound to a
+    /// conversation, or `None` when the draft applies unchanged.
+    ///
+    /// A blank conversation ID field is removed, because a pass that names no
+    /// conversation runs in the review's conversation and starts no new one.
+    /// A field holding a conversation ID is kept; the server refuses the pass
+    /// when the ID names a conversation other than the review's.
+    #[must_use]
+    pub fn once_bound(&self) -> Option<Self> {
+        let blank = self.conversation.is_some() && conversation(self).is_none();
+
+        blank.then(|| Self {
+            conversation: None,
+            ..self.clone()
+        })
+    }
+
     /// Return the composer heading for this draft, using `"Ask about ..."` for
     /// question drafts.
     #[must_use]

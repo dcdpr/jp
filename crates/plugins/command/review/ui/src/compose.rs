@@ -257,6 +257,23 @@ impl Compose {
         }
     }
 
+    /// Update the open draft for a review that is bound to a conversation
+    /// ([`Draft::once_bound`]).
+    ///
+    /// Leaves the draft unchanged while a save is in flight: [`save`] closes
+    /// the composer only if the draft it sent is still the open draft.
+    pub(crate) fn review_bound(self) {
+        if self.saving.get_untracked() {
+            return;
+        }
+        let bound = self
+            .draft
+            .with_untracked(|draft| draft.as_ref().and_then(Draft::once_bound));
+        if let Some(bound) = bound {
+            self.draft.set(Some(bound));
+        }
+    }
+
     /// Close the composer, dropping its draft.
     pub(crate) fn close(self) {
         self.problem.set(None);

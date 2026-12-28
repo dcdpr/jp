@@ -182,10 +182,15 @@ fn comparing_starts_at_the_version_shown() {
 
 #[test]
 fn shows_version_matches_explicit_default_and_changes_views() {
-    assert!(review("version=2").shows_version(2));
-    assert!(!review("version=2").shows_version(4));
-    assert!(review("").shows_version(4));
-    assert!(review("version=2&pass=3").shows_version(4));
+    assert!(review("version=2").shows_version(2, Some(4)));
+    assert!(!review("version=2").shows_version(4, Some(4)));
+    assert!(review("").shows_version(4, Some(4)));
+    assert!(
+        !review("").shows_version(2, Some(4)),
+        "version 2 is no longer the latest"
+    );
+    assert!(!review("").shows_version(4, None));
+    assert!(review("version=2&pass=3").shows_version(4, None));
 }
 
 #[test]

@@ -394,6 +394,9 @@ async fn read(
         .running
         .as_ref()
         .map(|running| (running.kind, running.number));
+    // Read the binding from the reply rather than `page.review`: a review held
+    // back below is still the review the server runs the next pass on.
+    report_binding(page, reply.review.as_ref());
     if let Some(review) = reply.review.filter(|review| !held_back(page, review)) {
         cursor.set(Some((asked, reply.revision)));
         page.review.set(Some(review));
@@ -418,6 +421,14 @@ async fn read(
             }),
             ..view
         }));
+    }
+}
+
+/// Update the open composer draft when `review` is bound to a conversation
+/// ([`Compose::review_bound`]); does nothing for `None` or an unbound review.
+fn report_binding(page: Page, review: Option<&Detail>) {
+    if review.is_some_and(|review| review.conversation.is_some()) {
+        page.compose().review_bound();
     }
 }
 
@@ -637,8 +648,13 @@ fn marks(
     wanted.extend(picked.map(|bytes| (FOCUS, bytes)));
     // Wait until the rendered file matches the URL's requested version before
     // highlighting `lines`, because line numbers belong to the target version.
+    // After a route change, the previous version's file stays rendered until
+    // the review is fetched for the new route.
+    let latest = page
+        .review
+        .with(|review| Some(review.as_ref()?.versions.last()?.number));
     let line_bytes = lines
-        .filter(|_| page.view.with(|view| view.shows_version(version)))
+        .filter(|_| page.view.with(|view| view.shows_version(version, latest)))
         .and_then(|lines| lines.bytes(source));
     wanted.extend(line_bytes.map(|bytes| (FOCUS, bytes)));
 
@@ -712,7 +728,13 @@ fn reveal_lines(
     let Some(lines) = page.nav.lines_untracked() else {
         return page.reveal.set_value(None);
     };
-    if !page.view.with_untracked(|view| view.shows_version(version)) {
+    let latest = page
+        .review
+        .with_untracked(|review| Some(review.as_ref()?.versions.last()?.number));
+    if !page
+        .view
+        .with_untracked(|view| view.shows_version(version, latest))
+    {
         return;
     }
     page.reveal.set_value(None);

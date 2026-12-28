@@ -524,6 +524,35 @@ fn split_table_parts_preserve_column_widths() {
 }
 
 #[wasm_bindgen_test]
+fn split_table_lower_half_starts_at_upper_scroll_position() {
+    let pane = pane(&[TABLE_HTML]);
+    let (_home, host) = seated("thread");
+    // The test page loads no stylesheet, so make the table the horizontal
+    // scroll container the review stylesheet makes it. The lower half is a
+    // clone of the table element and gets the same inline styles.
+    let table = pane.query_selector("table").unwrap().unwrap();
+    table
+        .set_attribute("style", "display: block; overflow-x: auto; width: 100px")
+        .unwrap();
+    let widest = pane
+        .query_selector("tbody tr:last-child span")
+        .unwrap()
+        .unwrap();
+    widest.set_text_content(Some(&"wide".repeat(40)));
+    table.set_scroll_left(60);
+    assert_eq!(table.scroll_left(), 60, "the table scrolls horizontally");
+
+    take(
+        &host,
+        &under_part(&pane, TABLE_SOURCE, [14, 15]).unwrap(),
+        Order::First,
+    );
+
+    let below = pane.query_selector("table.jp-split").unwrap().unwrap();
+    assert_eq!((table.scroll_left(), below.scroll_left()), (60, 60));
+}
+
+#[wasm_bindgen_test]
 fn bytes_with_no_text_drawn_have_no_seat() {
     let pane = pane(&[FIRST, SECOND]);
 

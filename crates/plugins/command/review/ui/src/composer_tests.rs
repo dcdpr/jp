@@ -283,6 +283,30 @@ fn unbound_review_pass_draft_sends_trimmed_conversation_id() {
 }
 
 #[test]
+fn once_bound_removes_blank_conversation_field_and_keeps_typed_id() {
+    let blank = Draft {
+        body: "Focus on the intro.".to_owned(),
+        conversation: Some("  ".to_owned()),
+        ..Draft::pass(UNBOUND)
+    };
+    let named = Draft {
+        conversation: Some("jp-c17629384710".to_owned()),
+        ..Draft::pass(UNBOUND)
+    };
+
+    assert_eq!(
+        blank.once_bound(),
+        Some(Draft {
+            body: "Focus on the intro.".to_owned(),
+            ..Draft::pass(BOUND)
+        })
+    );
+    assert_eq!(named.once_bound(), None);
+    assert_eq!(Draft::pass(BOUND).once_bound(), None);
+    assert_eq!(Draft::comment(range()).once_bound(), None);
+}
+
+#[test]
 fn a_draft_needs_something_to_say_before_it_saves() {
     assert_eq!(
         problem(&Draft::comment(range())),

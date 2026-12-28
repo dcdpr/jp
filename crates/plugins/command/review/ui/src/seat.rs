@@ -351,7 +351,8 @@ fn split_code(pre: &Element, ending: &Node) -> Option<()> {
 /// [`SPLIT`] (plus [`SPLIT_ODD`] if an odd number of rows stay above it), and
 /// later sections move intact.
 /// Both table halves receive the original computed column widths as `min-width`
-/// via [`set_column_min_widths`].
+/// via [`set_column_min_widths`], and the lower half starts at the horizontal
+/// scroll position of `table`.
 ///
 /// Returns `None` without mutating the DOM if no row follows `row`.
 fn split_table(table: &Element, row: &Element) -> Option<()> {
@@ -392,6 +393,10 @@ fn split_table(table: &Element, row: &Element) -> Option<()> {
     drop(table.class_list().add_1(SPLIT_TOP));
     set_column_min_widths(table, &widths);
     set_column_min_widths(&below, &widths);
+    // Each half is its own horizontal scroll container (`overflow-x: auto` in
+    // the stylesheet), and the clone starts unscrolled. Set after the column
+    // widths, which give the lower half the scroll range of the upper half.
+    below.set_scroll_left(table.scroll_left());
 
     Some(())
 }
