@@ -5,6 +5,7 @@
 - **Authors**: jp
 - **Date**: 2026-12-28
 - **Requires**: [RFD 114], [RFD 152]
+- **Required by**: [RFD 158]
 - **Summary**: Runs turns and workspace operations in a local Host daemon shared
   across concurrent CLI, web, chat, and remote clients.
 
@@ -724,3 +725,4 @@ Depends on Phases 2 and 3.
 [RFD 130]: 130-session-record-retention-and-read-surface.md
 [RFD 141]: 141-conversations-resolve-from-their-stored-config.md
 [RFD 152]: 152-frontend-neutral-turn-loop.md
+[RFD 158]: 158-remote-host-targeting-and-thin-cli-client.md
