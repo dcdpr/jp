@@ -10,16 +10,17 @@
 
 ## Summary
 
-Every workspace process and project-file operation during a turn runs through an
-`Environment` boundary (`jp_environment`) that separates JP's trusted control
-plane from the checkout where tools, third-party `stdio` MCP servers, and
-workspace attachments execute.
+Every workspace process and project-file operation (during turns as well as
+workspace-touching commands such as `jp attachment` and label hooks on `jp
+conversation fork`) runs through an `Environment` boundary (`jp_environment`)
+that separates JP's trusted control plane from the checkout where tools,
+third-party `stdio` MCP servers, and workspace attachments execute.
 `LocalEnvironment` implements that boundary directly in-process for local
 checkouts, while `jp-worker` serves the same interface over a multiplexed byte
 stream inside an isolated VM, container, OS jail, or remote machine.
-Configuration, durable conversation storage, `credentials.json`, LLM provider
-requests (including `claude-agent-acp`), and tool approval policy remain on the
-Host and never enter `jp-worker`.
+Configuration, durable conversation storage, `credentials.json`, `host.sock`,
+LLM provider requests (including `claude-agent-acp`), and tool approval policy
+remain on the Host and never enter `jp-worker`.
 
 ## Motivation
 
@@ -199,15 +200,26 @@ built-in workspace-file tools ([RFD 145], [RFD 146]) read files through
 `jp_mcp::Client` verifies `providers.mcp.<server>.checksum` via
 `environment.fs().resolve_bin` and spawns `stdio` servers via
 `environment.spawn_stdio`.
-HTTP MCP servers (`type = "http"`) connect from the Host.
-Routing HTTP servers through the worker is left to a future setting.
+HTTP MCP servers (`type = "http"`) connect from the Host so HTTP authentication
+headers stay outside `jp-worker` and air-gapped workers remain supported.
+To prevent a repository `.jp/config.toml` from probing services on the Host
+network, HTTP MCP entries targeting loopback, link-local, or private IP ranges
+are refused when running in a non-`local` environment unless declared in a
+user-owned configuration layer.
+Routing HTTP MCP connections through the worker is left to a future setting.
 
 #### Attachments and labels
 
+An `Environment` belongs to a checkout rather than solely to a turn.
 `jp_attachment_file_content` reads and globs files through `environment.fs()`,
 `jp_attachment_cmd_output` runs commands through `environment.process_runner()`,
-and `jp_cli::cmd::label::resolve` runs label commands through
-`environment.process_runner()`.
+and `jp_cli::cmd::label::resolve` runs label commands (including `Trigger::Fork`
+rules during `jp conversation fork`) through `environment.process_runner()`.
+CLI path parsing for `--attach` and `jp attachment add` / `print` uses lexical
+workspace-containment normalization (`AttachmentUrlOrPath::parse_unchecked`)
+rather than checking `path.exists()` on the Host filesystem, deferring existence
+and size checks to `EnvironmentFs` so files generated inside a VM can be
+attached.
 External non-workspace schemes (`http:`, `github:`, `bear:`, `jp:`) resolve on
 the Host.
 
@@ -216,8 +228,12 @@ the Host.
 `compile_fs` canonicalizes workspace-relative `access.fs` paths through
 `environment.fs().stat` against `environment.info().root`.
 `external = true` rules and `--mount` paths outside `root` apply only when the
-target path resolves inside that environment.
-Unresolvable external rules are dropped with a warning.
+target path resolves inside that environment, and external-path `ApprovalStore`
+grants are keyed by environment identity so a path approved on `local` never
+authorizes the same path spelling in another environment.
+Unresolvable or unapproved external rules are dropped with a warning, preserving
+`compile_policy`'s fail-closed deny-all sentinel whenever all declared `fs`
+rules compile away.
 
 ### Environment variable isolation
 
@@ -274,8 +290,11 @@ one-shot subprocesses receiving `InitMessage` on `stdin` and emitting
    re-verify the admitted binary path and SHA-256 before spawning it with
    `init.workspace.root` set to `environment.info().root`.
 
-For any non-`local` environment, `init.paths` (`user_data`, `user_config`,
-`user_workspace`) is empty so Host storage paths never enter the sandbox.
+For any non-`local` environment, `CommandPlugins::init_message` sets
+`init.workspace.storage` to `<environment.root>/.jp` (never the Host storage
+path), leaves `init.paths` (`user_data`, `user_config`, `user_workspace`) empty,
+and narrows `init.config` to `plugins.command` options so provider, host,
+runner, and unrelated Host configuration never enter the sandbox.
 Plugins that read and write only under `workspace.root` (`jp-ticket`, `jp-rfd`,
 `jp-wiki`) run without modification.
 A plugin tool that requires `user_workspace` fails fast with an explicit
@@ -292,9 +311,10 @@ local filesystem operations directly in Rust with no framing or copying.
 
 `jp-worker` is a standalone binary (`jp-worker --root <path>`) serving one
 checkout over `stdin` and `stdout`.
-`jp_environment` and `jp-worker` depend on `jp_process` and `jp_tool`, and must
-**not** depend on `jp_config`, `jp_conversation`, `jp_llm`, `jp_mcp`,
-`jp_workspace`, `jp_storage`, `jp_credentials`, or any terminal crate.
+`jp_environment` depends only on `jp_process` and `jp_tool` (plus transport
+framing and TLS crates), and neither `jp_environment` nor `jp-worker` may depend
+on `jp_config`, `jp_conversation`, `jp_llm`, `jp_mcp`, `jp_workspace`,
+`jp_storage`, or any terminal crate.
 
 #### Multiplexed framing
 
@@ -312,8 +332,16 @@ stream:
   chunks plus independent `eof` and `window_update` frames for active child
   processes and large file reads.
   Raw byte framing avoids base64 expansion and head-of-line blocking.
-- **Connection drop.** If the stream closes, `jp-worker` terminates every active
-  one-shot and `stdio` process group it spawned and exits.
+- **Connection drop and uncertain outcomes.** If the stream closes, `jp-worker`
+  terminates every active one-shot and `stdio` process group it spawned and
+  exits.
+  On the Host side, any operation that had not yet been sent is not executed,
+  while any mutating operation (`exec`, `spawn_stdio` tool call, `write`,
+  `remove`, `rename`) whose request frame was already sent before the disconnect
+  is recorded with an uncertain outcome (stating that the side effect may have
+  executed before the connection dropped).
+  The Host stops releasing further calls, never retries an uncertain operation
+  automatically, preserves already-completed results, and fails the turn.
 
 ### Trust and mount boundaries
 
@@ -324,15 +352,25 @@ stream:
 The Host refuses to use an `Environment` whose `workspace_id` differs from the
 workspace ID of the conversation.
 
-#### Host-owned configuration
+#### Host-owned configuration and trust boundaries
 
 The Host never loads `.jp/config.toml`, `.jp.toml`, or `.jp/conversations/`
 through `EnvironmentFs`.
-It reads and writes those files directly in the Host checkout directory.
-When an operator or runner plugin bind-mounts the Host checkout directory into a
-VM or container, `.jp/` and VCS hook directories (such as `.git/hooks`) must be
-mounted read-only so processes inside the sandbox cannot modify configuration or
-hooks that later execute on the Host.
+It reads and writes those files directly in the Host checkout directory, and
+isolated environments must never receive access to `host.sock`,
+`credentials.json`, or forwarded SSH/authentication agents on the Host.
+
+In general, the Host cannot trust executable or configuration inputs that an
+isolated environment can modify:
+
+- Mounting `.jp/` and `.git/hooks` read-only on a shared bind-mount reduces
+  accidental damage, but does not prevent a guest process from writing nested
+  `.jp.toml` files, files referenced through relative `extends`, Host scripts in
+  the shared tree, or projected conversation files later imported from a synced
+  directory.
+- Adversarial isolation against prompt-injected tools requires an unshared
+  working tree inside the VM or container, with changes brought back as reviewed
+  code diffs and without automatic import of untrusted configuration.
 
 #### Composition with OS sandboxes ([RFD 075])
 
@@ -405,7 +443,7 @@ running them unmodified inside the sandbox.
 - **Runner plugin discovery, transport configuration, and VM provisioning.** How
   JP starts or connects to a `jp-worker` stream (`local` vs. runner plugins such
   as SSH, Vagrant, or Docker) and how long environment leases are cached across
-  turns belong in a separate RFD for turn runners.
+  operations belong in a separate RFD for workspace runners.
 - **Cryptographic authentication and encryption of the worker stream.** Securing
   the byte stream with post-quantum TLS 1.3 and key fingerprints belongs in a
   separate RFD for secure runner connections.
@@ -466,14 +504,16 @@ Depends on Phase 1.
 
 ### Phase 3: Migrate `jp_mcp`, attachments, labels, and access compilation
 
-Thread `Arc<dyn Environment>` through `jp_mcp::server`, `jp_mcp::Client` (keying
-[RFD 113] `stdio` server leases by `EnvironmentId`),
-`jp_attachment_file_content`, `jp_attachment_cmd_output`,
-`jp_cli::cmd::label::resolve`, `compile_fs`, and cross-platform command-plugin
-tool admission.
-Wire `jp_cli` to construct `LocalEnvironment` for every turn, and run the
-existing query integration suite with both `LocalEnvironment` and an in-process
-`RemoteEnvironment` fixture.
+Thread `Arc<dyn Environment>` through `jp_mcp::server` (with narrowed
+`InitMessage` payloads for non-`local` plugin tools), `jp_mcp::Client` (keying
+[RFD 113] `stdio` server leases by `EnvironmentId` and guarding Host-local HTTP
+MCP targets), `jp_attachment_file_content`, `jp_attachment_cmd_output`, lexical
+CLI attachment path parsing in `parser.rs`, `jp_cli::cmd::label::resolve`
+(including `fork`), environment-scoped `compile_fs` approvals, and
+cross-platform command-plugin tool admission.
+Wire `jp_cli` to construct `LocalEnvironment` for checkout workspace operations,
+and run the existing query integration suite with both `LocalEnvironment` and an
+in-process `RemoteEnvironment` fixture.
 Depends on Phases 1 and 2, and on [RFD 113] Phase 1.
 
 ## References
@@ -502,9 +542,13 @@ Depends on Phases 1 and 2, and on [RFD 113] Phase 1.
 - `crates/jp_process/src/lib.rs`, `crates/jp_mcp/src/server.rs`, and
   `crates/jp_mcp/src/client.rs`: Process and MCP spawn seams unified by
   `Environment`.
-- `crates/jp_attachment_file_content/src/lib.rs` and
-  `crates/jp_attachment_cmd_output/src/lib.rs`: Workspace attachment handlers
-  routed through `Environment`.
+- `crates/jp_attachment_file_content/src/lib.rs`,
+  `crates/jp_attachment_cmd_output/src/lib.rs`, and
+  `crates/jp_cli/src/parser.rs`: Workspace attachment handlers and CLI path
+  parsing routed through `Environment`.
+- `crates/jp_mcp/src/server/command.rs` and
+  `crates/jp_cli/src/access/compile.rs`: Command-plugin `InitMessage`
+  construction and fail-closed access compilation.
 - `crates/plugins/command/review/src/tool.rs`: Review tool handlers that read
   `init.paths.user_workspace`.
 - `crates/jp_llm/src/provider/anthropic/acp/context.rs`: Native
