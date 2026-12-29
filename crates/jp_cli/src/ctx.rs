@@ -269,10 +269,10 @@ impl Ctx {
         self.runtime.handle()
     }
 
-    /// Activate and deactivate MCP servers based on the active conversation
-    /// context, for a turn that has the MCP client to itself.
+    /// Start the MCP servers required by the active conversation and stop any
+    /// others.
     ///
-    /// Servers the turn does not need are stopped.
+    /// Use this when no other turn shares the MCP client.
     /// See [`Self::active_mcp_servers`] for `forced_tool`.
     pub(crate) async fn configure_active_mcp_servers(
         &mut self,
@@ -284,12 +284,12 @@ impl Ctx {
         Ok(self.mcp_client.run_services(server_ids, handle).await?)
     }
 
-    /// Start the MCP servers the active conversation context needs, for a turn
-    /// that shares the MCP client with other turns.
+    /// Start the MCP servers required by the active conversation and acquire a
+    /// lease on the shared MCP client.
     ///
-    /// Servers the turn does not need are left running: another turn may be
-    /// mid-tool-call on one of them.
-    /// The client's servers stop once the lease of every turn using it is
+    /// Servers not needed by this turn stay running because concurrent turns
+    /// may still be calling tools on them.
+    /// The client stops all running servers once every active lease is
     /// released.
     /// See [`Self::active_mcp_servers`] for `forced_tool`.
     pub(crate) async fn lease_active_mcp_servers(
@@ -302,14 +302,14 @@ impl Ctx {
         Ok(self.mcp_client.lease_services(server_ids, handle).await?)
     }
 
-    /// The MCP servers behind the tools the active conversation context
-    /// enables.
+    /// Return the MCP servers required by enabled tools in the active
+    /// conversation configuration.
     ///
-    /// `forced_tool` names a tool the turn runs even though it is disabled (`jp
+    /// `forced_tool` names a tool that the turn invokes even if disabled (`jp
     /// query -u NAME`).
-    /// Its backing server has to start regardless of the tool's enable state,
-    /// or `tool_definitions` drops the tool again as unreachable and the forced
-    /// choice cannot be satisfied.
+    /// Its backing server must start regardless of the tool's enabled state, or
+    /// `tool_definitions` omits the tool as unreachable and the forced tool
+    /// choice fails.
     fn active_mcp_servers(&self, forced_tool: Option<&str>) -> HashSet<McpServerId> {
         let mut server_ids = HashSet::new();
 

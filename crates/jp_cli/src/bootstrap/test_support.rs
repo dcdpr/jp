@@ -18,9 +18,8 @@ impl ExecutionContext {
         }
     }
 
-    /// An execution context for a test-constructed workspace selected from
-    /// outside it: as if `jp --workspace <root>` was launched from
-    /// `launch_cwd`, a directory in no workspace.
+    /// Build an execution context for `workspace` as if `jp --workspace <root>`
+    /// were launched from `launch_cwd` outside any workspace.
     pub(crate) fn for_workspace_from(workspace: &Workspace, launch_cwd: &Utf8Path) -> Self {
         Self {
             launch_cwd: launch_cwd.to_owned(),

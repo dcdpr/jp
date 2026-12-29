@@ -113,7 +113,7 @@ pub(crate) enum RootSource {
     /// The interactive picker fallback, resolving this run only.
     Picker,
 
-    /// A root of the launch workspace that a command plugin's request named.
+    /// A workspace root selected by a command plugin request.
     Plugin,
 }
 
@@ -155,11 +155,12 @@ pub(crate) struct ExecutionContext {
 }
 
 impl ExecutionContext {
-    /// The execution context for `root`, another root this invocation works in.
+    /// Build an execution context targeting `root` within the same invocation.
     ///
-    /// The launch cwd is the invocation's own.
-    /// Children and config loading use `root` as their directory unless the
-    /// launch cwd is inside `root`, as for the selected root.
+    /// Preserves the invocation's `launch_cwd`.
+    /// Spawned children and config loading use `root` as their working
+    /// directory unless `launch_cwd` is already inside `root`, in which case
+    /// children inherit the process cwd.
     pub(crate) fn for_root(&self, root: Utf8PathBuf, source: RootSource) -> Self {
         Self {
             launch_cwd: self.launch_cwd.clone(),
@@ -349,12 +350,12 @@ fn build_context(env: &TargetEnv<'_>, root: Utf8PathBuf, source: RootSource) -> 
     }
 }
 
-/// The working directory for children of a run in `root`, when it differs from
-/// the process cwd.
+/// Return the working directory for child processes in `root` when it differs
+/// from the process cwd.
 ///
-/// The root-as-working-directory invariant: children run as if launched from
-/// `root` whenever `root` is not `cwd_root`, the launch cwd's own workspace.
-/// Runs from inside `root` leave the child cwd untouched.
+/// Children run in `root` whenever `root` differs from `cwd_root`.
+/// When the process was launched from inside `root`, returns `None` so children
+/// inherit the process cwd.
 fn child_cwd(cwd_root: Option<&Utf8Path>, root: &Utf8Path) -> Option<Utf8PathBuf> {
     (!cwd_root.is_some_and(|cwd_root| same_dir(cwd_root, root))).then(|| root.to_owned())
 }

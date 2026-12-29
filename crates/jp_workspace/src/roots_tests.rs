@@ -427,9 +427,8 @@ fn known_workspaces_skips_non_workspace_entries() {
     assert_eq!(known[0].id, wid("ws123"));
 }
 
-/// A root key names the registry file `upsert_root` wrote for the checkout.
 #[test]
-fn root_key_names_the_checkouts_registry_file() {
+fn root_key_matches_registry_filename() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path().join("dir");
     let root = tmp.path().join("checkout");
@@ -444,7 +443,6 @@ fn root_key_names_the_checkouts_registry_file() {
         .join(format!("{key}.json"))]);
 }
 
-/// A checkout reached through a symlink is the same checkout.
 #[cfg(unix)]
 #[test]
 fn root_key_is_the_same_through_a_symlink() {
@@ -458,8 +456,6 @@ fn root_key_is_the_same_through_a_symlink() {
     assert_eq!(root_key(&link), root_key(&root));
 }
 
-/// A directory that does not exist still has a key, hashed from the path as
-/// given, and distinct paths have distinct keys.
 #[test]
 fn root_key_of_a_missing_directory_hashes_the_path_as_given() {
     assert_eq!(

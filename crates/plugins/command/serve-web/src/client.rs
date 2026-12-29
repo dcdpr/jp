@@ -29,8 +29,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct PluginClient {
     client: Client,
 
-    /// The root key of the root the UI serves, named on every request whose
-    /// answer depends on a root.
+    /// Root key of the workspace root served by the UI, included on root-scoped
+    /// host requests.
     root_key: String,
 }
 
@@ -68,8 +68,8 @@ impl PluginClient {
     ///
     /// Spawns a background thread that reads from `stdin` and dispatches
     /// responses to pending requests.
-    /// `root_key` names the root the client's requests are for, as the host's
-    /// `init` gave it.
+    /// `root_key` is the target workspace root key from the host's `init`
+    /// message.
     /// Returns the client and a watch channel that signals when a shutdown
     /// message is received from the host.
     pub fn start(

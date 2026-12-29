@@ -104,8 +104,8 @@ pub(crate) trait Host: Log + Clone + Send + Sync + 'static {
 pub(crate) struct HostClient {
     connection: Client,
 
-    /// The root key of the root the bridge's turns run in, named on every
-    /// request whose answer depends on a root.
+    /// Root key for the workspace root where bridge turns run, sent on
+    /// root-scoped host requests.
     ///
     /// Empty until [`Self::in_root`] sets it from the host's `init`.
     root_key: Arc<str>,
@@ -121,7 +121,7 @@ impl HostClient {
         }
     }
 
-    /// Name the root `root_key` on the requests this client sends from here on.
+    /// Set the `root_key` included on root-scoped requests sent by this client.
     #[must_use]
     pub(crate) fn in_root(mut self, root_key: &str) -> Self {
         self.root_key = Arc::from(root_key);

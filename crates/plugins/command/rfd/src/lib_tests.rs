@@ -861,7 +861,7 @@ fn track_reads_the_plan_through_the_host() {
     assert!(query.new);
     assert_eq!(
         query.root_key, "3fa9c1d27b604e18",
-        "the query names the root `init` named"
+        "query should target the root key from `init`"
     );
     assert!(query.schema.is_some());
     assert!(

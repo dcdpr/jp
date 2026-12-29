@@ -58,8 +58,7 @@ use crate::{
 #[cfg(unix)]
 use crate::{ctx::tests::test_support::FixedProvider, signals::tests::test_support::test_router};
 
-/// The root key on requests handed straight to a handler, which is given its
-/// workspace and reads no key.
+/// Placeholder root key for direct handler tests that already pass a workspace.
 const ROOT_KEY: &str = "3fa9c1d27b604e18";
 
 /// A workspace no request in these tests reaches into, so it needs no storage.
@@ -1900,7 +1899,7 @@ async fn a_turn_does_not_wait_for_its_summaries() {
     assert_eq!(stored_summaries(&ws, id), [None]);
 
     finish.send(()).unwrap();
-    let Some(Arrived {
+    let Some(RootArrival {
         root_key,
         arrival: Arrival::Summaries(arrived),
     }) = arrivals.recv().await
@@ -2796,18 +2795,16 @@ fn a_turn_the_plugin_aborts_is_reported_as_aborted() {
     );
 }
 
-/// A provider that answers no request until two are waiting on it.
-///
-/// Two turns reaching it prove they ran at once: under a host that ran one turn
-/// after the other, the first would wait here forever.
+/// Provider wrapper that blocks on a [`Barrier`] until two requests arrive
+/// concurrently, proving both turns execute in parallel rather than serially.
 #[cfg(unix)]
-struct MeetingProvider {
+struct BarrierProvider {
     inner: MockProvider,
     meet: Barrier,
 }
 
 #[cfg(unix)]
-impl Provider for MeetingProvider {
+impl Provider for BarrierProvider {
     async fn model_details(&self, name: &Name) -> Result<ModelDetails, LlmError> {
         Provider::model_details(&self.inner, name).await
     }
@@ -2826,11 +2823,11 @@ impl Provider for MeetingProvider {
     }
 }
 
-/// Write the `.jp/config.toml` of the checkout at `root`.
+/// Write `.jp/config.toml` for the checkout at `root`.
 ///
-/// It names the assistant `name`, attaches the file `attachment`, and declares
-/// an MCP server that writes the directory it was started in to `mcp-cwd` and
-/// exits, which the turn skips as an optional server that failed to start.
+/// Configures `assistant.name`, attaches `attachment`, and registers an
+/// optional MCP probe server that writes its working directory to `mcp-cwd` and
+/// exits.
 #[cfg(unix)]
 fn write_root_config(root: &Utf8Path, name: &str, attachment: &str) {
     fs::write(
@@ -2867,8 +2864,8 @@ optional = true
     .unwrap();
 }
 
-/// The message and the attached resources of each turn the provider was asked
-/// to answer, ordered by message.
+/// Extract `(content, resources)` pairs for every chat request sent to the
+/// provider, sorted by content.
 #[cfg(unix)]
 fn turns_sent(requests: &[ChatQuery]) -> Vec<(String, Vec<(String, String)>)> {
     let mut sent: Vec<_> = requests
@@ -2893,8 +2890,8 @@ fn turns_sent(requests: &[ChatQuery]) -> Vec<(String, Vec<(String, String)>)> {
     sent
 }
 
-/// The conversations the checkout at `root` holds in its own `.jp` directory,
-/// by the title part of their directory names.
+/// Return the sorted title slugs of conversations projected under
+/// `<root>/.jp/conversations`.
 #[cfg(unix)]
 fn projected_titles(root: &Utf8Path) -> Vec<String> {
     let mut titles: Vec<_> = root
@@ -2912,19 +2909,16 @@ fn projected_titles(root: &Utf8Path) -> Vec<String> {
     titles
 }
 
-/// A plugin started in one root runs a turn there and a turn in another root of
-/// the workspace, both at once.
-/// Each turn runs under its own root's configuration, attaches its own root's
-/// files, starts its MCP server in its own root's directory, and stores its
-/// conversation in its own root.
+/// Verify concurrent turns in two roots each use their own root's config,
+/// attachments, MCP working directory, and conversation projection.
 ///
-/// The roots declare different attachments and both hold both files, so the
-/// attachment a turn carries says whose configuration it ran under, and the
-/// text of it whose files it read.
+/// Both roots contain `one.md` and `two.md` with distinct contents while
+/// configuring different attachments, so each turn's attached URI proves which
+/// root's config ran and its text proves which root's files were read.
 #[cfg(unix)]
 #[test]
 #[serial(env_vars)]
-fn turns_in_two_roots_run_at_once_each_in_its_own_root() {
+fn turns_in_two_roots_run_concurrently_in_their_own_roots() {
     let checkouts = Checkouts::new();
     let main = checkouts.add("main");
     let feature = checkouts.add("feature-x");
@@ -2940,9 +2934,8 @@ fn turns_in_two_roots_run_at_once_each_in_its_own_root() {
     let replies = checkouts.path("replies");
     let (main_key, feature_key) = (root_key(&main), root_key(&feature));
 
-    // The second query waits for the first conversation to exist, and then a
-    // moment longer: a conversation is named after the tenth of a second it
-    // is created in, and two created in the same one would collide.
+    // Wait for the first conversation to be created plus >100 ms so the second
+    // conversation ID (0.1 s granularity) does not collide.
     let script = script_plugin(
         &bin,
         "asker",
@@ -2969,7 +2962,7 @@ echo '{{"type":"exit","code":0}}'
 
     let mut ctx = checkouts.ctx(&main, AppConfig::new_test());
     let (provider, requests) = MockProvider::with_message("Done.").capturing_requests();
-    ctx.providers = Arc::new(FixedProvider(Arc::new(MeetingProvider {
+    ctx.providers = Arc::new(FixedProvider(Arc::new(BarrierProvider {
         inner: provider,
         meet: Barrier::new(2),
     })));
@@ -3030,11 +3023,10 @@ echo '{{"type":"exit","code":0}}'
     assert_eq!(projected_titles(&feature), ["in-feature-x"]);
 }
 
-/// A plugin reads the configuration of another root from that root's files.
 #[cfg(unix)]
 #[test]
 #[serial(env_vars)]
-fn read_config_answers_from_the_files_of_the_root_it_names() {
+fn read_config_loads_from_target_root() {
     let checkouts = Checkouts::new();
     let main = checkouts.add("main");
     let feature = checkouts.add("feature-x");
@@ -3078,9 +3070,8 @@ echo '{{"type":"exit","code":0}}'
     );
 }
 
-/// A plugin built before requests named a root is answered with an error that
-/// says to update it, and its session carries on: a message the host cannot
-/// parse would have ended it.
+/// A request omitting `root_key` returns an error without terminating the
+/// plugin session.
 #[cfg(unix)]
 #[test]
 fn a_request_without_a_root_key_is_refused_and_the_plugin_carries_on() {
@@ -3124,12 +3115,10 @@ echo '{{"type":"exit","code":0}}'
 
     assert_eq!(
         fs::read_to_string(&reply).unwrap(),
-        r#"{"type":"error","id":"c","request":"read_config","message":"this plugin sent a request without `root_key`, which says which root of the workspace the request is for. The plugin was built for an older `jp`: update it."}"#
+        r#"{"type":"error","id":"c","request":"read_config","message":"this plugin sent a request without `root_key` to identify the target workspace root. Update the plugin for this version of `jp`."}"#
     );
 }
 
-/// A title generated for a turn that ran in another root is stored through that
-/// root, which is where its conversation is.
 #[test]
 #[serial(env_vars)]
 fn a_late_title_is_stored_through_the_root_its_turn_ran_in() {
@@ -3137,7 +3126,7 @@ fn a_late_title_is_stored_through_the_root_its_turn_ran_in() {
     let main = checkouts.add("main");
     let feature = checkouts.add("feature-x");
 
-    // A conversation only the feature root holds, in its `.jp` directory.
+    // Conversation exists only in the feature root's `.jp` directory.
     let id = make_id(1_700_000_000);
     FsStorageBackend::new(&feature.join(".jp"))
         .unwrap()
@@ -3147,7 +3136,7 @@ fn a_late_title_is_stored_through_the_root_its_turn_ran_in() {
     let mut roots = Roots::new(&ctx);
     let (late, _arrivals) = LateWrites::new();
 
-    late.store(&mut roots, &mut ctx, Arrived {
+    late.store(&mut roots, &mut ctx, RootArrival {
         root_key: root_key(&feature),
         arrival: Arrival::Title(ArrivedTitle {
             conversation: id,
@@ -3155,7 +3144,7 @@ fn a_late_title_is_stored_through_the_root_its_turn_ran_in() {
         }),
     });
 
-    // Read from disk again, through the root.
+    // Reload from disk through the feature root.
     let mut in_feature = roots.enter(&mut ctx, &root_key(&feature)).unwrap();
     refresh_conversations(&mut in_feature.workspace);
     let handle = in_feature.workspace.acquire_conversation(&id).unwrap();

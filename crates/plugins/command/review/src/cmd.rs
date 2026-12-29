@@ -33,7 +33,7 @@ pub(crate) struct Context<'a> {
     /// path.
     pub root: Utf8PathBuf,
 
-    /// The root key of `root`, which requests to the host name.
+    /// Root key identifying `root` in host requests.
     pub root_key: String,
 
     /// Working directory where `jp` was invoked; user-supplied paths are

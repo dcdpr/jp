@@ -184,10 +184,9 @@ fn host_init_deserializes_from_json() {
     assert!(matches!(msg, HostToPlugin::Init(_)));
 }
 
-/// A host older than protocol 17 names no root key, and a plugin that needs
-/// none still has to read its `init`.
+/// Hosts older than protocol 17 omit `root_key` in `init`.
 #[test]
-fn host_init_without_a_root_key_reads_as_an_empty_one() {
+fn host_init_without_root_key_defaults_to_empty() {
     let json = r#"{"type":"init","version":16,"workspace":{"root":"/p","storage":"/p/.jp","id":"x"},"config":{}}"#;
     let HostToPlugin::Init(init) = from_str(json).unwrap() else {
         panic!("expected Init");
@@ -303,10 +302,8 @@ fn list_roots_and_its_answer_roundtrip() {
     assert_eq!(answer.id(), Some("1"));
 }
 
-/// Every request whose answer depends on the root carries `root_key` right
-/// after its id.
 #[test]
-fn requests_that_depend_on_a_root_name_it() {
+fn root_scoped_requests_serialize_root_key_after_id() {
     let key = || "b81e07c45a92df36".to_owned();
     let id = || Some("1".to_owned());
     let conversation = || "jp-c17650000000".to_owned();
@@ -409,11 +406,10 @@ fn requests_that_depend_on_a_root_name_it() {
     }
 }
 
-/// A plugin built before protocol 17 names no root.
-/// The host has to read its request to answer it with an error, so the key
-/// reads as empty where a missing required field would fail the parse.
+/// Requests from pre-17 plugins omit `root_key` and must deserialize with an
+/// empty string so the host can return an error instead of closing the session.
 #[test]
-fn a_request_without_a_root_key_reads_as_an_empty_one() {
+fn root_scoped_requests_without_root_key_deserialize_as_empty() {
     let requests = [
         r#"{"type":"list_conversations","id":"1"}"#,
         r#"{"type":"list_configs","id":"1"}"#,
@@ -829,7 +825,6 @@ fn a_compacted_reply_carries_the_stored_compactions() {
     assert_eq!(from_str::<HostToPlugin>(&json).unwrap(), msg);
 }
 
-/// A plugin that asks for neither writes no key for them.
 #[test]
 fn a_plain_query_writes_neither_schema_nor_expires_in() {
     let msg = PluginToHost::Query(QueryRequest {

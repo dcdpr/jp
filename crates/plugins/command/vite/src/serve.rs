@@ -79,8 +79,8 @@ pub(crate) struct Flags {
     pub vitepress: Vec<String>,
 }
 
-/// Run the dev server for the project in the root `workspace` names until the
-/// host sends a shutdown message or the server exits.
+/// Run the dev server for `workspace.root` until the host sends a shutdown
+/// message or the server exits.
 ///
 /// `plugin_dirs` lists the directories searched for plugin binaries (see
 /// [`plugin_dirs`]).

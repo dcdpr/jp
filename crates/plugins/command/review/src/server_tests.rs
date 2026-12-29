@@ -859,7 +859,10 @@ async fn reloaded(
     eventually(move || probe().is_some()).await;
     let request = asked().unwrap();
     assert!(request.reload, "the host reads the configuration again");
-    assert_eq!(request.root_key, ROOT_KEY, "for the root the server is in");
+    assert_eq!(
+        request.root_key, ROOT_KEY,
+        "should target the server's root"
+    );
 
     served.host.answer(&answer(request.id));
     reloading.await.unwrap()

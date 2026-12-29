@@ -20,7 +20,7 @@ use tokio::time;
 /// The conversation the host creates for a review's first pass.
 pub(crate) const CONVERSATION: &str = "jp-c17629384710";
 
-/// The root key the host's `init` names the plugin's root by.
+/// Root key sent by the host in `init` for the plugin's workspace root.
 pub(crate) const ROOT_KEY: &str = "3fa9c1d27b604e18";
 
 /// What the plugin wrote to the host.

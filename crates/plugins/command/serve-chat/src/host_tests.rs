@@ -46,7 +46,6 @@ struct Fixture {
     shutdown: watch::Receiver<bool>,
 }
 
-/// The root key of the root the fixture's client is in.
 const ROOT_KEY: &str = "3fa9c1d27b604e18";
 
 fn fixture() -> Fixture {

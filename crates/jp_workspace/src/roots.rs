@@ -18,8 +18,8 @@
 //!
 //! [`resolve_live_roots`] expands a workspace ID to its live checkouts;
 //! [`upsert_root`] registers the checkout a command runs against.
-//! [`root_key`] gives the `<root-key>` of a checkout, which also names the
-//! checkout to a command plugin.
+//! [`root_key`] computes the `<root-key>` for a checkout, which also identifies
+//! the root in command plugin requests.
 //!
 //! See: `docs/rfd/087-session-scoped-active-workspace.md`
 
@@ -318,18 +318,17 @@ fn registry_files(dir: &Utf8Path) -> Vec<Utf8PathBuf> {
         .collect()
 }
 
-/// The root key of the checkout at `root`: the name of its registry file.
+/// Compute the root key for the checkout at `root`.
 ///
-/// A truncated SHA-256 of the checkout's canonical path: stable across runs,
-/// and collision-resistant for distinct paths, so each checkout owns exactly
-/// one registry file.
-/// Two spellings of one directory, such as a symlink and its target, have the
-/// same key.
+/// The key is the first 16 hex characters of the SHA-256 digest of the
+/// canonical path, matching the checkout's filename in the roots registry.
+/// Distinct paths that resolve to the same directory (such as a symlink and its
+/// target) produce the same key.
 ///
-/// A `root` that cannot be canonicalized, such as a directory that does not
-/// exist, is hashed as given.
-/// No registry entry carries that key, because [`upsert_root`] refuses such a
-/// root.
+/// If `root` cannot be canonicalized (for example, because the directory does
+/// not exist), the path is hashed as given.
+/// No registry entry has that key because [`upsert_root`] requires a live
+/// directory.
 #[must_use]
 pub fn root_key(root: &Utf8Path) -> String {
     match root.canonicalize_utf8() {
@@ -338,7 +337,7 @@ pub fn root_key(root: &Utf8Path) -> String {
     }
 }
 
-/// The root key of a checkout whose canonical path is `path`.
+/// Compute the 16-hex-character SHA-256 prefix for a canonical path.
 fn key_of_canonical(path: &Utf8Path) -> String {
     let digest = format!("{:x}", Sha256::digest(path.as_str().as_bytes()));
     digest[..16].to_owned()

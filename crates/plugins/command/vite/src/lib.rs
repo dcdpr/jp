@@ -142,9 +142,9 @@ enum Command {
 
 /// The protocol version this plugin needs from the host.
 ///
-/// 17 is the first to name the plugin's root in `init`, which `serve` names in
-/// turn when it reads the configuration again to follow changes made while the
-/// site runs.
+/// Protocol 17 added `root_key` in `init` and required it on `read_config`,
+/// which `serve` sends with `reload: true` to follow configuration changes
+/// while the dev server runs.
 const REQUIRED_PROTOCOL: u32 = 17;
 
 /// Where this plugin attaches to `jp`, readable from the binary without running

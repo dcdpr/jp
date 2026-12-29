@@ -1,5 +1,4 @@
-//! Checkouts of one workspace on disk, for tests of a plugin host that works in
-//! more than one root.
+//! Temporary multi-root workspace fixtures for plugin host tests.
 
 use std::{fs, str::FromStr as _, sync::Arc};
 
@@ -18,12 +17,11 @@ use crate::{
     workspace_load::{LoadIntent, load_workspace},
 };
 
-/// Checkouts of the workspace `ws123` in a temporary directory, each registered
-/// as a root of it.
+/// Temporary checkouts of workspace `ws123`, each registered in the roots
+/// registry.
 ///
-/// For as long as this lives, `JP_USER_DATA_DIR` and `JP_GLOBAL_CONFIG_DIR`
-/// name directories under the temporary one, so a test holding it has to be
-/// marked `#[serial(env_vars)]`.
+/// Overrides `JP_USER_DATA_DIR` and `JP_GLOBAL_CONFIG_DIR` for its lifetime, so
+/// tests using it must be marked `#[serial(env_vars)]`.
 pub(crate) struct Checkouts {
     tmp: Utf8TempDir,
     _env: [EnvVarGuard; 2],
@@ -40,31 +38,34 @@ impl Checkouts {
         Self { tmp, _env: env }
     }
 
-    /// Create the checkout `name` and register it as a root.
+    /// Create a checkout directory named `name` and register it as a workspace
+    /// root.
     ///
-    /// Returns its canonical path, which is how the roots registry names it.
+    /// Returns the canonical path stored in the roots registry.
     pub(crate) fn add(&self, name: &str) -> Utf8PathBuf {
         let root = self.tmp.path().join(name);
         let storage = root.join(DEFAULT_STORAGE_DIR);
         fs::create_dir_all(&storage).unwrap();
         Id::from_str("ws123").unwrap().store(&storage).unwrap();
 
-        // Opening a workspace to run a command in registers its checkout.
+        // Opening the workspace with `LoadIntent::Run` registers the checkout.
         drop(load_workspace(&root, true, LoadIntent::Run).unwrap());
 
         root.canonicalize_utf8().unwrap()
     }
 
-    /// A path under the temporary directory that is no checkout.
+    /// Return a path inside the temporary directory that is not a checkout.
     pub(crate) fn path(&self, name: &str) -> Utf8PathBuf {
         self.tmp.path().join(name)
     }
 
-    /// A context for a host working in the checkout at `root` under `config`,
-    /// started from the temporary directory with `--workspace <root>`.
+    /// Build a [`Ctx`] targeting `root` with `config`, simulating `jp
+    /// --workspace <root>` launched from the temporary directory outside any
+    /// checkout.
     ///
-    /// The test process is in none of the checkouts, so a host started the way
-    /// `jp` is from inside one would run its children outside them.
+    /// Because the test process runs outside the temporary checkouts, launching
+    /// from an external cwd ensures spawned children use `root` as their
+    /// working directory.
     pub(crate) fn ctx(&self, root: &Utf8Path, config: AppConfig) -> Ctx {
         let (mut workspace, fs_backend) = load_workspace(root, true, LoadIntent::Run).unwrap();
         workspace.load_conversation_index();

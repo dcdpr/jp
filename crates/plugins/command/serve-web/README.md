@@ -53,9 +53,9 @@ mystery.
 | `archive_conversation` | → host    | Move one conversation to the archive               |
 | `set_title`            | → host    | Rename one conversation                            |
 
-Every request above except `interrupt` names the root the UI was started in,
-by the `root_key` the host's `init` carries.
-The host answers a request without one with an error.
+Every request above except `interrupt` includes the launch root's `root_key`
+from `init`.
+The host returns an error if `root_key` is omitted.
 
 Starting a conversation is answered twice: `created` as soon as there is
 somewhere to send the reader, and `query_complete` when the first turn ends.

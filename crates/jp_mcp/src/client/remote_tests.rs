@@ -475,8 +475,6 @@ async fn an_unreachable_optional_http_server_is_skipped() {
     assert!(!client.is_running(&server_id).await);
 }
 
-/// A server two leases share keeps running for the second after the first is
-/// released, and stops with the last one.
 #[tokio::test]
 async fn a_leased_server_stops_when_its_last_lease_is_released() {
     let (url, _received, server) = fake_server(None).await;
@@ -508,7 +506,6 @@ async fn a_leased_server_stops_when_its_last_lease_is_released() {
     server.abort();
 }
 
-/// A lease taken after the servers stopped starts them again.
 #[tokio::test]
 async fn a_lease_taken_after_the_last_release_starts_the_server_again() {
     let (url, _received, server) = fake_server(None).await;

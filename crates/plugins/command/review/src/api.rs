@@ -52,7 +52,7 @@ use crate::{
 pub(crate) struct Workspace {
     pub root: Utf8PathBuf,
 
-    /// The root key of `root`, which requests to the host name.
+    /// Root key identifying `root` in host requests.
     pub root_key: String,
     pub config: Value,
     pub options: Options,

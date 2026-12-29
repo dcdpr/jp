@@ -41,15 +41,12 @@ const REACH: &str = "read every conversation in this workspace, and start turns 
 
 /// The protocol version this plugin needs from the host.
 ///
-/// It archives and renames conversations (3), syncs what is being typed through
-/// the draft messages (4), offers the configurations a turn can name (5), posts
-/// turns with `query` and learns their id from `created` (6), stops them with
-/// `interrupt` (7), reads whether a turn is already running from `lock` on
-/// `events` (8), answers a running turn with `interrupt`'s `reply` action (9),
-/// and names the root from `init` on its requests (17).
+/// Requires conversation archiving and renaming (3), query drafts (4),
+/// configuration listing (5), delegated queries with `created` responses (6),
+/// turn interrupts (7), lock state on `events` (8), `interrupt` reply actions
+/// (9), and `workspace.root_key` in `init` for root-scoped requests (17).
 ///
-/// The last is what makes 17 the floor: the `init` of an older host carries no
-/// root key to name.
+/// Protocol 17 is the minimum because older hosts omit `root_key` from `init`.
 const REQUIRED_PROTOCOL: u32 = 17;
 
 /// Where this plugin attaches to `jp`, readable from the binary without running

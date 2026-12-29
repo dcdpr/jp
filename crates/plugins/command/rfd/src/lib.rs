@@ -390,8 +390,8 @@ struct Session<'a, R, W> {
     stdin: &'a mut R,
     stdout: &'a mut W,
 
-    /// The root key of the root the command runs in, which requests that depend
-    /// on a root name.
+    /// Root key of the active workspace root, sent on root-scoped host
+    /// requests.
     root_key: &'a str,
 }
 
@@ -516,10 +516,10 @@ pub fn run(mut stdin: impl BufRead, mut stdout: impl Write) -> Result<(), String
 
 /// The protocol version this plugin needs from the host.
 ///
-/// 12 is the first to carry tool calls (`tool` on `init`, answered with
-/// `tool_outcome`), which is how the `rfd_*` tools reach this plugin. 17 is the
-/// first to name the plugin's root in `init`, which `jp rfd track` names in
-/// turn on the `query` that reads a plan.
+/// Protocol 12 added tool calls (`tool` on `init` and `tool_outcome`) used by
+/// the `rfd_*` tools.
+/// Protocol 17 added `root_key` to `init` and required it on `query` requests
+/// such as `jp rfd track`.
 const REQUIRED_PROTOCOL: u32 = 17;
 
 /// Where this plugin attaches to `jp`, readable from the binary without running

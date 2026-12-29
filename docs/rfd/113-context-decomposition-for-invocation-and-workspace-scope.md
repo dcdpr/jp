@@ -162,14 +162,15 @@ whichever instance started first, and the second conversation's tool results
 would come from a server that does not match its recorded configuration.
 Keying instances by configuration prevents this mismatch.
 
-The plugin host already counts leases (T-2agtq0f), at a coarser grain: it keeps
-one `jp_mcp::Client` per checkout, each delegated turn holds a `ServiceLease` on
-the client of its checkout, and a client stops all of its servers when its last
-lease is released.
-One running turn therefore keeps every server of its checkout running, including
-servers only an earlier turn used.
-Counting leases per instance in the pool stops a server when the last turn that
-uses it ends, and replaces the client per checkout.
+The plugin host uses coarse-grained leasing (T-2agtq0f) with one
+`jp_mcp::Client` per checkout.
+Each delegated turn holds a `ServiceLease` on that checkout's client, and the
+client stops all of its servers when the last lease is released.
+Because leases are per client rather than per server, any active turn keeps
+every server in that checkout running, including servers started by earlier
+turns.
+Per-instance leasing in the pool stops each server when the last turn using it
+ends, replacing the per-checkout client.
 
 ### Fields that span both scopes
 
@@ -367,9 +368,8 @@ CLI commands having migrated.
 - Key MCP server instances in `jp_mcp::Client` by server, configuration, and
   spawn directory; lease them to a turn's tool service and route tool lookups
   and calls through the lease; delete `Ctx::configure_active_mcp_servers`,
-  `Ctx::lease_active_mcp_servers`, the per-turn `set_servers`, the lease on a
-  whole client (`Client::lease_services`), and the plugin host's client per
-  checkout.
+  `Ctx::lease_active_mcp_servers`, the per-turn `set_servers`,
+  `Client::lease_services`, and the plugin host's per-checkout MCP client.
 - Log a warning instead of silently skipping when a background task's
   conversation is not in the workspace it was drained against.
 - Migrate `run_external`, `run_plugin`, `message_loop`, and every plugin request

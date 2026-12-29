@@ -445,8 +445,8 @@ fn moved(paths: &Paths, path: &Utf8Path, previous: Status, status: Status) -> St
     }
 }
 
-/// The query that reads the plan of the RFD `request` names, in the root
-/// `root_key` names.
+/// Build the `query` request that extracts the implementation plan for the RFD
+/// in `request` under `root_key`.
 ///
 /// The document goes in the request rather than as an attachment, so the plan
 /// reads the text as it is on disk now, without an attachment handler.

@@ -1,12 +1,12 @@
-//! The roots of the launch workspace that a plugin's requests work in.
+//! Workspace roots addressed by command plugin requests.
 //!
-//! A request names the root it is for by root key (`root_key`), the key the
-//! roots registry files the root under ([`jp_workspace::roots`]).
-//! [`Roots`] opens a root the first time a request names it.
-//! [`Roots::enter`] then puts that root's workspace, storage backend, execution
-//! context, and MCP client in [`Ctx`] for as long as the returned [`InRoot`]
-//! lives, so the code answering the request reads `Ctx` the way it does for the
-//! root `jp` was started in.
+//! Requests target a root by its root key (`root_key`), matching the key in the
+//! roots registry ([`jp_workspace::roots`]).
+//! [`Roots`] opens each root lazily when first requested.
+//! [`Roots::enter`] swaps that root's workspace, storage backend, execution
+//! context, recovery backend, and MCP client into [`Ctx`] for the lifetime of
+//! the returned [`InRoot`] guard, so request handlers read [`Ctx`] identically
+//! across all roots.
 //!
 //! See: `docs/rfd/114-plugin-workspace-scope-and-addressing.md`
 
@@ -36,18 +36,18 @@ use crate::{
     workspace_load::{LoadIntent, load_workspace},
 };
 
-/// The answer to a request that names no root.
+/// Error returned when a root-scoped request omits `root_key`.
 ///
-/// A plugin built before protocol version 17 sends such a request, and would
-/// otherwise act on the launch root whichever root it meant.
-const NO_ROOT_KEY: &str = "this plugin sent a request without `root_key`, which says which root \
-                           of the workspace the request is for. The plugin was built for an older \
-                           `jp`: update it.";
+/// Plugins built for protocol version 16 or older omit `root_key` and would
+/// otherwise act silently on the launch root.
+const MISSING_ROOT_KEY_ERROR: &str = "this plugin sent a request without `root_key` to identify \
+                                      the target workspace root. Update the plugin for this \
+                                      version of `jp`.";
 
-/// The name of a request that names a root, and the root key it carries.
+/// Return the request type name and `root_key` for messages that target a root.
 ///
-/// `None` for a message that depends on no root.
-/// The key is empty when the plugin left it out.
+/// Returns `None` for messages that do not depend on a root.
+/// The returned key is empty when the plugin omitted `root_key`.
 pub(super) fn addressed_root(message: &PluginToHost) -> Option<(&'static str, &str)> {
     Some(match message {
         PluginToHost::ListConversations(m) => ("list_conversations", &m.root_key),
@@ -74,19 +74,19 @@ pub(super) fn addressed_root(message: &PluginToHost) -> Option<(&'static str, &s
     })
 }
 
-/// The roots of the launch workspace a plugin host has opened.
+/// Workspace roots opened by a plugin host.
 pub(super) struct Roots {
-    /// The root key of the root `jp` was started in.
+    /// Root key of the workspace root where `jp` started.
     ///
-    /// [`Ctx`] holds this root's state whenever no [`InRoot`] is alive.
+    /// [`Ctx`] holds this root's state whenever no [`InRoot`] guard is active.
     launch: String,
 
-    /// The other roots requests have named, by root key.
+    /// Non-launch roots opened on demand, keyed by root key.
     opened: HashMap<String, RootState>,
 }
 
 impl Roots {
-    /// No root opened yet, for a host started in the root `ctx` holds.
+    /// Create a root tracker initialized with the launch root in `ctx`.
     pub(super) fn new(ctx: &Ctx) -> Self {
         Self {
             launch: root_key(ctx.workspace.root()),
@@ -94,23 +94,23 @@ impl Roots {
         }
     }
 
-    /// The root key of the root `jp` was started in.
+    /// Return the root key of the workspace root where `jp` started.
     pub(super) fn launch_key(&self) -> &str {
         &self.launch
     }
 
-    /// Answer `list_roots` with the live roots of the launch workspace, most
-    /// recently used first.
+    /// Build a `roots` response containing all live roots of the launch
+    /// workspace, most recently used first.
     ///
-    /// `ctx` has to hold the launch root.
+    /// Requires `ctx` to hold the launch root.
     pub(super) fn list(&self, ctx: &Ctx, id: Option<String>) -> HostToPlugin {
         let mut data: Vec<RootInfo> = live_roots(ctx)
             .iter()
             .map(|entry| root_info(root_key(&entry.path), &entry.path))
             .collect();
 
-        // A workspace without user-local storage has no registry to list the
-        // launch root in.
+        // A workspace without user-local storage has no roots registry, so
+        // ensure the launch root is still included.
         if !data.iter().any(|root| root.root_key == self.launch) {
             data.insert(0, root_info(self.launch.clone(), ctx.workspace.root()));
         }
@@ -118,22 +118,22 @@ impl Roots {
         HostToPlugin::Roots(RootsResponse { id, data })
     }
 
-    /// Put the root `key` names in `ctx` until the returned guard is dropped,
-    /// opening the root if no earlier request named it.
+    /// Swap the root identified by `key` into `ctx` until the returned guard is
+    /// dropped, opening the root on first use.
     ///
-    /// `ctx` has to hold the launch root.
+    /// Requires `ctx` to hold the launch root.
     ///
     /// # Errors
     ///
-    /// The message to answer the request with: `key` is empty, names no live
-    /// root of the launch workspace, or names a root that fails to open.
+    /// Returns an error message when `key` is empty, does not match a live root
+    /// of the launch workspace, or fails to open.
     pub(super) fn enter<'a>(
         &'a mut self,
         ctx: &'a mut Ctx,
         key: &str,
     ) -> Result<InRoot<'a>, String> {
         if key.is_empty() {
-            return Err(NO_ROOT_KEY.to_owned());
+            return Err(MISSING_ROOT_KEY_ERROR.to_owned());
         }
         if key == self.launch {
             return Ok(InRoot::launch(ctx));
@@ -148,11 +148,10 @@ impl Roots {
         })
     }
 
-    /// The opened root `key` names, opening it if it is a live root of the
-    /// launch workspace that no earlier request named.
+    /// Return the opened [`RootState`] for `key`, opening it if it is a live
+    /// root of the launch workspace.
     fn open(&mut self, ctx: &Ctx, key: &str) -> Result<&mut RootState, String> {
-        // A root removed from disk since it was opened is no longer a root to
-        // run a turn in.
+        // Evict cached roots whose directory has been removed from disk.
         if self.opened.get(key).is_some_and(|root| {
             !is_live(
                 root.workspace.root(),
@@ -171,8 +170,8 @@ impl Roots {
                     .find(|entry| root_key(&entry.path) == key)
                     .ok_or_else(|| {
                         format!(
-                            "`{key}` is not the root key of a live root of this workspace; \
-                             `list_roots` lists them"
+                            "`{key}` does not match any live root of this workspace; call \
+                             `list_roots` to list valid root keys"
                         )
                     })?;
 
@@ -181,10 +180,10 @@ impl Roots {
         }
     }
 
-    /// Take the drop-time persist failures the opened roots recorded.
+    /// Drain drop-time persist failures recorded by opened non-launch roots.
     ///
-    /// The launch root's own is left in [`Ctx`], where the end of the run
-    /// drains it.
+    /// The launch root's failure remains on [`Ctx`] to be drained at command
+    /// exit.
     pub(super) fn take_persist_failures(&self) -> Vec<jp_workspace::Error> {
         self.opened
             .values()
@@ -193,7 +192,8 @@ impl Roots {
     }
 }
 
-/// The live roots of the workspace `ctx` holds, most recently used first.
+/// Return live roots of the workspace in `ctx`, ordered most recently used
+/// first.
 fn live_roots(ctx: &Ctx) -> Vec<RootEntry> {
     let Ok(data_dir) = user_data_dir() else {
         return vec![];
@@ -214,42 +214,44 @@ fn root_info(root_key: String, path: &Utf8Path) -> RootInfo {
     }
 }
 
-/// The part of [`Ctx`] that belongs to one root.
+/// Per-root fields swapped into [`Ctx`] while handling a request.
 struct RootState {
     exec: ExecutionContext,
     workspace: Workspace,
     fs_backend: Option<Arc<FsStorageBackend>>,
     recovery: Arc<dyn RecoveryBackend>,
 
-    /// Spawns the root's MCP servers in the root's directory.
+    /// MCP client configured to spawn servers in this root's working directory.
     mcp_client: jp_mcp::Client,
 }
 
 impl RootState {
-    /// Open the root at `path`, for a host whose launch root `ctx` holds.
+    /// Open the workspace root at `path` using the invocation settings in
+    /// `ctx`.
     fn open(ctx: &Ctx, path: &Utf8Path) -> Result<Self, String> {
         let (mut workspace, fs_backend) =
             load_workspace(path, ctx.workspace.persists(), LoadIntent::Run).map_err(|error| {
-                format!("failed to open the root at {path}: {}", error_chain(&error))
+                format!("failed to open root at {path}: {}", error_chain(&error))
             })?;
         let exec = ctx
             .exec
             .for_root(workspace.root().to_owned(), RootSource::Plugin);
 
-        // As at startup: the files and environment layer repairs a stored
-        // conversation config that lost a required field, and has to be set
-        // before a conversation is read.
+        // Match startup loading: the files-and-env base layer fills missing
+        // required fields when reading stored conversation configs, so set it
+        // before loading conversations.
         let base =
             load_base_partial(fs_backend.as_deref(), exec.config_cwd()).map_err(|error| {
                 format!(
-                    "failed to read the configuration of the root at {path}: {}",
+                    "failed to read configuration for root at {path}: {}",
                     error_chain(&error)
                 )
             })?;
         workspace.set_fallback_config(Arc::new(base));
         workspace.load_conversation_index();
 
-        // Told its servers by each turn, from the turn's configuration.
+        // Servers are populated per turn from the turn's resolved
+        // configuration.
         let mcp_client = jp_mcp::Client::new(IndexMap::new())
             .with_child_cwd(exec.child_cwd().map(|cwd| cwd.as_std_path().to_path_buf()));
 
@@ -262,7 +264,7 @@ impl RootState {
         })
     }
 
-    /// Exchange this state with the state `ctx` holds.
+    /// Swap this root's state with the corresponding fields in `ctx`.
     fn swap(&mut self, ctx: &mut Ctx) {
         mem::swap(&mut self.exec, &mut ctx.exec);
         mem::swap(&mut self.workspace, &mut ctx.workspace);
@@ -272,21 +274,21 @@ impl RootState {
     }
 }
 
-/// [`Ctx`], holding the state of the root a request named.
+/// RAII guard that keeps a target root's state active in [`Ctx`].
 ///
-/// Dropping it puts the launch root's state back in [`Ctx`], also when the
-/// future answering the request is dropped part-way.
+/// Restores the launch root's state on drop, including when an async request
+/// future is dropped before completion.
 pub(super) struct InRoot<'a> {
     ctx: &'a mut Ctx,
 
-    /// The slot of the entered root, which holds the launch root's state for as
-    /// long as `ctx` holds the entered root's.
-    /// `None` in the launch root.
+    /// Swapped-out launch root state for a non-launch root, or `None` when
+    /// targeting the launch root directly.
     entered: Option<&'a mut RootState>,
 }
 
 impl<'a> InRoot<'a> {
-    /// `ctx` as it is, in the launch root.
+    /// Wrap `ctx` directly without swapping when already targeting the launch
+    /// root.
     pub(super) fn launch(ctx: &'a mut Ctx) -> Self {
         Self { ctx, entered: None }
     }

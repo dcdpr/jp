@@ -106,8 +106,7 @@ fn picker_resolution_is_silent() {
     assert_eq!(exec.foreign_root_notice(), None);
 }
 
-// A plugin host works in a root other than the one it was started in: children
-// and config loading use that root's directory.
+// When switching to another root, children and config loading use that root.
 #[test]
 fn another_root_of_the_invocation_runs_its_children_in_that_root() {
     let exec = exec_at("/ws/a", Some("/ws/a"), RootSource::Cwd);
@@ -121,10 +120,10 @@ fn another_root_of_the_invocation_runs_its_children_in_that_root() {
     assert_eq!(other.source, RootSource::Plugin);
 }
 
-// The user is standing in the other root, so its children inherit the process
-// cwd, and a subdirectory's `.jp.toml` chain keeps loading.
+// When launch_cwd is already inside the target root, children inherit the
+// process cwd so subdirectory `.jp.toml` loading continues to work.
 #[test]
-fn another_root_holding_the_launch_cwd_leaves_the_child_cwd_untouched() {
+fn another_root_containing_launch_cwd_leaves_child_cwd_unset() {
     let exec = exec_at("/ws/a", Some("/ws/b"), RootSource::CliPath);
 
     let other = exec.for_root(Utf8PathBuf::from("/ws/b"), RootSource::Plugin);

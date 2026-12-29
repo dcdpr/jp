@@ -100,11 +100,11 @@ impl Startup {
     }
 }
 
-/// One user's claim on the servers a shared [`Client`] runs.
+/// Lease keeping the running MCP servers on a shared [`Client`] alive.
 ///
 /// Returned by [`Client::lease_services`].
-/// A lease that is dropped without [`Self::release`] stays counted, and the
-/// servers then run until the last clone of the client is dropped.
+/// Dropping a lease without calling [`Self::release`] leaves it counted, so the
+/// servers stay running until the last clone of the client is dropped.
 #[must_use = "servers keep running until the lease is released"]
 pub struct ServiceLease {
     services: Arc<RwLock<HashMap<McpServerId, Connection>>>,
@@ -118,11 +118,12 @@ impl std::fmt::Debug for ServiceLease {
 }
 
 impl ServiceLease {
-    /// Give up the lease, stopping every running server when no other lease is
-    /// outstanding.
+    /// Release the lease, stopping all running servers when no other lease
+    /// remains.
     ///
-    /// A server still starting is not stopped: finish or drop the
-    /// [`StartupSet`] the lease came with before releasing it.
+    /// Servers that are still starting are not stopped.
+    /// Finish or drop the accompanying [`StartupSet`] before releasing the
+    /// lease.
     pub async fn release(self) {
         let mut leases = self.leases.lock().await;
         *leases = leases.saturating_sub(1);
@@ -168,11 +169,11 @@ pub struct Client {
     /// Connections to the running MCP servers.
     services: Arc<RwLock<HashMap<McpServerId, Connection>>>,
 
-    /// The number of [`ServiceLease`]s not yet released.
+    /// Active [`ServiceLease`] count.
     ///
-    /// Locked for as long as a lease starts or stops servers, so a lease taken
-    /// while the last one is being released starts its servers after they
-    /// stopped, not before.
+    /// Held locked across lease acquisition and server shutdown so a new lease
+    /// taken while the last one is releasing starts servers after shutdown
+    /// completes.
     leases: Arc<AsyncMutex<usize>>,
 
     /// Working directory for spawned stdio servers.
@@ -361,19 +362,12 @@ impl Client {
         self.start_services(server_ids, handle).await
     }
 
-    /// Start the servers `server_ids` names for one of several users of this
-    /// client, and keep every running server running until the returned lease
-    /// is released.
+    /// Start any servers in `server_ids` that are not already running and
+    /// return a [`ServiceLease`] for a shared client.
     ///
-    /// [`Self::run_services`] makes the running set exactly what it is given
-    /// and stops the rest, which is right for a caller that owns the client
-    /// outright.
-    /// This one only adds, for a caller sharing the client with work already in
-    /// flight: stopping a server another turn is part-way through using would
-    /// fail its next tool call, and [`Self::call_tool`] does not restart one on
-    /// demand.
-    ///
-    /// The servers stop when the last outstanding lease is released; see
+    /// Existing running servers outside `server_ids` are left running so
+    /// concurrent callers are not disrupted mid-tool-call.
+    /// All running servers stop when the last active lease is released via
     /// [`ServiceLease::release`].
     pub async fn lease_services(
         &mut self,
@@ -392,7 +386,8 @@ impl Client {
         }))
     }
 
-    /// Start the servers `server_ids` names, leaving any others running.
+    /// Start any servers in `server_ids` that are not already running, leaving
+    /// existing servers running.
     async fn start_services(
         &mut self,
         server_ids: HashSet<McpServerId>,

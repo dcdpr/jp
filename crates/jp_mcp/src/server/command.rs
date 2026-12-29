@@ -48,8 +48,7 @@ pub struct PluginInit {
     /// The workspace's globally unique ID.
     pub workspace_id: String,
 
-    /// The root key of the root the turn runs in, which names that root in a
-    /// plugin's requests.
+    /// Root key identifying the workspace root where the turn runs.
     pub root_key: String,
 
     /// The `.jp` storage directory.

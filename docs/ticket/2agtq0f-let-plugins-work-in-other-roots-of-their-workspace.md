@@ -12,20 +12,21 @@
 - **Label**: relevant-rfd=114
 - **Label**: type=feature
 
-A command plugin can only act in the checkout `jp` was started in.
-The host has one checkout loaded, and no request says which checkout it means.
-A long-running plugin such as `jp review serve` therefore can't find the other
-git worktrees of its workspace, or run turns in them.
+A command plugin can act only in the checkout where `jp` was started.
+The host loads one checkout, and no protocol request specifies a target
+checkout, so a long-running plugin such as `jp review serve` cannot discover
+other git worktrees of its workspace or run turns in them.
 
-This ticket lets a plugin name a root of its own workspace on each request.
-It builds a part of RFD 114, without waiting for RFD 113.
-Reaching other workspaces stays in RFD 114.
+This ticket lets a plugin target any live root of its workspace on each request.
+It implements single-workspace addressing from RFD 114 without waiting for RFD
+113; cross-workspace addressing remains in RFD 114.
 
 ## Protocol
 
-A root is named by its **root key**, the hash of the checkout's canonical path
-that the roots registry already uses (`jp_workspace::roots`, RFD 087).
-The field is called `root_key`, because `root` in `init` is already a path.
+Each root is identified by its **root key**, the truncated SHA-256 hash of its
+canonical path used by the roots registry (`jp_workspace::roots`, RFD 087).
+The wire field is `root_key` because `workspace.root` in `init` is already a
+filesystem path.
 
 ```json
 { "type": "list_roots", "id": "1" }
@@ -39,79 +40,77 @@ The field is called `root_key`, because `root` in `init` is already a path.
 { "type": "read_config", "id": "3", "root_key": "b81e07c45a92df36" }
 ```
 
-- **`init`** gains the root key of the plugin's own root.
-  A plugin tool call needs it there, because it is a process of its own that
-  can't send requests to the host.
-- **`list_roots`** answers with the live roots of this workspace: the key to
-  store and to send in requests, the directory name to show to people, and the
-  path to work with files in.
+- **`init`** includes `workspace.root_key` for the launch root.
+  Tool-call plugin processes need it in `init` because they cannot send
+  `list_roots` requests to the host.
+- **`list_roots`** returns the live roots of the launch workspace: `root_key` to
+  persist and send in requests, `name` (directory basename) to display, and
+  `path` for runtime file access.
 - **`query`, `compact`, `read_config`, and `list_configs`** require `root_key`,
-  since their result depends on the root.
-  So do the requests that find a conversation through a root's store:
+  along with requests that look up conversations through a root store:
   `list_conversations`, `read_events`, `archive_conversation`, `set_title`,
   `read_draft`, and `write_draft`.
-  `interrupt` names none, as the Host section says, and neither do `compose`,
-  `edit_files`, `print`, and `log`, which reach the terminal and not a root.
+  `interrupt` omits `root_key`, as do `compose`, `edit_files`, `print`, and
+  `log`, which operate on the terminal rather than a root.
 
 ### The field is required
 
-A plugin that leaves `root_key` out would otherwise act on the wrong checkout
-without anyone noticing, which is why RFD 114 rejects a default.
+If `root_key` defaulted to the launch checkout, a plugin that omitted it by
+mistake would silently act on the wrong checkout, which is why RFD 114 requires
+it explicitly.
 
-The protocol version bump alone does not protect old plugins: the host only
-refuses a plugin that needs a *newer* protocol.
-The host also ends the plugin's session when a message fails to parse (`invalid
-plugin message` in `message_loop`).
-So the host accepts the message, sees that `root_key` is missing, and answers
-that request with an error telling the user to update the plugin.
-A plugin that never sends these requests, such as `jp path`, keeps working.
+Bumping the protocol version does not protect older plugins because the host
+only rejects plugins requiring a *newer* protocol, and parse failures terminate
+the plugin session (`invalid plugin message` in `message_loop`).
+Instead, the host deserializes requests with a missing `root_key` as empty and
+returns an error advising the user to update the plugin.
+Plugins that send no root-scoped requests, such as `jp path`, continue to work
+unchanged.
 
 `jp-review`, `jp-rfd`, `jp-serve-chat`, `jp-serve-web`, and `jp-vite` send at
-least one of them, and are updated in the same change.
+least one root-scoped request and are updated in the same change.
 
 ### Files and commands
 
-A plugin reads and writes files, and runs commands such as `git`, in another
-root by itself, using the path from `list_roots`.
-Requests for these would hide the path but protect nothing: a plugin runs as the
-user and can read the disk already, and `init` carries the path of its own root.
+Plugins read and write files and run commands such as `git` directly in another
+root using the `path` from `list_roots`.
+Proxying filesystem access through host requests would not add isolation because
+plugins already run as the user and receive their launch root path in `init`.
 
-The path is for use while the plugin runs.
-A plugin stores the root key and shows the name, so that paths don't end up in
-files that are committed or shared.
+Plugins use `path` only at runtime, persisting `root_key` and displaying `name`
+so machine-local paths do not leak into committed or shared files.
 
 ## Host
 
-A turn collects what it needs first (`prepare_turn`, `TurnInputs::collect`) and
-then runs as a task that doesn't read `Ctx` again.
-Only the first half has to use the other root's workspace, storage backend,
-execution context, and MCP client.
-`run_query` already swaps the config in and out around it.
-A turn in a second root confirmed it: `Roots::enter` swaps those four into
-`Ctx`, with the recovery backend that goes with the storage backend, for as
-long as one request is answered, and the turn's task runs on what it collected.
+A turn collects its inputs (`prepare_turn`, `TurnInputs::collect`) before
+spawning a task that no longer reads `Ctx`.
+Only the collection phase needs the target root's workspace, storage backend,
+execution context, recovery backend, and MCP client.
+`Roots::enter` swaps those five fields into `Ctx` for the duration of a single
+request, restoring the launch root on drop, while the spawned turn task runs on
+the collected inputs.
 
-- Open a root when a request first names it, and refuse keys that are not live
-  roots of this workspace.
-- Resolve config from the root's own files, for new and existing conversations.
-- Spawn MCP servers in the root's directory, with a client per root, and stop
-  them when the root's last turn ends.
-  This holds for the launch root too, whose servers used to run until the plugin
-  exited.
-- Store titles and summaries that arrive after a turn (`LateWrites`) through the
-  root the turn ran in.
-- Interrupts stay addressed by conversation.
+- Open each root lazily on first request, and reject keys that do not match a
+  live root of the launch workspace.
+- Resolve configuration from the target root's files for both new and existing
+  conversations.
+- Spawn MCP servers in the target root's working directory with one client per
+  root, stopping servers when the last active turn in that root finishes.
+  This also applies to the launch root, stopping its servers between turns
+  instead of keeping them alive until the plugin exits.
+- Persist late titles and summaries (`LateWrites`) through the root where the
+  turn ran.
+- Keep `interrupt` addressed by conversation ID.
 
 ## Tasks
 
-- [x] Try a turn in a second root first, to confirm the host change is as small
-      as it looks
-- [x] Root key in `init`, and `list_roots`
-- [x] `root_key` on the requests that depend on a root, with the error for
-      plugins that leave it out
-- [x] Per-root MCP servers and late writes
-- [x] Update the five plugins
-- [x] Test two turns running at once in different roots: each uses its own
-      files, config, and MCP servers
-- [x] Update RFD 114 where this differs: requests name a root by key instead of
-      by path, and plugins with `single` scope name one too
+- [x] Prototype a turn in a second root to confirm the host change stays small
+- [x] Add `root_key` to `init` and implement `list_roots`
+- [x] Require `root_key` on root-scoped requests and return an update error when
+      omitted
+- [x] Add per-root MCP server leases and route late writes by root key
+- [x] Update the five built-in plugins
+- [x] Test concurrent turns in two roots using independent files, config, and
+      MCP servers
+- [x] Update RFD 114 to use `root_key` addressing across both `single` and
+      `multi` plugin scopes

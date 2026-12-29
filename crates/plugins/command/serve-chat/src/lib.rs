@@ -66,9 +66,9 @@ const BINARY: &str = "jp-serve-chat";
 
 /// Minimum host protocol version required by this plugin.
 ///
-/// Protocol 17 added the root key in `init`, which the bridge names on its
-/// requests; 14 added `compact`, 11 `expires_in` on `query`, and 9 in-turn
-/// `interrupt` replies.
+/// Protocol 17 added `root_key` in `init` and required it on host requests;
+/// protocol 14 added `compact`, 11 added `expires_in` on `query`, and 9 added
+/// in-turn `interrupt` replies.
 const REQUIRED_PROTOCOL: u32 = 17;
 
 /// Embedded plugin manifest read by `jp` for binary discovery.

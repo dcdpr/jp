@@ -17,8 +17,8 @@ use crate::Globals;
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
-/// The roots a `list_roots` answer holds, sorted by name: the registry orders
-/// them by when each was last used, which these tests do not set.
+/// Extract and sort `RootInfo` entries by directory name because registry order
+/// depends on timestamps.
 fn listed(response: HostToPlugin) -> Vec<RootInfo> {
     let HostToPlugin::Roots(mut roots) = response else {
         panic!("expected a roots response, got {response:?}");
@@ -28,9 +28,6 @@ fn listed(response: HostToPlugin) -> Vec<RootInfo> {
     roots.data
 }
 
-/// A request for another root is answered with that root's workspace, storage,
-/// and directory in the context, and the launch root's are back once the
-/// request is answered.
 #[test]
 #[serial(env_vars)]
 fn entering_a_root_puts_its_state_in_the_context_until_the_guard_drops() {
@@ -56,8 +53,6 @@ fn entering_a_root_puts_its_state_in_the_context_until_the_guard_drops() {
     assert_eq!(ctx.exec.child_cwd(), Some(main.as_path()));
 }
 
-/// The state a root is opened with is the state the next request for it finds:
-/// a conversation created through the root is still in its index.
 #[test]
 #[serial(env_vars)]
 fn a_root_is_opened_once_and_kept() {
@@ -83,7 +78,7 @@ fn a_root_is_opened_once_and_kept() {
 
     assert!(
         ctx.workspace.acquire_conversation(&created).is_err(),
-        "the launch root's workspace never held it"
+        "launch root workspace should not contain the conversation"
     );
 }
 
@@ -101,8 +96,6 @@ fn entering_the_launch_root_leaves_the_context_as_it_is() {
     assert_eq!(in_root.exec.child_cwd(), Some(main.as_path()));
 }
 
-/// A plugin built before `root_key` existed is told to update, rather than
-/// being answered from the launch root.
 #[test]
 #[serial(env_vars)]
 fn a_request_that_names_no_root_is_refused() {
@@ -116,17 +109,15 @@ fn a_request_that_names_no_root_is_refused() {
     assert_eq!(
         error.as_deref(),
         Some(
-            "this plugin sent a request without `root_key`, which says which root of the \
-             workspace the request is for. The plugin was built for an older `jp`: update it."
+            "this plugin sent a request without `root_key` to identify the target workspace root. \
+             Update the plugin for this version of `jp`."
         )
     );
 }
 
-/// A checkout of another workspace, or a directory that is no checkout, is not
-/// reachable by its key.
 #[test]
 #[serial(env_vars)]
-fn a_key_of_no_live_root_of_the_workspace_is_refused() {
+fn unknown_root_key_is_refused() {
     let checkouts = Checkouts::new();
     let main = checkouts.add("main");
     let elsewhere = checkouts.path("elsewhere");
@@ -140,14 +131,17 @@ fn a_key_of_no_live_root_of_the_workspace_is_refused() {
     assert_eq!(
         error,
         Some(format!(
-            "`{key}` is not the root key of a live root of this workspace; `list_roots` lists them"
+            "`{key}` does not match any live root of this workspace; call `list_roots` to list \
+             valid root keys"
         ))
     );
-    assert_eq!(ctx.workspace.root(), main, "the context is left alone");
+    assert_eq!(
+        ctx.workspace.root(),
+        main,
+        "context should remain on launch root"
+    );
 }
 
-/// A root deleted while the host runs stops being a root to work in, though the
-/// host had it open.
 #[test]
 #[serial(env_vars)]
 fn a_root_removed_after_it_was_opened_is_refused() {
@@ -166,14 +160,15 @@ fn a_root_removed_after_it_was_opened_is_refused() {
     assert_eq!(
         error,
         Some(format!(
-            "`{key}` is not the root key of a live root of this workspace; `list_roots` lists them"
+            "`{key}` does not match any live root of this workspace; call `list_roots` to list \
+             valid root keys"
         ))
     );
 }
 
 #[test]
 #[serial(env_vars)]
-fn list_roots_names_every_live_root_of_the_workspace() {
+fn list_roots_returns_all_live_workspace_roots() {
     let checkouts = Checkouts::new();
     let main = checkouts.add("main");
     let feature = checkouts.add("feature-x");
@@ -197,11 +192,9 @@ fn list_roots_names_every_live_root_of_the_workspace() {
     ]);
 }
 
-/// A workspace without user-local storage has no roots registry, and still has
-/// the root the host was started in.
 #[test]
 #[serial(env_vars)]
-fn list_roots_names_the_launch_root_of_a_workspace_without_a_registry() {
+fn list_roots_includes_launch_root_without_registry() {
     let tmp = tempdir().unwrap();
     let _data = EnvVarGuard::set("JP_USER_DATA_DIR", tmp.path().join("data").as_str());
     let root = tmp.path().join("project");
@@ -228,10 +221,8 @@ fn list_roots_names_the_launch_root_of_a_workspace_without_a_registry() {
     assert_eq!(roots.launch_key(), root_key(ctx.workspace.root()));
 }
 
-/// Every request whose answer depends on a root is recognized as naming one,
-/// and a message that depends on none is not.
 #[test]
-fn only_requests_that_depend_on_a_root_are_addressed_to_one() {
+fn addressed_root_matches_only_root_scoped_requests() {
     let read_config = PluginToHost::ReadConfig(ReadConfigRequest {
         id: None,
         root_key: "b81e07c45a92df36".to_owned(),

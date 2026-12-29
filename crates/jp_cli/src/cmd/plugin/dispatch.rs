@@ -323,10 +323,10 @@ pub(crate) struct PluginPaths<'a> {
     pub(crate) user_storage: Option<&'a Utf8Path>,
 }
 
-/// The `init` message a plugin is greeted with.
+/// Build the `init` message sent to a newly started plugin.
 ///
-/// `config` is the launch root's configuration, which the message loop also
-/// answers `read_config` from.
+/// `config` is the launch root's configuration, which also serves cached
+/// `read_config` requests for the launch root.
 fn init_message(
     name: &str,
     args: &[String],
@@ -358,15 +358,14 @@ fn init_message(
     })))
 }
 
-/// A root's configuration as the host last read it.
+/// Cached configuration for one workspace root.
 #[derive(Debug)]
 struct RootConfig {
-    /// The resolved configuration, which `list_configs` reads the root's
-    /// `config_load_paths` from.
+    /// Resolved configuration used by `list_configs` to inspect
+    /// `config_load_paths`.
     config: Arc<AppConfig>,
 
-    /// The configuration as a plugin reads it, in `init` and from
-    /// `read_config`.
+    /// Serialized partial configuration returned in `init` and `read_config`.
     json: Value,
 }
 
@@ -379,21 +378,20 @@ impl RootConfig {
     }
 }
 
-/// What the message loop keeps for the roots of the launch workspace.
+/// Open workspace roots and cached configurations tracked by the message loop.
 struct HostRoots {
-    /// The roots requests have named so far.
+    /// Workspace roots opened by plugin requests.
     open: Roots,
 
-    /// Each root's configuration as last read, by root key.
+    /// Cached configuration per root key.
     ///
-    /// Holds the launch root's from the start, and another root's once a
-    /// request first reads it.
+    /// Starts with the launch root and populates other roots on first read.
     configs: HashMap<String, RootConfig>,
 }
 
 impl HostRoots {
-    /// No root opened yet, for a host whose launch root `ctx` holds and whose
-    /// configuration at startup is `launch_config`.
+    /// Initialize root state with the launch root in `ctx` and its startup
+    /// `launch_config`.
     fn new(ctx: &Ctx, launch_config: RootConfig) -> Self {
         let open = Roots::new(ctx);
 
@@ -403,8 +401,8 @@ impl HostRoots {
         }
     }
 
-    /// Fold the drop-time persist failures of the opened roots into the plugin
-    /// run's `result`, the way the end of a `jp` run folds the launch root's.
+    /// Merge drop-time persist failures from opened non-launch roots into
+    /// `result`.
     fn fold_persist_failures(&self, result: cmd::Output) -> cmd::Output {
         self.open
             .take_persist_failures()
@@ -415,13 +413,12 @@ impl HostRoots {
     }
 }
 
-/// The configuration of the root `key` names, whose state `ctx` holds.
+/// Return the cached configuration for `key`, reloading from disk when `reload`
+/// is true or when the root has not been read yet.
 ///
-/// Read from the root's files when `reload` is set, or when no earlier request
-/// read it.
-/// A configuration that fails to load leaves the last good one in place, so a
-/// file saved halfway through an edit costs the plugin one error rather than
-/// every read until it is fixed.
+/// Requires `ctx` to hold the target root's state.
+/// On load failure, any previously cached configuration remains intact so a
+/// transiently invalid file only fails the single request.
 fn root_config<'a>(
     configs: &'a mut HashMap<String, RootConfig>,
     key: &str,
@@ -447,11 +444,11 @@ fn root_config<'a>(
     }
 }
 
-/// Read a root's configuration from its files, the way this run read the launch
-/// root's at startup.
+/// Resolve a root's configuration from disk using the invocation's `--cfg`
+/// `overrides`.
 ///
-/// `overrides` is the invocation's `--cfg` list.
-/// No conversation layer: a plugin run has no conversation to take one from.
+/// Omits any conversation layer because plugin-level configuration reads are
+/// not scoped to a conversation.
 fn reload_config(
     overrides: &[KeyValueOrPath],
     workspace: &Workspace,
@@ -683,8 +680,8 @@ pub(crate) async fn run_plugin(
     drop(reader_thread);
     drop(shutdown_handle);
 
-    // Nothing reads the workspaces of the other roots after this, so what
-    // they failed to save is reported here.
+    // All non-launch roots are idle after the message loop exits, so fold any
+    // persist failures they recorded.
     roots.fold_persist_failures(result)
 }
 
@@ -956,7 +953,7 @@ async fn message_loop(
     turns: &mut JoinSet<()>,
     running: &RunningTurns,
     late: &LateWrites,
-    arrivals: &mut mpsc::UnboundedReceiver<Arrived>,
+    arrivals: &mut mpsc::UnboundedReceiver<RootArrival>,
 ) -> Result<(), cmd::Error> {
     let HostRoots { open, configs } = roots;
 
@@ -967,8 +964,8 @@ async fn message_loop(
                 None => break,
             },
 
-            // Written from here because taking a conversation's lock takes the
-            // workspace of its root, and this loop is what holds them.
+            // Handled here because acquiring a conversation lock requires the
+            // target root's `Workspace`, owned by this loop.
             Some(arrived) = arrivals.recv() => {
                 late.store(open, ctx, arrived);
                 continue;
@@ -984,8 +981,8 @@ async fn message_loop(
 
         trace!(?msg, "Received plugin message.");
 
-        // Answered before a root is entered, because it reads the registry of
-        // every root from the launch root.
+        // Handled before entering a root because `list_roots` reads the
+        // workspace roots registry from the launch root.
         if let PluginToHost::ListRoots(request) = &msg {
             answer(
                 stdin,
@@ -995,10 +992,9 @@ async fn message_loop(
             continue;
         }
 
-        // For the rest of this message, `ctx` holds the root the request names.
-        // A request without a root key, or with the key of no live root, is
-        // refused rather than answered from the launch root, which may not be
-        // the root the plugin meant.
+        // Swap the target root into `ctx` for the duration of this message.
+        // Reject missing or non-live keys instead of falling back to the launch
+        // root.
         let mut in_root = match addressed_root(&msg) {
             None => InRoot::launch(ctx),
             Some((request, key)) => match open.enter(ctx, key) {
@@ -1044,10 +1040,8 @@ async fn message_loop(
     )))
 }
 
-/// Answer one message from the plugin.
-///
-/// `ctx` holds the root the message names, and `configs` each root's
-/// configuration as last read.
+/// Handle one message from the plugin with `ctx` set to the message's target
+/// root.
 async fn answer_message(
     msg: PluginToHost,
     ctx: &mut Ctx,
@@ -1093,17 +1087,16 @@ async fn answer_message(
 
         PluginToHost::Interrupt(request) => answer_interrupt(request, running, stdin, turns),
 
-        msg => return answer_at_once(msg, ctx, configs, stdin),
+        msg => return answer_sync_message(msg, ctx, configs, stdin),
     }
 
     Ok(Flow::Continue)
 }
 
-/// Queue an interrupt for the turn it names, and answer it once the turn has
-/// acted on it.
+/// Queue an interrupt for the target conversation's turn and reply once the
+/// turn handles it.
 ///
-/// That can be well after the message loop has moved on, so the wait gets a
-/// task of its own.
+/// Waiting runs in a separate task so the message loop stays unblocked.
 fn answer_interrupt(
     request: InterruptRequest,
     running: &RunningTurns,
@@ -1125,18 +1118,16 @@ fn answer_interrupt(
     });
 }
 
-/// Answer a message that waits on neither a person nor a provider.
-///
-/// `ctx` holds the root the message names, and `configs` each root's
-/// configuration as last read.
-fn answer_at_once(
+/// Handle a synchronous plugin message that neither prompts the user nor calls
+/// an LLM provider.
+fn answer_sync_message(
     msg: PluginToHost,
     ctx: &mut Ctx,
     configs: &mut HashMap<String, RootConfig>,
     stdin: &Mutex<ChildStdin>,
 ) -> Result<Flow, cmd::Error> {
-    // The two below are answered here because reading a root's configuration
-    // needs the context, which `handle_request` is not given.
+    // Handled here because loading per-root configuration requires `ctx`, which
+    // `handle_request` does not take.
     let response = match msg {
         PluginToHost::ReadConfig(request) => {
             match root_config(configs, &request.root_key, ctx, request.reload) {
@@ -1408,8 +1399,8 @@ async fn run_query(
 
         settle_summaries(summaries, &lock, &late, &root_key).await;
 
-        // The root's MCP servers stop here when no other turn in the root is
-        // using them.
+        // Stop the root's MCP servers if no other turn in this root holds a
+        // lease.
         mcp_lease.release().await;
 
         // Both before the answer goes out, because the answer is what a client
@@ -1613,15 +1604,12 @@ fn new_conversation_config(ctx: &Ctx, cfg: &[String]) -> Result<Arc<AppConfig>, 
     .map(Arc::new)
 }
 
-/// Start the MCP servers the turn needs, then [`prepare_turn`].
+/// Lease the MCP servers needed for the turn and prepare its [`TurnInputs`].
 ///
-/// `ctx` holds the root the turn runs in, under the turn's `config`.
-///
-/// Starting the MCP servers is a spawn, not a wait; the waiting happens inside
-/// [`TurnInputs::run`], on the turn's own task.
-///
-/// The returned lease keeps the root's MCP servers running, and is the turn's
-/// to release when it ends.
+/// `ctx` must hold the target root's state and the turn's resolved `config`.
+/// MCP servers start asynchronously; [`TurnInputs::run`] awaits their startup
+/// on the turn's task.
+/// The caller must release the returned [`ServiceLease`] when the turn ends.
 async fn lease_and_prepare_turn(
     ctx: &mut Ctx,
     config: Arc<AppConfig>,
@@ -1629,16 +1617,14 @@ async fn lease_and_prepare_turn(
     chat_request: ChatRequest,
     interrupts: TurnInterrupts,
 ) -> Result<(TurnInputs, ConversationStream, ServiceLease), cmd::Error> {
-    // The client knows the servers it was last told about, at startup or by an
-    // earlier turn. A provider only this turn's config names is otherwise
-    // unknown to it, and starting it fails.
+    // Sync the client's server definitions with this turn's config so providers
+    // added after startup are known.
     ctx.mcp_client
         .set_servers(config.providers.mcp.clone().into_map())
         .await;
 
-    // Leased, because a turn spawned earlier in this root may still be using a
-    // server this one has no need for. A host that runs turns concurrently would
-    // otherwise stop a server out from under one.
+    // Acquire a shared lease rather than pruning unused servers, since another
+    // concurrent turn in this root may still be using them.
     let forced_tool = config.assistant.tool_choice.function_name();
     let (mcp_servers, mcp_lease) = ctx.lease_active_mcp_servers(forced_tool).await?;
 
@@ -1651,12 +1637,10 @@ async fn lease_and_prepare_turn(
     }
 }
 
-/// Collect what the turn needs, which is the only part that needs the context.
+/// Collect [`TurnInputs`] and load the [`ConversationStream`] from `ctx`.
 ///
-/// `mcp_servers` are the turn's MCP servers, starting in the background.
-///
-/// Fast on purpose: the message loop is blocked for exactly this long, and
-/// every other request waits on it.
+/// Runs on the message loop before spawning the turn task, so it stays
+/// non-blocking with respect to provider calls and MCP server startup.
 async fn prepare_turn(
     ctx: &Ctx,
     config: Arc<AppConfig>,
@@ -1971,11 +1955,8 @@ async fn generate_summaries(
     }
 }
 
-/// Persist completed summaries through `lock`, or forward the in-flight task to
-/// `late` if still running when the turn ends.
-///
-/// `root_key` names the root the turn ran in, which forwarded summaries are
-/// stored through.
+/// Persist completed turn summaries through `lock`, or forward an in-flight
+/// task to `late` for storage under `root_key`.
 async fn settle_summaries(
     summaries: Option<SummaryRequest>,
     lock: &ConversationLock,
@@ -2005,9 +1986,9 @@ enum Arrival {
     Summaries(TurnSummaries),
 }
 
-/// An [`Arrival`], and the root its turn ran in.
-struct Arrived {
-    /// The root key of the root whose workspace stores the arrival.
+/// A completed background [`Arrival`] paired with the root key where its turn
+/// ran.
+struct RootArrival {
     root_key: String,
     arrival: Arrival,
 }
@@ -2020,8 +2001,8 @@ struct ArrivedTitle {
 /// Coordinator for title and summary writes that finish after their turn has
 /// released the conversation lock.
 ///
-/// Acquiring a conversation lock requires the `&Workspace` of the root the turn
-/// ran in, which is owned by the message loop.
+/// Acquiring a conversation lock requires the target root's `&Workspace`, which
+/// is owned by the message loop.
 /// A late title that finds the conversation locked is parked in `waiting` and
 /// written when that turn calls [`Self::release`].
 /// Late turn summaries that find the conversation locked are dropped, since the
@@ -2029,11 +2010,11 @@ struct ArrivedTitle {
 #[derive(Clone)]
 struct LateWrites {
     waiting: Arc<Mutex<HashMap<ConversationId, String>>>,
-    arrived: mpsc::UnboundedSender<Arrived>,
+    arrived: mpsc::UnboundedSender<RootArrival>,
 }
 
 impl LateWrites {
-    fn new() -> (Self, mpsc::UnboundedReceiver<Arrived>) {
+    fn new() -> (Self, mpsc::UnboundedReceiver<RootArrival>) {
         let (arrived, rx) = mpsc::unbounded_channel();
         let late = Self {
             waiting: Arc::default(),
@@ -2047,7 +2028,7 @@ impl LateWrites {
         let arrived = self.arrived.clone();
         tokio::spawn(async move {
             if let Some(title) = title.await {
-                drop(arrived.send(Arrived {
+                drop(arrived.send(RootArrival {
                     root_key,
                     arrival: Arrival::Title(ArrivedTitle {
                         conversation,
@@ -2062,7 +2043,7 @@ impl LateWrites {
         let arrived = self.arrived.clone();
         tokio::spawn(async move {
             if let Ok(Some(summaries)) = summaries.await {
-                drop(arrived.send(Arrived {
+                drop(arrived.send(RootArrival {
                     root_key,
                     arrival: Arrival::Summaries(summaries),
                 }));
@@ -2070,15 +2051,18 @@ impl LateWrites {
         });
     }
 
-    /// Store `arrived` through the root its turn ran in.
+    /// Persist `arrived` in the workspace root where its turn ran.
     ///
-    /// `ctx` has to hold the launch root.
-    fn store(&self, roots: &mut Roots, ctx: &mut Ctx, arrived: Arrived) {
-        let Arrived { root_key, arrival } = arrived;
+    /// Requires `ctx` to hold the launch root.
+    fn store(&self, roots: &mut Roots, ctx: &mut Ctx, arrived: RootArrival) {
+        let RootArrival { root_key, arrival } = arrived;
 
         match roots.enter(ctx, &root_key) {
             Ok(ctx) => self.offer(&ctx.workspace, arrival),
-            Err(error) => debug!(root_key, error, "Dropping a late write for a root."),
+            Err(error) => debug!(
+                root_key,
+                error, "Dropping late write because target root could not be entered."
+            ),
         }
     }
 

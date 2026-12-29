@@ -773,10 +773,10 @@ impl From<String> for Output {
 
 /// The protocol version this plugin needs from the host.
 ///
-/// 15 is the first to say how a delegated turn ended (`outcome` on
-/// `query_complete`), which tells a pass the reviewer stopped from one that
-/// finished. 17 is the first to name the plugin's root in `init`, which the
-/// plugin names in turn on its `query` and `read_config` requests.
+/// Protocol 15 added `outcome` on `query_complete` to distinguish aborted
+/// passes from finished ones.
+/// Protocol 17 added `root_key` to `init` and required it on `query` and
+/// `read_config` requests.
 const REQUIRED_PROTOCOL: u32 = 17;
 
 /// Where this plugin attaches to `jp`, readable from the binary without running

@@ -26,14 +26,14 @@ Tracking ticket for [RFD 114].
 - [ ] **Expose list_workspaces**: Projects `roots::known_workspaces` onto the
       wire, including per-root keys, storage paths, and the `launch` marker,
       giving a frontend enough to show a workspace list.
-- [ ] **Wire up addressing and the workspace registry**: Requests already name
-      a checkout of the launch workspace by `root_key` (T-2agtq0f).
-      Accepts the root key of a checkout of any known workspace from a `multi`
-      plugin, lazily populates `WorkspaceCtx` per addressed checkout with
-      per-checkout lock tracking in place of the host's swap into `Ctx`, routes
-      background tasks' destinations through the registry, implements
-      idle-shutdown for unleased MCP server instances, and updates
-      `jp-serve-web` to declare `multi`, name the checkout it means, and
-      continue conversations via `last_root`/`expected_last_root`.
+- [ ] **Wire up addressing and the workspace registry**: Single-workspace
+      requests already target checkouts by `root_key` (T-2agtq0f).
+      Accepts root keys for any known workspace from `multi` plugins, lazily
+      populates `WorkspaceCtx` per addressed checkout with per-checkout lock
+      tracking in place of the host's `Ctx` swap, routes background task
+      destinations through the registry, implements idle-shutdown for unleased
+      MCP server instances, and updates `jp-serve-web` to declare `multi`, pass
+      `root_key` on every request, and continue conversations via
+      `last_root`/`expected_last_root`.
 
 [RFD 114]: ../rfd/114-plugin-workspace-scope-and-addressing.md
