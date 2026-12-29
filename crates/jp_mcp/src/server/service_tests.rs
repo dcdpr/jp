@@ -120,6 +120,7 @@ fn fixture(run: &str, result: &str) -> (Service, HostReceiver, Arc<AtomicUsize>)
 fn plugin_init() -> PluginInit {
     PluginInit {
         workspace_id: "ws-abc".to_owned(),
+        root_key: "3fa9c1d27b604e18".to_owned(),
         storage: Some("/tmp/.jp".into()),
         paths: PathsInfo::default(),
         config: Arc::new(AppConfig::new_test()),

@@ -29,6 +29,7 @@ fn workspace() -> (Utf8TempDir, Workspace) {
     let workspace = Workspace {
         store: Store::new(root.join(".user/review")),
         root,
+        root_key: "3fa9c1d27b604e18".to_owned(),
         config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
         options: Options::default(),
     };

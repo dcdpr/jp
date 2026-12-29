@@ -57,6 +57,7 @@ In disagreements between code and docs, the code is authoritative.
     - [Provider](#provider)
     - [Resource](#resource)
     - [RFD](#rfd)
+    - [Root](#root)
     - [Search Hit](#search-hit)
     - [Service Tier](#service-tier)
     - [Shutdown Budget](#shutdown-budget)
@@ -481,6 +482,27 @@ Each RFD captures design rationale for a significant change.
 Numeric-prefixed RFDs (`001-`, `002-`, …) are the accepted series; `D`-prefixed
 RFDs (`D01-`, `D02-`, …) are drafts or abandoned proposals.
 The process itself is defined in [RFD-001].
+
+### Root
+
+One checkout of a [Workspace](#workspace) on disk: a directory that holds the
+workspace's `.jp/` directory.
+One workspace ID can have several roots, such as the git worktrees of a
+repository.
+Each root has its own files and configuration files, and holds the
+[Workspace Projection](#workspace-projection) of its own conversations.
+All roots of a workspace share its
+[User-Workspace Directory](#user-workspace-directory).
+
+A root is named by its **root key**, a hash of the root's canonical path.
+The key names the root's file in the roots registry, and names the root in a
+command plugin's requests.
+A registered root is a `RootEntry` in `jp_workspace::roots`, where `root_key`
+computes the key.
+See [RFD-087].
+
+**Not the same as** a storage root, one of the two directories a conversation
+is stored in: the workspace's `.jp/` directory and the user-workspace directory.
 
 ### Search Hit
 

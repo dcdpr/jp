@@ -127,6 +127,7 @@ impl Fixture {
     fn refresh(mut self) -> Self {
         let init = PluginInit {
             workspace_id: "ws-abc".to_owned(),
+            root_key: "3fa9c1d27b604e18".to_owned(),
             storage: self.storage.clone(),
             paths: PathsInfo::default(),
             config: self.turn_config(),
@@ -883,7 +884,12 @@ async fn command_tool_runs_its_plugin_with_the_call_on_stdin() {
         json!({
             "type": "init",
             "version": PROTOCOL_VERSION,
-            "workspace": {"root": "/tmp", "storage": "/tmp/.jp", "id": "ws-abc"},
+            "workspace": {
+                "root": "/tmp",
+                "root_key": "3fa9c1d27b604e18",
+                "storage": "/tmp/.jp",
+                "id": "ws-abc"
+            },
             "paths": {},
             // Read from the turn's `plugins.command.ticket.options`.
             "options": {"dir": "packages/foo/tickets"},

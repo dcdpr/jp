@@ -142,17 +142,17 @@ enum Command {
 
 /// The protocol version this plugin needs from the host.
 ///
-/// 10 is the first to read the configuration again on request (`read_config`
-/// with `reload`), which is how `serve` follows a configuration that changes
-/// while the site runs.
-const REQUIRED_PROTOCOL: u32 = 10;
+/// 17 is the first to name the plugin's root in `init`, which `serve` names in
+/// turn when it reads the configuration again to follow changes made while the
+/// site runs.
+const REQUIRED_PROTOCOL: u32 = 17;
 
 /// Where this plugin attaches to `jp`, readable from the binary without running
 /// it.
 ///
 /// `protocol` has to match `REQUIRED_PROTOCOL`.
 pub static MANIFEST: &str = jp_plugin::manifest!(
-    protocol: 10,
+    protocol: 17,
     description: "Set up, sync, and serve the site for RFDs and tickets",
     command: ["vite"],
 );
@@ -316,7 +316,7 @@ where
     let result = serve::serve(
         stdin,
         &mut stdout,
-        root,
+        &init.workspace,
         options,
         &init.config,
         &plugin_dirs,

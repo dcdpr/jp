@@ -25,7 +25,8 @@ use crate::message::{ExitMessage, ReadyMessage};
 /// | 14      | `compact`, answered with `compacted`.                           |
 /// | 15      | `outcome` on `query_complete`, reporting how the turn ended.    |
 /// | 16      | `answer` on `query_complete`, the turn's last message text.     |
-pub const PROTOCOL_VERSION: u32 = 16;
+/// | 17      | `list_roots` / `roots`, and `root_key` on `init` and requests.  |
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// Answer a host's `init`, refusing it when it is too old to serve this plugin.
 ///

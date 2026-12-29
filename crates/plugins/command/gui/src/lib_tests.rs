@@ -40,6 +40,7 @@ fn init_message(root: &str, args: &[&str]) -> String {
         version: 1,
         workspace: WorkspaceInfo {
             root: root.into(),
+            root_key: "3fa9c1d27b604e18".to_owned(),
             storage: format!("{root}/.jp").into(),
             id: "abcde".to_owned(),
         },

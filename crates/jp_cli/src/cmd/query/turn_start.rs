@@ -31,7 +31,7 @@ use jp_printer::{Printer, RegionStyle, StatusRegion};
 use jp_process::SystemProcessRunner;
 use jp_storage::backend::FsStorageBackend;
 use jp_tool::{InvocationContext, ToolDefinition, ToolDocs};
-use jp_workspace::{ConversationLock, Id as WorkspaceId};
+use jp_workspace::{ConversationLock, Id as WorkspaceId, roots::root_key};
 use tracing::{debug, info, warn};
 use url::Url;
 
@@ -269,6 +269,7 @@ impl TurnInputs {
         // `--cfg`, rather than resolving its own from the root.
         let command_plugins = admit_turn_plugins(&config, interactive, &printer, PluginInit {
             workspace_id: ctx.workspace.id().to_string(),
+            root_key: root_key(ctx.workspace.root()),
             storage: ctx.storage_path().map(ToOwned::to_owned),
             paths: well_known_paths(ctx.user_storage_path()),
             config: config.clone(),

@@ -775,15 +775,16 @@ impl From<String> for Output {
 ///
 /// 15 is the first to say how a delegated turn ended (`outcome` on
 /// `query_complete`), which tells a pass the reviewer stopped from one that
-/// finished.
-const REQUIRED_PROTOCOL: u32 = 15;
+/// finished. 17 is the first to name the plugin's root in `init`, which the
+/// plugin names in turn on its `query` and `read_config` requests.
+const REQUIRED_PROTOCOL: u32 = 17;
 
 /// Where this plugin attaches to `jp`, readable from the binary without running
 /// it.
 ///
 /// `protocol` has to match `REQUIRED_PROTOCOL`.
 pub static MANIFEST: &str = jp_plugin::manifest!(
-    protocol: 15,
+    protocol: 17,
     description: "Review workspace files with the assistant",
     command: ["review"],
 );

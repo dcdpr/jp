@@ -161,9 +161,15 @@ conversations whose personas configure the same server differently would share
 whichever instance started first, and the second conversation's tool results
 would come from a server that does not match its recorded configuration.
 Keying instances by configuration prevents this mismatch.
-Reference-counting leases in the pool also replaces `McpServerScope`, which
-inferred whether another turn was using a server from the host's list of running
-turns.
+
+The plugin host already counts leases (T-2agtq0f), at a coarser grain: it keeps
+one `jp_mcp::Client` per checkout, each delegated turn holds a `ServiceLease` on
+the client of its checkout, and a client stops all of its servers when its last
+lease is released.
+One running turn therefore keeps every server of its checkout running, including
+servers only an earlier turn used.
+Counting leases per instance in the pool stops a server when the last turn that
+uses it ends, and replaces the client per checkout.
 
 ### Fields that span both scopes
 
@@ -360,8 +366,10 @@ CLI commands having migrated.
   `Ctx::swap_config`.
 - Key MCP server instances in `jp_mcp::Client` by server, configuration, and
   spawn directory; lease them to a turn's tool service and route tool lookups
-  and calls through the lease; delete `Ctx::configure_active_mcp_servers`, the
-  per-turn `set_servers`, and `McpServerScope`.
+  and calls through the lease; delete `Ctx::configure_active_mcp_servers`,
+  `Ctx::lease_active_mcp_servers`, the per-turn `set_servers`, the lease on a
+  whole client (`Client::lease_services`), and the plugin host's client per
+  checkout.
 - Log a warning instead of silently skipping when a background task's
   conversation is not in the workspace it was drained against.
 - Migrate `run_external`, `run_plugin`, `message_loop`, and every plugin request

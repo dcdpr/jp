@@ -475,6 +475,68 @@ async fn an_unreachable_optional_http_server_is_skipped() {
     assert!(!client.is_running(&server_id).await);
 }
 
+/// A server two leases share keeps running for the second after the first is
+/// released, and stops with the last one.
+#[tokio::test]
+async fn a_leased_server_stops_when_its_last_lease_is_released() {
+    let (url, _received, server) = fake_server(None).await;
+    let server_id = McpServerId::new("moneybird");
+    let mut client = Client::new(IndexMap::from([(
+        "moneybird".to_owned(),
+        McpProviderConfig::Http(http_config(&url, None, false)),
+    )]));
+
+    let (mut startup, first) = client
+        .lease_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+    startup.joins.join_next().await.unwrap().unwrap().unwrap();
+
+    // Already running, so the second lease starts nothing.
+    let (startup, second) = client
+        .lease_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+    assert_eq!(startup.pending, []);
+
+    first.release().await;
+    assert!(client.is_running(&server_id).await);
+
+    second.release().await;
+    assert!(!client.is_running(&server_id).await);
+
+    server.abort();
+}
+
+/// A lease taken after the servers stopped starts them again.
+#[tokio::test]
+async fn a_lease_taken_after_the_last_release_starts_the_server_again() {
+    let (url, _received, server) = fake_server(None).await;
+    let server_id = McpServerId::new("moneybird");
+    let mut client = Client::new(IndexMap::from([(
+        "moneybird".to_owned(),
+        McpProviderConfig::Http(http_config(&url, None, false)),
+    )]));
+
+    let (mut startup, lease) = client
+        .lease_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+    startup.joins.join_next().await.unwrap().unwrap().unwrap();
+    lease.release().await;
+
+    let (mut startup, lease) = client
+        .lease_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+    assert_eq!(startup.pending, vec![server_id.clone()]);
+    startup.joins.join_next().await.unwrap().unwrap().unwrap();
+    assert!(client.is_running(&server_id).await);
+
+    lease.release().await;
+    server.abort();
+}
+
 #[test]
 fn an_unset_token_variable_is_an_error() {
     let config = http_config(

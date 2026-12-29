@@ -445,13 +445,15 @@ fn moved(paths: &Paths, path: &Utf8Path, previous: Status, status: Status) -> St
     }
 }
 
-/// The query that reads the plan of the RFD `request` names.
+/// The query that reads the plan of the RFD `request` names, in the root
+/// `root_key` names.
 ///
 /// The document goes in the request rather than as an attachment, so the plan
 /// reads the text as it is on disk now, without an attachment handler.
-pub(crate) fn plan_query(request: &PlanRequest<'_>) -> QueryRequest {
+pub(crate) fn plan_query(root_key: &str, request: &PlanRequest<'_>) -> QueryRequest {
     QueryRequest {
         id: Some("plan".to_owned()),
+        root_key: root_key.to_owned(),
         conversation: String::new(),
         content: format!(
             "{PLAN_PROMPT}\n\n<document path=\"{}\">\n{}\n</document>\n",

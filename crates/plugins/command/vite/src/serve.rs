@@ -43,7 +43,7 @@ use std::{
 
 use camino::{Utf8Path, Utf8PathBuf};
 use jp_plugin::{
-    message::{HostToPlugin, PluginToHost, ReadConfigRequest},
+    message::{HostToPlugin, PluginToHost, ReadConfigRequest, WorkspaceInfo},
     stdio::{self, print_to, send},
 };
 use serde_json::Value;
@@ -79,8 +79,8 @@ pub(crate) struct Flags {
     pub vitepress: Vec<String>,
 }
 
-/// Run the dev server for the project at `root` until the host sends a shutdown
-/// message or the server exits.
+/// Run the dev server for the project in the root `workspace` names until the
+/// host sends a shutdown message or the server exits.
 ///
 /// `plugin_dirs` lists the directories searched for plugin binaries (see
 /// [`plugin_dirs`]).
@@ -90,7 +90,7 @@ pub(crate) struct Flags {
 pub(crate) fn serve<R, W>(
     stdin: R,
     stdout: &mut W,
-    root: &Utf8Path,
+    workspace: &WorkspaceInfo,
     options: &Options,
     config: &Value,
     plugin_dirs: &[Utf8PathBuf],
@@ -100,6 +100,7 @@ where
     R: BufRead + Send + 'static,
     W: Write,
 {
+    let root = workspace.root.as_path();
     let site_dir = source_dir(root, options)?;
     if let Some(reason) = unready(root, &site_dir) {
         return Err(reason);
@@ -142,6 +143,7 @@ where
                 stdout,
                 &PluginToHost::ReadConfig(ReadConfigRequest {
                     id: Some("reload".to_owned()),
+                    root_key: workspace.root_key.clone(),
                     path: None,
                     reload: true,
                 }),

@@ -10,8 +10,8 @@ use jp_plugin::{
     client::{self, Answer, Client, Writer},
     message::{
         ConfigEntry, ConversationRequest, ConversationSummary, DraftResponse, EventsResponse,
-        ExitMessage, HostToPlugin, InterruptRequest, OptionalId, PluginToHost, QueryRequest,
-        ReadEventsRequest, SetTitleRequest, WriteDraftRequest,
+        ExitMessage, HostToPlugin, InterruptRequest, PluginToHost, QueryRequest, ReadEventsRequest,
+        RootRequest, SetTitleRequest, WriteDraftRequest,
     },
 };
 use tokio::sync::watch;
@@ -28,6 +28,10 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Clone)]
 pub struct PluginClient {
     client: Client,
+
+    /// The root key of the root the UI serves, named on every request whose
+    /// answer depends on a root.
+    root_key: String,
 }
 
 /// The still-running turn a newly created conversation was started with.
@@ -64,22 +68,27 @@ impl PluginClient {
     ///
     /// Spawns a background thread that reads from `stdin` and dispatches
     /// responses to pending requests.
+    /// `root_key` names the root the client's requests are for, as the host's
+    /// `init` gave it.
     /// Returns the client and a watch channel that signals when a shutdown
     /// message is received from the host.
     pub fn start(
         stdin: impl BufRead + Send + 'static,
         writer: Writer,
+        root_key: &str,
     ) -> Result<(Self, watch::Receiver<bool>), ClientError> {
         let client = Client::new(writer);
         let shutdown = client.listen(stdin)?;
+        let root_key = root_key.to_owned();
 
-        Ok((Self { client }, shutdown))
+        Ok((Self { client, root_key }, shutdown))
     }
 
     /// Request the list of conversations from the host.
     pub async fn list_conversations(&self) -> Result<Vec<ConversationSummary>, ClientError> {
-        let msg = PluginToHost::ListConversations(OptionalId {
+        let msg = PluginToHost::ListConversations(RootRequest {
             id: Some(self.client.next_id()),
+            root_key: self.root_key.clone(),
         });
 
         match self.request(&msg).await? {
@@ -93,6 +102,7 @@ impl PluginClient {
     pub async fn read_events(&self, conversation: &str) -> Result<EventsResponse, ClientError> {
         let msg = PluginToHost::ReadEvents(ReadEventsRequest {
             id: Some(self.client.next_id()),
+            root_key: self.root_key.clone(),
             conversation: conversation.to_owned(),
         });
 
@@ -123,6 +133,7 @@ impl PluginClient {
             title: None,
             cfg,
             id: Some(self.client.next_id()),
+            root_key: self.root_key.clone(),
             conversation: conversation.to_owned(),
             content: content.to_owned(),
             schema: None,
@@ -138,8 +149,9 @@ impl PluginClient {
 
     /// List the configurations a new conversation can be started with.
     pub async fn list_configs(&self) -> Result<Vec<ConfigEntry>, ClientError> {
-        let msg = PluginToHost::ListConfigs(OptionalId {
+        let msg = PluginToHost::ListConfigs(RootRequest {
             id: Some(self.client.next_id()),
+            root_key: self.root_key.clone(),
         });
 
         match self.request(&msg).await? {
@@ -166,6 +178,7 @@ impl PluginClient {
         let id = self.client.next_id();
         let msg = PluginToHost::Query(QueryRequest {
             id: Some(id.clone()),
+            root_key: self.root_key.clone(),
             conversation: String::new(),
             content: content.to_owned(),
             new: true,
@@ -202,6 +215,7 @@ impl PluginClient {
     pub async fn archive(&self, conversation: &str) -> Result<(), ClientError> {
         let msg = PluginToHost::ArchiveConversation(ConversationRequest {
             id: Some(self.client.next_id()),
+            root_key: self.root_key.clone(),
             conversation: conversation.to_owned(),
         });
 
@@ -213,6 +227,7 @@ impl PluginClient {
     pub async fn set_title(&self, conversation: &str, title: &str) -> Result<(), ClientError> {
         let msg = PluginToHost::SetTitle(SetTitleRequest {
             id: Some(self.client.next_id()),
+            root_key: self.root_key.clone(),
             conversation: conversation.to_owned(),
             title: Some(title.to_owned()),
         });
@@ -233,6 +248,7 @@ impl PluginClient {
     pub async fn read_draft(&self, conversation: &str) -> Result<DraftResponse, ClientError> {
         let msg = PluginToHost::ReadDraft(ConversationRequest {
             id: Some(self.client.next_id()),
+            root_key: self.root_key.clone(),
             conversation: conversation.to_owned(),
         });
 
@@ -256,6 +272,7 @@ impl PluginClient {
     ) -> Result<DraftResponse, ClientError> {
         let msg = PluginToHost::WriteDraft(WriteDraftRequest {
             id: Some(self.client.next_id()),
+            root_key: self.root_key.clone(),
             conversation: conversation.to_owned(),
             content: content.to_owned(),
             revision,

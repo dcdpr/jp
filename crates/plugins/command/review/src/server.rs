@@ -195,6 +195,7 @@ fn prepare(
 
     let workspace = Workspace {
         root,
+        root_key: init.workspace.root_key.clone(),
         config: init.config.clone(),
         options,
         store,
@@ -274,6 +275,7 @@ async fn follow_config(client: Client, server: Arc<Server>) {
 async fn reload(client: &Client, server: &Server) -> Result<(), String> {
     let request = PluginToHost::ReadConfig(ReadConfigRequest {
         id: Some(client.next_id()),
+        root_key: server.workspace().root_key.clone(),
         path: None,
         reload: true,
     });
@@ -382,6 +384,7 @@ impl Server {
         options.dir.clone_from(&current.options.dir);
         *current = Arc::new(Workspace {
             root: current.root.clone(),
+            root_key: current.root_key.clone(),
             config,
             options,
             store: current.store.clone(),

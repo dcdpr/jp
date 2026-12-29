@@ -844,13 +844,14 @@ fn the_link_to_the_rfd_is_relative_to_the_ticket_directory() {
 /// expires, with no reasoning and no tool calls.
 #[test]
 fn the_plan_query_asks_for_structured_phases_in_a_throwaway_conversation() {
-    let query = plan_query(&PlanRequest {
+    let query = plan_query("3fa9c1d27b604e18", &PlanRequest {
         id: id("116"),
         file: "docs/rfd/116-x.md",
         document: "# RFD 116: X\n\nBody.\n",
     });
 
     assert!(query.new);
+    assert_eq!(query.root_key, "3fa9c1d27b604e18");
     assert_eq!(query.expires_in.as_deref(), Some("5m"));
     assert_eq!(
         query.title.as_deref(),

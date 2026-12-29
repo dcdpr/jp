@@ -61,6 +61,7 @@ fn exit_of(args: &[&str], options: Value) -> ExitMessage {
         version: jp_plugin::PROTOCOL_VERSION,
         workspace: WorkspaceInfo {
             root: "/work".into(),
+            root_key: "3fa9c1d27b604e18".to_owned(),
             storage: "/work/.jp".into(),
             id: "test".to_owned(),
         },
@@ -90,7 +91,7 @@ fn describe_answers_from_the_embedded_manifest() {
         panic!("expected a describe answer, got {messages:?}");
     };
     assert_eq!(describe.manifest, Manifest {
-        protocol: 9,
+        protocol: 17,
         description: "Web UI for browsing conversations and continuing them".to_owned(),
         command: vec!["serve".to_owned(), "web".to_owned()],
     });

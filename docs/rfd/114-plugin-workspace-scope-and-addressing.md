@@ -14,8 +14,8 @@
 A command plugin declares in its manifest whether it operates on a single
 workspace or across multiple workspaces.
 Single-scope plugins receive a bootstrapped workspace from the host, while
-multi-scope plugins enumerate workspaces via `list_workspaces` and name a target
-checkout on every request.
+multi-scope plugins enumerate workspaces via `list_workspaces`.
+Every plugin names a target checkout on each request, by its root key.
 Every turn also records the checkout it ran in so any frontend can resume a
 conversation in the worktree that holds its edits.
 
@@ -65,9 +65,9 @@ independent:
   applies).
   The user selects the launch workspace through the `--workspace` grammar ([RFD
   087]).
-- **Declared scope**: governs plugin *data access* (whether the host hands the
-  plugin a single workspace at startup or the plugin names a target workspace on
-  each request).
+- **Declared scope**: governs plugin *data access* (whether the plugin's
+  requests reach the checkouts of the single workspace the host hands it at
+  startup, or the checkouts of every known workspace).
 
 A multi-scope plugin gets its configuration from the launch workspace, but the
 host does not pass that workspace to the plugin.
@@ -191,48 +191,50 @@ same resolution that a turn in that checkout uses ([RFD 113]).
 
 ### Checkout addressing
 
-Every data and mutation request gains a workspace reference:
+Every data and mutation request names the checkout it is for, by root key:
 
 ```json
 {
   "type": "read_events",
   "id": "b",
-  "workspace": {
-    "id": "a1b2c"
-  },
+  "root_key": "b81e07c45a92df36",
   "conversation": "17127583920"
 }
 ```
 
-```rust
-pub struct WorkspaceRef {
-    /// The workspace ID.
-    pub id: String,
+A **root key** is the hash of a checkout's canonical path that names the
+checkout's file in the roots registry ([RFD 087]).
+One key names one checkout of one workspace, so a request needs no workspace ID
+beside it.
+A plugin stores the key to remember a checkout, and a path only for as long as
+it runs: a path written to a file that is committed or shared names a directory
+on one machine.
 
-    /// Which checkout to address.
-    ///
-    /// Required when the workspace has more than one live checkout.
-    pub root: Option<Utf8PathBuf>,
-}
-```
+`root_key` is required for every plugin, whatever its `workspace_scope`.
+The scope decides which checkouts a key may name:
 
-Whether `workspace` is required is determined once by `workspace_scope`:
-multi-scope plugins must include `workspace` on every data and mutation request,
-and single-scope plugins must omit it.
-The host rejects a single-scope request that includes `workspace` or a
-multi-scope request that omits it instead of falling back to the launch
-workspace, which could silently route a request to the wrong workspace.
+- A `single` plugin names a checkout of the workspace the host bootstrapped.
+  `init` carries the key of the checkout `jp` was started in, and `list_roots`
+  answers with every live checkout of that workspace: its key, its directory
+  name, and its path.
+  The host refuses a key that names a checkout of any other workspace.
+- A `multi` plugin names a checkout of any known workspace, from
+  `list_workspaces`.
 
-`root` selects a specific checkout when a workspace has multiple live checkouts.
-A request may omit `root` only when the workspace has a single live checkout.
-When the workspace has multiple live checkouts, omitting `root` returns an error
-that lists the live roots, matching how `jp -w <id>` fails in non-interactive
-mode ([RFD 087]).
-When the workspace has no live checkouts, every request against it fails.
+The host answers a request without `root_key` with an error, instead of
+falling back to the launch checkout, which could silently route a request to
+the wrong checkout.
+The request is read and refused rather than failing to parse, because a message
+the host cannot parse ends the plugin's session, and the error is how the user
+of a plugin built before `root_key` learns to update it.
 Defaulting to the most recently used checkout would route consecutive requests
 to different checkouts whenever a concurrent `jp query` updates `last_used`, and
 would run a resumed conversation in whichever worktree was touched last instead
 of the worktree holding its edits.
+
+`interrupt` names no checkout.
+A conversation is locked for its whole workspace, so it runs one turn at a
+time, whichever checkout that turn was started in.
 
 There is no cross-root union.
 A request names one checkout and sees that checkout's view: the user-local
@@ -260,6 +262,7 @@ frontend concern, not part of the protocol.
       "launch": true,
       "roots": [
         {
+          "root_key": "3fa9c1d27b604e18",
           "path": "/Users/bartsimpson/Projects/jp",
           "storage": "/Users/bartsimpson/Projects/jp/.jp",
           "last_used": "2026-09-08T10:12:00Z"
@@ -354,8 +357,8 @@ on the `revision` precondition in `write_draft`) containing the `last_root`
 record the frontend observed:
 
 - **Inferred continuation:** When resuming a conversation in its recorded
-  checkout, the frontend sets `root` to `last_root.path` and passes the observed
-  record as `expected_last_root`.
+  checkout, the frontend names the checkout at `last_root.path` and passes the
+  observed record as `expected_last_root`.
   After acquiring the conversation lock and before updating `last_root` or
   starting tools, the host compares `expected_last_root` with the stored record.
   On a mismatch, the host aborts the turn and returns a correlated error
@@ -425,13 +428,16 @@ capability.
 
 Existing plugins (`jp-path`, `jp-ticket`, and `jp-serve-web` prior to its
 multi-scope update) omit `workspace_scope`, default to `single`, and receive the
-same `init` message and request schema.
-Shell-script plugins continue to work without adding `workspace` fields, and
-single-scope admission still uses the selected workspace's configuration.
+same `init` message, with the root key of their checkout added.
+A plugin that sends no data or mutation request, such as `jp-path`, works
+unchanged.
+One that sends any has to name a checkout on it, and until it is updated the
+host answers those requests with an error that says so.
+Single-scope admission still uses the selected workspace's configuration.
 
-For single-scope plugins, the only protocol additions are the `last_root` field
-on conversation responses and the optional `expected_last_root` field on `query`
-requests.
+For single-scope plugins, the other protocol additions are `list_roots`, the
+`last_root` field on conversation responses, and the optional
+`expected_last_root` field on `query` requests.
 The host enforces the checkout check under the conversation lock even for
 single-scope plugins: if `last_root` points to a different live checkout, the
 host rejects the turn and names that checkout; if `last_root` points to a
@@ -449,31 +455,40 @@ it.
   index and file handles for the life of the host process, scaling with the
   number of distinct checkouts the frontend addresses.
 
-- **Protocol version bump and request verbosity.** Every multi-scope data and
-  mutation request must carry a `workspace` object, making hand-written JSON
-  requests more verbose.
-  Single-scope plugins are unaffected.
+- **Protocol version bump and request verbosity.** Every data and mutation
+  request must carry a `root_key`, making hand-written JSON requests more
+  verbose.
+  A single-scope plugin written as a shell script has to read the key from
+  `init` before its first request.
 
-- **Scope-dependent request schema.** Whether requests carry `workspace` and
-  whether `init` carries `workspace` and `config` depend on the plugin's
-  declared `workspace_scope`.
+- **Scope-dependent `init`.** Whether `init` carries `workspace` and `config`
+  depends on the plugin's declared `workspace_scope`.
 
 ## Alternatives
 
-**Optional `workspace` field that defaults to the launch workspace.** Making
-`workspace` optional on every request is strictly additive, but a multi-scope
-plugin that accidentally omits `workspace` would silently act on the launch
-workspace instead of failing.
-Separating `single` and `multi` scopes makes that bug an immediate protocol
-error.
+**Optional `root_key` field that defaults to the launch checkout.** Making
+`root_key` optional on every request is strictly additive, but a plugin that
+accidentally omits it would silently act on the launch checkout instead of
+failing.
+A long-running single-scope plugin that works in several worktrees of its
+workspace, such as `jp review serve`, is as exposed to that bug as a multi-scope
+one.
+Requiring the key from every plugin makes it an immediate error.
 
-**Require `workspace` on all requests with no single-workspace bootstrap.**
-Requiring explicit addressing from every plugin breaks existing plugins and
-pushes [RFD 087]'s workspace targeting grammar, session state, and conflict
-prompts into each plugin.
+**Name a checkout by workspace ID and path.** A request could carry the
+workspace ID and the path of the checkout, with the path optional while the
+workspace has one live checkout.
+A plugin would then store paths to remember checkouts, and those end up in
+files that are committed or shared.
+The optional path also fails a plugin written against one checkout as soon as
+the user adds a worktree.
+
+**No single-workspace bootstrap.** Dropping the bootstrap, so that every plugin
+finds its workspace itself, pushes [RFD 087]'s workspace targeting grammar,
+session state, and conflict prompts into each plugin.
 Running `jp -w foo ticket ls` would require `jp-ticket` to resolve `foo` itself.
 Host bootstrap exists so single-workspace plugins do not re-implement workspace
-resolution.
+resolution: the root key in `init` is the checkout it resolved.
 
 **Bind each conversation to a checkout.** If a conversation permanently owned a
 target root and ran every turn there regardless of the working directory,
@@ -500,8 +515,8 @@ already be invoked as `jp -w foo <plugin>`; connection-global state makes the
 target workspace ambiguous for concurrent in-flight requests; and `use` already
 refers to session-scoped workspace selection ([RFD 087]), which is a distinct
 concept.
-Plugins that switch workspaces at runtime can declare `multi` and pass
-`workspace` on each request.
+Plugins that switch workspaces at runtime can declare `multi` and name a
+checkout of another workspace on each request.
 
 **Let plugins open workspaces directly** by linking `jp_workspace` or calling
 `jp_ffi`.
@@ -535,10 +550,10 @@ reuse the same addressing model when it lands.
   Connection-level workspace binding can be added later if a concrete use case
   emerges.
 
-- **New conversation operations.** Beyond `list_workspaces`, the `workspace`
-  request field, the `last_root` metadata field, and the `expected_last_root`
-  precondition, this RFD only makes existing protocol requests addressable
-  across workspaces.
+- **New conversation operations.** Beyond `list_roots`, `list_workspaces`, the
+  `root_key` request field, the `last_root` metadata field, and the
+  `expected_last_root` precondition, this RFD only makes existing protocol
+  requests addressable across checkouts and workspaces.
 
 - **Application-layer crate extraction.** [RFD 113] defines the boundary between
   `CliCtx` and `WorkspaceCtx`; extracting those capabilities into a dedicated
@@ -592,8 +607,6 @@ wrong worktree fails with an error instead of editing the wrong worktree.
 - Admit the plugin once under the configuration resolved for its declared scope.
 - Omit `workspace`, `paths.user_workspace`, and `config` from `InitMessage` when
   `workspace_scope` is `multi`.
-- Reject requests that include `workspace` under `single` scope or omit
-  `workspace` under `multi` scope.
 
 Depends on [RFD 113] Phase 1 and [RFD 072] Phase 5 (which introduces the plugin
 manifest).
@@ -603,7 +616,7 @@ unchanged.
 ### Phase 3: `list_workspaces`
 
 - Expose `roots::known_workspaces` via `list_workspaces`, including per-root
-  storage paths and the `launch` marker.
+  keys, storage paths, and the `launch` marker.
 
 Depends on Phase 2.
 Mergeable on its own, allowing a frontend to list workspaces before addressing
@@ -611,14 +624,24 @@ them.
 
 ### Phase 4: Addressing and the registry
 
-- Add `WorkspaceRef` to data and mutation requests, requiring `root` when a
-  workspace has more than one live checkout.
-- Populate `WorkspaceCtx` lazily per addressed checkout, and track and release
-  locks per checkout.
+Addressing the checkouts of the launch workspace is built (T-2agtq0f): `init`
+carries the root key, `list_roots` lists the workspace's live checkouts, every
+data and mutation request requires `root_key`, and the host opens a checkout
+when a request first names it.
+It was built ahead of [RFD 113], so the host swaps a checkout's workspace,
+storage backend, execution context, and MCP client into `Ctx` for the length of
+a request, and keeps one MCP client per checkout whose servers stop when the
+checkout's last turn ends.
+What remains:
+
+- Accept the root key of a checkout of any known workspace from a `multi`
+  plugin.
+- Populate `WorkspaceCtx` lazily per addressed checkout in place of the swap,
+  and track and release locks per checkout.
 - Attach a target checkout and conversation to each background task and resolve
   the target through the workspace registry.
 - Implement the idle-shutdown policy for unleased MCP server instances.
-- Update `jp-serve-web` to declare `multi`, pass `WorkspaceRef` on every
+- Update `jp-serve-web` to declare `multi`, name the checkout it means on every
   request, resume conversations in `last_root` with `expected_last_root` set,
   prompt for a checkout when `last_root` is absent, and omit
   `expected_last_root` when the user explicitly selects a checkout.

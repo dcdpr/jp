@@ -45,20 +45,19 @@ const REACH: &str = "read every conversation in this workspace, and start turns 
 /// the draft messages (4), offers the configurations a turn can name (5), posts
 /// turns with `query` and learns their id from `created` (6), stops them with
 /// `interrupt` (7), reads whether a turn is already running from `lock` on
-/// `events` (8), and answers a running turn with `interrupt`'s `reply` action
-/// (9).
+/// `events` (8), answers a running turn with `interrupt`'s `reply` action (9),
+/// and names the root from `init` on its requests (17).
 ///
-/// The last is what makes 9 the floor rather than 8: an older host reads the
-/// action as the stop it defaults to, so sending a message to a busy
-/// conversation would end its turn and discard what was typed.
-const REQUIRED_PROTOCOL: u32 = 9;
+/// The last is what makes 17 the floor: the `init` of an older host carries no
+/// root key to name.
+const REQUIRED_PROTOCOL: u32 = 17;
 
 /// Where this plugin attaches to `jp`, readable from the binary without running
 /// it.
 ///
 /// `protocol` has to match `REQUIRED_PROTOCOL`.
 pub static MANIFEST: &str = jp_plugin::manifest!(
-    protocol: 9,
+    protocol: 17,
     description: "Web UI for browsing conversations and continuing them",
     command: ["serve", "web"],
 );
@@ -143,8 +142,9 @@ fn run_server(
     let writer: Writer = Arc::new(Mutex::new(Box::new(stdout)));
     log_handle.activate(&writer);
 
-    let (client, shutdown_rx) = client::PluginClient::start(stdin, writer)
-        .map_err(|e| format!("failed to start the protocol client: {e}"))?;
+    let (client, shutdown_rx) =
+        client::PluginClient::start(stdin, writer, &init.workspace.root_key)
+            .map_err(|e| format!("failed to start the protocol client: {e}"))?;
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

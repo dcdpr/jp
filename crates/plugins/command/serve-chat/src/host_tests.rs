@@ -46,10 +46,13 @@ struct Fixture {
     shutdown: watch::Receiver<bool>,
 }
 
+/// The root key of the root the fixture's client is in.
+const ROOT_KEY: &str = "3fa9c1d27b604e18";
+
 fn fixture() -> Fixture {
     let written = Written::default();
     let (reader, writer) = io::pipe().unwrap();
-    let client = HostClient::new(written.clone());
+    let client = HostClient::new(written.clone()).in_root(ROOT_KEY);
     let shutdown = client.listen(BufReader::new(reader)).unwrap();
 
     Fixture {
@@ -116,6 +119,7 @@ async fn a_query_is_written_before_its_turn_is_awaited() {
     assert_eq!(f.written.messages(), vec![PluginToHost::Query(
         QueryRequest {
             id: Some("1".to_owned()),
+            root_key: ROOT_KEY.to_owned(),
             conversation: "c1".to_owned(),
             content: "Hi".to_owned(),
             new: false,
@@ -171,6 +175,7 @@ async fn start_takes_created_and_the_turns_end_sent_back_to_back() {
         panic!("not a query: {:?}", f.written.messages());
     };
     assert!(request.new);
+    assert_eq!(request.root_key, ROOT_KEY);
     assert_eq!(request.title.as_deref(), Some("Chat"));
     assert_eq!(request.expires_in.as_deref(), Some("7d"));
 }
@@ -259,6 +264,7 @@ async fn compact_sends_the_compactions_and_returns_the_stored_ones() {
     assert_eq!(f.written.messages(), vec![PluginToHost::Compact(
         CompactRequest {
             id: Some("1".to_owned()),
+            root_key: ROOT_KEY.to_owned(),
             conversation: "c1".to_owned(),
             compactions,
         }
@@ -316,6 +322,7 @@ async fn tools_reads_the_configuration_again() {
     assert_eq!(f.written.messages(), vec![PluginToHost::ReadConfig(
         ReadConfigRequest {
             id: Some("1".to_owned()),
+            root_key: ROOT_KEY.to_owned(),
             path: Some("conversation".to_owned()),
             reload: true,
         }
@@ -343,6 +350,13 @@ async fn events_returns_the_transcript() {
     let events = within(f.client.events("c1")).await;
 
     assert_eq!(events, Ok(vec![json!({ "type": "turn_start" })]));
+    assert_eq!(f.written.messages(), vec![PluginToHost::ReadEvents(
+        ReadEventsRequest {
+            id: Some("1".to_owned()),
+            root_key: ROOT_KEY.to_owned(),
+            conversation: "c1".to_owned(),
+        }
+    )]);
 }
 
 #[tokio::test]

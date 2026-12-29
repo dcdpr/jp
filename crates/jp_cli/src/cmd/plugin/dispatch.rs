@@ -4,7 +4,7 @@
 //! the plugin sends `exit` or the process terminates.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, hash_map::Entry},
     fmt::Write as _,
     fs,
     io::{self, BufRead, BufReader, Write},
@@ -32,6 +32,7 @@ use jp_inquire::{
     ReplyEditMode, ReplyOutcome,
     prompt::{PromptBackend, TerminalPromptBackend},
 };
+use jp_mcp::{ServiceLease, StartupSet};
 use jp_plugin::{
     Manifest, PROTOCOL_VERSION,
     message::{
@@ -48,7 +49,7 @@ use jp_plugin::{
 use jp_printer::{OutputFormat, Printer};
 use jp_storage::backend::{FsStorageBackend, Projection};
 use jp_task::task::{TitleGeneratorTask, TurnSummaries, TurnSummaryTask};
-use jp_workspace::{ConversationLock, LockResult, Workspace, session::Session};
+use jp_workspace::{ConversationLock, LockResult, Workspace, roots::root_key, session::Session};
 use serde_json::{Map, Value};
 use tokio::{
     sync::{
@@ -68,6 +69,7 @@ use super::{
     help, install, output,
     process_tree::ProcessTree,
     registry::{self, Refresh},
+    roots::{InRoot, Roots, addressed_root},
     routing::{self, Route, RouteError},
 };
 use crate::{
@@ -80,7 +82,6 @@ use crate::{
         last_request_id, resolve_new_title, turn_answer, turn_structured_data,
     },
     config_pipeline::{ConfigPipeline, config_search_roots},
-    ctx::McpServerScope,
     editor::{draft_query_text, draft_revision, report_editor_failure, write_draft_file},
     output::background_notice_sink,
 };
@@ -322,51 +323,132 @@ pub(crate) struct PluginPaths<'a> {
     pub(crate) user_storage: Option<&'a Utf8Path>,
 }
 
-/// The `init` message a plugin is greeted with, and the config it carries.
+/// The `init` message a plugin is greeted with.
 ///
-/// The config is returned alongside because the message loop answers
-/// `read_config` from the same value, rather than serializing it twice.
+/// `config` is the launch root's configuration, which the message loop also
+/// answers `read_config` from.
 fn init_message(
     name: &str,
     args: &[String],
     workspace: &Workspace,
     paths: PluginPaths<'_>,
-    config: &Arc<AppConfig>,
+    config: &RootConfig,
     log_level: u8,
     format: OutputFormat,
-) -> Result<(HostToPlugin, Value), cmd::Error> {
-    let config_json = config_value(config)?;
-
-    let options = config.plugins.command_options(name);
+) -> Result<HostToPlugin, cmd::Error> {
+    let options = config.config.plugins.command_options(name);
 
     let storage = paths.storage.ok_or("workspace has no storage configured")?;
 
-    let init = HostToPlugin::Init(Box::new(InitMessage {
+    Ok(HostToPlugin::Init(Box::new(InitMessage {
         version: PROTOCOL_VERSION,
         workspace: WorkspaceInfo {
             root: workspace.root().to_owned(),
+            root_key: root_key(workspace.root()),
             storage: storage.to_owned(),
             id: workspace.id().to_string(),
         },
         paths: well_known_paths(paths.user_storage),
-        config: config_json.clone(),
+        config: config.json.clone(),
         options,
         args: args.to_vec(),
         log_level,
         output_format: output_format(format),
         tool: None,
-    }));
-
-    Ok((init, config_json))
+    })))
 }
 
-/// The configuration as a plugin reads it, in `init` and from `read_config`.
-fn config_value(config: &AppConfig) -> Result<Value, String> {
-    serde_json::to_value(config.to_partial())
-        .map_err(|e| format!("failed to serialize config: {e}"))
+/// A root's configuration as the host last read it.
+#[derive(Debug)]
+struct RootConfig {
+    /// The resolved configuration, which `list_configs` reads the root's
+    /// `config_load_paths` from.
+    config: Arc<AppConfig>,
+
+    /// The configuration as a plugin reads it, in `init` and from
+    /// `read_config`.
+    json: Value,
 }
 
-/// Read the configuration again, the way this run read it at startup.
+impl RootConfig {
+    fn new(config: Arc<AppConfig>) -> Result<Self, String> {
+        let json = serde_json::to_value(config.to_partial())
+            .map_err(|e| format!("failed to serialize config: {e}"))?;
+
+        Ok(Self { config, json })
+    }
+}
+
+/// What the message loop keeps for the roots of the launch workspace.
+struct HostRoots {
+    /// The roots requests have named so far.
+    open: Roots,
+
+    /// Each root's configuration as last read, by root key.
+    ///
+    /// Holds the launch root's from the start, and another root's once a
+    /// request first reads it.
+    configs: HashMap<String, RootConfig>,
+}
+
+impl HostRoots {
+    /// No root opened yet, for a host whose launch root `ctx` holds and whose
+    /// configuration at startup is `launch_config`.
+    fn new(ctx: &Ctx, launch_config: RootConfig) -> Self {
+        let open = Roots::new(ctx);
+
+        Self {
+            configs: HashMap::from([(open.launch_key().to_owned(), launch_config)]),
+            open,
+        }
+    }
+
+    /// Fold the drop-time persist failures of the opened roots into the plugin
+    /// run's `result`, the way the end of a `jp` run folds the launch root's.
+    fn fold_persist_failures(&self, result: cmd::Output) -> cmd::Output {
+        self.open
+            .take_persist_failures()
+            .into_iter()
+            .fold(result, |result, failure| {
+                cmd::fold_persist_failure(result, Some(failure))
+            })
+    }
+}
+
+/// The configuration of the root `key` names, whose state `ctx` holds.
+///
+/// Read from the root's files when `reload` is set, or when no earlier request
+/// read it.
+/// A configuration that fails to load leaves the last good one in place, so a
+/// file saved halfway through an edit costs the plugin one error rather than
+/// every read until it is fixed.
+fn root_config<'a>(
+    configs: &'a mut HashMap<String, RootConfig>,
+    key: &str,
+    ctx: &Ctx,
+    reload: bool,
+) -> Result<&'a RootConfig, String> {
+    let read = || {
+        reload_config(
+            &ctx.term.args.config,
+            &ctx.workspace,
+            ctx.fs_backend.as_deref(),
+            ctx.exec.config_cwd(),
+        )
+    };
+
+    match configs.entry(key.to_owned()) {
+        Entry::Occupied(last) if !reload => Ok(last.into_mut()),
+        Entry::Occupied(mut last) => {
+            last.insert(read()?);
+            Ok(last.into_mut())
+        }
+        Entry::Vacant(unread) => Ok(unread.insert(read()?)),
+    }
+}
+
+/// Read a root's configuration from its files, the way this run read the launch
+/// root's at startup.
 ///
 /// `overrides` is the invocation's `--cfg` list.
 /// No conversation layer: a plugin run has no conversation to take one from.
@@ -375,10 +457,10 @@ fn reload_config(
     workspace: &Workspace,
     fs: Option<&FsStorageBackend>,
     cwd: &Utf8Path,
-) -> Result<Value, String> {
-    config_value(&resolve_request_config(
-        overrides, workspace, fs, cwd, None,
-    )?)
+) -> Result<RootConfig, String> {
+    resolve_request_config(overrides, workspace, fs, cwd, None)
+        .map(Arc::new)
+        .and_then(RootConfig::new)
 }
 
 /// A conversation's own configuration layer, and the paths it explicitly
@@ -466,15 +548,17 @@ pub(crate) async fn run_plugin(
         user_storage: user_storage.as_deref(),
     };
 
-    let (init, mut config_json) = init_message(
+    let launch_config = RootConfig::new(Arc::clone(&config))?;
+    let init = init_message(
         name,
         args,
         &ctx.workspace,
         paths,
-        &config,
+        &launch_config,
         ctx.term.args.verbose,
         ctx.printer.format(),
     )?;
+    let mut roots = HostRoots::new(ctx, launch_config);
 
     let composer = Composer {
         printer: ctx.printer.clone(),
@@ -553,7 +637,7 @@ pub(crate) async fn run_plugin(
                 &mut requests,
                 &stdin,
                 ctx,
-                &mut config_json,
+                &mut roots,
                 &shutdown_sent,
                 &composer,
                 &mut turns,
@@ -599,7 +683,9 @@ pub(crate) async fn run_plugin(
     drop(reader_thread);
     drop(shutdown_handle);
 
-    result
+    // Nothing reads the workspaces of the other roots after this, so what
+    // they failed to save is reported here.
+    roots.fold_persist_failures(result)
 }
 
 /// Wait for delegated turns to finish.
@@ -864,14 +950,16 @@ async fn message_loop(
     requests: &mut mpsc::Receiver<String>,
     stdin: &Arc<Mutex<ChildStdin>>,
     ctx: &mut Ctx,
-    config_json: &mut Value,
+    roots: &mut HostRoots,
     shutdown_sent: &AtomicBool,
     composer: &Composer,
     turns: &mut JoinSet<()>,
     running: &RunningTurns,
     late: &LateWrites,
-    arrivals: &mut mpsc::UnboundedReceiver<Arrival>,
+    arrivals: &mut mpsc::UnboundedReceiver<Arrived>,
 ) -> Result<(), cmd::Error> {
+    let HostRoots { open, configs } = roots;
+
     loop {
         let line = tokio::select! {
             line = requests.recv() => match line {
@@ -880,9 +968,9 @@ async fn message_loop(
             },
 
             // Written from here because taking a conversation's lock takes the
-            // workspace, and this loop is what holds it.
-            Some(arrival) = arrivals.recv() => {
-                late.offer(&ctx.workspace, arrival);
+            // workspace of its root, and this loop is what holds them.
+            Some(arrived) = arrivals.recv() => {
+                late.store(open, ctx, arrived);
                 continue;
             }
         };
@@ -896,98 +984,45 @@ async fn message_loop(
 
         trace!(?msg, "Received plugin message.");
 
-        // These block for as long as a person or a provider takes, so they
-        // run before the lock is taken: the shutdown thread needs that same
-        // lock to deliver `Shutdown` if the user interrupts partway.
-        match msg {
-            PluginToHost::Compose(request) => {
-                let shutdown = ctx.signals.shutdown_token();
-                answer_compose(composer, request, stdin, &shutdown).await?;
-            }
+        // Answered before a root is entered, because it reads the registry of
+        // every root from the launch root.
+        if let PluginToHost::ListRoots(request) = &msg {
+            answer(
+                stdin,
+                &open.list(ctx, request.id.clone()),
+                "a roots request",
+            )?;
+            continue;
+        }
 
-            PluginToHost::EditFiles(request) => {
-                answer(stdin, &composer.edit_files(&request), "an edit request")?;
-            }
-
-            PluginToHost::Query(request) => {
-                // `None` means the turn is running and will answer for itself.
-                if let Some(response) = run_query(ctx, request, stdin, turns, running, late).await {
-                    let mut writer = stdin.lock().expect("stdin lock poisoned");
-                    write_message(&mut *writer, &response)
-                        .map_err(|e| cmd::Error::from(format!("failed to answer a query: {e}")))?;
+        // For the rest of this message, `ctx` holds the root the request names.
+        // A request without a root key, or with the key of no live root, is
+        // refused rather than answered from the launch root, which may not be
+        // the root the plugin meant.
+        let mut in_root = match addressed_root(&msg) {
+            None => InRoot::launch(ctx),
+            Some((request, key)) => match open.enter(ctx, key) {
+                Ok(in_root) => in_root,
+                Err(message) => {
+                    let id = msg.id().map(ToOwned::to_owned);
+                    answer(stdin, &action_failed(id, request, message), "a request")?;
+                    continue;
                 }
-            }
+            },
+        };
 
-            // Written through the printer, which the context holds and the
-            // generic arm below does not.
-            PluginToHost::Print(print) => {
-                output::print(&ctx.printer, &print, &ctx.config().style.markdown);
-            }
-
-            // `None` means the compaction is running and will answer for itself.
-            PluginToHost::Compact(request) => {
-                if let Some(response) = run_compact(ctx, request, stdin, turns) {
-                    answer(stdin, &response, "a compact request")?;
-                }
-            }
-
-            // Answered once the turn has acted on it, which can be well after
-            // this loop has moved on, so the wait gets a task of its own.
-            PluginToHost::Interrupt(request) => {
-                if let Some(answer) = handle_interrupt(request, running) {
-                    let stdin = Arc::clone(stdin);
-                    turns.spawn(async move {
-                        let response = answer.await;
-                        let mut writer = stdin.lock().expect("stdin lock poisoned");
-                        drop(write_message(&mut *writer, &response));
-                    });
-                }
-            }
-
-            // Answered here because reading the configuration again needs the
-            // context, which `handle_request` is not given.
-            PluginToHost::ReadConfig(request) if request.reload => {
-                let reloaded = reload_config(
-                    &ctx.term.args.config,
-                    &ctx.workspace,
-                    ctx.fs_backend.as_deref(),
-                    ctx.exec.config_cwd(),
-                );
-
-                // A configuration that fails to load leaves the last good one
-                // in place, so a file saved halfway through an edit costs the
-                // plugin one error rather than every read until it is fixed.
-                let response = match reloaded {
-                    Ok(fresh) => {
-                        *config_json = fresh;
-                        handle_read_config(config_json, request.path, request.id)
-                    }
-                    Err(message) => action_failed(request.id, "read_config", message),
-                };
-
-                let mut writer = stdin.lock().expect("stdin lock poisoned");
-                write_message(&mut *writer, &response)?;
-            }
-
-            msg => {
-                let config = ctx.config();
-                let fs_backend = ctx.fs_backend.clone();
-                let session = ctx.session.clone();
-                let mut writer = stdin.lock().expect("stdin lock poisoned");
-
-                if handle_request(
-                    msg,
-                    &mut *writer,
-                    &mut ctx.workspace,
-                    config_json,
-                    session.as_ref(),
-                    fs_backend.as_deref(),
-                    &config,
-                )? == Flow::Stop
-                {
-                    return Ok(());
-                }
-            }
+        let answered = answer_message(
+            msg,
+            &mut in_root,
+            configs,
+            stdin,
+            composer,
+            turns,
+            running,
+            late,
+        );
+        if answered.await? == Flow::Stop {
+            return Ok(());
         }
     }
 
@@ -1007,6 +1042,141 @@ async fn message_loop(
         1u8,
         "plugin exited unexpectedly without sending exit message",
     )))
+}
+
+/// Answer one message from the plugin.
+///
+/// `ctx` holds the root the message names, and `configs` each root's
+/// configuration as last read.
+async fn answer_message(
+    msg: PluginToHost,
+    ctx: &mut Ctx,
+    configs: &mut HashMap<String, RootConfig>,
+    stdin: &Arc<Mutex<ChildStdin>>,
+    composer: &Composer,
+    turns: &mut JoinSet<()>,
+    running: &RunningTurns,
+    late: &LateWrites,
+) -> Result<Flow, cmd::Error> {
+    // These block for as long as a person or a provider takes, so they
+    // run before the lock is taken: the shutdown thread needs that same
+    // lock to deliver `Shutdown` if the user interrupts partway.
+    match msg {
+        PluginToHost::Compose(request) => {
+            let shutdown = ctx.signals.shutdown_token();
+            answer_compose(composer, request, stdin, &shutdown).await?;
+        }
+
+        PluginToHost::EditFiles(request) => {
+            answer(stdin, &composer.edit_files(&request), "an edit request")?;
+        }
+
+        PluginToHost::Query(request) => {
+            // `None` means the turn is running and will answer for itself.
+            if let Some(response) = run_query(ctx, request, stdin, turns, running, late).await {
+                answer(stdin, &response, "a query")?;
+            }
+        }
+
+        // Written through the printer, which the context holds and
+        // `handle_request` does not.
+        PluginToHost::Print(print) => {
+            output::print(&ctx.printer, &print, &ctx.config().style.markdown);
+        }
+
+        // `None` means the compaction is running and will answer for itself.
+        PluginToHost::Compact(request) => {
+            if let Some(response) = run_compact(ctx, request, stdin, turns) {
+                answer(stdin, &response, "a compact request")?;
+            }
+        }
+
+        PluginToHost::Interrupt(request) => answer_interrupt(request, running, stdin, turns),
+
+        msg => return answer_at_once(msg, ctx, configs, stdin),
+    }
+
+    Ok(Flow::Continue)
+}
+
+/// Queue an interrupt for the turn it names, and answer it once the turn has
+/// acted on it.
+///
+/// That can be well after the message loop has moved on, so the wait gets a
+/// task of its own.
+fn answer_interrupt(
+    request: InterruptRequest,
+    running: &RunningTurns,
+    stdin: &Arc<Mutex<ChildStdin>>,
+    turns: &mut JoinSet<()>,
+) {
+    let Some(answered) = handle_interrupt(request, running) else {
+        return;
+    };
+
+    let stdin = Arc::clone(stdin);
+    turns.spawn(async move {
+        let response = answered.await;
+
+        // A writer that panicked mid-message leaves the lock poisoned. The pipe
+        // itself is still usable, and the plugin is waiting on this reply.
+        let mut writer = stdin.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(write_message(&mut *writer, &response));
+    });
+}
+
+/// Answer a message that waits on neither a person nor a provider.
+///
+/// `ctx` holds the root the message names, and `configs` each root's
+/// configuration as last read.
+fn answer_at_once(
+    msg: PluginToHost,
+    ctx: &mut Ctx,
+    configs: &mut HashMap<String, RootConfig>,
+    stdin: &Mutex<ChildStdin>,
+) -> Result<Flow, cmd::Error> {
+    // The two below are answered here because reading a root's configuration
+    // needs the context, which `handle_request` is not given.
+    let response = match msg {
+        PluginToHost::ReadConfig(request) => {
+            match root_config(configs, &request.root_key, ctx, request.reload) {
+                Ok(config) => handle_read_config(&config.json, request.path, request.id),
+                Err(message) => action_failed(request.id, "read_config", message),
+            }
+        }
+
+        PluginToHost::ListConfigs(request) => {
+            match root_config(configs, &request.root_key, ctx, false) {
+                Ok(config) => handle_list_configs(
+                    &config.config,
+                    &ctx.workspace,
+                    ctx.fs_backend.as_deref(),
+                    request.id,
+                ),
+                Err(message) => action_failed(request.id, "list_configs", message),
+            }
+        }
+
+        msg => {
+            let fs_backend = ctx.fs_backend.clone();
+            let session = ctx.session.clone();
+
+            // A writer that panicked mid-message leaves the lock poisoned. The
+            // pipe itself is still usable.
+            let mut writer = stdin.lock().unwrap_or_else(PoisonError::into_inner);
+
+            return handle_request(
+                msg,
+                &mut *writer,
+                &mut ctx.workspace,
+                session.as_ref(),
+                fs_backend.as_deref(),
+            );
+        }
+    };
+
+    answer(stdin, &response, "a configuration request")?;
+    Ok(Flow::Continue)
 }
 
 /// Answer a plugin's `compose` request, unless a graceful shutdown is requested
@@ -1168,7 +1338,7 @@ async fn run_query(
     // Swapped around collecting only, because that is the part that reads the
     // context. The turn itself carries the config it was given.
     let host_config = ctx.swap_config(Arc::clone(&config));
-    let prepared = prepare_turn(
+    let prepared = lease_and_prepare_turn(
         ctx,
         Arc::clone(&config),
         &lock,
@@ -1178,7 +1348,7 @@ async fn run_query(
     .await;
     ctx.swap_config(host_config);
 
-    let (inputs, stream) = match prepared {
+    let (inputs, stream, mcp_lease) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             running.finished(lock.id());
@@ -1200,6 +1370,7 @@ async fn run_query(
     let stdin = Arc::clone(stdin);
     let running = running.clone();
     let late = late.clone();
+    let root_key = request.root_key;
 
     turns.spawn(async move {
         let id = lock.id();
@@ -1235,7 +1406,11 @@ async fn run_query(
             }
         };
 
-        settle_summaries(summaries, &lock, &late).await;
+        settle_summaries(summaries, &lock, &late, &root_key).await;
+
+        // The root's MCP servers stop here when no other turn in the root is
+        // using them.
+        mcp_lease.release().await;
 
         // Both before the answer goes out, because the answer is what a client
         // waits on before sending its next request. Reporting the turn as
@@ -1253,7 +1428,7 @@ async fn run_query(
         // Not awaited here: this task is joined before the host exits, and a
         // slow title model is no reason to hold that up.
         if let Some(title) = outstanding {
-            late.follow_title(id, title);
+            late.follow_title(root_key, id, title);
         }
     });
 
@@ -1438,34 +1613,58 @@ fn new_conversation_config(ctx: &Ctx, cfg: &[String]) -> Result<Arc<AppConfig>, 
     .map(Arc::new)
 }
 
-/// Collect what the turn needs, which is the only part that needs the context.
+/// Start the MCP servers the turn needs, then [`prepare_turn`].
 ///
-/// Fast on purpose: the message loop is blocked for exactly this long, and
-/// every other request waits on it.
+/// `ctx` holds the root the turn runs in, under the turn's `config`.
+///
 /// Starting the MCP servers is a spawn, not a wait; the waiting happens inside
 /// [`TurnInputs::run`], on the turn's own task.
-async fn prepare_turn(
+///
+/// The returned lease keeps the root's MCP servers running, and is the turn's
+/// to release when it ends.
+async fn lease_and_prepare_turn(
     ctx: &mut Ctx,
     config: Arc<AppConfig>,
     lock: &ConversationLock,
     chat_request: ChatRequest,
     interrupts: TurnInterrupts,
-) -> Result<(TurnInputs, ConversationStream), cmd::Error> {
-    // The client was built from the config this host read at startup. A provider
-    // added to the workspace since then is otherwise unknown to it, and starting
-    // it fails.
+) -> Result<(TurnInputs, ConversationStream, ServiceLease), cmd::Error> {
+    // The client knows the servers it was last told about, at startup or by an
+    // earlier turn. A provider only this turn's config names is otherwise
+    // unknown to it, and starting it fails.
     ctx.mcp_client
         .set_servers(config.providers.mcp.clone().into_map())
         .await;
 
-    // Shared, because a turn spawned earlier may still be using a server this
-    // one has no need for. Pruning is the owning caller's job; a host that runs
-    // turns concurrently would otherwise stop a server out from under one.
+    // Leased, because a turn spawned earlier in this root may still be using a
+    // server this one has no need for. A host that runs turns concurrently would
+    // otherwise stop a server out from under one.
     let forced_tool = config.assistant.tool_choice.function_name();
-    let mcp_servers = ctx
-        .configure_active_mcp_servers(forced_tool, McpServerScope::Shared)
-        .await?;
+    let (mcp_servers, mcp_lease) = ctx.lease_active_mcp_servers(forced_tool).await?;
 
+    match prepare_turn(ctx, config, lock, chat_request, interrupts, mcp_servers).await {
+        Ok((inputs, stream)) => Ok((inputs, stream, mcp_lease)),
+        Err(error) => {
+            mcp_lease.release().await;
+            Err(error)
+        }
+    }
+}
+
+/// Collect what the turn needs, which is the only part that needs the context.
+///
+/// `mcp_servers` are the turn's MCP servers, starting in the background.
+///
+/// Fast on purpose: the message loop is blocked for exactly this long, and
+/// every other request waits on it.
+async fn prepare_turn(
+    ctx: &Ctx,
+    config: Arc<AppConfig>,
+    lock: &ConversationLock,
+    chat_request: ChatRequest,
+    interrupts: TurnInterrupts,
+    mcp_servers: StartupSet,
+) -> Result<(TurnInputs, ConversationStream), cmd::Error> {
     // The message has moved from draft to request, so the draft is done. Clearing
     // it here rather than from the caller gives it one owner: a client that
     // cleared its own draft would be racing its debounced save, and losing.
@@ -1555,6 +1754,7 @@ fn run_compact(
 ) -> Option<HostToPlugin> {
     let CompactRequest {
         id,
+        root_key: _,
         conversation,
         compactions,
     } = request;
@@ -1773,17 +1973,21 @@ async fn generate_summaries(
 
 /// Persist completed summaries through `lock`, or forward the in-flight task to
 /// `late` if still running when the turn ends.
+///
+/// `root_key` names the root the turn ran in, which forwarded summaries are
+/// stored through.
 async fn settle_summaries(
     summaries: Option<SummaryRequest>,
     lock: &ConversationLock,
     late: &LateWrites,
+    root_key: &str,
 ) {
     let Some(summaries) = summaries else {
         return;
     };
 
     if !summaries.is_finished() {
-        late.follow_summaries(summaries);
+        late.follow_summaries(root_key.to_owned(), summaries);
         return;
     }
 
@@ -1801,6 +2005,13 @@ enum Arrival {
     Summaries(TurnSummaries),
 }
 
+/// An [`Arrival`], and the root its turn ran in.
+struct Arrived {
+    /// The root key of the root whose workspace stores the arrival.
+    root_key: String,
+    arrival: Arrival,
+}
+
 struct ArrivedTitle {
     conversation: ConversationId,
     title: String,
@@ -1809,8 +2020,8 @@ struct ArrivedTitle {
 /// Coordinator for title and summary writes that finish after their turn has
 /// released the conversation lock.
 ///
-/// Acquiring a conversation lock requires `&Workspace`, which is owned by the
-/// message loop.
+/// Acquiring a conversation lock requires the `&Workspace` of the root the turn
+/// ran in, which is owned by the message loop.
 /// A late title that finds the conversation locked is parked in `waiting` and
 /// written when that turn calls [`Self::release`].
 /// Late turn summaries that find the conversation locked are dropped, since the
@@ -1818,11 +2029,11 @@ struct ArrivedTitle {
 #[derive(Clone)]
 struct LateWrites {
     waiting: Arc<Mutex<HashMap<ConversationId, String>>>,
-    arrived: mpsc::UnboundedSender<Arrival>,
+    arrived: mpsc::UnboundedSender<Arrived>,
 }
 
 impl LateWrites {
-    fn new() -> (Self, mpsc::UnboundedReceiver<Arrival>) {
+    fn new() -> (Self, mpsc::UnboundedReceiver<Arrived>) {
         let (arrived, rx) = mpsc::unbounded_channel();
         let late = Self {
             waiting: Arc::default(),
@@ -1832,25 +2043,43 @@ impl LateWrites {
         (late, rx)
     }
 
-    fn follow_title(&self, conversation: ConversationId, title: TitleFuture) {
+    fn follow_title(&self, root_key: String, conversation: ConversationId, title: TitleFuture) {
         let arrived = self.arrived.clone();
         tokio::spawn(async move {
             if let Some(title) = title.await {
-                drop(arrived.send(Arrival::Title(ArrivedTitle {
-                    conversation,
-                    title,
-                })));
+                drop(arrived.send(Arrived {
+                    root_key,
+                    arrival: Arrival::Title(ArrivedTitle {
+                        conversation,
+                        title,
+                    }),
+                }));
             }
         });
     }
 
-    fn follow_summaries(&self, summaries: SummaryRequest) {
+    fn follow_summaries(&self, root_key: String, summaries: SummaryRequest) {
         let arrived = self.arrived.clone();
         tokio::spawn(async move {
             if let Ok(Some(summaries)) = summaries.await {
-                drop(arrived.send(Arrival::Summaries(summaries)));
+                drop(arrived.send(Arrived {
+                    root_key,
+                    arrival: Arrival::Summaries(summaries),
+                }));
             }
         });
+    }
+
+    /// Store `arrived` through the root its turn ran in.
+    ///
+    /// `ctx` has to hold the launch root.
+    fn store(&self, roots: &mut Roots, ctx: &mut Ctx, arrived: Arrived) {
+        let Arrived { root_key, arrival } = arrived;
+
+        match roots.enter(ctx, &root_key) {
+            Ok(ctx) => self.offer(&ctx.workspace, arrival),
+            Err(error) => debug!(root_key, error, "Dropping a late write for a root."),
+        }
     }
 
     fn offer(&self, workspace: &Workspace, arrival: Arrival) {
@@ -1907,7 +2136,7 @@ impl LateWrites {
 /// went wrong.
 /// A reader across a protocol has no way to ask for the rest, so send all of
 /// it.
-fn error_chain(error: &dyn std::error::Error) -> String {
+pub(super) fn error_chain(error: &dyn std::error::Error) -> String {
     let mut out = error.to_string();
     let mut source = error.source();
 
@@ -2110,10 +2339,8 @@ fn handle_request(
     msg: PluginToHost,
     writer: &mut impl Write,
     workspace: &mut Workspace,
-    config_json: &Value,
     session: Option<&Session>,
     fs_backend: Option<&FsStorageBackend>,
-    config: &AppConfig,
 ) -> Result<Flow, cmd::Error> {
     match msg {
         PluginToHost::Ready(ready) => {
@@ -2142,13 +2369,6 @@ fn handle_request(
             write_message(writer, &response)?;
         }
 
-        // A request with `reload` set is answered by the caller, which reads
-        // the configuration again first; this answers from what was last read.
-        PluginToHost::ReadConfig(req) => {
-            let response = handle_read_config(config_json, req.path, req.id);
-            write_message(writer, &response)?;
-        }
-
         PluginToHost::ArchiveConversation(req) => {
             let response = handle_archive(workspace, session, &req.conversation, req.id);
             write_message(writer, &response)?;
@@ -2169,11 +2389,6 @@ fn handle_request(
             write_message(writer, &response)?;
         }
 
-        PluginToHost::ListConfigs(req) => {
-            let response = handle_list_configs(config, workspace, fs_backend, req.id);
-            write_message(writer, &response)?;
-        }
-
         PluginToHost::Log(log) => {
             emit_log(&log);
         }
@@ -2189,7 +2404,10 @@ fn handle_request(
         }
 
         // Answered by the caller, before the lock this runs under is taken.
-        PluginToHost::Compose(_)
+        PluginToHost::ListRoots(_)
+        | PluginToHost::ReadConfig(_)
+        | PluginToHost::ListConfigs(_)
+        | PluginToHost::Compose(_)
         | PluginToHost::EditFiles(_)
         | PluginToHost::Query(_)
         | PluginToHost::Compact(_)

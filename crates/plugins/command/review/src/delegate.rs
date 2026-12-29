@@ -176,6 +176,7 @@ pub(crate) fn query(
 
     QueryRequest {
         id: Some(query),
+        root_key: ctx.root_key.clone(),
         new: conversation.is_none(),
         title: conversation
             .is_none()

@@ -16,6 +16,7 @@ fn init_message(root: &Utf8Path, args: &[&str]) -> InitMessage {
         version: jp_plugin::PROTOCOL_VERSION,
         workspace: WorkspaceInfo {
             root: root.to_path_buf(),
+            root_key: "3fa9c1d27b604e18".to_owned(),
             storage: root.join(".jp"),
             id: "test".to_owned(),
         },

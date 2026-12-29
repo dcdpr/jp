@@ -427,6 +427,51 @@ fn known_workspaces_skips_non_workspace_entries() {
     assert_eq!(known[0].id, wid("ws123"));
 }
 
+/// A root key names the registry file `upsert_root` wrote for the checkout.
+#[test]
+fn root_key_names_the_checkouts_registry_file() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("dir");
+    let root = tmp.path().join("checkout");
+    write_checkout(&root, &wid("ws123"));
+
+    upsert_root(&dir, &root).unwrap();
+
+    let key = root_key(&root);
+    assert_eq!(key.len(), 16);
+    assert_eq!(registry_files(&dir.join(ROOTS_DIR)), [dir
+        .join(ROOTS_DIR)
+        .join(format!("{key}.json"))]);
+}
+
+/// A checkout reached through a symlink is the same checkout.
+#[cfg(unix)]
+#[test]
+fn root_key_is_the_same_through_a_symlink() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("checkout");
+    write_checkout(&root, &wid("ws123"));
+
+    let link = tmp.path().join("link");
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+
+    assert_eq!(root_key(&link), root_key(&root));
+}
+
+/// A directory that does not exist still has a key, hashed from the path as
+/// given, and distinct paths have distinct keys.
+#[test]
+fn root_key_of_a_missing_directory_hashes_the_path_as_given() {
+    assert_eq!(
+        root_key(Utf8Path::new("/no/such/checkout")),
+        "3960e41ea6bbca31"
+    );
+    assert_ne!(
+        root_key(Utf8Path::new("/no/such/checkout")),
+        root_key(Utf8Path::new("/no/such/other"))
+    );
+}
+
 #[test]
 fn known_workspaces_missing_dir_is_empty() {
     let tmp = tempdir().unwrap();

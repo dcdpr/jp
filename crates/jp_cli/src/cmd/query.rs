@@ -121,7 +121,6 @@ use crate::{
         lock::{LockRequest, acquire_lock},
     },
     config_pipeline,
-    ctx::McpServerScope,
     error::{Error, Result},
     output::{background_notice_sink, print_json},
     parser::AttachmentUrlOrPath,
@@ -338,9 +337,7 @@ impl Query {
         let tool_choice = self.effective_tool_choice(&cfg);
         let forced_tool = tool_choice.function_name();
 
-        let mcp_servers_handle = ctx
-            .configure_active_mcp_servers(forced_tool, McpServerScope::Exclusive)
-            .await?;
+        let mcp_servers_handle = ctx.configure_active_mcp_servers(forced_tool).await?;
 
         // The title this run ends with, resolved here because the terminal
         // title is named after it. Writing it into metadata waits until the

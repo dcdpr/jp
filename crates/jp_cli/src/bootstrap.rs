@@ -112,6 +112,9 @@ pub(crate) enum RootSource {
 
     /// The interactive picker fallback, resolving this run only.
     Picker,
+
+    /// A root of the launch workspace that a command plugin's request named.
+    Plugin,
 }
 
 /// The bootstrap-resolved execution context.
@@ -152,6 +155,21 @@ pub(crate) struct ExecutionContext {
 }
 
 impl ExecutionContext {
+    /// The execution context for `root`, another root this invocation works in.
+    ///
+    /// The launch cwd is the invocation's own.
+    /// Children and config loading use `root` as their directory unless the
+    /// launch cwd is inside `root`, as for the selected root.
+    pub(crate) fn for_root(&self, root: Utf8PathBuf, source: RootSource) -> Self {
+        Self {
+            launch_cwd: self.launch_cwd.clone(),
+            child_cwd: child_cwd(self.cwd_root.as_deref(), &root),
+            root,
+            cwd_root: self.cwd_root.clone(),
+            source,
+        }
+    }
+
     /// The working directory spawned MCP servers, plugins, and local tools
     /// inherit.
     ///
@@ -322,22 +340,23 @@ fn build_context(env: &TargetEnv<'_>, root: Utf8PathBuf, source: RootSource) -> 
         Workspace::find_root(env.launch_cwd.clone(), DEFAULT_STORAGE_DIR)
     };
 
-    // The root-as-working-directory invariant: children run as if launched
-    // from the selected root whenever that root is not the launch cwd's own
-    // workspace. Runs from inside the selected workspace leave the child cwd
-    // untouched.
-    let child_cwd = (!cwd_root
-        .as_ref()
-        .is_some_and(|cwd_root| same_dir(cwd_root, &root)))
-    .then(|| root.clone());
-
     ExecutionContext {
         launch_cwd: env.launch_cwd.clone(),
+        child_cwd: child_cwd(cwd_root.as_deref(), &root),
         root,
         cwd_root,
-        child_cwd,
         source,
     }
+}
+
+/// The working directory for children of a run in `root`, when it differs from
+/// the process cwd.
+///
+/// The root-as-working-directory invariant: children run as if launched from
+/// `root` whenever `root` is not `cwd_root`, the launch cwd's own workspace.
+/// Runs from inside `root` leave the child cwd untouched.
+fn child_cwd(cwd_root: Option<&Utf8Path>, root: &Utf8Path) -> Option<Utf8PathBuf> {
+    (!cwd_root.is_some_and(|cwd_root| same_dir(cwd_root, root))).then(|| root.to_owned())
 }
 
 /// Handle the case where no workspace root was found: open the picker for

@@ -48,6 +48,10 @@ pub struct PluginInit {
     /// The workspace's globally unique ID.
     pub workspace_id: String,
 
+    /// The root key of the root the turn runs in, which names that root in a
+    /// plugin's requests.
+    pub root_key: String,
+
     /// The `.jp` storage directory.
     ///
     /// `None` when filesystem storage is not configured, which leaves a plugin
@@ -166,6 +170,7 @@ impl CommandPlugins {
             version: PROTOCOL_VERSION,
             workspace: WorkspaceInfo {
                 root: call.root.to_owned(),
+                root_key: init.root_key.clone(),
                 storage,
                 id: init.workspace_id.clone(),
             },

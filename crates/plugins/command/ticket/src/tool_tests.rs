@@ -19,6 +19,7 @@ fn init(root: &Utf8TempDir) -> InitMessage {
         version: jp_plugin::PROTOCOL_VERSION,
         workspace: WorkspaceInfo {
             root: root.path().to_path_buf(),
+            root_key: "3fa9c1d27b604e18".to_owned(),
             storage: root.path().join(".jp"),
             id: "test".to_owned(),
         },

@@ -103,6 +103,12 @@ pub(crate) trait Host: Log + Clone + Send + Sync + 'static {
 #[derive(Clone)]
 pub(crate) struct HostClient {
     connection: Client,
+
+    /// The root key of the root the bridge's turns run in, named on every
+    /// request whose answer depends on a root.
+    ///
+    /// Empty until [`Self::in_root`] sets it from the host's `init`.
+    root_key: Arc<str>,
 }
 
 impl HostClient {
@@ -111,7 +117,19 @@ impl HostClient {
     pub(crate) fn new(stdout: impl Write + Send + 'static) -> Self {
         Self {
             connection: Client::new(Arc::new(Mutex::new(Box::new(stdout)))),
+            root_key: Arc::from(""),
         }
+    }
+
+    /// Name the root `root_key` on the requests this client sends from here on.
+    #[must_use]
+    pub(crate) fn in_root(mut self, root_key: &str) -> Self {
+        self.root_key = Arc::from(root_key);
+        self
+    }
+
+    fn root_key(&self) -> String {
+        self.root_key.to_string()
     }
 
     /// Spawn a background thread to read host messages from `stdin` and
@@ -179,6 +197,7 @@ impl Host for HostClient {
             let id = client.next_id();
             let message = PluginToHost::Query(QueryRequest {
                 id: Some(id.clone()),
+                root_key: client.root_key(),
                 conversation: String::new(),
                 content: turn.content,
                 new: true,
@@ -220,6 +239,7 @@ impl Host for HostClient {
     fn query(&self, conversation: &str, content: &str, cfg: Vec<String>) -> Turn {
         let message = PluginToHost::Query(QueryRequest {
             id: Some(self.next_id()),
+            root_key: self.root_key(),
             conversation: conversation.to_owned(),
             content: content.to_owned(),
             new: false,
@@ -296,6 +316,7 @@ impl Host for HostClient {
         async move {
             let message = PluginToHost::Compact(CompactRequest {
                 id: Some(client.next_id()),
+                root_key: client.root_key(),
                 conversation,
                 compactions,
             });
@@ -315,6 +336,7 @@ impl Host for HostClient {
         async move {
             let message = PluginToHost::ReadConfig(ReadConfigRequest {
                 id: Some(client.next_id()),
+                root_key: client.root_key(),
                 path: Some("conversation".to_owned()),
                 reload: true,
             });
@@ -337,6 +359,7 @@ impl Host for HostClient {
         async move {
             let message = PluginToHost::ReadEvents(ReadEventsRequest {
                 id: Some(client.next_id()),
+                root_key: client.root_key(),
                 conversation,
             });
 

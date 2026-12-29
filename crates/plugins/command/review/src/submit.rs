@@ -276,6 +276,7 @@ pub(crate) fn query(
 ) -> QueryRequest {
     QueryRequest {
         id: Some(id),
+        root_key: ctx.root_key.clone(),
         conversation: conversation.unwrap_or_default().to_owned(),
         content,
         new: conversation.is_none(),

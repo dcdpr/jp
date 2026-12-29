@@ -23,6 +23,7 @@ mod output;
 mod process_tree;
 pub(crate) mod registry;
 mod revoke;
+mod roots;
 pub(crate) mod routing;
 pub(crate) mod tool;
 mod uninstall;
