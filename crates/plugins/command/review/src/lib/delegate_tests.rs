@@ -338,11 +338,12 @@ fn a_referred_proposal_is_sent_for_the_assistant_to_evaluate() {
     );
 }
 
-/// The pass says to evaluate a referred comment only until the assistant has
-/// answered it: once the reviewer replies in the thread, the pass sends that
-/// reply alone, for the assistant to act on.
+/// The pass includes the evaluation instruction on a referred comment only
+/// until the assistant replies.
+/// Once the reviewer responds in the thread, the next pass sends only the
+/// reviewer's reply.
 #[test]
-fn a_referred_proposal_the_assistant_answered_is_no_longer_only_evaluated() {
+fn a_referred_proposal_omits_the_evaluation_instruction_after_the_assistant_replies() {
     let root = workspace();
     let id = start(root.path());
     delegated(root.path(), &id);
@@ -483,8 +484,8 @@ fn a_delegate_replies_in_a_thread_the_assistant_answered() {
     );
 }
 
-/// A referred reply goes into its thread as an endorsed one does, and the pass
-/// says under it that the reviewer has not judged it.
+/// A referred reply joins its target thread with the evaluation instruction
+/// under its heading.
 #[test]
 fn a_referred_reply_is_sent_into_its_thread_for_evaluation() {
     let root = workspace();
