@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use jp_github::params;
 use url::Url;
 
-use super::{State, auth_optional, parse_repo};
+use super::{Repository, State, auth_optional};
 use crate::{Result, github::handle_404, to_xml};
 
 /// Comments-per-page when fetching a specific pull request.
@@ -11,14 +11,14 @@ use crate::{Result, github::handle_404, to_xml};
 const COMMENTS_PER_PAGE: u8 = 10;
 
 pub(crate) async fn github_pulls(
-    repository: Option<String>,
+    repository: Repository,
     number: Option<u64>,
     state: Option<State>,
     page: Option<u64>,
 ) -> Result<String> {
     auth_optional().await?;
 
-    let (owner, repo) = parse_repo(repository)?;
+    let Repository { owner, name: repo } = repository;
     let page = page.unwrap_or(1).max(1);
 
     match number {
