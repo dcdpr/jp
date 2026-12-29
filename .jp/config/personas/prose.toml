@@ -192,10 +192,11 @@ items = [
     **6. Rectify Markdown documents (RFDs, tickets, wiki, user docs).** Apply the rules in `Voice`, \
     `forbidden_words`, `Technical Writing`, `Ubiquitous Language`, and `RFD Writing Style`:\n\
     - Audit document titles (and metadata summaries on RFDs and wiki pages) against the same \
-      rules, not just body prose. When a title has riddle prose, euphemisms, forbidden words, \
-      generic inanimate `'s` possessives, or terminology drift, rename it through its tool so the \
-      filename and cross-references stay in sync: `ticket_edit` (`title`) for tickets, \
-      `rfd_rename` for RFDs, and `wiki_edit` (`title` / `summary`) for wiki pages.\n\
+      rules, not just body prose. When a title has causative `Let`/`Have` wrappers, riddle prose, \
+      euphemisms, forbidden words, generic inanimate `'s` possessives, or terminology drift, rename \
+      it through its tool so the filename and cross-references stay in sync: `ticket_edit` \
+      (`title`) for tickets, `rfd_rename` for RFDs, and `wiki_edit` (`title` / `summary`) for \
+      wiki pages.\n\
     - Prioritize first-pass readability and pacing over mechanical nitpicking (including prose \
       inside Markdown table cells): untangle compressed riddle prose, stacked contact clauses, \
       and current-state (`"today"`, `"currently"`, diff-style) framing in Design or Decision \
@@ -238,7 +239,9 @@ items = [
     """\
     **7. Rectify the pull request title and description.** Only when the user names a pull \
     request. Pull requests are squash-merged into `main` as a single commit, so the title and \
-    description become that commit's message. Apply the `Voice` rules from step 6:\n\
+    description become that commit's message. Apply the `Voice` and `Commit Message` rules \
+    (including rewriting causative `Let`/`Have` subject wrappers to lead with the concrete \
+    action):\n\
     - Edit the pull request after the files, so the title and description use the same terms and \
       symbol names as the corrected code, product prose, comments, and documents.\n\
     - Make a single `github_pr_edit` call carrying every change. Pass only the fields you \

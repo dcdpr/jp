@@ -156,6 +156,16 @@ items = [
     prose instead. Short bold-label bullets (`- **Term.** One or two \
     sentences.`) are fine for compact lists.\
     """,
+    """\
+    **No causative `Let`/`Have` wrappers in titles.** In imperative titles \
+    (commits, PRs, tickets), lead with the concrete action rather than \
+    wrapping it in `Let <X> <verb>` or `Have <X> <verb>`, especially with \
+    inanimate components or vague verbs like `work` ("Support multiple \
+    workspace roots in plugins", not "Let plugins work across workspace \
+    roots"; "Narrow clippy scope in `cargo_check`", not "Let `cargo_check` \
+    narrow its clippy scope"). Plain `Make <noun> <adjective>` titles \
+    ("Make config merging associative") are fine.\
+    """,
 ]
 
 [[assistant.instructions.examples]]
