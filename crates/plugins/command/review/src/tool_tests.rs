@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::*;
 use crate::{
-    delegation::NewDelegation,
+    delegation::{Answer, NewDelegation},
     model::{Comment, Refusal, Reply, Status},
     pass::NewPass,
     snapshot,
@@ -964,6 +964,147 @@ fn a_suggestion_on_changed_text_is_refused() {
     assert_eq!(
         fs::read_to_string(root.path().join("docs/a.md")).unwrap(),
         "# Title\n\nThe server binds to every interface.\nBy design.\n"
+    );
+}
+
+/// A workspace holding `docs/a.md`, and a review of it whose first pass is
+/// running in [`CONVERSATION`] and sends suggestion #1, which replaces `every
+/// interface` with `loopback`: a delegated review proposed it, and the reviewer
+/// referred it.
+fn referred() -> (Utf8TempDir, ReviewId, File) {
+    let root = Utf8TempDir::new().unwrap();
+    fs::create_dir_all(root.path().join("docs")).unwrap();
+    fs::write(root.path().join("docs/a.md"), SOURCE).unwrap();
+
+    let store = Store::new(root.path().join(".user/review"));
+    let at = now();
+    let mut review = Review::new(
+        "Review".to_owned(),
+        "Jane Doe <jane@example.com>".to_owned(),
+        at,
+        vec!["docs/a.md".to_owned()],
+    );
+    let contents = snapshot::working_tree(root.path(), &review.paths).unwrap();
+    review.record(store::manifest(&contents), None, at);
+    let id = store.create(&review, &[SOURCE]).unwrap();
+
+    store
+        .update(id, |review, _| {
+            let refused = |refusal: Refusal| refusal.message(id);
+            review
+                .delegate(NewDelegation {
+                    profile: "rfd".to_owned(),
+                    author: "Jane Doe <jane@example.com>".to_owned(),
+                    created_at: at,
+                    version: 1,
+                    message: None,
+                })
+                .map_err(refused)?;
+            review
+                .propose(1, NewComment {
+                    role: Role::Reviewer,
+                    author: "rfd".to_owned(),
+                    created_at: at,
+                    content: Content {
+                        anchor: Anchor {
+                            version: 1,
+                            target: Target::Range(
+                                "docs/a.md".to_owned(),
+                                "3:21-3:36".parse().unwrap(),
+                            ),
+                        },
+                        body: String::new(),
+                        suggestion: Some("loopback".to_owned()),
+                        question: false,
+                    },
+                })
+                .map_err(refused)?;
+            review.delegations.interrupt(at);
+            review
+                .answer_proposal(1, Answer::Refer, at, None)
+                .map_err(refused)?;
+            review
+                .submit(NewPass {
+                    author: "Jane Doe <jane@example.com>".to_owned(),
+                    created_at: at,
+                    version: 1,
+                    only: vec![],
+                    message: None,
+                    conversation: None,
+                })
+                .map_err(refused)?;
+            review.passes.created(1, CONVERSATION);
+
+            Ok::<_, String>(())
+        })
+        .unwrap();
+    let pass = store.lock_pass(id).unwrap().unwrap();
+
+    (root, id, pass)
+}
+
+/// `review_apply` refuses a referred suggestion until the assistant has replied
+/// with an evaluation and the reviewer asks for the change in the thread.
+#[test]
+fn a_referred_suggestion_applies_only_after_it_was_evaluated() {
+    let (root, id, _pass) = referred();
+    let file = root.path().join("docs/a.md");
+    let apply = || {
+        run_call(
+            root.path(),
+            "apply",
+            json!({ "comments": [format!("{id}#1")] }),
+        )
+    };
+
+    let unevaluated = apply();
+    let untouched = fs::read_to_string(&file).unwrap();
+    let evaluated = run_call(
+        root.path(),
+        "reply",
+        json!({ "comment": format!("{id}#1"), "verdict": "ask", "body": "It holds. Apply it?" }),
+    );
+    Store::new(root.path().join(".user/review"))
+        .update(id, |review, _| {
+            let refused = |refusal: Refusal| refusal.message(id);
+            review.passes.interrupt(now());
+            review
+                .reply(1, "Jane".to_owned(), now(), "Apply it.".to_owned())
+                .map_err(refused)?;
+            review
+                .submit(NewPass {
+                    author: "Jane".to_owned(),
+                    created_at: now(),
+                    version: 1,
+                    only: vec![],
+                    message: None,
+                    conversation: None,
+                })
+                .map_err(refused)?;
+
+            Ok::<_, String>(())
+        })
+        .unwrap();
+    let asked = apply();
+
+    assert_eq!(
+        unevaluated,
+        error(&format!(
+            "Didn't apply {id}#1: the reviewer referred it for you to evaluate first; reply with \
+             `review_reply`, and apply it once the reviewer asks for the change."
+        ))
+    );
+    assert_eq!(untouched, SOURCE);
+    assert_eq!(evaluated, success(&format!("Replied to {id}#1, ask.")));
+    assert_eq!(
+        asked,
+        success(&format!(
+            "Applied {id}#1; the change is at docs/a.md:3:21-3:29."
+        ))
+    );
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "# Title\n\nThe server binds to loopback.\nBy default.\n"
     );
 }
 

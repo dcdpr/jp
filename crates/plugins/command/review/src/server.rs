@@ -61,6 +61,7 @@ use tokio::{sync::watch, time};
 use crate::{
     api::{self, ApiError, Reply, Workspace},
     browser::Browser,
+    delegation::Answer,
     id::{CommentRef, ReviewId},
     options::{Options, Overrides},
     running::{self, Passes, Stop},
@@ -323,8 +324,10 @@ fn router(server: Arc<Server>) -> Router {
             post(move_comment),
         )
         .route("/api/reviews/{id}/comments/{number}/endorse", post(endorse))
+        .route("/api/reviews/{id}/comments/{number}/refer", post(refer))
         .route("/api/reviews/{id}/comments/{number}/dismiss", post(dismiss))
         .route("/api/reviews/{id}/proposals/endorse", post(endorse_all))
+        .route("/api/reviews/{id}/proposals/refer", post(refer_all))
         .route("/api/reviews/{id}/proposals/dismiss", post(dismiss_all))
         .route("/api/reviews/{id}/delegations", post(delegate))
         .route(
@@ -891,7 +894,15 @@ async fn endorse(
     Path((id, number)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
-    answer(&server, &id, &number, &body, true).await
+    answer(&server, &id, &number, &body, Answer::Endorse).await
+}
+
+async fn refer(
+    State(server): State<Arc<Server>>,
+    Path((id, number)): Path<(String, String)>,
+    body: Bytes,
+) -> Response {
+    answer(&server, &id, &number, &body, Answer::Refer).await
 }
 
 async fn dismiss(
@@ -899,21 +910,25 @@ async fn dismiss(
     Path((id, number)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
-    answer(&server, &id, &number, &body, false).await
+    // The `share` flag is read from the request body in `api::answer`.
+    answer(&server, &id, &number, &body, Answer::Dismiss {
+        share: false,
+    })
+    .await
 }
 
-/// Endorse the proposal a request's path names, or dismiss it when `endorse` is
-/// `false`, with the note `body` holds.
-async fn answer(server: &Server, id: &str, number: &str, body: &[u8], endorse: bool) -> Response {
-    let answer = async {
+/// Apply `answer` to the proposal identified by `id` and `number`, using the
+/// optional note and `share` flag from `body`.
+async fn answer(server: &Server, id: &str, number: &str, body: &[u8], answer: Answer) -> Response {
+    let result = async {
         let comment = comment_in(id, number)?;
         let request: AnswerRequest = optional_body(body)?;
         server
-            .work(move |workspace| api::answer(&workspace.context(), comment, endorse, &request))
+            .work(move |workspace| api::answer(&workspace.context(), comment, answer, &request))
             .await
     };
 
-    server.respond(answer.await)
+    server.respond(result.await)
 }
 
 async fn endorse_all(
@@ -921,7 +936,15 @@ async fn endorse_all(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
-    settle(&server, &id, &body, true).await
+    settle(&server, &id, &body, Answer::Endorse).await
+}
+
+async fn refer_all(
+    State(server): State<Arc<Server>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    settle(&server, &id, &body, Answer::Refer).await
 }
 
 async fn dismiss_all(
@@ -929,21 +952,22 @@ async fn dismiss_all(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
-    settle(&server, &id, &body, false).await
+    // The `share` flag is read from the request body in `api::settle`.
+    settle(&server, &id, &body, Answer::Dismiss { share: false }).await
 }
 
-/// Endorse the proposals a request's `body` names, or every one waiting, or
-/// dismiss them when `endorse` is `false`, with the note `body` holds.
-async fn settle(server: &Server, id: &str, body: &[u8], endorse: bool) -> Response {
-    let answer = async {
+/// Apply `answer` to the proposals listed in `body`, or all pending proposals
+/// when none are listed, using the optional note and `share` flag from `body`.
+async fn settle(server: &Server, id: &str, body: &[u8], answer: Answer) -> Response {
+    let result = async {
         let id = api::review_id(id)?;
         let request: SettleRequest = optional_body(body)?;
         server
-            .work(move |workspace| api::settle(&workspace.context(), id, &request, endorse))
+            .work(move |workspace| api::settle(&workspace.context(), id, &request, answer))
             .await
     };
 
-    server.respond(answer.await)
+    server.respond(result.await)
 }
 
 async fn stop(State(server): State<Arc<Server>>, Path(id): Path<String>, body: Bytes) -> Response {

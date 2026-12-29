@@ -152,8 +152,8 @@ pub struct DelegationRequest {
     pub message: Option<String>,
 }
 
-/// Request body for `POST /api/reviews/{id}/proposals/endorse` and `/dismiss`
-/// (optional).
+/// Request body for `POST /api/reviews/{id}/proposals/endorse`, `/refer`, and
+/// `/dismiss` (optional).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettleRequest {
@@ -173,8 +173,8 @@ pub struct SettleRequest {
     pub share: bool,
 }
 
-/// Request body for `POST /api/reviews/{id}/comments/{n}/endorse` and
-/// `/dismiss` (optional).
+/// Request body for `POST /api/reviews/{id}/comments/{n}/endorse`, `/refer`,
+/// and `/dismiss` (optional).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnswerRequest {

@@ -125,6 +125,7 @@ fn a_delegates_reply_says_where_it_came_from() {
         delegation: 2,
         profile: "rfd".to_owned(),
         endorsed_at: Some(at("2026-12-08T10:05:00Z")),
+        referred_at: None,
         dismissed_at: None,
         shared: false,
     };
@@ -603,9 +604,10 @@ fn the_pass_actions_answer_what_they_did() {
         &Settled {
             review: "R-1h4k2m9".to_owned(),
             endorsed: vec![4],
+            referred: vec![5],
             dismissed: vec![],
         },
-        r#"{"review":"R-1h4k2m9","endorsed":[4],"dismissed":[]}"#,
+        r#"{"review":"R-1h4k2m9","endorsed":[4],"referred":[5],"dismissed":[]}"#,
     );
     pinned(
         &Recorded {
@@ -660,6 +662,7 @@ fn a_detail_carries_delegated_reviews_profiles_and_proposals() {
             delegation: 1,
             profile: "rfd".to_owned(),
             endorsed_at: None,
+            referred_at: None,
             dismissed_at: None,
             shared: false,
         },
@@ -670,6 +673,18 @@ fn a_detail_carries_delegated_reviews_profiles_and_proposals() {
             delegation: 1,
             profile: "rfd".to_owned(),
             endorsed_at: None,
+            referred_at: Some(at("2026-12-08T10:05:00Z")),
+            dismissed_at: None,
+            shared: false,
+        },
+        r#"{"delegation":1,"profile":"rfd","referred_at":"2026-12-08T10:05:00Z"}"#,
+    );
+    pinned(
+        &Proposal {
+            delegation: 1,
+            profile: "rfd".to_owned(),
+            endorsed_at: None,
+            referred_at: None,
             dismissed_at: Some(at("2026-12-08T10:05:00Z")),
             shared: true,
         },

@@ -22,7 +22,7 @@ use crate::{
     anchor::{Anchor, Target},
     apply,
     id::{CommentRef, ReviewId},
-    model::{Reply, Review, Role, Status, Verdict},
+    model::{Comment, Reply, Review, Role, Status, Verdict},
     render, snapshot,
     store::{Blobs, now},
     text::{LineMap, Range, Text},
@@ -317,8 +317,9 @@ fn write_file(root: &Utf8Path, path: &str, base: &str, text: &str) -> Result<(),
 /// The edit applying the suggestion of `comment` to the text its file holds in
 /// version `before`, with the file's path.
 ///
-/// Refused when the comment is no suggestion waiting on the assistant, the call
-/// may not change its file, or the text it replaces changed since it was
+/// Refused when the comment is not a suggestion waiting on the assistant, the
+/// proposal cannot be applied yet ([`check_apply_allowed`]), the call may not
+/// modify its file, or the target text changed since the suggestion was
 /// written.
 fn edit_for(
     policy: &ToolContext,
@@ -337,16 +338,7 @@ fn edit_for(
             "it suggests no change; make the change and reply with `review_reply`.".to_owned(),
         );
     };
-    if found
-        .proposal
-        .as_ref()
-        .is_some_and(|proposal| proposal.dismissed_at.is_some())
-    {
-        return Err(
-            "the reviewer dismissed it and asks only for your view; reply with `review_reply`."
-                .to_owned(),
-        );
-    }
+    check_apply_allowed(found)?;
     if found.status() != Status::Open || !found.awaits_assistant() {
         return Err(format!(
             "it isn't waiting on you: it is {}, and you spoke last or it wasn't sent.",
@@ -370,6 +362,37 @@ fn edit_for(
         bytes,
         replacement: replacement.clone(),
     }))
+}
+
+/// Verify that a delegated proposal's suggestion may be applied directly.
+///
+/// Dismissed (shared) proposals ask only for the assistant's opinion.
+/// Referred proposals require an assistant evaluation reply first, so the
+/// suggestion can only be applied after the assistant has replied and the
+/// reviewer responds in the thread.
+fn check_apply_allowed(comment: &Comment) -> Result<(), String> {
+    let Some(proposal) = &comment.proposal else {
+        return Ok(());
+    };
+    if proposal.dismissed_at.is_some() {
+        return Err(
+            "the reviewer dismissed it and asks only for your view; reply with `review_reply`."
+                .to_owned(),
+        );
+    }
+    let evaluated = comment
+        .replies
+        .iter()
+        .any(|reply| reply.role == Role::Assistant);
+    if proposal.referred_at.is_some() && !evaluated {
+        return Err(
+            "the reviewer referred it for you to evaluate first; reply with `review_reply`, and \
+             apply it once the reviewer asks for the change."
+                .to_owned(),
+        );
+    }
+
+    Ok(())
 }
 
 /// The bytes the text `range` of `path` covered in version `written` takes in

@@ -1,7 +1,6 @@
 //! The review page's comments: a card for each comment on the file shown, the
-//! passes sent and the delegated reviews run so far, endorsing or dismissing
-//! every proposal at once, and where a comment on no passage is started and
-//! written.
+//! passes sent and the delegated reviews run so far, answering every proposal
+//! at once, and where a comment on no passage is started and written.
 //!
 //! On a wide screen they are a column beside the file, which stays in view
 //! while the file scrolls.
@@ -22,6 +21,7 @@ use super::{Page, progress, with_shown, write};
 use crate::{
     card::card,
     compose,
+    composer::Answer,
     dom::{self, link},
     layout::{self, Site},
     route::{ReviewView, Route, Showing},
@@ -128,9 +128,11 @@ fn resolved(page: Page) -> Option<impl RenderHtml> {
     (count > 0).then(|| link(page.nav, to, widget::small_button_class(Tone::Quiet), label))
 }
 
-/// Endorsing or dismissing at once every proposal listed for the file shown, in
-/// a row of its own under the heading, while any wait in a review that takes
-/// changes; each opens the composer, for a note on all of them.
+/// Render the bulk action row (**Endorse all**, **Refer all**, **Dismiss all**)
+/// for proposals listed on the current file.
+///
+/// Returns `None` when no proposals are listed or the review is not writable.
+/// Each button opens the composer for an optional shared note.
 fn settle(page: Page) -> Option<impl RenderHtml> {
     let file = page.shown.get()?;
     let listed = page.review.with(|review| {
@@ -143,6 +145,7 @@ fn settle(page: Page) -> Option<impl RenderHtml> {
     if listed.is_empty() || !write::writable(page) {
         return None;
     }
+    let referring = listed.clone();
     let dismissing = listed.clone();
 
     Some(
@@ -151,10 +154,13 @@ fn settle(page: Page) -> Option<impl RenderHtml> {
             .child((
                 span().class("mr-auto").child(text::waiting(listed.len())),
                 widget::small_action(Tone::Plain, "Endorse all", move || {
-                    write::settle(page, true, listed.clone());
+                    write::settle(page, Answer::Endorse, listed.clone());
+                }),
+                widget::small_action(Tone::Plain, "Refer all", move || {
+                    write::settle(page, Answer::Refer, referring.clone());
                 }),
                 widget::small_action(Tone::Quiet, "Dismiss all", move || {
-                    write::settle(page, false, dismissing.clone());
+                    write::settle(page, Answer::Dismiss, dismissing.clone());
                 }),
             )),
     )

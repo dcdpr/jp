@@ -212,6 +212,7 @@ fn an_endorsed_proposal_moves_on_the_record() {
     review.comment_mut(1).unwrap().proposal = Some(Proposal {
         delegation: 1,
         endorsed_at: None,
+        referred_at: None,
         dismissed_at: None,
         shared: false,
         notes_from: 0,
@@ -267,6 +268,7 @@ fn moving_a_proposed_reply_moves_its_thread() {
     proposed.proposal = Some(Proposal {
         delegation: 1,
         endorsed_at: Some(at(3)),
+        referred_at: None,
         dismissed_at: None,
         shared: false,
         notes_from: 0,

@@ -1,10 +1,9 @@
 # RFD 140: Browser Frontend for the Review Engine
 
-- **Status**: Accepted
+- **Status**: Implemented
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-11-18
-- **Requires**: [RFD 139]
 - **Extends**: [RFD 136]
 - **Extended by**: [RFD 150]
 - **Summary**: Serves a mobile-first browser UI from `jp review serve` for

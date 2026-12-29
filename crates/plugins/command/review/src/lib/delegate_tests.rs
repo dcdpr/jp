@@ -1,6 +1,6 @@
-//! `jp review delegate`, `endorse`, and `dismiss`, run the way the host runs
-//! them, with the delegate's `review_propose` calls answered in sessions of
-//! their own while the turn runs.
+//! `jp review delegate`, `endorse`, `refer`, and `dismiss`, run the way the
+//! host runs them, with the delegate's `review_propose` calls answered in
+//! sessions of their own while the turn runs.
 
 use pretty_assertions::assert_eq;
 
@@ -70,8 +70,9 @@ fn a_delegated_review_proposes_comments_for_the_reviewer() {
         format!(
             "Delegated review 1 on a new conversation, {CONVERSATION}.\n#1  proposed  \
              docs/a.md:3:1-3:6: Name it.\n#2  proposed  the review: Too short.\nDelegated review \
-             1 completed: 2 proposals.\nEndorse or dismiss them before the next pass: `jp review \
-             endorse --all {id}`, or `jp review dismiss --all {id}`.\n"
+             1 completed: 2 proposals.\nEndorse, refer, or dismiss them before the next pass: `jp \
+             review endorse --all {id}`, `jp review refer --all {id}`, or `jp review dismiss \
+             --all {id}`.\n"
         )
     );
 
@@ -122,8 +123,9 @@ fn a_pass_waits_until_every_proposal_is_answered() {
         (
             1,
             Some(format!(
-                "2 proposals wait in {id}; endorse or dismiss them before sending a pass (`jp \
-                 review endorse --all {id}`, or `jp review dismiss --all {id}`)."
+                "2 proposals wait in {id}; endorse, refer, or dismiss them before sending a pass \
+                 (`jp review endorse --all {id}`, `jp review refer --all {id}`, or `jp review \
+                 dismiss --all {id}`)."
             ))
         )
     );
@@ -269,6 +271,111 @@ fn a_pass_says_who_wrote_a_delegated_comment_and_how_it_was_answered() {
     );
 }
 
+/// The pass that sends a referred proposal says the reviewer referred it, with
+/// their note under it, and the delegate's next run hears that it was sent for
+/// the assistant to evaluate.
+#[test]
+fn a_referred_proposal_is_sent_for_the_assistant_to_evaluate() {
+    let root = workspace();
+    let id = start(root.path());
+    delegated(root.path(), &id);
+
+    let referred = run_args(root.path(), &[
+        "refer",
+        &format!("{id}#1"),
+        "-m",
+        "Is this right?",
+    ]);
+    run_args(root.path(), &["dismiss", &format!("{id}#2")]);
+    let shown = run_args(root.path(), &["show", &id]);
+    let messages = session(vec![
+        init_step(root.path(), &["submit", &id]),
+        created(),
+        completed(QueryOutcome::Finished),
+    ]);
+    let later = session(vec![
+        init_with(root.path(), &["delegate", &id], profiled()),
+        answered(QueryOutcome::Finished, None),
+    ]);
+
+    assert_eq!(
+        (referred.code, referred.text),
+        (0, format!("Referred {id}#1.\n"))
+    );
+    // Matched as a line, since the lines around it carry the time it ran at.
+    assert!(
+        shown.text.contains(
+            "\nProposed by rfd in delegated review 1, referred by the reviewer to the assistant\n"
+        ),
+        "{}",
+        shown.text
+    );
+    let content = &query_of(&messages).content;
+    let comments = content
+        .split_once("\n## Comments\n")
+        .map_or("", |(_, comments)| comments);
+    assert_eq!(
+        comments,
+        format!(
+            "\n### {id}#1 at docs/a.md:3:1-3:6, by rfd's delegated review, referred by the \
+             reviewer for evaluation\n\nThe reviewer has not judged this finding and does not \
+             stand behind it. Evaluate it and reply with what you find; do not edit files for it \
+             until the reviewer asks for the change.\n\n> First\n\nName it.\n\n#### The \
+             reviewer's note\n\nIs this right?\n"
+        )
+    );
+    let fates = query_of(&later)
+        .content
+        .split_once("valid.\n\n")
+        .and_then(|(_, rest)| rest.split_once("\n\n## Comments\n"))
+        .map_or_else(String::new, |(fates, _)| fates.to_owned());
+    assert_eq!(
+        fates,
+        format!(
+            "- {id}#1: referred by the reviewer, and sent to the assistant to evaluate\n- {id}#2: \
+             dismissed by the reviewer"
+        )
+    );
+}
+
+/// The pass includes the evaluation instruction on a referred comment only
+/// until the assistant replies.
+/// Once the reviewer responds in the thread, the next pass sends only the
+/// reviewer's reply.
+#[test]
+fn a_referred_proposal_omits_the_evaluation_instruction_after_the_assistant_replies() {
+    let root = workspace();
+    let id = start(root.path());
+    delegated(root.path(), &id);
+    run_args(root.path(), &["refer", &format!("{id}#1")]);
+    run_args(root.path(), &["dismiss", &format!("{id}#2")]);
+    let first = session(vec![
+        init_step(root.path(), &["submit", &id]),
+        created(),
+        replying(
+            root.path(),
+            json!({ "comment": format!("{id}#1"), "verdict": "ask", "body": "It holds." }),
+        ),
+        completed(QueryOutcome::Finished),
+    ]);
+    run_args(root.path(), &["reply", &format!("{id}#1"), "Then name it."]);
+
+    let second = session(vec![
+        init_step(root.path(), &["submit", &id]),
+        completed(QueryOutcome::Finished),
+    ]);
+
+    let instruction = "The reviewer has not judged this finding";
+    assert!(
+        query_of(&first).content.contains(instruction),
+        "{}",
+        query_of(&first).content
+    );
+    let content = &query_of(&second).content;
+    assert!(!content.contains(instruction), "{content}");
+    assert!(content.ends_with("\n\nThen name it.\n"), "{content}");
+}
+
 /// A reason given to the delegate on a dismissal stays with the reviewer when
 /// the proposal is reopened and endorsed: the pass sends it with no note.
 #[test]
@@ -374,6 +481,64 @@ fn a_delegate_replies_in_a_thread_the_assistant_answered() {
     assert_eq!(
         shown["comments"][0]["replies"][1]["proposal"]["delegation"],
         2
+    );
+}
+
+/// A referred reply joins its target thread with the evaluation instruction
+/// under its heading.
+#[test]
+fn a_referred_reply_is_sent_into_its_thread_for_evaluation() {
+    let root = workspace();
+    let id = start(root.path());
+    delegated(root.path(), &id);
+    run_args(root.path(), &["endorse", "--all", &id]);
+    session(vec![
+        init_step(root.path(), &["submit", &id]),
+        created(),
+        replying(
+            root.path(),
+            json!({ "comment": format!("{id}#1"), "verdict": "decline", "body": "It is named." }),
+        ),
+        replying(
+            root.path(),
+            json!({ "comment": format!("{id}#2"), "verdict": "accept", "body": "Lengthened." }),
+        ),
+        completed(QueryOutcome::Finished),
+    ]);
+    session(vec![
+        init_with(root.path(), &["delegate", &id], profiled()),
+        proposing(
+            root.path(),
+            json!({ "review": id, "comment": format!("{id}#1"), "body": "It still says First." }),
+        ),
+        answered(QueryOutcome::Finished, None),
+    ]);
+    run_args(root.path(), &[
+        "refer",
+        &format!("{id}#3"),
+        "-m",
+        "Does it?",
+    ]);
+
+    let messages = session(vec![
+        init_step(root.path(), &["submit", &id]),
+        completed(QueryOutcome::Finished),
+    ]);
+
+    let content = &query_of(&messages).content;
+    let comments = content
+        .split_once("\n## Comments\n")
+        .map_or("", |(_, comments)| comments);
+    assert_eq!(
+        comments,
+        format!(
+            "\n### {id}#1 at docs/a.md:3:1-3:6, by rfd's delegated review, endorsed by the \
+             reviewer\n\n> First\n\n#### Reply by rfd's delegated review, referred by the \
+             reviewer for evaluation\n\nThe reviewer has not judged this finding and does not \
+             stand behind it. Evaluate it and reply with what you find; do not edit files for it \
+             until the reviewer asks for the change.\n\nIt still says First.\n\n#### The \
+             reviewer's note\n\nDoes it?\n"
+        )
     );
 }
 
