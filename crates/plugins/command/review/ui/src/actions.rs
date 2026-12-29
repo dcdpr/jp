@@ -43,6 +43,13 @@ pub enum Action {
 
     /// Dismiss a delegated review's proposal, with an optional note.
     Dismiss,
+
+    /// Apply the assistant's suggested change to the file and resolve the
+    /// comment.
+    Apply,
+
+    /// Reject the assistant's suggested change and resolve the comment.
+    Reject,
 }
 
 impl Action {
@@ -62,6 +69,8 @@ impl Action {
             Self::Endorse => "Endorse",
             Self::Refer => "Refer",
             Self::Dismiss => "Dismiss",
+            Self::Apply => "Apply",
+            Self::Reject => "Reject",
         }
     }
 }
@@ -69,8 +78,9 @@ impl Action {
 /// Return the available card actions for `comment`.
 ///
 /// Pending proposals can be endorsed, referred, or dismissed; reviewer drafts
-/// can be edited or withdrawn; open comments can be replied to or resolved;
-/// resolved and dismissed comments can be reopened.
+/// can be edited or withdrawn; open comments can be replied to or resolved (and
+/// comments with a pending assistant suggestion can also be applied or
+/// rejected); resolved and dismissed comments can be reopened.
 /// Draft and open range-anchored comments (including answered proposals) can
 /// also be moved unless they are suggestions; moving a proposed reply moves its
 /// parent thread ([`move_target`]).
@@ -83,6 +93,14 @@ pub fn actions(comment: &Comment) -> Vec<Action> {
         (Status::Proposed, _) => vec![Action::Endorse, Action::Refer, Action::Dismiss],
         (Status::Draft, _) if comment.proposal.is_some() => vec![],
         (Status::Draft, _) => vec![Action::Edit, Action::Withdraw],
+        (Status::Open, false) if has_pending_suggestion(comment) => {
+            vec![
+                Action::Apply,
+                Action::Reject,
+                Action::Reply,
+                Action::Resolve,
+            ]
+        }
         (Status::Open, false) => vec![Action::Reply, Action::Resolve],
         (Status::Open, true) => vec![Action::EditReply, Action::WithdrawReply, Action::Resolve],
         (Status::Resolved | Status::Dismissed, _) => vec![Action::Reopen],
@@ -92,6 +110,15 @@ pub fn actions(comment: &Comment) -> Vec<Action> {
     }
 
     actions
+}
+
+/// Return whether any reply in `comment` has a pending assistant suggestion.
+fn has_pending_suggestion(comment: &Comment) -> bool {
+    comment
+        .replies
+        .iter()
+        .filter_map(|reply| reply.suggestion.as_ref())
+        .any(|suggestion| suggestion.pending)
 }
 
 /// Return whether `comment` can be moved: a draft or open range-anchored

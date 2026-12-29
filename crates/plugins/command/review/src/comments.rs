@@ -381,7 +381,7 @@ fn by_review(comments: &[CommentRef]) -> Vec<(ReviewId, Vec<u32>)> {
 
 /// The comment `comment`, placed in its review's latest version, printed as one
 /// JSON record.
-fn show(ctx: &Context<'_>, comment: CommentRef) -> Result<Output, String> {
+pub(crate) fn show(ctx: &Context<'_>, comment: CommentRef) -> Result<Output, String> {
     Ok(Output {
         text: record(&ctx.store, comment)?,
         json: true,

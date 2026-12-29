@@ -75,6 +75,7 @@ fn reply(role: Role) -> Reply {
         change: None,
         reference: None,
         proposed: None,
+        suggestion: None,
     }
 }
 

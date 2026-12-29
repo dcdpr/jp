@@ -5,13 +5,16 @@
 //! ones, so the two can't disagree on a field name or an enum variant.
 //! While `jp-review` is in beta, the API, like `review.json`, changes without
 //! regard for older builds.
-//! The crate holds plain data and `serde` derives only: no I/O, nothing that
-//! keeps it from compiling for `wasm32-unknown-unknown`.
+//! The crate holds plain data, `serde` derives, and shared formatting helpers:
+//! no I/O and no dependencies that prevent compiling for
+//! `wasm32-unknown-unknown`.
 //!
 //! - [`request`] holds the bodies the server takes, and the query parameters of
 //!   its `GET` endpoints.
 //! - [`response`] holds what the server answers, and the vocabulary a review is
 //!   described in: statuses, roles, verdicts, and how a pass ended.
+//! - [`preview`] formats line-ending notes shown beneath suggestion diffs in
+//!   both the terminal and browser.
 //!
 //! Identifiers travel as the text `jp review` prints: `R-1h4k2m9` for a review,
 //! `R-1h4k2m9#2` for a comment, and `jp-c17629384710` for a conversation.
@@ -21,7 +24,8 @@
 //!
 //! See `docs/rfd/140-browser-frontend-for-the-review-engine.md`.
 
+pub mod preview;
 pub mod request;
 pub mod response;
 
-pub use crate::{request::*, response::*};
+pub use crate::{preview::*, request::*, response::*};

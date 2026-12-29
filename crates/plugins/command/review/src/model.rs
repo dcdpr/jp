@@ -21,6 +21,7 @@ use crate::{
     moves::Move,
     pass::Passes,
     progress::Progress,
+    suggestion::{Suggestion, SuggestionRefusal},
 };
 
 /// Current `review.json` schema version.
@@ -183,6 +184,11 @@ pub struct Reply {
     /// reviewer answered it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposed: Option<Proposed>,
+
+    /// Replacement text suggested by the assistant with verdict `suggest`,
+    /// awaiting the reviewer's decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<Suggestion>,
 }
 
 /// A comment to add to a review.
@@ -279,6 +285,10 @@ pub enum Refusal {
 
     /// Only range-anchored comments can be moved, and only to another range.
     MoveWithoutRange,
+
+    /// The assistant's suggestion on this comment cannot be applied or
+    /// rejected.
+    Suggestion(u32, SuggestionRefusal),
 }
 
 /// What about a comment stands in the way of a change.
@@ -367,18 +377,7 @@ impl Refusal {
             Self::NotDelegating(number) => {
                 format!("Delegated review {number} of {id} is not running.")
             }
-            Self::Proposals(count) => {
-                let them = if *count == 1 {
-                    "1 proposal waits".to_owned()
-                } else {
-                    format!("{count} proposals wait")
-                };
-                format!(
-                    "{them} in {id}; endorse, refer, or dismiss them before sending a pass (`jp \
-                     review endorse --all {id}`, `jp review refer --all {id}`, or `jp review \
-                     dismiss --all {id}`)."
-                )
-            }
+            Self::Proposals(count) => pending_proposals_message(id, *count),
             Self::ApprovalWithoutRange => {
                 "An approval is of a range of a file: lines, or a span within them.".to_owned()
             }
@@ -386,8 +385,26 @@ impl Refusal {
             Self::MoveWithoutRange => {
                 "Only range-anchored comments can be moved, and only to another range.".to_owned()
             }
+            Self::Suggestion(number, why) => why.message(CommentRef {
+                review: id,
+                number: *number,
+            }),
         }
     }
+}
+
+/// Format the refusal message for `count` pending proposals in review `id`.
+fn pending_proposals_message(id: ReviewId, count: usize) -> String {
+    let them = if count == 1 {
+        "1 proposal waits".to_owned()
+    } else {
+        format!("{count} proposals wait")
+    };
+
+    format!(
+        "{them} in {id}; endorse, refer, or dismiss them before sending a pass (`jp review \
+         endorse --all {id}`, `jp review refer --all {id}`, or `jp review dismiss --all {id}`)."
+    )
 }
 
 /// Why a change to a review didn't happen: the review refused it, or something
@@ -435,7 +452,7 @@ impl Why {
             }
             Self::VerdictRequired => format!(
                 "A reply to {comment}, the reviewer's comment, needs a verdict: accept, amend, \
-                 decline, defer, ask, or answered."
+                 decline, defer, ask, answered, or suggest."
             ),
             Self::VerdictRefused => {
                 format!("{comment} was opened by the assistant, so a reply to it takes no verdict.")
@@ -613,6 +630,7 @@ impl Review {
             change: None,
             reference: None,
             proposed: None,
+            suggestion: None,
         });
 
         Ok(match replaced {
@@ -863,11 +881,13 @@ impl Comment {
         }
     }
 
-    /// Open a resolved comment again, returning `false` when it was open
-    /// already; a dismissed proposal is proposed again, for the reviewer to
-    /// answer anew.
+    /// Reopen a resolved or dismissed comment, returning `false` if it is
+    /// already open.
     ///
-    /// A draft was never sent, so it was never resolved either.
+    /// Reopening a dismissed proposal returns it to pending status, and
+    /// reopening a comment whose latest suggestion was rejected restores that
+    /// suggestion to pending status.
+    /// Draft comments cannot be reopened.
     pub fn reopen(&mut self) -> Result<bool, Refusal> {
         match self.status() {
             Status::Proposed => Err(Refusal::Comment(self.number, Why::Proposed)),
@@ -875,6 +895,7 @@ impl Comment {
             Status::Open => Ok(false),
             Status::Resolved => {
                 self.resolved_at = None;
+                self.clear_suggestion_rejection();
                 Ok(true)
             }
             Status::Dismissed => {

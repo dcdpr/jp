@@ -39,6 +39,7 @@ use crate::{
     pass::PassRef,
     paths, render, snapshot,
     store::{Blobs, Store, now},
+    suggestion::Suggestion,
     text::{Range, Text},
     view,
 };
@@ -244,8 +245,8 @@ struct ReplyArguments {
 
     body: String,
 
-    /// Tracked file containing the change or referenced passage; defaults to
-    /// the comment's file when omitted.
+    /// Tracked file containing the change, referenced passage, or text to
+    /// replace; defaults to the comment's file when omitted.
     #[serde(default)]
     path: Option<String>,
 
@@ -254,6 +255,82 @@ struct ReplyArguments {
 
     #[serde(default)]
     quote: Option<String>,
+
+    /// Replacement text for the range identified by `lines` and `quote` (used
+    /// with verdict `suggest`, or without a verdict on an assistant-opened
+    /// comment).
+    #[serde(default)]
+    suggestion: Option<String>,
+}
+
+/// How a reply uses the file range specified by `lines` and `quote`.
+enum Site {
+    /// Range modified by the assistant.
+    Change,
+
+    /// Passage referenced without editing.
+    Reference,
+
+    /// Target range for the suggested replacement text.
+    Suggestion(String),
+}
+
+impl Site {
+    /// Classify a reply's target range from its `verdict`, `suggestion`, and
+    /// whether `lines` was provided.
+    ///
+    /// A verdictless reply (to an assistant-opened comment) may record a file
+    /// change or attach a `suggestion`; only an explicit non-mutating verdict
+    /// records a reference.
+    /// Returns an error for invalid combinations of `verdict`, `suggestion`,
+    /// and `lines`.
+    fn of(
+        verdict: Option<Verdict>,
+        suggestion: Option<String>,
+        has_lines: bool,
+    ) -> Result<Self, String> {
+        match (verdict, suggestion) {
+            (Some(Verdict::Suggest) | None, Some(replacement)) if has_lines => {
+                Ok(Self::Suggestion(replacement))
+            }
+            (Some(Verdict::Suggest) | None, Some(_)) => Err("`suggestion` requires `lines` to \
+                                                             identify the range to replace (and \
+                                                             optionally `quote` to narrow it to \
+                                                             columns)."
+                .to_owned()),
+            (Some(Verdict::Suggest), None) => Err("The verdict `suggest` requires `suggestion` \
+                                                   and `lines`; to describe a change in words \
+                                                   instead, reply with verdict `ask`."
+                .to_owned()),
+            (Some(_), Some(_)) => Err("`suggestion` can only be used with verdict `suggest` (or \
+                                       without a verdict on a comment you opened). For other \
+                                       verdicts, edit the file directly and point at the \
+                                       modified range with `lines`."
+                .to_owned()),
+            (Some(verdict), None) if !verdict.changes() => Ok(Self::Reference),
+            (_, None) => Ok(Self::Change),
+        }
+    }
+
+    /// Return the phrase describing this anchor in the tool result message.
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Change => "the change is at",
+            Self::Reference => "it refers to",
+            Self::Suggestion(_) => "it suggests a change to",
+        }
+    }
+
+    /// Store `anchor` on the matching field of `reply`.
+    fn record(self, reply: &mut Reply, anchor: Option<Anchor>) {
+        match self {
+            Self::Change => reply.change = anchor,
+            Self::Reference => reply.reference = anchor,
+            Self::Suggestion(replacement) => {
+                reply.suggestion = anchor.map(|anchor| Suggestion::new(anchor, replacement));
+            }
+        }
+    }
 }
 
 /// Parse `lines`, `path`, and `quote` from `review_reply` into a [`Place`].
@@ -391,16 +468,15 @@ impl Writer<'_> {
     ///
     /// When `lines` is provided, snapshots the working tree as a new version if
     /// it differs from the latest version and anchors the reply to those lines
-    /// as a change (for `accept`/`amend` or verdictless replies) or as a
-    /// reference (for verdicts that make no change).
+    /// as a change (for `accept`/`amend` or verdictless replies), as a
+    /// reference (for verdicts that make no change), or as the range its
+    /// suggestion replaces (for `suggest`).
     fn reply(&self, args: ReplyArguments) -> Result<String, String> {
         let comment: CommentRef = args.comment.parse()?;
         let body = bounded(&args.body, self.options.max_chars)?;
+        let site = Site::of(args.verdict, args.suggestion, args.lines.is_some())?;
+        let what = site.label();
         let place = reply_place(args.lines.as_deref(), args.path, args.quote)?;
-        // A verdictless reply (to an assistant-opened comment) may still record
-        // a file change, so only explicit non-mutating verdicts store a
-        // reference.
-        let refers = args.verdict.is_some_and(|verdict| !verdict.changes());
         let at = now();
 
         let id = comment.review;
@@ -409,22 +485,19 @@ impl Writer<'_> {
             let anchor = place
                 .map(|place| self.place_at(review, blobs, comment, place, at))
                 .transpose()?;
-            let (change, reference) = if refers {
-                (None, anchor.clone())
-            } else {
-                (anchor.clone(), None)
-            };
-            let reply = Reply {
+            let mut reply = Reply {
                 role: Role::Assistant,
                 author: self.options.assistant.clone(),
                 created_at: at,
                 body,
                 verdict: args.verdict,
                 pass: None,
-                change,
-                reference,
+                change: None,
+                reference: None,
                 proposed: None,
+                suggestion: None,
             };
+            site.record(&mut reply, anchor.clone());
             review
                 .answer(comment.number, reply)
                 .map_err(|refusal| refusal.message(id))?;
@@ -436,11 +509,6 @@ impl Writer<'_> {
             .verdict
             .map_or_else(String::new, |verdict| format!(", {verdict}"));
         let at = anchor.map_or_else(String::new, |anchor| {
-            let what = if refers {
-                "it refers to"
-            } else {
-                "the change is at"
-            };
             format!("; {what} {}", render::written(&anchor))
         });
         Ok(format!("Replied to {comment}{verdict}{at}."))

@@ -17,6 +17,8 @@ A reply to a reviewer comment requires a verdict:
 - `ask`: you need clarification before changing anything.
 - `answered`: you explained or answered, and made no change; use `decline` when
   you reject a requested change.
+- `suggest`: you propose a change for the reviewer to apply instead of editing
+  files; pass the replacement text in `suggestion`.
 
 Omit `verdict` when replying to a comment you opened yourself.
 
@@ -31,6 +33,15 @@ With a verdict that makes no change (`decline`, `defer`, `ask`, `answered`),
 `lines`, `quote`, and `path` point at a passage your reply refers to instead,
 such as the code that answers a question. The reviewer sees it quoted under
 your reply, and nothing is recorded as changed.
+
+With `suggest`, do not edit any files. Use `lines` and `quote` to identify the
+text to replace in the current working-tree file, and pass the replacement text
+in `suggestion` (or an empty string to delete the range). The reviewer sees the
+change as a diff and can apply it, reject it, or reply in the thread to
+question it. A later reply with another `suggestion` replaces the previous
+suggestion. Each suggestion replaces one contiguous range; if a change spans
+multiple ranges, reply `ask` and describe it instead. When replying to a
+comment you opened yourself, omit `verdict` and pass `suggestion` on its own.
 """
 
 examples = """
@@ -52,6 +63,11 @@ Answer a question without making a change:
 Answer a question, pointing at the code that answers it:
 ```json
 {"comment": "R-1h4k2m9#3", "verdict": "answered", "body": "The default is set here.", "path": "src/server.rs", "lines": "42", "quote": "127.0.0.1"}
+```
+
+Suggest a change for the reviewer to apply, without making it:
+```json
+{"comment": "R-1h4k2m9#5", "verdict": "suggest", "body": "The finding holds: the default is loopback.", "lines": "12", "quote": "every interface", "suggestion": "the loopback interface"}
 ```
 
 Answer the reviewer's reply to a comment you opened:
@@ -77,7 +93,7 @@ summary = "Target comment ID as formatted in the pass prompt (e.g. `R-1h4k2m9#2`
 [conversation.tools.review_reply.parameters.verdict]
 type = "string"
 required = false
-enum = ["accept", "amend", "decline", "defer", "ask", "answered"]
+enum = ["accept", "amend", "decline", "defer", "ask", "answered", "suggest"]
 summary = "Verdict on the reviewer's comment; omit when replying to a comment you opened."
 
 [conversation.tools.review_reply.parameters.body]
@@ -88,14 +104,19 @@ summary = "Markdown reply body explaining what you changed or why not."
 [conversation.tools.review_reply.parameters.path]
 type = "string"
 required = false
-summary = "Tracked file containing the change or referenced passage; defaults to the comment's file when omitted."
+summary = "Tracked file containing the change, referenced passage, or text to replace; defaults to the comment's file when omitted."
 
 [conversation.tools.review_reply.parameters.lines]
 type = "string"
 required = false
-summary = "Line (`42`) or line range (`42-45`) of the change or referenced passage in the current working-tree file."
+summary = "Line (`42`) or line range (`42-45`) of the change, referenced passage, or text to replace, in the current working-tree file."
 
 [conversation.tools.review_reply.parameters.quote]
 type = "string"
 required = false
 summary = "Exact substring occurring once in `lines` to narrow the range to columns."
+
+[conversation.tools.review_reply.parameters.suggestion]
+type = "string"
+required = false
+summary = "Replacement text for the range identified by `lines` and `quote` (empty string to delete the range). Use with verdict `suggest`, or without a verdict on a comment you opened."

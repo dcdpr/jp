@@ -24,6 +24,9 @@
 //! `jp review submit` sends pending comments and replies to the assistant in a
 //! pass and runs a delegated turn; the assistant responds via `review_reply`,
 //! `review_apply`, `review_comment`, and `review_move`.
+//! A reply can suggest a change instead of making it, which the reviewer
+//! applies or rejects with `jp review apply` and `reject` (`suggestion`,
+//! `suggested`).
 //! `jp review delegate` runs a delegated review, in which a model proposes
 //! comments with `review_propose` that the reviewer endorses, refers, or
 //! dismisses (`delegation`, `delegate`).
@@ -36,8 +39,9 @@
 //!   and pass prompt rendering (`prompt`).
 //! - `store` manages on-disk review directories, locks, and content-addressed
 //!   blobs; `snapshot` reads tracked files from the working tree and `base`
-//!   command; `paths` resolves user-supplied paths relative to the working
-//!   directory and workspace root.
+//!   command; `rewrite` writes a suggestion's replacement into a tracked file;
+//!   `paths` resolves user-supplied paths relative to the working directory and
+//!   workspace root.
 //! - `cmd`, `comments`, and `submit` implement the CLI commands, rendered via
 //!   `view` and `render`; `tool` handles the `review_*` tool calls, and
 //!   `definitions` writes `review.toml` and the tool definitions.
@@ -68,11 +72,14 @@ mod progress;
 mod prompt;
 mod reading;
 mod render;
+mod rewrite;
 mod running;
 mod server;
 mod snapshot;
 mod store;
 mod submit;
+mod suggested;
+mod suggestion;
 mod text;
 mod tool;
 mod ui;
@@ -318,40 +325,8 @@ enum Command {
         comment: CommentRef,
     },
 
-    /// Endorse proposals from a delegated review so the next pass sends them to
-    /// the assistant.
-    ///
-    /// If any named proposal cannot be endorsed, no proposals in that review
-    /// are changed.
-    Endorse(AnswerArgs),
-
-    /// Refer proposals from a delegated review to the assistant without
-    /// endorsing them.
-    ///
-    /// The next pass sends each referred proposal and your note, asking the
-    /// assistant whether the finding holds and what it would change without
-    /// editing any files.
-    /// Reply in the thread to request the change.
-    /// If any named proposal cannot be referred, no proposals in that review
-    /// are changed.
-    Refer(AnswerArgs),
-
-    /// Dismiss proposals from a delegated review.
-    ///
-    /// Dismissed proposals stay closed in the review, and the delegate's next
-    /// run sees your note.
-    /// They are excluded from passes unless `--share` sends the proposal and
-    /// note to the assistant for its opinion.
-    /// Use `jp review reopen` to return a dismissed proposal to pending status.
-    Dismiss {
-        #[command(flatten)]
-        answer: AnswerArgs,
-
-        /// Send the dismissed proposal and your note with the next pass for the
-        /// assistant's opinion.
-        #[arg(long)]
-        share: bool,
-    },
+    #[command(flatten)]
+    Answer(AnswerCommand),
 
     /// Mark comments resolved.
     ///
@@ -435,6 +410,83 @@ enum Command {
         /// The review: `R-1h4k2m9`; the review list when not given.
         id: Option<ReviewId>,
     },
+}
+
+/// Subcommands for answering delegated proposals and assistant suggestions.
+#[derive(Debug, Subcommand)]
+enum AnswerCommand {
+    /// Endorse proposals from a delegated review so the next pass sends them to
+    /// the assistant.
+    ///
+    /// If any named proposal cannot be endorsed, no proposals in that review
+    /// are changed.
+    Endorse(AnswerArgs),
+
+    /// Refer proposals from a delegated review to the assistant without
+    /// endorsing them.
+    ///
+    /// The next pass sends each referred proposal and your note, asking the
+    /// assistant whether the finding holds and what it would change without
+    /// editing any files.
+    /// The assistant answers with a suggested change to apply or reject, or by
+    /// describing one; reply in the thread to question either.
+    /// If any named proposal cannot be referred, no proposals in that review
+    /// are changed.
+    Refer(AnswerArgs),
+
+    /// Dismiss proposals from a delegated review.
+    ///
+    /// Dismissed proposals stay closed in the review, and the delegate's next
+    /// run sees your note.
+    /// They are excluded from passes unless `--share` sends the proposal and
+    /// note to the assistant for its opinion.
+    /// Use `jp review reopen` to return a dismissed proposal to pending status.
+    Dismiss {
+        #[command(flatten)]
+        answer: AnswerArgs,
+
+        /// Send the dismissed proposal and your note with the next pass for the
+        /// assistant's opinion.
+        #[arg(long)]
+        share: bool,
+    },
+
+    /// Apply the assistant's suggested change on a comment and resolve it.
+    ///
+    /// Writes the replacement from the latest `suggest` reply in the comment's
+    /// thread to the target file and resolves the comment.
+    /// Refused if the target text has changed since the suggestion was made,
+    /// while a pass or delegated review is running, or while the comment has a
+    /// draft reply.
+    ///
+    /// To question a suggestion instead, reply to the comment: the next pass
+    /// sends your reply so the assistant can refine the suggestion.
+    Apply {
+        /// Comment reference (e.g. `R-1h4k2m9#2`).
+        comment: CommentRef,
+    },
+
+    /// Reject the assistant's suggested change on a comment and resolve it.
+    ///
+    /// Leaves workspace files unchanged.
+    /// Use `jp review reopen` to reopen the comment and restore the suggestion
+    /// to pending status.
+    Reject {
+        /// Comment reference (e.g. `R-1h4k2m9#2`).
+        comment: CommentRef,
+    },
+}
+
+impl AnswerCommand {
+    fn run(self, ctx: &Context<'_>) -> Result<Output, String> {
+        match self {
+            Self::Endorse(answer) => answer.run(ctx, Answer::Endorse),
+            Self::Refer(answer) => answer.run(ctx, Answer::Refer),
+            Self::Dismiss { answer, share } => answer.run(ctx, Answer::Dismiss { share }),
+            Self::Apply { comment } => suggested::apply_command(ctx, comment),
+            Self::Reject { comment } => suggested::reject_command(ctx, comment),
+        }
+    }
 }
 
 /// What `jp review reopen` opens again.
@@ -950,9 +1002,7 @@ fn execute(ctx: &Context<'_>, command: Command, browser: &dyn Browser) -> Result
         } => comments::edit(ctx, comment, at.as_deref(), replace, question, body),
         Command::Move { comment, at } => comments::move_comment(ctx, comment, &at),
         Command::Withdraw { comment } => comments::withdraw(ctx, comment),
-        Command::Endorse(answer) => answer.run(ctx, Answer::Endorse),
-        Command::Refer(answer) => answer.run(ctx, Answer::Refer),
-        Command::Dismiss { answer, share } => answer.run(ctx, Answer::Dismiss { share }),
+        Command::Answer(answer) => answer.run(ctx),
         Command::Resolve { comments, accepted } => comments::resolve(ctx, &comments, accepted),
         Command::Approve { id, at } => reading::approve(ctx, id, &at),
         Command::Unapprove { id, number } => reading::unapprove(ctx, id, number),

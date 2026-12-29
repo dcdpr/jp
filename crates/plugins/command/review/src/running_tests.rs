@@ -154,6 +154,7 @@ async fn a_first_pass_starts_a_conversation_and_records_how_it_ended() {
                     change: None,
                     reference: None,
                     proposed: None,
+                    suggestion: None,
                 })
                 .map_err(|refusal| refusal.message(f.id))
         })

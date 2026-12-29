@@ -125,7 +125,7 @@ fn verdict_mark(verdict: Verdict) -> &'static str {
     match verdict {
         Verdict::Accept => "rounded bg-added/15 px-1.5 py-px text-xs font-medium text-added",
         Verdict::Decline => "rounded bg-removed/15 px-1.5 py-px text-xs font-medium text-removed",
-        Verdict::Amend | Verdict::Defer | Verdict::Ask | Verdict::Answered => {
+        Verdict::Amend | Verdict::Defer | Verdict::Ask | Verdict::Answered | Verdict::Suggest => {
             "rounded bg-raised px-1.5 py-px text-xs font-medium text-muted"
         }
     }
@@ -321,7 +321,7 @@ where
     for (index, sent) in comment.replies.iter().enumerate() {
         replies.extend(moved_after(index));
         let change = change_link(nav, here, comment, sent);
-        let reference = reference(nav, here, sent);
+        let reference = reference(nav, here, sent).or_else(|| reply_suggestion(nav, here, sent));
         replies.push(reply(sent.clone(), false, change, reference).into_any());
     }
     replies.extend(moved_after(comment.replies.len()));
@@ -564,6 +564,33 @@ fn reference(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
                     text::refers_to,
                 )),
                 quoted,
+            ))
+            .into_any(),
+    )
+}
+
+/// Render the assistant suggestion attached to `sent`: a [`site_link`] to the
+/// target passage, the diff preview, and its resolution status.
+fn reply_suggestion(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
+    let item = sent.suggestion.as_ref()?;
+    let path = item.anchor.path.as_deref()?;
+
+    Some(
+        div()
+            .class("mt-1.5")
+            .child((
+                p().class("text-xs text-muted").child(site_link(
+                    nav,
+                    here,
+                    path,
+                    &item.anchor,
+                    text::suggested_for,
+                )),
+                suggestion(
+                    item.excerpt.as_deref().unwrap_or_default(),
+                    &item.replacement,
+                ),
+                p().class("text-xs text-muted").child(text::suggested(item)),
             ))
             .into_any(),
     )

@@ -44,6 +44,7 @@ use crate::{
     snapshot,
     store::{Blobs, Store, now},
     submit::{self, Request, Run},
+    suggested,
     text::{Range, Text},
     view::{self, Texts},
 };
@@ -153,7 +154,8 @@ impl ApiError {
             | Refusal::PassRunning(_)
             | Refusal::DelegationRunning(_)
             | Refusal::NotDelegating(_)
-            | Refusal::Proposals(_) => StatusCode::CONFLICT,
+            | Refusal::Proposals(_)
+            | Refusal::Suggestion(..) => StatusCode::CONFLICT,
         };
 
         Self::new(status, refusal.message(id))
@@ -672,6 +674,30 @@ pub(crate) fn resolve(store: &Store, comment: CommentRef) -> Result<Reply, ApiEr
     Reply::new(StatusCode::OK, &Resolved {
         id: comment.to_string(),
         outcome,
+    })
+}
+
+/// `POST /api/reviews/{id}/comments/{n}/apply`: apply the comment's pending
+/// suggestion to its file and resolve the comment.
+pub(crate) fn apply_suggestion(ctx: &Context<'_>, comment: CommentRef) -> Result<Reply, ApiError> {
+    exists(&ctx.store, comment.review)?;
+    suggested::apply(&ctx.store, &ctx.root, comment)?;
+
+    Ok(Reply {
+        status: StatusCode::OK,
+        json: comments::record(&ctx.store, comment)?,
+    })
+}
+
+/// `POST /api/reviews/{id}/comments/{n}/reject`: reject the comment's pending
+/// suggestion and resolve the comment.
+pub(crate) fn reject_suggestion(store: &Store, comment: CommentRef) -> Result<Reply, ApiError> {
+    exists(store, comment.review)?;
+    suggested::reject(store, comment)?;
+
+    Ok(Reply {
+        status: StatusCode::OK,
+        json: comments::record(store, comment)?,
     })
 }
 

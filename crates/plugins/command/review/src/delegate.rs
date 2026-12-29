@@ -376,6 +376,7 @@ pub(crate) fn note_of(author: String, at: DateTime<Utc>, body: &str) -> Reply {
         change: None,
         reference: None,
         proposed: None,
+        suggestion: None,
     }
 }
 

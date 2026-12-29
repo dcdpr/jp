@@ -1,3 +1,5 @@
+use std::fs;
+
 use camino_tempfile::Utf8TempDir;
 use pretty_assertions::assert_eq;
 

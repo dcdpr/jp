@@ -1,4 +1,4 @@
-use jp_review_api::{AnchorView, Proposal, Reply};
+use jp_review_api::{AnchorView, Proposal, Reply, Suggestion};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -13,6 +13,7 @@ fn comment(status: Status, role: Role, replies: &[Role], draft_reply: bool) -> C
         verdict: None,
         pass: None,
         change: None,
+        suggestion: None,
         reference: None,
         proposal: None,
     };
@@ -93,6 +94,45 @@ fn a_card_offers_what_its_comment_allows() {
         Action::Resolve
     ]);
     assert_eq!(actions(&resolved), [Action::Reopen]);
+}
+
+#[test]
+fn a_pending_suggestion_is_applied_or_rejected() {
+    let suggesting = |pending: bool, draft_reply: bool| {
+        let mut comment = comment(
+            Status::Open,
+            Role::Reviewer,
+            &[Role::Assistant],
+            draft_reply,
+        );
+        comment.replies[0].suggestion = Some(Suggestion {
+            anchor: comment.anchor.clone(),
+            excerpt: Some("every interface".to_owned()),
+            replacement: "loopback".to_owned(),
+            applied_at: None,
+            rejected_at: None,
+            pending,
+        });
+        comment
+    };
+
+    assert_eq!(actions(&suggesting(true, false)), [
+        Action::Apply,
+        Action::Reject,
+        Action::Reply,
+        Action::Resolve
+    ]);
+    assert_eq!(actions(&suggesting(true, true)), [
+        Action::EditReply,
+        Action::WithdrawReply,
+        Action::Resolve
+    ]);
+    assert_eq!(actions(&suggesting(false, false)), [
+        Action::Reply,
+        Action::Resolve
+    ]);
+    assert_eq!(Action::Apply.label(), "Apply");
+    assert_eq!(Action::Reject.label(), "Reject");
 }
 
 /// A comment on a range of a file moves while it is a draft or open, a

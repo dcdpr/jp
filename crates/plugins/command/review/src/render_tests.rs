@@ -22,6 +22,22 @@ fn outdated(replaced: Option<Replaced>) -> AnchorView {
 }
 
 #[test]
+fn a_suggestion_says_when_it_changes_line_endings() {
+    assert_eq!(
+        changed("return Ok(())", "return Ok(())"),
+        "-return Ok(())\n+return Ok(())\n"
+    );
+    assert_eq!(
+        changed("return Ok(())", "return Ok(())\n"),
+        "-return Ok(())\n+return Ok(())\n\\ Adds a trailing line ending\n"
+    );
+    assert_eq!(
+        changed("a\nb", "a\r\nb\r\n"),
+        "-a\n-b\n+a\n+b\n\\ Adds a trailing line ending\n\\ Changes line endings from LF to CRLF\n"
+    );
+}
+
+#[test]
 fn an_outdated_comment_names_the_lines_that_took_its_place() {
     let anchor = outdated(Some(Replaced {
         version: 3,

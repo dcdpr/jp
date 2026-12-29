@@ -14,8 +14,10 @@ use super::*;
 use crate::{
     anchor::{Anchor, Target},
     delegation::NewDelegation,
-    model::{Content, NewComment, Refusal, Role},
+    model::{self, Content, NewComment, Refusal, Role, Verdict},
+    pass::NewPass,
     store::now,
+    suggestion::Suggestion,
     tests::test_support::{CONVERSATION, Host, ROOT_KEY, Written, eventually, http, http_text},
 };
 
@@ -353,6 +355,13 @@ async fn a_request_the_server_cant_take_is_answered_as_json() {
     assert_eq!(
         served.send("DELETE", "/api/reviews", ""),
         (405, json!({ "error": "/api/reviews doesn't take DELETE." }))
+    );
+    assert_eq!(
+        served.get("/api/reviews/R-0000000/comments/1/apply"),
+        (
+            405,
+            json!({ "error": "/api/reviews/R-0000000/comments/1/apply doesn't take GET." })
+        )
     );
     assert_eq!(
         served.get("/api/reviews/R-0000000"),
@@ -748,6 +757,109 @@ async fn proposals_are_referred_one_at_a_time_and_in_bulk() {
     assert_eq!(comments[0]["proposal"]["shared"], Value::Null);
     assert_eq!(comments[1]["status"], "draft");
     assert!(comments[1]["proposal"]["referred_at"].is_string());
+}
+
+impl Served {
+    /// Create one reviewer comment and one assistant `suggest` reply per
+    /// `(range, replacement)` pair on `docs/a.md`, then finish the pass.
+    fn add_suggested_replies(&self, id: &str, suggestions: &[(&str, &str)]) {
+        let id: ReviewId = id.parse().unwrap();
+        let on = |range: &str| Anchor {
+            version: 1,
+            target: Target::Range("docs/a.md".to_owned(), range.parse().unwrap()),
+        };
+        self.server
+            .workspace()
+            .store
+            .update(id, |review, _| {
+                let refused = |refusal: Refusal| refusal.message(id);
+                for (range, _) in suggestions {
+                    let comment = NewComment {
+                        role: Role::Reviewer,
+                        author: "Jane".to_owned(),
+                        created_at: now(),
+                        content: Content {
+                            anchor: on(range),
+                            body: "Is this right?".to_owned(),
+                            suggestion: None,
+                            question: false,
+                        },
+                    };
+                    review.add_comment(comment).map_err(refused)?;
+                }
+                review
+                    .submit(NewPass {
+                        author: "Jane".to_owned(),
+                        created_at: now(),
+                        version: 1,
+                        only: vec![],
+                        message: None,
+                        conversation: None,
+                    })
+                    .map_err(refused)?;
+                for (number, (range, replacement)) in (1..).zip(suggestions) {
+                    let reply = model::Reply {
+                        role: Role::Assistant,
+                        author: "jp".to_owned(),
+                        created_at: now(),
+                        body: "Like this.".to_owned(),
+                        verdict: Some(Verdict::Suggest),
+                        pass: None,
+                        change: None,
+                        reference: None,
+                        proposed: None,
+                        suggestion: Some(Suggestion::new(on(range), (*replacement).to_owned())),
+                    };
+                    review.answer(number, reply).map_err(refused)?;
+                }
+                review.passes.interrupt(now());
+                Ok::<_, String>(())
+            })
+            .unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_suggestion_is_applied_or_rejected_from_the_browser() {
+    let served = served().await;
+    let id = served.start();
+    served.add_suggested_replies(&id, &[("3:1-3:6", "Opening"), ("3:7-3:11", "row")]);
+    let file = served.tmp.path().join("notes/docs/a.md");
+
+    let (_, before) = served.get(&format!("/api/reviews/{id}"));
+    let applied = served.send("POST", &format!("/api/reviews/{id}/comments/1/apply"), "");
+    let written = fs::read_to_string(&file).unwrap();
+    let rejected = served.send("POST", &format!("/api/reviews/{id}/comments/2/reject"), "");
+    let again = served.send("POST", &format!("/api/reviews/{id}/comments/2/apply"), "");
+
+    let pending = &before["review"]["comments"][0]["replies"][0]["suggestion"];
+    assert_eq!(
+        (
+            pending["pending"].clone(),
+            pending["excerpt"].clone(),
+            pending["replacement"].clone()
+        ),
+        (json!(true), json!("First"), json!("Opening"))
+    );
+    assert_eq!(
+        (applied.0, applied.1["status"].clone()),
+        (200, json!("resolved"))
+    );
+    assert_eq!(
+        applied.1["replies"][0]["change"]["anchor"]["range"],
+        "3:1-3:8"
+    );
+    assert_eq!(written, "# Title\n\nOpening line.\n");
+    assert_eq!(
+        (rejected.0, rejected.1["status"].clone()),
+        (200, json!("resolved"))
+    );
+    assert!(rejected.1["replies"][0]["suggestion"]["rejected_at"].is_string());
+    assert_eq!(
+        again,
+        (409, json!({ "error": format!("{id}#2 is resolved.") }))
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), written);
 }
 
 /// A delegated review needs a configured profile, and the request can't name a

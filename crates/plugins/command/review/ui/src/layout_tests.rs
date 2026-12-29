@@ -295,6 +295,7 @@ fn pointing(mut comment: Comment, bytes: Option<[usize; 2]>) -> Comment {
             },
             excerpt: Some("word".to_owned()),
         }),
+        suggestion: None,
         reference: None,
         proposal: None,
     });

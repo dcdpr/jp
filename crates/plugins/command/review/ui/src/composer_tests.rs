@@ -48,6 +48,7 @@ fn comment(range: Option<&str>, suggestion: Option<&str>, draft_reply: Option<&s
             verdict: None,
             pass: None,
             change: None,
+            suggestion: None,
             reference: None,
             proposal: None,
         }),

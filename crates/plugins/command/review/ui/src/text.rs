@@ -2,7 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use jp_review_api::{
-    Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Version,
+    Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Suggestion,
+    Version, line_ending_notes,
 };
 
 use crate::{lines::Lines, route::Showing};
@@ -16,7 +17,8 @@ pub enum Line {
     Removed,
     Context,
 
-    /// `\ No newline at end of file`.
+    /// A diff note attached to the preceding lines, such as `\ No newline at
+    /// end of file`.
     Note,
 }
 
@@ -50,7 +52,8 @@ pub fn diff_lines(diff: &str) -> Vec<(Line, &str)> {
         .collect()
 }
 
-/// A suggestion as diff lines: what its range holds, then what it would hold.
+/// Format a suggestion as diff lines (removed, added, and any line-ending
+/// notes).
 #[must_use]
 pub fn suggestion(excerpt: &str, replacement: &str) -> Vec<(Line, String)> {
     let removed = excerpt
@@ -59,8 +62,11 @@ pub fn suggestion(excerpt: &str, replacement: &str) -> Vec<(Line, String)> {
     let added = replacement
         .lines()
         .map(|line| (Line::Added, format!("+{line}")));
+    let notes = line_ending_notes(excerpt, replacement)
+        .into_iter()
+        .map(|note| (Line::Note, note));
 
-    removed.chain(added).collect()
+    removed.chain(added).chain(notes).collect()
 }
 
 /// How many comments stand where: `1 draft, 2 open`; `no comments` when there
@@ -193,6 +199,26 @@ pub fn change_at(path: &str, range: Option<&str>) -> String {
 #[must_use]
 pub fn refers_to(path: &str, range: Option<&str>) -> String {
     format!("Refers to {}", passage(path, range))
+}
+
+/// Format the label for the passage a reply's suggestion replaces: `"Suggested
+/// for docs/b.md, line 3"`.
+#[must_use]
+pub fn suggested_for(path: &str, range: Option<&str>) -> String {
+    format!("Suggested for {}", passage(path, range))
+}
+
+/// Format the resolution status of an assistant suggestion: `"Applied
+/// 2026-11-17 10:04 UTC."`, `"Rejected 2026-11-17 10:04 UTC."`, or whether it
+/// is still pending.
+#[must_use]
+pub fn suggested(suggestion: &Suggestion) -> String {
+    match (suggestion.applied_at, suggestion.rejected_at) {
+        (Some(at), _) => format!("Applied {}.", time(at)),
+        (None, Some(at)) => format!("Rejected {}.", time(at)),
+        (None, None) if suggestion.pending => "Waiting for you to apply or reject it.".to_owned(),
+        (None, None) => "No longer waiting for an answer.".to_owned(),
+    }
 }
 
 /// Format `path` with the line bounds parsed by [`Lines::from_range`] (for

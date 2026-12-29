@@ -116,6 +116,8 @@ fn act(page: Page, action: Action, comment: &Comment) {
             page,
             Call::post_empty(client::reopen_comment_url(&id, number)),
         ),
+        Action::Apply => write(page, Call::post_empty(client::apply_url(&id, number))),
+        Action::Reject => write(page, Call::post_empty(client::reject_url(&id, number))),
         Action::Endorse => answer(page, comment, number, Answer::Endorse),
         Action::Refer => answer(page, comment, number, Answer::Refer),
         Action::Dismiss => answer(page, comment, number, Answer::Dismiss),

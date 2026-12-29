@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use jp_review_api::Outcome;
+use jp_review_api::{AnchorView, Outcome};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -38,6 +38,36 @@ fn a_suggestion_removes_its_range_and_adds_its_replacement() {
         Line::Removed,
         "-gone".to_owned()
     )]);
+}
+
+#[test]
+fn a_suggestion_says_when_it_changes_line_endings() {
+    let unchanged = [
+        (Line::Removed, "-return Ok(())".to_owned()),
+        (Line::Added, "+return Ok(())".to_owned()),
+    ];
+    let noted = |note: &str| {
+        let mut lines = unchanged.to_vec();
+        lines.push((Line::Note, note.to_owned()));
+        lines
+    };
+
+    assert_eq!(suggestion("return Ok(())", "return Ok(())"), unchanged);
+    assert_eq!(
+        suggestion("return Ok(())", "return Ok(())\n"),
+        noted("\\ Adds a trailing line ending")
+    );
+    assert_eq!(suggestion("a\nb", "a\r\nb\r\n"), [
+        (Line::Removed, "-a".to_owned()),
+        (Line::Removed, "-b".to_owned()),
+        (Line::Added, "+a".to_owned()),
+        (Line::Added, "+b".to_owned()),
+        (Line::Note, "\\ Adds a trailing line ending".to_owned()),
+        (
+            Line::Note,
+            "\\ Changes line endings from LF to CRLF".to_owned()
+        ),
+    ]);
 }
 
 #[test]
@@ -323,6 +353,51 @@ fn a_move_says_where_the_comment_was() {
             ..found
         }),
         "Moved here by the assistant from docs/a.md:12:3-12:9 in version 4, 2026-11-17 10:04 UTC."
+    );
+}
+
+#[test]
+fn a_suggestion_says_how_the_reviewer_answered_it() {
+    let at = "2026-12-28T10:05:00Z".parse().unwrap();
+    let pending = Suggestion {
+        anchor: AnchorView {
+            version: 2,
+            path: Some("docs/a.md".to_owned()),
+            range: Some("3:21-3:36".to_owned()),
+            projected: None,
+            outdated: false,
+            resolved: None,
+            replaced: None,
+        },
+        excerpt: Some("every interface".to_owned()),
+        replacement: "loopback".to_owned(),
+        applied_at: None,
+        rejected_at: None,
+        pending: true,
+    };
+    let replaced = Suggestion {
+        pending: false,
+        ..pending.clone()
+    };
+    let applied = Suggestion {
+        applied_at: Some(at),
+        ..replaced.clone()
+    };
+    let rejected = Suggestion {
+        rejected_at: Some(at),
+        ..replaced.clone()
+    };
+
+    assert_eq!(
+        suggested(&pending),
+        "Waiting for you to apply or reject it."
+    );
+    assert_eq!(suggested(&applied), "Applied 2026-12-28 10:05 UTC.");
+    assert_eq!(suggested(&rejected), "Rejected 2026-12-28 10:05 UTC.");
+    assert_eq!(suggested(&replaced), "No longer waiting for an answer.");
+    assert_eq!(
+        suggested_for("docs/a.md", Some("3:21-3:36")),
+        "Suggested for docs/a.md, line 3"
     );
 }
 

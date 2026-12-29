@@ -113,6 +113,7 @@ fn draft_thanks() -> Reply {
         verdict: None,
         pass: None,
         change: None,
+        suggestion: None,
         reference: None,
         proposal: None,
     }
@@ -140,6 +141,7 @@ fn a_delegates_reply_says_where_it_came_from() {
             verdict: None,
             pass: Some(2),
             change: None,
+            suggestion: None,
             reference: None,
             proposal: Some(proposal),
         },
@@ -147,6 +149,61 @@ fn a_delegates_reply_says_where_it_came_from() {
             r#"{"role":"reviewer","author":"RFD review","created_at":"2026-12-08T10:00:00Z","#,
             r#""body":"Still wrong.","body_html":"<p>Still wrong.</p>\n","pass":2,"#,
             r#""proposal":{"delegation":2,"profile":"rfd","endorsed_at":"2026-12-08T10:05:00Z"}}"#,
+        ),
+    );
+}
+
+#[test]
+fn a_reply_carries_the_change_it_suggests() {
+    let suggestion = Suggestion {
+        anchor: AnchorView {
+            version: 2,
+            path: Some("docs/a.md".to_owned()),
+            range: Some("3:21-3:36".to_owned()),
+            outdated: false,
+            projected: None,
+            resolved: None,
+            replaced: None,
+        },
+        excerpt: Some("every interface".to_owned()),
+        replacement: "loopback".to_owned(),
+        applied_at: None,
+        rejected_at: None,
+        pending: true,
+    };
+
+    pinned(
+        &Reply {
+            role: Role::Assistant,
+            author: "jp".to_owned(),
+            created_at: at("2026-12-08T10:00:00Z"),
+            body: "It holds.".to_owned(),
+            body_html: "<p>It holds.</p>\n".to_owned(),
+            verdict: Some(Verdict::Suggest),
+            pass: Some(2),
+            change: None,
+            reference: None,
+            proposal: None,
+            suggestion: Some(suggestion.clone()),
+        },
+        concat!(
+            r#"{"role":"assistant","author":"jp","created_at":"2026-12-08T10:00:00Z","#,
+            r#""body":"It holds.","body_html":"<p>It holds.</p>\n","verdict":"suggest","pass":2,"#,
+            r#""suggestion":{"anchor":{"version":2,"path":"docs/a.md","range":"3:21-3:36","#,
+            r#""outdated":false},"excerpt":"every interface","replacement":"loopback","#,
+            r#""pending":true}}"#,
+        ),
+    );
+    pinned(
+        &Suggestion {
+            excerpt: None,
+            applied_at: Some(at("2026-12-08T10:05:00Z")),
+            pending: false,
+            ..suggestion
+        },
+        concat!(
+            r#"{"anchor":{"version":2,"path":"docs/a.md","range":"3:21-3:36","outdated":false},"#,
+            r#""replacement":"loopback","applied_at":"2026-12-08T10:05:00Z"}"#,
         ),
     );
 }
@@ -163,6 +220,7 @@ fn a_reply_carries_the_passage_it_refers_to() {
             verdict: Some(Verdict::Answered),
             pass: Some(1),
             change: None,
+            suggestion: None,
             reference: Some(ReplySite {
                 anchor: AnchorView {
                     version: 3,
@@ -219,6 +277,7 @@ fn a_reply_carries_where_it_says_the_change_was_made() {
                 },
                 excerpt: Some("every interface".to_owned()),
             }),
+            suggestion: None,
             reference: None,
             proposal: None,
         },
@@ -303,6 +362,7 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                     verdict: Some(Verdict::Accept),
                     pass: Some(1),
                     change: None,
+                    suggestion: None,
                     reference: None,
                     proposal: None,
                 }],
@@ -728,6 +788,7 @@ fn the_vocabulary_is_written_in_snake_case() {
     pinned(&Role::Assistant, r#""assistant""#);
     pinned(&Verdict::Defer, r#""defer""#);
     pinned(&Verdict::Answered, r#""answered""#);
+    pinned(&Verdict::Suggest, r#""suggest""#);
     pinned(&Outcome::Interrupted, r#""interrupted""#);
     pinned(&Change::Deleted, r#""deleted""#);
     pinned(&Draft::Comment, r#""comment""#);

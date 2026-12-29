@@ -12,6 +12,7 @@ use crate::{
     pass::NewPass,
     snapshot,
     store::{self, Serving},
+    suggestion::Suggestion,
 };
 
 /// What the file under review holds.
@@ -278,6 +279,171 @@ fn an_answer_refers_to_its_lines_without_a_change() {
 }
 
 #[test]
+fn a_reply_suggests_a_change_without_making_it() {
+    let (root, id, _pass) = reviewed();
+
+    let outcome = run_call(
+        root.path(),
+        "reply",
+        json!({
+            "comment": format!("{id}#1"),
+            "verdict": "suggest",
+            "body": "It should say so.",
+            "lines": "3",
+            "quote": "every interface",
+            "suggestion": "loopback"
+        }),
+    );
+
+    assert_eq!(
+        outcome,
+        success(&format!(
+            "Replied to {id}#1, suggest; it suggests a change to docs/a.md:3:21-3:36."
+        ))
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("docs/a.md")).unwrap(),
+        SOURCE
+    );
+    let review = stored(root.path(), id);
+    let reply = &comment_of(&review, 1).replies[0];
+    assert_eq!((&reply.change, &reply.reference), (&None, &None));
+    assert_eq!(
+        reply.suggestion,
+        Some(Suggestion::new(
+            Anchor {
+                version: 1,
+                target: Target::Range("docs/a.md".to_owned(), "3:21-3:36".parse().unwrap()),
+            },
+            "loopback".to_owned()
+        ))
+    );
+
+    let shown = run_call(
+        root.path(),
+        "show",
+        json!({ "review": id.to_string(), "comment": format!("{id}#1") }),
+    );
+    // The reply's heading carries the time it was written, from the clock, so
+    // only the suggestion under it is matched.
+    let Outcome::Success { content } = shown else {
+        panic!("{shown:?}");
+    };
+    assert!(
+        content.contains(
+            "\nIt should say so.\n\nSuggests for docs/a.md:3:21-3:36, waiting for the \
+             reviewer:\n\n```diff\n-every interface\n+loopback\n```\n"
+        ),
+        "{content}"
+    );
+}
+
+#[test]
+fn a_suggestion_needs_its_verdict_and_a_range() {
+    let (root, id, _pass) = reviewed();
+    let reply = |arguments: Value| run_call(root.path(), "reply", arguments);
+    let comment = format!("{id}#1");
+
+    assert_eq!(
+        reply(json!({ "comment": comment, "verdict": "suggest", "body": "x", "lines": "3" })),
+        error(
+            "The verdict `suggest` requires `suggestion` and `lines`; to describe a change in \
+             words instead, reply with verdict `ask`."
+        )
+    );
+    assert_eq!(
+        reply(
+            json!({ "comment": comment, "verdict": "accept", "body": "x", "lines": "3", "suggestion": "y" })
+        ),
+        error(
+            "`suggestion` can only be used with verdict `suggest` (or without a verdict on a \
+             comment you opened). For other verdicts, edit the file directly and point at the \
+             modified range with `lines`."
+        )
+    );
+    assert_eq!(
+        reply(json!({ "comment": comment, "verdict": "suggest", "body": "x", "suggestion": "y" })),
+        error(
+            "`suggestion` requires `lines` to identify the range to replace (and optionally \
+             `quote` to narrow it to columns)."
+        )
+    );
+    assert_eq!(
+        reply(json!({ "comment": comment, "body": "x", "lines": "3", "suggestion": "y" })),
+        error(&format!(
+            "A reply to {id}#1, the reviewer's comment, needs a verdict: accept, amend, decline, \
+             defer, ask, answered, or suggest."
+        ))
+    );
+    assert_eq!(comment_of(&stored(root.path(), id), 1).replies, []
+        as [Reply; 0]);
+}
+
+#[test]
+fn a_suggestion_on_the_assistants_own_comment_takes_no_verdict() {
+    let (root, id, _pass) = reviewed();
+    let opened = run_call(
+        root.path(),
+        "comment",
+        json!({ "review": id.to_string(), "path": "docs/a.md", "lines": "3", "body": "Loopback?" }),
+    );
+    let reply = |verdict: Option<&str>| {
+        let mut arguments = json!({
+            "comment": format!("{id}#2"),
+            "body": "It should say so.",
+            "lines": "3",
+            "quote": "every interface",
+            "suggestion": "loopback"
+        });
+        if let Some(verdict) = verdict {
+            arguments["verdict"] = json!(verdict);
+        }
+        run_call(root.path(), "reply", arguments)
+    };
+
+    let with_verdict = reply(Some("suggest"));
+    let without = reply(None);
+
+    assert_eq!(opened, success(&format!("Opened {id}#2 on docs/a.md:3.")));
+    assert_eq!(
+        with_verdict,
+        error(&format!(
+            "{id}#2 was opened by the assistant, so a reply to it takes no verdict."
+        ))
+    );
+    assert_eq!(
+        without,
+        success(&format!(
+            "Replied to {id}#2; it suggests a change to docs/a.md:3:21-3:36."
+        ))
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("docs/a.md")).unwrap(),
+        SOURCE
+    );
+    let review = stored(root.path(), id);
+    let replies = &comment_of(&review, 2).replies;
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].verdict, None);
+    assert_eq!(
+        replies[0].suggestion,
+        Some(Suggestion::new(
+            Anchor {
+                version: 1,
+                target: Target::Range("docs/a.md".to_owned(), "3:21-3:36".parse().unwrap()),
+            },
+            "loopback".to_owned()
+        ))
+    );
+    assert_eq!(
+        review
+            .pending_suggestion(2)
+            .map(|found| found.replacement.as_str()),
+        Ok("loopback")
+    );
+}
+
+#[test]
 fn a_change_is_placed_by_its_lines() {
     let (root, id, _pass) = reviewed();
     let reply = |arguments: Value| run_call(root.path(), "reply", arguments);
@@ -314,7 +480,7 @@ fn a_reply_to_the_reviewers_comment_needs_a_verdict() {
         outcome,
         error(&format!(
             "A reply to {id}#1, the reviewer's comment, needs a verdict: accept, amend, decline, \
-             defer, ask, or answered."
+             defer, ask, answered, or suggest."
         ))
     );
 }

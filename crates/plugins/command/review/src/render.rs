@@ -5,7 +5,8 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use jp_review_api::{
     AnchorView, Change, Comment as CommentView, Counts, Delegation as DelegationView, Detail,
     DiffView, Ended as EndedView, Move as MoveView, Pass as PassView, Placed,
-    Proposal as ProposalView, ReadUntil, Replaced, Reply as ReplyView, Summary, Version,
+    Proposal as ProposalView, ReadUntil, Replaced, Reply as ReplyView, Suggestion, Summary,
+    Version, line_ending_notes,
 };
 
 use crate::{
@@ -335,12 +336,16 @@ fn quote(text: &str) -> String {
         .collect()
 }
 
-/// A suggestion as diff lines: what the range holds, then what it would hold.
+/// Format a suggestion as diff lines (removed, added, and any line-ending
+/// notes).
 fn changed(excerpt: &str, replacement: &str) -> String {
     let removed = excerpt.lines().map(|line| format!("-{line}\n"));
     let added = replacement.lines().map(|line| format!("+{line}\n"));
+    let notes = line_ending_notes(excerpt, replacement)
+        .into_iter()
+        .map(|note| format!("{note}\n"));
 
-    removed.chain(added).collect()
+    removed.chain(added).chain(notes).collect()
 }
 
 /// Format a recorded move entry for a comment thread.
@@ -374,12 +379,35 @@ fn reply(reply: &ReplyView, lead: &str, shown: u32) -> String {
         let text = site.excerpt.as_deref().map_or_else(String::new, quote);
         format!("\nRefers to {}:\n\n{text}", place(&site.anchor, shown))
     });
+    let suggestion = reply
+        .suggestion
+        .as_ref()
+        .map_or_else(String::new, |made| suggested(made, shown));
 
     format!(
-        "\n### {lead}{}{verdict}{proposed}, {}\n\n{}\n{reference}",
+        "\n### {lead}{}{verdict}{proposed}, {}\n\n{}\n{reference}{suggestion}",
         reply.author,
         time(reply.created_at),
         reply.body
+    )
+}
+
+/// Render a reply's suggestion block (target location, status, and diff).
+fn suggested(suggestion: &Suggestion, shown: u32) -> String {
+    let status = match (suggestion.applied_at, suggestion.rejected_at) {
+        (Some(at), _) => format!(", applied {}", time(at)),
+        (None, Some(at)) => format!(", rejected {}", time(at)),
+        (None, None) if suggestion.pending => ", waiting for the reviewer".to_owned(),
+        (None, None) => String::new(),
+    };
+
+    format!(
+        "\nSuggests for {}{status}:\n\n```diff\n{}```\n",
+        place(&suggestion.anchor, shown),
+        changed(
+            suggestion.excerpt.as_deref().unwrap_or_default(),
+            &suggestion.replacement
+        )
     )
 }
 

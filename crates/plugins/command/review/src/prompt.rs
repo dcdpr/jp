@@ -11,6 +11,11 @@
 //! The diff includes the assistant's own edits from that pass, because edits
 //! made outside the turn while it ran can't be told apart from them.
 //!
+//! Under `## Your suggestions`, a pass lists assistant suggestions that the
+//! reviewer applied or rejected since the last pass that ran a turn.
+//! Because applying or rejecting resolves the comment, the pass does not resend
+//! those threads.
+//!
 //! Under `## Read so far` and `## Approved`, every pass says how far the
 //! reviewer has read each file and which passages they approved, as the pass's
 //! starting version holds them.
@@ -126,6 +131,7 @@ pub(crate) fn message(prompt: &Prompt<'_>) -> String {
             "This includes your own edits from that pass.",
         )),
     }
+    out.push_str(&suggestions(prompt));
     out.push_str(&read_so_far(&scope));
     out.push_str(&approved(&scope));
 
@@ -154,6 +160,31 @@ impl Prompt<'_> {
             texts: self.texts,
         }
     }
+}
+
+/// Render the `## Your suggestions` section for suggestions reported in this
+/// pass, or an empty string if none.
+fn suggestions(prompt: &Prompt<'_>) -> String {
+    let mut lines = String::new();
+    for comment in &prompt.review.comments {
+        for suggestion in comment.suggestions_told_in(prompt.pass.number) {
+            let outcome = if suggestion.applied_at.is_some() {
+                "applied"
+            } else {
+                "rejected"
+            };
+            lines.push_str(&format!("- {}#{}: {outcome}\n", prompt.id, comment.number));
+        }
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+
+    format!(
+        "\n## Your suggestions\n\nThe reviewer acted on your suggestions. Applied suggestions are \
+         in the files as you wrote them, and rejected suggestions left the files unchanged; each \
+         resolved its comment.\n\n{lines}"
+    )
 }
 
 /// Each of the review's files whole, as the scope's version holds it.
