@@ -9,7 +9,7 @@
 - **Label**: type=task
 - **Parent**: T-2akerpx
 
-Remaining Vue components after headers, index pages, and boards move to Rust:
+Four Vue components remain after headers, index pages, and boards move to Rust:
 
 - `TicketChecklist`: listens for checkbox toggles on ticket pages and posts
   updates to `/__ticket`.

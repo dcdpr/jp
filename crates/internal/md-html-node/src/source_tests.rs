@@ -9,10 +9,10 @@ fn records_line_start_byte_offsets() {
     assert_eq!(source.lines, ["ab", "", "cé", ""]);
     assert_eq!(
         [
-            source.start(0),
-            source.start(1),
-            source.start(2),
-            source.start(3)
+            source.line_start(0),
+            source.line_start(1),
+            source.line_start(2),
+            source.line_start(3)
         ],
         [0, 3, 4, 8]
     );

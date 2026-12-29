@@ -10,7 +10,7 @@ const SITE: Site<'static> = Site {
 };
 
 fn link(href: &str) -> String {
-    finish(&format!("<a href=\"{href}\">x</a>"), &SITE).0
+    rewrite_links(&format!("<a href=\"{href}\">x</a>"), &SITE).0
 }
 
 #[test]
@@ -23,7 +23,7 @@ fn collects_page_links_with_source_offsets() {
         r#"<a href="../wiki/0a1b2c3-x.md"><code><span class="unmapped">W</span></code></a>"#,
     );
 
-    let (_, links) = finish(html, &SITE);
+    let (_, links) = rewrite_links(html, &SITE);
 
     assert_eq!(links, [
         PageLink {
@@ -56,11 +56,11 @@ fn replaces_md_with_html_without_clean_urls() {
     };
 
     assert_eq!(
-        finish(r#"<a href="110-acp.md?a=1#b">x</a>"#, &site).0,
+        rewrite_links(r#"<a href="110-acp.md?a=1#b">x</a>"#, &site).0,
         r#"<a href="./110-acp.html?a=1#b">x</a>"#
     );
     assert_eq!(
-        finish(r#"<a href="./guide">x</a>"#, &site).0,
+        rewrite_links(r#"<a href="./guide">x</a>"#, &site).0,
         r#"<a href="./guide.html">x</a>"#
     );
 }
@@ -105,7 +105,7 @@ fn preserves_external_relative_links_without_repository() {
     };
 
     assert_eq!(
-        finish(r#"<a href="../../justfile">x</a>"#, &site).0,
+        rewrite_links(r#"<a href="../../justfile">x</a>"#, &site).0,
         r#"<a href="./../../justfile">x</a>"#
     );
 }
@@ -131,7 +131,7 @@ fn preserves_static_asset_links() {
 fn skips_heading_permalink_anchors() {
     let html = r##"<a class="header-anchor" href="#Title">x</a>"##;
 
-    assert_eq!(finish(html, &SITE).0, html);
+    assert_eq!(rewrite_links(html, &SITE).0, html);
 }
 
 #[test]

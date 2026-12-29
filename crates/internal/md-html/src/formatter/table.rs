@@ -70,7 +70,7 @@ pub(super) fn wrapped_row(
     }
     context.write_str("<tr>")?;
     let alignments = alignments(node);
-    let written: Vec<Vec<Range<usize>>> =
+    let row_cells: Vec<Vec<Range<usize>>> =
         lines.iter().map(|line| cells(context.user, line)).collect();
     for column in 0..node.children().count() {
         context.cr()?;
@@ -80,7 +80,7 @@ pub(super) fn wrapped_row(
             Some(TableAlignment::Center) => "<td align=\"center\">",
             Some(TableAlignment::None) | None => "<td>",
         })?;
-        let pieces: Vec<Range<usize>> = written
+        let pieces: Vec<Range<usize>> = row_cells
             .iter()
             .filter_map(|cells| cells.get(column))
             .filter(|cell| !cell.is_empty())
@@ -125,15 +125,15 @@ fn alignments(row: Node<'_>) -> Vec<TableAlignment> {
 fn cells(document: &Document<'_>, row: Node<'_>) -> Vec<Range<usize>> {
     let position = row.data().sourcepos.start;
     let text = document.lines.text();
-    let written = document.lines.line_range(position.line).and_then(|line| {
+    let row_text = document.lines.line_range(position.line).and_then(|line| {
         let start = line.start + position.column.checked_sub(1)?;
         Some((start, text.get(start..line.end)?))
     });
-    let Some((start, written)) = written else {
+    let Some((start, row_text)) = row_text else {
         return vec![];
     };
 
-    let bytes = written.as_bytes();
+    let bytes = row_text.as_bytes();
     let mut cells = vec![];
     let mut from = 0;
     for (at, byte) in bytes.iter().enumerate() {
@@ -142,21 +142,21 @@ fn cells(document: &Document<'_>, row: Node<'_>) -> Vec<Range<usize>> {
             from = at + 1;
         }
     }
-    cells.push(from..written.len());
+    cells.push(from..row_text.len());
 
     // Discard empty slices created by leading and trailing pipe delimiters.
-    let blank = |cell: &Range<usize>| written[cell.clone()].trim().is_empty();
+    let blank = |cell: &Range<usize>| row_text[cell.clone()].trim().is_empty();
     if cells.len() > 1 && cells.last().is_some_and(blank) {
         cells.pop();
     }
-    if cells.len() > 1 && cells.first().is_some_and(blank) && written.starts_with('|') {
+    if cells.len() > 1 && cells.first().is_some_and(blank) && row_text.starts_with('|') {
         cells.remove(0);
     }
 
     cells
         .into_iter()
         .map(|cell| {
-            let content = &written[cell.clone()];
+            let content = &row_text[cell.clone()];
             let from = start + cell.start + (content.len() - content.trim_start().len());
 
             from..from + content.trim().len()
@@ -223,7 +223,7 @@ fn cell_content(
 
     // Map each re-parsed line back to its original byte range in `text`.
     let cell = Document {
-        lines: Lines::of_pieces(text, pieces.to_vec()),
+        lines: Lines::from_ranges(text, pieces.to_vec()),
         options: document.options,
         fragment: None,
         marked: RefCell::new(vec![]),

@@ -2,10 +2,10 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 
-fn mention(range: Range<usize>, label: &str, section: Option<&str>) -> Mention {
+fn mention(range: Range<usize>, key: &str, section: Option<&str>) -> Mention {
     Mention {
         range,
-        label: label.to_owned(),
+        key: key.to_owned(),
         section: section.map(str::to_owned),
     }
 }

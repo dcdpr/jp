@@ -29,7 +29,7 @@ Benchmark across all 3,189 files in this repository using `md-html` on
   source-mapping `<span>` wrappers.
   On site documents this reduces HTML from 27.9 MB to 15.6 MB.
 
-- **One span per color run.** Tokens currently nest one `<span>` per `TextMate`
+- **One span per color run.** Tokens currently nest one `<span>` per TextMate
   scope in the stack (`hl-source hl-rust`, then `hl-storage hl-type hl-rust`,
   and so on) so classes stay theme-independent.
   When the themes are known up front, emitting one `<span>` per contiguous color

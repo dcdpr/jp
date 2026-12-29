@@ -87,22 +87,23 @@ The answer to T-1r71cfg's first question is posted there.
   `comrak`, `syntect`, or `two-face`.
   `tests/render.rs` passes both natively and in Node via
   `wasm-bindgen-test-runner` with identical output bytes.
-- **Module size** (`just spike-md-html-build`, `wasm-release`, no `wasm-opt`):
-  3,383,427 bytes uncompressed (1,494,115 bytes gzipped).
+- **Module size.** `just spike-md-html-build` (`wasm-release`, no `wasm-opt`)
+  produces 3,383,427 bytes uncompressed (1,494,115 bytes gzipped).
   Because static builds run without `jp`, the module must be committed alongside
   `jp vite sync` files and updated when `md-html` changes.
   `two-face` accounts for 937 KiB of grammars; the remaining size breakdown was
   not profiled.
-- **Single-pass render time for all 692 documents** (`just spike-md-html-diff`):
-  3.5 s with markdown-it and Shiki vs. 2.5 s with `md-html`.
-- **Cold `vitepress build` time**: 31 s with markdown-it vs. 29 s with all
+- **Single-pass render time.** Rendering all 692 documents (`just
+  spike-md-html-diff`) takes 3.5 s with markdown-it and Shiki vs. 2.5 s with
+  `md-html`.
+- **Cold `vitepress build` time.** 31 s with markdown-it vs. 29 s with all
   documents routed through `md-html`.
   Markdown rendering is not the build bottleneck.
-- **HTML size doubles:** 6.5 MB of Markdown produces 13.2 MB of HTML with
+- **HTML size doubles.** 6.5 MB of Markdown produces 13.2 MB of HTML with
   markdown-it vs. 27.6 MB with `md-html` (301,585 mapped spans, 0 unmapped),
   growing `dist` from 72,016 KiB to 97,600 KiB.
   The documentation site does not consume those spans.
-- **Single-page routing:** with
+- **Single-page routing.** With
   `JP_MD_HTML=rfd/124-source-mapped-markdown-rendering.md`, RFD 124 renders with
   `md-html` spans and one permalink per heading, while adjacent RFD 123 stays on
   Shiki.
@@ -112,8 +113,8 @@ The answer to T-1r71cfg's first question is posted there.
   without spaces ("everyrendered", "withsource") because `md-html` emits soft
   breaks as newlines between spans and Vue's template compiler collapses
   inter-element whitespace containing newlines even inside `v-pre`.
-  The hook now converts newlines before inline elements outside `<pre>` into
-  spaces (not yet verified in a full build).
+  The hook converts newlines before inline elements outside `<pre>` into spaces
+  (not yet verified in a full build).
 
 ### Corrections to initial assumptions
 

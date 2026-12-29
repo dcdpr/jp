@@ -19,11 +19,11 @@ fn encodes_labels_like_encode_uri_component() {
 #[test]
 fn strips_email_addresses_from_authors() {
     assert_eq!(
-        without_addresses("Jean Mertz <git@example.com>, jp <jp@example.com>"),
+        strip_email_addresses("Jean Mertz <git@example.com>, jp <jp@example.com>"),
         "Jean Mertz, jp"
     );
-    assert_eq!(without_addresses("jp"), "jp");
-    assert_eq!(without_addresses("a < b"), "a < b");
+    assert_eq!(strip_email_addresses("jp"), "jp");
+    assert_eq!(strip_email_addresses("a < b"), "a < b");
 }
 
 #[test]
@@ -51,14 +51,14 @@ fn value_range_spans_wrapped_lines() {
 #[test]
 fn places_fields_by_key_and_page_kind() {
     assert_eq!(place("label", Kind::Wiki), Place::Labels);
-    assert_eq!(place("status", Kind::Rfd), Place::Line);
-    assert_eq!(place("status", Kind::Wiki), Place::Line);
-    assert_eq!(place("date", Kind::Ticket), Place::Line);
+    assert_eq!(place("status", Kind::Rfd), Place::StatusLine);
+    assert_eq!(place("status", Kind::Wiki), Place::StatusLine);
+    assert_eq!(place("date", Kind::Ticket), Place::StatusLine);
     assert_eq!(place("date", Kind::Wiki), Place::Footer);
     assert_eq!(place("summary", Kind::Wiki), Place::Footer);
-    assert_eq!(place("summary", Kind::Rfd), Place::Nowhere);
-    assert_eq!(place("parent", Kind::Ticket), Place::Nowhere);
-    assert_eq!(place("parent", Kind::Rfd), Place::Lone);
-    assert_eq!(place("category", Kind::Wiki), Place::Lone);
-    assert_eq!(place("extends", Kind::Rfd), Place::Lone);
+    assert_eq!(place("summary", Kind::Rfd), Place::Omitted);
+    assert_eq!(place("parent", Kind::Ticket), Place::Omitted);
+    assert_eq!(place("parent", Kind::Rfd), Place::Standalone);
+    assert_eq!(place("category", Kind::Wiki), Place::Standalone);
+    assert_eq!(place("extends", Kind::Rfd), Place::Standalone);
 }

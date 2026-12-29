@@ -184,7 +184,7 @@ Measurements and rule-by-rule diffs are recorded in T-25sh4wz.
 
 ### Trade-offs
 
-- **Seven rules move to Rust:** metadata headers, mention links, task lists with
+- **Seven rules move to Rust.** Metadata headers, mention links, task lists with
   `data-checklist-item`, embeds, code-block wrappers, theme markup for alerts
   and tables, and omitting HTML comments.
   Most of this logic already exists in Rust for `jp wiki check` and `jp ticket`
@@ -195,14 +195,14 @@ Measurements and rule-by-rule diffs are recorded in T-25sh4wz.
   `<TicketChildren>`, and `<WikiChildren>` and one wiki page mounts a component
   inline.
   How to interleave static HTML and components still needs to be settled.
-- **3.4 MB Wasm binary** (1.5 MB gzipped) in each site repository because static
-  builds run without `jp`.
+- **3.4 MB Wasm binary.** Each site repository needs the binary (1.5 MB gzipped)
+  because static builds run without `jp`.
   `jp vite sync` must write it alongside other site files and refresh it
   whenever `md-html` changes.
-- **Larger HTML output:** 27.6 MB vs. 13.2 MB (growing `dist` by 36%) due to
+- **Larger HTML output.** 27.6 MB vs. 13.2 MB (growing `dist` by 36%) due to
   source-mapping spans the site does not consume.
   Adding a spanless mode to `md-html` would eliminate that overhead.
-- **Syntax highlighting shifts from Shiki to `syntect`:** colors differ, styling
+- **Syntax highlighting shifts from Shiki to `syntect`.** Colors differ, styling
   uses CSS classes instead of inline styles, and 34 code blocks across 8
   languages (`jsonc`, `console`, `wit`, `abnf`, and four others) lack grammars.
 - **Dead-link checking.** Routed pages do not populate `env.links` yet, so
@@ -211,9 +211,9 @@ Measurements and rule-by-rule diffs are recorded in T-25sh4wz.
 ### Recommendation
 
 Take the first option (`md-html` as the renderer) based on these findings.
-The rules it moves to Rust overlap with code Rust already maintains, removing
-existing duplication, whereas keeping markdown-it preserves the duplication and
-requires threading byte ranges through every token-rewriting plugin.
+The rules it moves to Rust overlap with existing Rust code and remove
+duplication, whereas keeping markdown-it preserves that duplication and requires
+threading byte ranges through every token-rewriting plugin.
 Settle component mounting first because it determines whether a page renders as
 one static region or multiple parts.
 

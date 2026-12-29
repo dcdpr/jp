@@ -40,7 +40,7 @@ pub(crate) struct Mention {
     pub range: Range<usize>,
 
     /// Normalized document key: `042`, `D12`, `W-0a1b2c3`, or `T-005zd00`.
-    pub label: String,
+    pub key: String,
 
     /// Optional heading anchor without the leading `#`.
     pub section: Option<String>,
@@ -54,18 +54,18 @@ pub(crate) struct Mention {
 pub(crate) fn mentions(source: &str) -> Vec<Mention> {
     MENTION
         .captures_iter(source)
-        .filter_map(|found| {
-            let (label, section) = if let Some(id) = found.get(1) {
-                (id.as_str().to_owned(), found.get(2))
-            } else if let Some(id) = found.get(3) {
-                (format!("W-{}", id.as_str()), found.get(4))
+        .filter_map(|captures| {
+            let (key, section) = if let Some(id) = captures.get(1) {
+                (id.as_str().to_owned(), captures.get(2))
+            } else if let Some(id) = captures.get(3) {
+                (format!("W-{}", id.as_str()), captures.get(4))
             } else {
-                (format!("T-{}", found.get(6)?.as_str()), found.get(7))
+                (format!("T-{}", captures.get(6)?.as_str()), captures.get(7))
             };
 
             Some(Mention {
-                range: found.get(0)?.range(),
-                label,
+                range: captures.get(0)?.range(),
+                key,
                 section: section.map(|section| section.as_str().to_owned()),
             })
         })

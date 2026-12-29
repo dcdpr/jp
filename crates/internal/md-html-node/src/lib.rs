@@ -1,5 +1,5 @@
-//! Spike for T-25sh4wz: render documentation site RFDs, tickets, and wiki pages
-//! with `md-html` via WebAssembly for the Node build, replacing markdown-it.
+//! Spike for T-25sh4wz: render documentation site pages with `md-html` via
+//! WebAssembly for the Node build.
 //!
 //! [`render_page`] is the entry point.
 //! It renders a document with `md-html` using `VitePress` markup and applies

@@ -109,7 +109,7 @@ pub fn render_with_anchors(source: &str, anchors: &BTreeMap<usize, String>) -> R
     })
 }
 
-/// Render Markdown to HTML with source byte ranges, configured by `options`.
+/// Render Markdown to HTML according to `options`.
 #[must_use]
 pub fn render_with(source: &str, options: &Options) -> Rendered {
     let parse = parse_options(options);

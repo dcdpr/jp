@@ -50,26 +50,29 @@ Two issues in `src/node/markdown/markdown.ts`.
 The first is confirmed by the single-renderer run above; the second is inferred
 from reading VitePress source code.
 
-- **Built-in task-list plugin shadows `tasklist.mjs`.** VitePress enables
-  `@mdit/plugin-tasklist` by default.
-  It converts `[ ]` into a checkbox before `jp_vite_task_lists` runs, so
-  `renderTaskLists` sees no checkbox markers and adds neither its classes nor
-  `data-checklist-item`.
-  `js-tests/tasklist.test.mjs` still passes because it invokes `renderTaskLists`
-  directly on tokens that bypassed the built-in plugin.
-- **Built-in plugins register twice on one renderer.** `createMarkdownRenderer`
-  caches the renderer in a module variable and is called concurrently from two
-  `configResolved` hooks (page rendering and local search).
-  Both calls pass `if (md) return md`, await the highlighter, assign `md = new
-  MarkdownItAsync(...)`, and await `options.preConfig(md)`.
-  When the first call resumes, `md` points to the second renderer instance, so
-  both calls register every built-in plugin on it.
-  That registers two anchor rules, two task-list rules, and two code-block
-  wrappers.
-  The second permalink label matches this execution order because
-  `jp_vite_escape_html` runs between the two anchor rules and turns the first
-  permalink's `html_inline` token into plain text, which the second anchor rule
-  reads as part of the heading title.
+### Built-in task-list plugin shadows `tasklist.mjs`
+
+VitePress enables `@mdit/plugin-tasklist` by default.
+It converts `[ ]` into a checkbox before `jp_vite_task_lists` runs, so
+`renderTaskLists` sees no checkbox markers and adds neither its classes nor
+`data-checklist-item`.
+`js-tests/tasklist.test.mjs` still passes because it invokes `renderTaskLists`
+directly on tokens that bypassed the built-in plugin.
+
+### Built-in plugins register twice on one renderer
+
+`createMarkdownRenderer` caches the renderer in a module variable and is called
+concurrently from two `configResolved` hooks (page rendering and local search).
+Both calls pass `if (md) return md`, await the highlighter, assign `md = new
+MarkdownItAsync(...)`, and await `options.preConfig(md)`.
+When the first call resumes, `md` points to the second renderer instance, so
+both calls register every built-in plugin on it.
+That registers two anchor rules, two task-list rules, and two code-block
+wrappers.
+The second permalink label matches this execution order because
+`jp_vite_escape_html` runs between the two anchor rules and turns the
+`html_inline` token of the first permalink into plain text, which the second
+anchor rule reads as part of the heading title.
 
 `oncePerRenderer` in `site/jp-vite/config.mjs` guards JP's own hooks against
 double registration, but nothing guards VitePress's built-in plugins.

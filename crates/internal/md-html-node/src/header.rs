@@ -66,17 +66,17 @@ enum Place {
 
     /// Shown on the status line for RFDs and tickets, or after the title for
     /// wiki status.
-    Line,
+    StatusLine,
 
     /// Rendered in the footer of a wiki page.
     Footer,
 
     /// Rendered on its own line below the title.
-    Lone,
+    Standalone,
 
     /// Omitted from the document header (parent breadcrumbs and index summaries
     /// render elsewhere).
-    Nowhere,
+    Omitted,
 }
 
 /// Metadata fields grouped by destination slot in source order.
@@ -136,7 +136,7 @@ pub(crate) fn header(source: &Source<'_>, kind: Kind, options: &Options) -> Opti
     let last = block.end - 1;
 
     Some(Header {
-        block: source.start(block.start)..source.start(last) + source.lines[last].len(),
+        block: source.line_start(block.start)..source.line_start(last) + source.lines[last].len(),
         parts: block_parts(kind, &placed, lone),
         status,
         footer: (!footer.is_empty())
@@ -151,11 +151,11 @@ fn place(key: &str, kind: Kind) -> Place {
     match key {
         "label" => Place::Labels,
         _ if wiki && FOOTER.contains(&key) => Place::Footer,
-        "parent" if kind != Kind::Rfd => Place::Nowhere,
-        "summary" => Place::Nowhere,
-        "status" if wiki => Place::Line,
-        _ if !wiki && LINE.contains(&key) => Place::Line,
-        _ => Place::Lone,
+        "parent" if kind != Kind::Rfd => Place::Omitted,
+        "summary" => Place::Omitted,
+        "status" if wiki => Place::StatusLine,
+        _ if !wiki && LINE.contains(&key) => Place::StatusLine,
+        _ => Place::Standalone,
     }
 }
 
@@ -171,9 +171,9 @@ fn place_all(fields: &[Field], kind: Kind) -> Placed<'_> {
 
         match place(&key, kind) {
             Place::Labels if valued => placed.labels.push(metadata::unescape(&field.value)),
-            Place::Line if first(&placed.line) => placed.line.push((key, field)),
+            Place::StatusLine if first(&placed.line) => placed.line.push((key, field)),
             Place::Footer if valued && first(&placed.footer) => placed.footer.push((key, field)),
-            Place::Lone if valued => placed.lone.push(field),
+            Place::Standalone if valued => placed.lone.push(field),
             _ => {}
         }
     }
@@ -218,12 +218,12 @@ fn block_parts(kind: Kind, placed: &Placed<'_>, lone: String) -> Vec<Part> {
 fn value_range(source: &Source<'_>, field: &Field) -> Range<usize> {
     let first = source.lines[field.lines.start];
     let last = field.lines.end - 1;
-    let end = source.start(last) + source.lines[last].trim_end().len();
+    let end = source.line_start(last) + source.lines[last].trim_end().len();
 
     // Metadata lines follow `- **Key**: value`.
     let after_key = first.find("**:").map_or(first.len(), |at| at + "**:".len());
     let value = first[after_key..].trim_start();
-    let start = source.start(field.lines.start) + (first.len() - value.len());
+    let start = source.line_start(field.lines.start) + (first.len() - value.len());
 
     start..end.max(start)
 }
@@ -248,7 +248,7 @@ fn status_line(shown: &[(String, &Field)]) -> String {
                 )),
                 "authors" => Some(format!(
                     "<span class=\"doc-meta-authors\">{}</span>",
-                    escape(&metadata::unescape(&without_addresses(value)))
+                    escape(&metadata::unescape(&strip_email_addresses(value)))
                 )),
                 _ => Some(format!(
                     "<span class=\"doc-meta-{key}\">{}</span>",
@@ -279,7 +279,7 @@ fn footer_line(key: &str, field: &Field, value: &str) -> String {
         return field_line(&field.key, value);
     }
 
-    let names = metadata::unescape(&without_addresses(&field.value));
+    let names = metadata::unescape(&strip_email_addresses(&field.value));
     field_line(&field.key, &escape(&names))
 }
 
@@ -323,7 +323,7 @@ fn class_key(value: &str) -> String {
 
 /// Strip angle-bracketed email addresses from an authors string (`Name <email>`
 /// -> `Name`).
-fn without_addresses(authors: &str) -> String {
+fn strip_email_addresses(authors: &str) -> String {
     let mut names = String::with_capacity(authors.len());
     let mut rest = authors;
     while let Some(open) = rest.find('<') {

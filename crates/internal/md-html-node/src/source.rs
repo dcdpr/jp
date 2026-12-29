@@ -1,4 +1,4 @@
-//! Line-indexed view of a document's source text.
+//! Line-indexed view of document source text.
 
 /// Document source text indexed by line start byte offsets.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,7 +34,7 @@ impl<'a> Source<'a> {
     /// # Panics
     ///
     /// Panics if `line` is out of bounds.
-    pub(crate) fn start(&self, line: usize) -> usize {
+    pub(crate) fn line_start(&self, line: usize) -> usize {
         self.starts[line]
     }
 

@@ -21,7 +21,7 @@ use ticket::{checklist::items, parse::description_end};
 
 use crate::{
     header::{Header, header},
-    links::{Site, finish},
+    links::{Site, rewrite_links},
     mentions::mentions,
     source::Source,
 };
@@ -130,7 +130,7 @@ pub struct Page {
 #[must_use]
 pub fn render(source: &str, request: &Request) -> Page {
     let source = Source::new(source);
-    let (title, mut parts) = render_written(&source, request);
+    let (title, mut parts) = render_parts(&source, request);
     let site = Site {
         page: &request.page,
         root: &request.site,
@@ -143,9 +143,9 @@ pub fn render(source: &str, request: &Request) -> Page {
         let Part::Html(html) = part else {
             continue;
         };
-        let (finished, found) = finish(html, &site);
-        *html = finished;
-        links.extend(found.into_iter().map(|link| Link {
+        let (rewritten, page_links) = rewrite_links(html, &site);
+        *html = rewritten;
+        links.extend(page_links.into_iter().map(|link| Link {
             url: link.url,
             line: link.offset.map(|offset| source.line_of(offset) + 1),
         }));
@@ -160,9 +160,9 @@ pub fn render(source: &str, request: &Request) -> Page {
 
 /// Render `source` into its title and [`Part`] list before rewriting link
 /// `href`s.
-fn render_written(source: &Source<'_>, request: &Request) -> (String, Vec<Part>) {
+fn render_parts(source: &Source<'_>, request: &Request) -> (String, Vec<Part>) {
     let text = source.text;
-    let found = headings(text);
+    let doc_headings = headings(text);
     let mut options = Options {
         markup: Markup::VitePress,
         front_matter: true,
@@ -171,7 +171,7 @@ fn render_written(source: &Source<'_>, request: &Request) -> (String, Vec<Part>)
         links: if request.kind == Kind::Page {
             vec![]
         } else {
-            links(source, &found, request)
+            mention_links(source, &doc_headings, request)
         },
         checklist: if request.kind == Kind::Ticket {
             checklist(source)
@@ -180,9 +180,9 @@ fn render_written(source: &Source<'_>, request: &Request) -> (String, Vec<Part>)
         },
         ..Options::default()
     };
-    anchor(source, &found, &mut options);
+    populate_anchors(source, &doc_headings, &mut options);
 
-    let title = found
+    let title = doc_headings
         .iter()
         .find(|heading| heading.level == 1)
         .map_or_default(|heading| heading.text.clone());
@@ -213,14 +213,14 @@ fn render_written(source: &Source<'_>, request: &Request) -> (String, Vec<Part>)
 /// Populate heading anchors in `options` from explicit `{#id}` suffixes or
 /// heading text slugs, omitting any explicit `{#id}` suffix from the heading
 /// text.
-fn anchor(source: &Source<'_>, headings: &[Heading], options: &mut Options) {
+fn populate_anchors(source: &Source<'_>, headings: &[Heading], options: &mut Options) {
     for heading in headings {
         let custom = source.lines.get(heading.line).and_then(|line| {
-            let written = CUSTOM_ANCHOR.captures(line)?;
-            let id = written.get(1)?;
-            let start = source.start(heading.line) + written.get(0)?.start();
+            let captures = CUSTOM_ANCHOR.captures(line)?;
+            let id = captures.get(1)?;
+            let start = source.line_start(heading.line) + captures.get(0)?.start();
             // Include the closing `}` after the anchor ID.
-            let end = source.start(heading.line) + id.end() + 1;
+            let end = source.line_start(heading.line) + id.end() + 1;
 
             Some((id.as_str().to_owned(), start..end))
         });
@@ -237,14 +237,14 @@ fn anchor(source: &Source<'_>, headings: &[Heading], options: &mut Options) {
 
 /// Resolve known document mentions in `source` into [`TextLink`] entries,
 /// skipping self-links and mentions on heading lines.
-fn links(source: &Source<'_>, headings: &[Heading], request: &Request) -> Vec<TextLink> {
+fn mention_links(source: &Source<'_>, headings: &[Heading], request: &Request) -> Vec<TextLink> {
     let heading_lines: BTreeSet<usize> = headings.iter().map(|heading| heading.line).collect();
     let page = Utf8Path::new(&request.page);
 
     mentions(source.text)
         .into_iter()
         .filter_map(|mention| {
-            let target = request.documents.get(&mention.label)?;
+            let target = request.documents.get(&mention.key)?;
             let line = source.line_of(mention.range.start);
             if *target == request.page || heading_lines.contains(&line) {
                 return None;

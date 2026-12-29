@@ -69,7 +69,7 @@ Two intentional differences are normalized out of the comparison:
   allows calling Rust without a `jp` subprocess.
   The same WebAssembly path also supports browser-side Rust on static sites,
   which the source explorer ([RFD 128]) requires.
-- **Join wrapped table rows** (T-2ah1atn): any table body row after the first
+- **Join wrapped table rows (T-2ah1atn).** Any table body row after the first
   whose first cell is empty continues the row above. 46 documents use this
   pattern.
 

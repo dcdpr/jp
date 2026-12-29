@@ -50,16 +50,16 @@ const ROUTES: [(&str, Kind, &str); 3] = [
 const INDEX_PAGES: [&str; 4] = ["index.md", "board.md", "priority.md", "all.md"];
 
 /// Non-dot directories under `docs/` excluded from page scanning.
-const NO_PAGES: [&str; 3] = ["node_modules", "public", "README"];
+const EXCLUDED_DIRS: [&str; 3] = ["node_modules", "public", "README"];
 
 /// Repository URL configured in site settings for external repository links.
 const REPOSITORY: &str = "https://github.com/dcdpr/jp";
 
 /// Maximum example document paths listed per difference in the summary.
-const EXAMPLES: usize = 3;
+const MAX_EXAMPLES: usize = 3;
 
 /// Maximum differing words listed in the summary.
-const WORDS: usize = 60;
+const MAX_WORDS: usize = 60;
 
 /// Matches an HTML comment, tag, or text run.
 static TOKEN: LazyLock<Regex> =
@@ -72,7 +72,7 @@ static ENTITY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);").expect("valid regex"));
 
 /// Per-instance attributes (`href`, `id`) stripped when grouping tags by kind.
-static OWN: LazyLock<Regex> =
+static INSTANCE_ATTRS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#" (?:href|id)="[^"]*""#).expect("valid regex"));
 
 /// Reduced output and metrics for one document rendered by [`render_page`].
@@ -218,7 +218,7 @@ fn tags(lines: &[String]) -> BTreeMap<String, usize> {
     let tags: Vec<String> = lines
         .iter()
         .filter(|line| line.starts_with('<') && !line.starts_with("</"))
-        .map(|line| OWN.replace_all(line, "").into_owned())
+        .map(|line| INSTANCE_ATTRS.replace_all(line, "").into_owned())
         .collect();
 
     count(tags.iter().map(String::as_str))
@@ -274,7 +274,7 @@ fn table(out: &mut String, title: &str, totals: &BTreeMap<String, Difference>, l
             total.ours,
             total.documents.len()
         );
-        for page in total.documents.iter().take(EXAMPLES) {
+        for page in total.documents.iter().take(MAX_EXAMPLES) {
             let _ = writeln!(out, "                         in {page}");
         }
     }
@@ -288,7 +288,7 @@ fn pages(docs: &Path) -> Vec<String> {
             let entry = entry.unwrap();
             let name = entry.file_name().into_string().unwrap();
             if entry.file_type().unwrap().is_dir() {
-                if !name.starts_with('.') && !NO_PAGES.contains(&name.as_str()) {
+                if !name.starts_with('.') && !EXCLUDED_DIRS.contains(&name.as_str()) {
                     walk(&entry.path(), &format!("{prefix}{name}/"), found);
                 }
                 continue;
@@ -471,7 +471,7 @@ fn compare_with_the_site_snapshot() {
         &mut summary,
         "Words with count differences",
         &word_totals,
-        WORDS,
+        MAX_WORDS,
     );
     let _ = writeln!(summary, "Documents that differ ({})", different.len());
     for page in &different {

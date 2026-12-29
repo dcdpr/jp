@@ -45,7 +45,7 @@ impl<'s> Lines<'s> {
     ///
     /// Used when parsing slices of `text` joined by newlines so AST positions
     /// resolve back to original byte offsets in `text`.
-    pub(crate) fn of_pieces(text: &'s str, ranges: Vec<Range<usize>>) -> Self {
+    pub(crate) fn from_ranges(text: &'s str, ranges: Vec<Range<usize>>) -> Self {
         Self { text, ranges }
     }
 

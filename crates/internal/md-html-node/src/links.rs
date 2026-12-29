@@ -2,7 +2,7 @@
 //!
 //! Documents write relative Markdown paths such as `042-slug.md#section` or
 //! `../../crates/doc/src/lib.rs#L12`.
-//! [`finish`] rewrites each link `href` produced by `md-html`:
+//! [`rewrite_links`] rewrites each link `href` produced by `md-html`:
 //!
 //! - Links leaving the site for repository files resolve to the forge URL.
 //! - Links to site pages drop `.md` (or replace it with `.html`) and slugify
@@ -69,11 +69,11 @@ pub(crate) struct PageLink {
 
 /// Rewrite every `<a href>` in `html` for `site` and return the rewritten HTML
 /// along with all internal page links in document order.
-pub(crate) fn finish(html: &str, site: &Site<'_>) -> (String, Vec<PageLink>) {
+pub(crate) fn rewrite_links(html: &str, site: &Site<'_>) -> (String, Vec<PageLink>) {
     let mut links = vec![];
-    let finished = LINK.replace_all(html, |found: &Captures<'_>| {
-        let written = unescape(&found[1]);
-        let url = repository_link(&written, site).unwrap_or(written);
+    let finished = LINK.replace_all(html, |captures: &Captures<'_>| {
+        let href = unescape(&captures[1]);
+        let url = repository_link(&href, site).unwrap_or(href);
         if is_external(&url) {
             return format!(
                 "<a href=\"{}\" target=\"_blank\" rel=\"noreferrer\"",
@@ -81,17 +81,17 @@ pub(crate) fn finish(html: &str, site: &Site<'_>) -> (String, Vec<PageLink>) {
             );
         }
 
-        let served = page_link(&url, site.clean_urls);
-        if leads_to_page(&url) {
+        let rewritten = page_link(&url, site.clean_urls);
+        if is_page_link(&url) {
             links.push(PageLink {
-                url: served.clone(),
-                offset: found
+                url: rewritten.clone(),
+                offset: captures
                     .get(0)
                     .and_then(|link| text_offset(&html[link.end()..])),
             });
         }
 
-        format!("<a href=\"{}\"", escape(&served))
+        format!("<a href=\"{}\"", escape(&rewritten))
     });
 
     (finished.into_owned(), links)
@@ -109,7 +109,7 @@ fn text_offset(html: &str) -> Option<usize> {
 
 /// Return `true` if internal `url` points to a site page rather than a local
 /// fragment or static asset.
-fn leads_to_page(url: &str) -> bool {
+fn is_page_link(url: &str) -> bool {
     let path = &url[..url.find(['?', '#']).unwrap_or(url.len())];
     let extension = path.rsplit('.').next().unwrap_or_default().to_lowercase();
 
@@ -123,12 +123,12 @@ fn leads_to_page(url: &str) -> bool {
 /// Line-number fragments normalize to `#L12` or `#L12-L24`.
 fn repository_link(href: &str, site: &Site<'_>) -> Option<String> {
     let repository = site.repository?;
-    if href.is_empty() || names_scheme(href) || href.starts_with(['#', '/']) {
+    if href.is_empty() || has_uri_scheme(href) || href.starts_with(['#', '/']) {
         return None;
     }
 
-    let cut = href.find(['?', '#']).unwrap_or(href.len());
-    let (path, suffix) = href.split_at(cut);
+    let path_end = href.find(['?', '#']).unwrap_or(href.len());
+    let (path, suffix) = href.split_at(path_end);
     let page = normalize(&format!("{}/{}", site.root, site.page));
     let directory = page
         .rsplit_once('/')
@@ -154,7 +154,7 @@ fn repository_link(href: &str, site: &Site<'_>) -> Option<String> {
 
 /// Return `true` if `href` begins with a URI scheme (such as `https:` or
 /// `mailto:`).
-fn names_scheme(href: &str) -> bool {
+fn has_uri_scheme(href: &str) -> bool {
     let size = href
         .find(|char_: char| !(char_.is_ascii_alphanumeric() || "+.-".contains(char_)))
         .unwrap_or(href.len());
@@ -215,7 +215,7 @@ fn page_link(url: &str, clean_urls: bool) -> String {
         return format!("#{}", slugify(&decode(fragment)));
     }
 
-    if !leads_to_page(url) {
+    if !is_page_link(url) {
         return url.to_owned();
     }
 
@@ -301,16 +301,16 @@ fn normalize(path: &str) -> String {
 fn decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
+    let mut offset = 0;
+    while offset < bytes.len() {
         let byte = text
-            .get(at + 1..at + ENCODED_SIZE)
-            .filter(|_| bytes[at] == b'%')
+            .get(offset + 1..offset + ENCODED_SIZE)
+            .filter(|_| bytes[offset] == b'%')
             .and_then(|digits| u8::from_str_radix(digits, HEXADECIMAL).ok())
             .filter(|byte| !RESERVED.contains(byte));
 
-        decoded.push(byte.unwrap_or(bytes[at]));
-        at += if byte.is_some() { ENCODED_SIZE } else { 1 };
+        decoded.push(byte.unwrap_or(bytes[offset]));
+        offset += if byte.is_some() { ENCODED_SIZE } else { 1 };
     }
 
     String::from_utf8(decoded).unwrap_or_else(|_| text.to_owned())
