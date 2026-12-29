@@ -543,15 +543,15 @@ async fn a_lease_taken_after_the_last_release_starts_the_server_again() {
     server.abort();
 }
 
-/// A fake MCP server for two startups that overlap.
+/// Fake MCP server for testing two overlapping startups.
 ///
-/// The first `initialize` is answered at once with the session `session-1`.
-/// The second is answered with `session-2` once `release` is notified.
+/// Responds to the first `initialize` immediately with `session-1`, and holds
+/// the second until `release` is notified before responding with `session-2`.
 struct TwoSessions {
     url: String,
 
-    /// The session each `tools/call` arrived on, in order.
-    called: Arc<Mutex<Vec<String>>>,
+    /// Session IDs recorded for each incoming `tools/call` request, in order.
+    called_sessions: Arc<Mutex<Vec<String>>>,
     release: Arc<Notify>,
     task: JoinHandle<()>,
 }
@@ -583,7 +583,7 @@ async fn two_session_server() -> TwoSessions {
 
     TwoSessions {
         url,
-        called,
+        called_sessions: called,
         release,
         task,
     }
@@ -603,7 +603,7 @@ async fn answer_in_session(
         return status(StatusCode::OK).unwrap();
     }
 
-    let sent_on = request
+    let session_id = request
         .headers()
         .get("mcp-session-id")
         .map(|value| value.to_str().unwrap().to_owned());
@@ -620,13 +620,13 @@ async fn answer_in_session(
             Some(format!("session-{number}"))
         }
         Some("tools/call") => {
-            called.lock().unwrap().push(sent_on.clone().unwrap());
-            sent_on
+            called.lock().unwrap().push(session_id.clone().unwrap());
+            session_id
         }
-        _ => sent_on,
+        _ => session_id,
     };
 
-    // A notification gets no answer.
+    // JSON-RPC notifications receive 202 Accepted with no body.
     let Some(result) = rpc_result(rpc_method, &message) else {
         return status(StatusCode::ACCEPTED).unwrap();
     };
@@ -640,9 +640,9 @@ async fn answer_in_session(
         .unwrap()
 }
 
-/// Two leases taken while the server is still starting both start it.
-/// The connection that finishes first is the one a turn may already be calling,
-/// so the one that finishes second must not replace it.
+/// Overlapping leases both start a server that is still initializing.
+/// The second startup must not replace the first connection once it is already
+/// in use.
 #[tokio::test]
 async fn a_startup_that_finishes_second_keeps_the_connection_in_use() {
     let fake = two_session_server().await;
@@ -700,7 +700,10 @@ async fn a_startup_that_finishes_second_keeps_the_connection_in_use() {
     }
     call(client.clone()).await;
 
-    assert_eq!(*fake.called.lock().unwrap(), ["session-1", "session-1"]);
+    assert_eq!(*fake.called_sessions.lock().unwrap(), [
+        "session-1",
+        "session-1"
+    ]);
 
     first_lease.release().await;
     second_lease.release().await;

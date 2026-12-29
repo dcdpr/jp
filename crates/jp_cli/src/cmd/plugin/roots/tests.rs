@@ -95,8 +95,8 @@ fn entering_a_root_leaves_its_last_used_unchanged() {
     let mut roots = Roots::new(&ctx);
     let key = root_key(&feature);
 
-    // Months old, so `upsert_root` would rewrite the entry instead of leaving
-    // it alone as recently refreshed.
+    // Set `last_used` months in the past so `upsert_root` would rewrite the
+    // entry rather than skipping it as recently refreshed.
     let file = ctx
         .user_storage_path()
         .unwrap()

@@ -212,9 +212,8 @@ A plugin sending `query` or `interrupt` must set `id`; JP executes an
 }
 ```
 
-`root_key` names the checkout a request is for ([RFD 114]).
-`init` carries the key of the checkout `jp` was started in, as
-`workspace.root_key`.
+`root_key` identifies the target checkout for the request ([RFD 114]).
+`init` includes the launch checkout's key as `workspace.root_key`.
 
 Responses:
 
@@ -994,10 +993,10 @@ if [ "$type" = "describe" ]; then
     exit 0
 fi
 
-# It's an init message. Signal ready, naming the protocol this script needs.
+# It's an init message. Signal ready with the required protocol version.
 echo '{"type":"ready","protocol":17}'
 
-# Request the conversation list of the checkout `jp` was started in.
+# Request the conversation list for the launch checkout.
 root_key=$(echo "$msg" | jq -r '.workspace.root_key')
 jq -cn --arg key "$root_key" '{type: "list_conversations", root_key: $key}'
 read -r response

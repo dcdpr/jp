@@ -104,7 +104,7 @@ variant without a second process (review of #1545).
    in A's cached index, `sync_conversation` keeps the cached stream, and the
    turn writes a live copy again.
 
-The same sequence already works with one root and `jp conversation archive` in a
-terminal.
+The same sequence already reproduces with one root and `jp conversation archive`
+in a terminal.
 The fix sketched above covers both, so the regression tests could add a case
 with two `Workspace` values over one user-workspace directory.

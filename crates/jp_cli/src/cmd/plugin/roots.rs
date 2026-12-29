@@ -229,12 +229,11 @@ impl RootState {
     /// Open the workspace root at `path` using the invocation settings in
     /// `ctx`.
     fn open(ctx: &Ctx, path: &Utf8Path) -> Result<Self, String> {
-        // `Inspect`, although turns write through this workspace: `Run` records
-        // the checkout as used, so a plugin that only reads from each root
-        // would decide which checkout `jp -w recent` selects. `Inspect` wires
-        // the same storage for a root found in the roots registry, because the
-        // registry is stored in the user-workspace directory `Run` would
-        // create.
+        // Use `LoadIntent::Inspect` even though turns write through this
+        // workspace. `LoadIntent::Run` updates the checkout's `last_used`
+        // timestamp, which would let a read-only plugin alter `jp -w recent`.
+        // `Inspect` attaches the same storage because this root came from the
+        // roots registry, so its user-workspace directory already exists.
         let (mut workspace, fs_backend) =
             load_workspace(path, ctx.workspace.persists(), LoadIntent::Inspect).map_err(
                 |error| format!("failed to open root at {path}: {}", error_chain(&error)),
