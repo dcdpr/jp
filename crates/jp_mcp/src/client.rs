@@ -452,10 +452,15 @@ impl Client {
         match outcome {
             SpawnOutcome::Started(running) => {
                 let http = matches!(server, McpProviderConfig::Http(_));
+
+                // Two overlapping startups of one server both reach this
+                // point. The connection already in the map may have a tool
+                // call in flight, so it stays and this one is dropped.
                 services
                     .write()
                     .await
-                    .insert(server_id.clone(), Connection { running, http });
+                    .entry(server_id.clone())
+                    .or_insert(Connection { running, http });
                 Ok(Startup::Ready(server_id))
             }
             SpawnOutcome::OptionalFailed => Ok(Startup::Skipped(server_id)),

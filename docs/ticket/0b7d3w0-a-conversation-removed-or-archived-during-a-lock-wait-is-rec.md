@@ -83,3 +83,28 @@ the persist path needs to own it.
 Regression tests: a removal and an archive completed by a second workspace
 between the cached read and `lock_conversation`, asserting the acquisition fails
 and the conversation stays gone.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-29T11:36:36Z
+
+A plugin host that works in two roots of one workspace reaches the archive
+variant without a second process (review of #1545).
+
+1. A `start_local` conversation is created through root A, so A's `Workspace`
+   has its metadata and events cached.
+2. The plugin archives it through root B. B's index drops it, and the shared
+   user-local copy moves to the archive.
+3. The plugin sends `query` for the same ID to root A without a
+   `list_conversations` or `read_events` in between.
+   `lock_existing` (`jp_cli/src/cmd/plugin/dispatch.rs`) finds the conversation
+   in A's cached index, `sync_conversation` keeps the cached stream, and the
+   turn writes a live copy again.
+
+The same sequence already works with one root and `jp conversation archive` in a
+terminal.
+The fix sketched above covers both, so the regression tests could add a case
+with two `Workspace` values over one user-workspace directory.

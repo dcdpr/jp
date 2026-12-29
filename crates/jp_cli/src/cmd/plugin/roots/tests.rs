@@ -1,6 +1,7 @@
-use std::fs;
+use std::{fs, time::Duration};
 
 use camino_tempfile::tempdir;
+use chrono::{DateTime, Utc};
 use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_conversation::Conversation;
@@ -80,6 +81,36 @@ fn a_root_is_opened_once_and_kept() {
         ctx.workspace.acquire_conversation(&created).is_err(),
         "launch root workspace should not contain the conversation"
     );
+}
+
+/// A plugin that reads from every root must not change which checkout `jp -w
+/// recent` selects.
+#[test]
+#[serial(env_vars)]
+fn entering_a_root_leaves_its_last_used_unchanged() {
+    let checkouts = Checkouts::new();
+    let main = checkouts.add("main");
+    let feature = checkouts.add("feature-x");
+    let mut ctx = checkouts.ctx(&main, AppConfig::new_test());
+    let mut roots = Roots::new(&ctx);
+    let key = root_key(&feature);
+
+    // Months old, so `upsert_root` would rewrite the entry instead of leaving
+    // it alone as recently refreshed.
+    let file = ctx
+        .user_storage_path()
+        .unwrap()
+        .join(format!("roots/{key}.json"));
+    let entry = RootEntry {
+        path: feature,
+        last_used: DateTime::<Utc>::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
+    };
+    fs::write(&file, serde_json::to_string(&entry).unwrap()).unwrap();
+
+    drop(roots.enter(&mut ctx, &key).unwrap());
+
+    let stored: RootEntry = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(stored, entry);
 }
 
 #[test]
