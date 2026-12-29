@@ -389,6 +389,10 @@ impl Output {
 struct Session<'a, R, W> {
     stdin: &'a mut R,
     stdout: &'a mut W,
+
+    /// Root key of the active workspace root, sent on root-scoped host
+    /// requests.
+    root_key: &'a str,
 }
 
 impl<R: BufRead, W: Write> Session<'_, R, W> {
@@ -431,7 +435,7 @@ impl<R: BufRead, W: Write> Session<'_, R, W> {
     fn read_plan(&mut self, request: &PlanRequest<'_>) -> Result<Plan, String> {
         send(
             self.stdout,
-            &PluginToHost::Query(track::plan_query(request)),
+            &PluginToHost::Query(track::plan_query(self.root_key, request)),
         )?;
 
         loop {
@@ -502,6 +506,7 @@ pub fn run(mut stdin: impl BufRead, mut stdout: impl Write) -> Result<(), String
                 None => handle_command(&init, &mut Session {
                     stdin: &mut stdin,
                     stdout: &mut stdout,
+                    root_key: &init.workspace.root_key,
                 }),
             }
         }
@@ -511,16 +516,18 @@ pub fn run(mut stdin: impl BufRead, mut stdout: impl Write) -> Result<(), String
 
 /// The protocol version this plugin needs from the host.
 ///
-/// 12 is the first to carry tool calls (`tool` on `init`, answered with
-/// `tool_outcome`), which is how the `rfd_*` tools reach this plugin.
-const REQUIRED_PROTOCOL: u32 = 12;
+/// Protocol 12 added tool calls (`tool` on `init` and `tool_outcome`) used by
+/// the `rfd_*` tools.
+/// Protocol 17 added `root_key` to `init` and required it on `query` requests
+/// such as `jp rfd track`.
+const REQUIRED_PROTOCOL: u32 = 17;
 
 /// Where this plugin attaches to `jp`, readable from the binary without running
 /// it.
 ///
 /// `protocol` has to match `REQUIRED_PROTOCOL`.
 pub static MANIFEST: &str = jp_plugin::manifest!(
-    protocol: 12,
+    protocol: 17,
     description: "Write and track RFDs",
     command: ["rfd"],
 );

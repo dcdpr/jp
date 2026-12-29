@@ -79,6 +79,9 @@ pub enum HostToPlugin {
     /// Response to `list_configs`.
     Configs(ConfigsResponse),
 
+    /// Response to `list_roots`.
+    Roots(RootsResponse),
+
     /// A delegated turn finished.
     QueryComplete(QueryCompleteResponse),
 
@@ -127,6 +130,7 @@ impl HostToPlugin {
             Self::Done(m) => m.id.as_deref(),
             Self::Draft(m) => m.id.as_deref(),
             Self::Configs(m) => m.id.as_deref(),
+            Self::Roots(m) => m.id.as_deref(),
             Self::QueryComplete(m) => m.id.as_deref(),
             Self::Compacted(m) => m.id.as_deref(),
             Self::Created(m) => m.id.as_deref(),
@@ -143,8 +147,11 @@ pub enum PluginToHost {
     /// Acknowledge successful initialization, and state what the plugin needs.
     Ready(ReadyMessage),
 
+    /// Request the live roots of the plugin's workspace.
+    ListRoots(OptionalId),
+
     /// Request a list of conversations.
-    ListConversations(OptionalId),
+    ListConversations(RootRequest),
 
     /// Request events for a conversation.
     ReadEvents(ReadEventsRequest),
@@ -171,7 +178,7 @@ pub enum PluginToHost {
     WriteDraft(WriteDraftRequest),
 
     /// List the configurations a query can name.
-    ListConfigs(OptionalId),
+    ListConfigs(RootRequest),
 
     /// Ask the host to run a turn on a conversation.
     Query(QueryRequest),
@@ -212,6 +219,7 @@ impl PluginToHost {
     #[must_use]
     pub fn id(&self) -> Option<&str> {
         match self {
+            Self::ListRoots(m) => m.id.as_deref(),
             Self::ListConversations(m) | Self::ListConfigs(m) => m.id.as_deref(),
             Self::ReadEvents(m) => m.id.as_deref(),
             Self::ReadConfig(m) => m.id.as_deref(),
@@ -435,6 +443,16 @@ pub struct WorkspaceInfo {
     /// Absolute path to the workspace root.
     pub root: Utf8PathBuf,
 
+    /// Root key identifying `root` in host requests.
+    ///
+    /// Matches [`RootInfo::root_key`] for this root in a `roots` response.
+    /// Included in `init` because tool-call plugin processes cannot send
+    /// `list_roots` to discover the active root key.
+    ///
+    /// Empty when the host uses a protocol version older than 17.
+    #[serde(default)]
+    pub root_key: String,
+
     /// Absolute path to the `.jp` storage directory.
     pub storage: Utf8PathBuf,
 
@@ -570,6 +588,11 @@ pub struct WriteDraftRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 
+    /// Target workspace root for the conversation; see
+    /// [`RootRequest::root_key`].
+    #[serde(default)]
+    pub root_key: String,
+
     /// The conversation the draft belongs to.
     pub conversation: String,
 
@@ -603,6 +626,14 @@ pub struct QueryRequest {
     /// Optional request correlation ID.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+
+    /// Target workspace root for the turn; see [`RootRequest::root_key`].
+    ///
+    /// The turn loads configuration and attachments from this root, spawns
+    /// tools and MCP servers in its working directory, and persists the
+    /// conversation through this root.
+    #[serde(default)]
+    pub root_key: String,
 
     /// The conversation to add the turn to.
     ///
@@ -673,6 +704,11 @@ pub struct CompactRequest {
     /// Optional request correlation ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+
+    /// Target workspace root for the conversation; see
+    /// [`RootRequest::root_key`].
+    #[serde(default)]
+    pub root_key: String,
 
     /// The conversation to compact.
     pub conversation: String,
@@ -857,6 +893,8 @@ pub struct InterruptRequest {
     ///
     /// Required, and not a convenience: a host can be running several turns at
     /// once, so there is no "the" turn to infer.
+    /// Interrupts omit `root_key` because a conversation runs at most one turn
+    /// at a time across all roots.
     pub conversation: String,
 
     /// What the turn should do.
@@ -999,6 +1037,41 @@ pub struct CreatedResponse {
     pub conversation: String,
 }
 
+/// A live checkout (root) of the plugin's workspace on disk.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RootInfo {
+    /// Key identifying this root in host requests.
+    ///
+    /// Stable while the root remains at `path`, so plugins should persist this
+    /// key rather than `path`.
+    pub root_key: String,
+
+    /// Display name of the root directory (its basename).
+    ///
+    /// Not unique across different parent directories.
+    pub name: String,
+
+    /// Absolute path to the root directory for reading files and running
+    /// commands while the plugin is active.
+    ///
+    /// Do not persist this path in shared or committed files because it is
+    /// specific to one machine; store `root_key` instead.
+    pub path: Utf8PathBuf,
+}
+
+/// Response to `list_roots`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RootsResponse {
+    /// Optional request correlation ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+
+    /// Live roots of the plugin's workspace, ordered most recently used first.
+    ///
+    /// Always includes the plugin's launch root from `init`.
+    pub data: Vec<RootInfo>,
+}
+
 /// One configuration a query can name.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ConfigEntry {
@@ -1074,6 +1147,24 @@ pub struct OptionalId {
     pub id: Option<String>,
 }
 
+/// Request scoped to a single workspace root with no additional parameters.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RootRequest {
+    /// Optional request correlation ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+
+    /// Root key of the target workspace root, from `init` or a `roots`
+    /// response.
+    ///
+    /// Required by the protocol.
+    /// Uses `#[serde(default)]` only so the host can deserialize requests that
+    /// omit it and return a structured error instead of terminating the plugin
+    /// session on a parse failure.
+    #[serde(default)]
+    pub root_key: String,
+}
+
 /// Request to read events for a conversation.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ReadEventsRequest {
@@ -1081,16 +1172,26 @@ pub struct ReadEventsRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 
+    /// Target workspace root for the conversation; see
+    /// [`RootRequest::root_key`].
+    #[serde(default)]
+    pub root_key: String,
+
     /// The conversation ID.
     pub conversation: String,
 }
 
-/// A request naming one conversation and nothing else.
+/// Request targeting a single conversation in a workspace root.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ConversationRequest {
     /// Optional request correlation ID.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+
+    /// Target workspace root for the conversation; see
+    /// [`RootRequest::root_key`].
+    #[serde(default)]
+    pub root_key: String,
 
     /// The conversation to act on.
     pub conversation: String,
@@ -1102,6 +1203,11 @@ pub struct SetTitleRequest {
     /// Optional request correlation ID.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+
+    /// Target workspace root for the conversation; see
+    /// [`RootRequest::root_key`].
+    #[serde(default)]
+    pub root_key: String,
 
     /// The conversation to rename.
     pub conversation: String,
@@ -1121,20 +1227,24 @@ pub struct ReadConfigRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 
+    /// Target workspace root whose configuration is read; see
+    /// [`RootRequest::root_key`].
+    #[serde(default)]
+    pub root_key: String,
+
     /// Optional dot-separated path to narrow the config response.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 
-    /// Read the configuration again before answering.
+    /// Reload configuration from disk before answering.
     ///
-    /// The host repeats the load it ran at startup: every config file and its
-    /// `extends` chain, the environment, and the invocation's `--cfg`
-    /// arguments.
-    /// The fresh result answers this request and every later one, so a plugin
-    /// that runs for a long time can poll for changes without knowing where
-    /// configuration lives.
+    /// Repeats the startup config load for the target root: all config files
+    /// and their `extends` chains, environment variables, and the invocation's
+    /// `--cfg` arguments.
+    /// The reloaded result updates the cache for subsequent requests targeting
+    /// that root.
     ///
-    /// Without it, the answer is the configuration as last read.
+    /// When `false`, returns the root's previously cached configuration.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reload: bool,
 }

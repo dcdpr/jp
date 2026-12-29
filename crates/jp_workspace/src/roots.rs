@@ -18,6 +18,8 @@
 //!
 //! [`resolve_live_roots`] expands a workspace ID to its live checkouts;
 //! [`upsert_root`] registers the checkout a command runs against.
+//! [`root_key`] computes the `<root-key>` for a checkout, which also identifies
+//! the root in command plugin requests.
 //!
 //! See: `docs/rfd/087-session-scoped-active-workspace.md`
 
@@ -80,7 +82,7 @@ pub fn upsert_root(user_workspace_dir: &Utf8Path, root: &Utf8Path) -> Result<()>
     let path = root.canonicalize_utf8()?;
     let file = user_workspace_dir
         .join(ROOTS_DIR)
-        .join(format!("{}.json", root_key(&path)));
+        .join(format!("{}.json", key_of_canonical(&path)));
     let now = Utc::now();
 
     // Leave a fresh, matching entry untouched. A `last_used` in the future
@@ -316,12 +318,27 @@ fn registry_files(dir: &Utf8Path) -> Vec<Utf8PathBuf> {
         .collect()
 }
 
-/// Filesystem-safe registry key for a checkout root.
+/// Compute the root key for the checkout at `root`.
 ///
-/// A truncated SHA-256 of the canonical path: stable across runs, and
-/// collision-resistant for distinct paths, so each checkout owns exactly one
-/// registry file.
-fn root_key(path: &Utf8Path) -> String {
+/// The key is the first 16 hex characters of the SHA-256 digest of the
+/// canonical path, matching the checkout's filename in the roots registry.
+/// Distinct paths that resolve to the same directory (such as a symlink and its
+/// target) produce the same key.
+///
+/// If `root` cannot be canonicalized (for example, because the directory does
+/// not exist), the path is hashed as given.
+/// No registry entry has that key because [`upsert_root`] requires a live
+/// directory.
+#[must_use]
+pub fn root_key(root: &Utf8Path) -> String {
+    match root.canonicalize_utf8() {
+        Ok(path) => key_of_canonical(&path),
+        Err(_) => key_of_canonical(root),
+    }
+}
+
+/// Compute the 16-hex-character SHA-256 prefix for a canonical path.
+fn key_of_canonical(path: &Utf8Path) -> String {
     let digest = format!("{:x}", Sha256::digest(path.as_str().as_bytes()));
     digest[..16].to_owned()
 }

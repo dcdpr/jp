@@ -201,14 +201,19 @@ A plugin sending `query` or `interrupt` must set `id`; JP executes an
 ```json
 {
   "type": "list_conversations",
-  "id": "a"
+  "id": "a",
+  "root_key": "3fa9c1d27b604e18"
 }
 {
   "type": "read_events",
   "id": "b",
+  "root_key": "3fa9c1d27b604e18",
   "conversation": "17127583920"
 }
 ```
+
+`root_key` identifies the target checkout for the request ([RFD 114]).
+`init` includes the launch checkout's key as `workspace.root_key`.
 
 Responses:
 
@@ -229,6 +234,7 @@ JP sends `init` immediately after spawning the plugin:
   "version": 1,
   "workspace": {
     "root": "/path/to/project",
+    "root_key": "3fa9c1d27b604e18",
     "storage": "/path/to/project/.jp",
     "id": "a1b2c"
   },
@@ -654,7 +660,8 @@ deadlocking if a tracing event fires while the writer lock is already held.
 
 ```json
 {
-  "type": "list_conversations"
+  "type": "list_conversations",
+  "root_key": "3fa9c1d27b604e18"
 }
 ```
 
@@ -679,6 +686,7 @@ Response:
 ```json
 {
   "type": "read_events",
+  "root_key": "3fa9c1d27b604e18",
   "conversation": "17127583920"
 }
 ```
@@ -714,7 +722,8 @@ human-readable values and do not need to handle base64 themselves.
 
 ```json
 {
-  "type": "read_config"
+  "type": "read_config",
+  "root_key": "3fa9c1d27b604e18"
 }
 ```
 
@@ -747,6 +756,7 @@ A `path` field can narrow the response to a subtree of the config:
 ```json
 {
   "type": "read_config",
+  "root_key": "3fa9c1d27b604e18",
   "path": "assistant.model"
 }
 ```
@@ -780,6 +790,7 @@ configuration from disk before responding:
 ```json
 {
   "type": "read_config",
+  "root_key": "3fa9c1d27b604e18",
   "reload": true
 }
 ```
@@ -970,7 +981,7 @@ A plugin that prints all conversation titles:
 ```bash
 #!/bin/bash
 # jp-titles: list conversation titles
-# jp-plugin/v1 {"protocol":1,"description":"List conversation titles","command":["titles"]}
+# jp-plugin/v1 {"protocol":17,"description":"List conversation titles","command":["titles"]}
 
 # Read first message from host.
 read -r msg
@@ -978,15 +989,16 @@ type=$(echo "$msg" | jq -r '.type')
 
 # Handle describe request.
 if [ "$type" = "describe" ]; then
-    echo '{"type":"describe","protocol":1,"name":"titles","version":"0.1.0","description":"List conversation titles","command":["titles"],"help":"Usage: jp titles"}'
+    echo '{"type":"describe","protocol":17,"name":"titles","version":"0.1.0","description":"List conversation titles","command":["titles"],"help":"Usage: jp titles"}'
     exit 0
 fi
 
-# It's an init message. Signal ready.
-echo '{"type":"ready"}'
+# It's an init message. Signal ready with the required protocol version.
+echo '{"type":"ready","protocol":17}'
 
-# Request conversation list.
-echo '{"type":"list_conversations"}'
+# Request the conversation list for the launch checkout.
+root_key=$(echo "$msg" | jq -r '.workspace.root_key')
+jq -cn --arg key "$root_key" '{type: "list_conversations", root_key: $key}'
 read -r response
 
 # Print each title. jq builds each message, so quotes and spaces in a title

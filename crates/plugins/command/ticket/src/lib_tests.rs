@@ -260,6 +260,7 @@ fn init_message(version: u32, root: &Utf8Path, args: &[&str]) -> InitMessage {
         version,
         workspace: WorkspaceInfo {
             root: root.to_path_buf(),
+            root_key: "3fa9c1d27b604e18".to_owned(),
             storage: root.join(".jp"),
             id: "test".to_owned(),
         },

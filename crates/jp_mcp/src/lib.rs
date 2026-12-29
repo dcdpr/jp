@@ -15,7 +15,7 @@ pub mod id;
 pub mod server;
 
 #[cfg(feature = "client")]
-pub use client::{Client, Startup, StartupSet, StderrLine};
+pub use client::{Client, ServiceLease, Startup, StartupSet, StderrLine};
 #[cfg(feature = "client")]
 pub use error::Error;
 pub use rmcp::model::{CallToolResult, Content, RawContent, ResourceContents, Tool};

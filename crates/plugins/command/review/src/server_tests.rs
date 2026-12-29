@@ -16,7 +16,7 @@ use crate::{
     delegation::NewDelegation,
     model::{Content, NewComment, Refusal, Role},
     store::now,
-    tests::test_support::{CONVERSATION, Host, Written, eventually, http, http_text},
+    tests::test_support::{CONVERSATION, Host, ROOT_KEY, Written, eventually, http, http_text},
 };
 
 /// What a page of the server's own sends.
@@ -57,6 +57,7 @@ async fn serve_in(tmp: Utf8TempDir, overrides: Overrides) -> Served {
     let workspace = Workspace {
         store: Store::new(root.join(".user/review")),
         root,
+        root_key: ROOT_KEY.to_owned(),
         config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
         options: Options::default(),
     };
@@ -903,6 +904,10 @@ async fn reloaded(
     eventually(move || probe().is_some()).await;
     let request = asked().unwrap();
     assert!(request.reload, "the host reads the configuration again");
+    assert_eq!(
+        request.root_key, ROOT_KEY,
+        "should target the server's root"
+    );
 
     served.host.answer(&answer(request.id));
     reloading.await.unwrap()

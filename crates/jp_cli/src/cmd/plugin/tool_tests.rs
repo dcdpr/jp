@@ -32,6 +32,7 @@ fn turn_config(assignments: &[&str]) -> Arc<AppConfig> {
 fn plugin_init(config: Arc<AppConfig>) -> PluginInit {
     PluginInit {
         workspace_id: "ws-abc".to_owned(),
+        root_key: "3fa9c1d27b604e18".to_owned(),
         storage: Some("/ws/.jp".into()),
         paths: PathsInfo::default(),
         config,

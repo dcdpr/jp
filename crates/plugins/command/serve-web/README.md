@@ -34,7 +34,7 @@ with the first.
 
 ## Protocol
 
-Needs protocol 9 (`REQUIRED_PROTOCOL`), which its manifest states too.
+Needs protocol 17 (`REQUIRED_PROTOCOL`), which its manifest states too.
 The host refuses an older pairing before spawning the plugin rather than failing
 later, so a stale `jp` alongside a fresh plugin is an error message and not a
 mystery.
@@ -52,6 +52,10 @@ mystery.
 | `write_draft`          | → host    | Save it back, conditional on a revision            |
 | `archive_conversation` | → host    | Move one conversation to the archive               |
 | `set_title`            | → host    | Rename one conversation                            |
+
+Every request above except `interrupt` includes the launch root's `root_key`
+from `init`.
+The host returns an error if `root_key` is omitted.
 
 Starting a conversation is answered twice: `created` as soon as there is
 somewhere to send the reader, and `query_complete` when the first turn ends.

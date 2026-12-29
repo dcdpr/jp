@@ -15,7 +15,7 @@ use jp_config::{
 };
 use jp_inquire::{release_terminal, terminal_held};
 use jp_llm::{DynProvider, provider};
-use jp_mcp::{StartupSet, id::McpServerId};
+use jp_mcp::{ServiceLease, StartupSet, id::McpServerId};
 use jp_printer::Printer;
 use jp_storage::backend::{DryRunRecovery, FsStorageBackend, NullRecoveryBackend, RecoveryBackend};
 use jp_task::TaskHandler;
@@ -269,19 +269,48 @@ impl Ctx {
         self.runtime.handle()
     }
 
-    /// Activate and deactivate MCP servers based on the active conversation
-    /// context.
+    /// Start the MCP servers required by the active conversation and stop any
+    /// others.
     ///
-    /// `forced_tool` names a tool the turn runs even though it is disabled (`jp
-    /// query -u NAME`).
-    /// Its backing server has to start regardless of the tool's enable state,
-    /// or `tool_definitions` drops the tool again as unreachable and the forced
-    /// choice cannot be satisfied.
+    /// Use this when no other turn shares the MCP client.
+    /// See [`Self::active_mcp_servers`] for `forced_tool`.
     pub(crate) async fn configure_active_mcp_servers(
         &mut self,
         forced_tool: Option<&str>,
-        scope: McpServerScope,
     ) -> Result<StartupSet> {
+        let server_ids = self.active_mcp_servers(forced_tool);
+        let handle = self.handle().clone();
+
+        Ok(self.mcp_client.run_services(server_ids, handle).await?)
+    }
+
+    /// Start the MCP servers required by the active conversation and acquire a
+    /// lease on the shared MCP client.
+    ///
+    /// Servers not needed by this turn stay running because concurrent turns
+    /// may still be calling tools on them.
+    /// The client stops all running servers once every active lease is
+    /// released.
+    /// See [`Self::active_mcp_servers`] for `forced_tool`.
+    pub(crate) async fn lease_active_mcp_servers(
+        &mut self,
+        forced_tool: Option<&str>,
+    ) -> Result<(StartupSet, ServiceLease)> {
+        let server_ids = self.active_mcp_servers(forced_tool);
+        let handle = self.handle().clone();
+
+        Ok(self.mcp_client.lease_services(server_ids, handle).await?)
+    }
+
+    /// Return the MCP servers required by enabled tools in the active
+    /// conversation configuration.
+    ///
+    /// `forced_tool` names a tool that the turn invokes even if disabled (`jp
+    /// query -u NAME`).
+    /// Its backing server must start regardless of the tool's enabled state, or
+    /// `tool_definitions` omits the tool as unreachable and the forced tool
+    /// choice fails.
+    fn active_mcp_servers(&self, forced_tool: Option<&str>) -> HashSet<McpServerId> {
         let mut server_ids = HashSet::new();
 
         for (name, cfg) in self.config.conversation.tools.iter() {
@@ -296,29 +325,8 @@ impl Ctx {
             server_ids.insert(McpServerId::new(server));
         }
 
-        let handle = self.handle().clone();
-        match scope {
-            McpServerScope::Exclusive => self.mcp_client.run_services(server_ids, handle).await,
-            McpServerScope::Shared => self.mcp_client.start_services(server_ids, handle).await,
-        }
-        .map_err(Into::into)
+        server_ids
     }
-}
-
-/// Whether a turn has the MCP client to itself.
-///
-/// The client is shared, and its running servers are process-wide.
-/// Which turns are in flight decides whether servers this one does not need may
-/// be stopped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum McpServerScope {
-    /// No other turn is running, so servers this one does not need are stopped.
-    Exclusive,
-
-    /// Another turn may be running, so servers this one does not need are left
-    /// alone.
-    /// One of them may be mid-tool-call on a server this turn has no use for.
-    Shared,
 }
 
 /// A trait for converting any type into a partial [`AppConfig`].

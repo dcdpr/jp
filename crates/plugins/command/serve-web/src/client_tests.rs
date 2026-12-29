@@ -62,7 +62,7 @@ fn recording_client() -> (PluginClient, mpsc::Sender<u8>, Recorder) {
     let stdin = BufReader::new(BlockingReader { rx });
     let recorder = Recorder::default();
     let writer: Writer = Arc::new(Mutex::new(Box::new(recorder.clone())));
-    let (client, _shutdown) = PluginClient::start(stdin, writer).unwrap();
+    let (client, _shutdown) = PluginClient::start(stdin, writer, "3fa9c1d27b604e18").unwrap();
 
     (client, tx, recorder)
 }
@@ -178,8 +178,7 @@ async fn starting_a_conversation_returns_its_id_and_then_its_turns_end() {
     assert_eq!(conversation, "jp-c1");
     outcome.finished().await.unwrap();
 
-    let expected =
-        r#"{"type":"query","id":"1","conversation":"","content":"Hi","new":true,"title":"Chat"}"#;
+    let expected = r#"{"type":"query","id":"1","root_key":"3fa9c1d27b604e18","conversation":"","content":"Hi","new":true,"title":"Chat"}"#;
     assert_eq!(sent.written(), format!("{expected}\n"));
 }
 
@@ -256,7 +255,8 @@ async fn shutdown_signals_watch() {
     let stdin_data = format!("{}\n", host_line(&HostToPlugin::Shutdown));
     let stdin = BufReader::new(Cursor::new(stdin_data));
     let writer: Writer = Arc::new(Mutex::new(Box::new(Vec::<u8>::new())));
-    let (_client, mut shutdown_rx) = PluginClient::start(stdin, writer).unwrap();
+    let (_client, mut shutdown_rx) =
+        PluginClient::start(stdin, writer, "3fa9c1d27b604e18").unwrap();
 
     tokio::time::timeout(Duration::from_secs(1), shutdown_rx.wait_for(|v| *v))
         .await
@@ -307,7 +307,7 @@ async fn a_failed_send_is_a_protocol_error() {
     let (_tx, rx) = mpsc::channel::<u8>();
     let stdin = BufReader::new(BlockingReader { rx });
     let writer: Writer = Arc::new(Mutex::new(Box::new(FailingWriter)));
-    let (client, _shutdown) = PluginClient::start(stdin, writer).unwrap();
+    let (client, _shutdown) = PluginClient::start(stdin, writer, "3fa9c1d27b604e18").unwrap();
 
     let err = client.list_conversations().await.unwrap_err();
 

@@ -21,19 +21,19 @@ Tracking ticket for [RFD 114].
       `DescribeResponse` (default `single`) and derives the plugin dispatch's
       `WorkspaceRequirement` from it.
       Admits the plugin under the discovery configuration before `describe`, and
-      again under the selected workspace's configuration for `single`, makes
-      `init`'s workspace/config fields conditional on scope, and rejects a
-      plugin whose declaration disagrees with its requests.
+      again under the selected workspace's configuration for `single`, and makes
+      `init`'s workspace/config fields conditional on scope.
 - [ ] **Expose list_workspaces**: Projects `roots::known_workspaces` onto the
-      wire, including per-root storage paths and the `launch` marker, giving a
-      frontend enough to show a workspace list.
-- [ ] **Wire up addressing and the workspace registry**: Adds `WorkspaceRef` to
-      data and mutation requests (requiring `root` when a workspace has multiple
-      live checkouts), lazily populates `WorkspaceCtx` per addressed checkout
-      with per-checkout lock tracking, routes background tasks' destinations
-      through the registry, implements idle-shutdown for unleased MCP server
-      instances, and updates `jp-serve-web` to declare `multi`, address
-      explicitly, and continue conversations via
+      wire, including per-root keys, storage paths, and the `launch` marker,
+      giving a frontend enough to show a workspace list.
+- [ ] **Wire up addressing and the workspace registry**: Single-workspace
+      requests already target checkouts by `root_key` (T-2agtq0f).
+      Accepts root keys for any known workspace from `multi` plugins, lazily
+      populates `WorkspaceCtx` per addressed checkout with per-checkout lock
+      tracking in place of the host's `Ctx` swap, routes background task
+      destinations through the registry, implements idle-shutdown for unleased
+      MCP server instances, and updates `jp-serve-web` to declare `multi`, pass
+      `root_key` on every request, and continue conversations via
       `last_root`/`expected_last_root`.
 
 [RFD 114]: ../rfd/114-plugin-workspace-scope-and-addressing.md

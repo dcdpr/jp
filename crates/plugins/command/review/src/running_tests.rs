@@ -19,7 +19,7 @@ use crate::{
     options::Options,
     pass::{Ended, Outcome, Pass},
     store::{Store, now},
-    tests::test_support::{CONVERSATION, Host, Written, eventually, within},
+    tests::test_support::{CONVERSATION, Host, ROOT_KEY, Written, eventually, within},
 };
 
 /// A review of `docs/a.md` with one draft comment, and the passes of a server
@@ -41,6 +41,7 @@ fn fixture() -> Fixture {
     fs::write(root.path().join("docs/a.md"), "# Title\n\nFirst line.\n").unwrap();
     let workspace = Arc::new(Workspace {
         root: root.path().to_owned(),
+        root_key: ROOT_KEY.to_owned(),
         config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
         options: Options::default(),
         store: Store::new(root.path().join(".user/review")),

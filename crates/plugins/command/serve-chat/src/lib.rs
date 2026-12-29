@@ -66,15 +66,16 @@ const BINARY: &str = "jp-serve-chat";
 
 /// Minimum host protocol version required by this plugin.
 ///
-/// Protocol 14 added `compact`; 11 added `expires_in` on `query`, and 9 in-turn
-/// `interrupt` replies.
-const REQUIRED_PROTOCOL: u32 = 14;
+/// Protocol 17 added `root_key` in `init` and required it on host requests;
+/// protocol 14 added `compact`, 11 added `expires_in` on `query`, and 9 added
+/// in-turn `interrupt` replies.
+const REQUIRED_PROTOCOL: u32 = 17;
 
 /// Embedded plugin manifest read by `jp` for binary discovery.
 ///
 /// `protocol` must match `REQUIRED_PROTOCOL`.
 pub static MANIFEST: &str = jp_plugin::manifest!(
-    protocol: 14,
+    protocol: 17,
     description: "Relay chat messages to JP turns and send the answers back",
     command: ["serve", "chat"],
 );
@@ -174,6 +175,7 @@ pub fn run(
         }
     }
 
+    let client = client.in_root(&init.workspace.root_key);
     let shutdown = client.listen(stdin)?;
     match serve(&init, &client, shutdown) {
         Ok(()) => client.exit(0, None),

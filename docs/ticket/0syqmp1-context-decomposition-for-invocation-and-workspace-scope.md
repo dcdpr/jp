@@ -15,10 +15,11 @@ Tracking ticket for [RFD 113].
       Resolves delegated-turn configuration through `ConfigPipeline` per
       checkout, deletes `Ctx::swap_config`, keys MCP server instances by
       server/configuration/spawn directory with per-turn leasing (deleting
-      `configure_active_mcp_servers`, `set_servers`, `McpServerScope`), warns
-      instead of silently skipping misdirected background tasks, and migrates
-      `run_external`, `run_plugin`, `message_loop`, and plugin request handlers
-      to the two halves.
+      `configure_active_mcp_servers`, `lease_active_mcp_servers`, `set_servers`,
+      and the plugin host's per-checkout MCP client), warns instead of silently
+      skipping misdirected background tasks, and migrates `run_external`,
+      `run_plugin`, `message_loop`, and plugin request handlers to the two
+      halves.
       Mergeable independently; unblocks multi-workspace addressing.
 - [ ] **Migrate remaining commands off the shell**: Moves every other command
       from the `Ctx` shell to `CliCtx`/`WorkspaceCtx`, one group at a time, then

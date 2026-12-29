@@ -3,7 +3,10 @@
 use std::{
     collections::HashSet,
     future,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -19,7 +22,13 @@ use jp_config::providers::mcp::{HttpConfig, McpProviderConfig, StdioConfig};
 use jp_test::env_var::EnvVarGuard;
 use serde_json::{Value, json};
 use serial_test::serial;
-use tokio::{net::TcpListener, runtime::Handle, task::JoinHandle, time::timeout};
+use tokio::{
+    net::TcpListener,
+    runtime::Handle,
+    sync::Notify,
+    task::JoinHandle,
+    time::{sleep, timeout},
+};
 
 use crate::{
     Client, Error,
@@ -473,6 +482,232 @@ async fn an_unreachable_optional_http_server_is_skipped() {
     let outcome = startup.joins.join_next().await.unwrap().unwrap().unwrap();
     assert_eq!(outcome, Startup::Skipped(server_id.clone()));
     assert!(!client.is_running(&server_id).await);
+}
+
+#[tokio::test]
+async fn a_leased_server_stops_when_its_last_lease_is_released() {
+    let (url, _received, server) = fake_server(None).await;
+    let server_id = McpServerId::new("moneybird");
+    let mut client = Client::new(IndexMap::from([(
+        "moneybird".to_owned(),
+        McpProviderConfig::Http(http_config(&url, None, false)),
+    )]));
+
+    let (mut startup, first) = client
+        .lease_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+    startup.joins.join_next().await.unwrap().unwrap().unwrap();
+
+    // Already running, so the second lease starts nothing.
+    let (startup, second) = client
+        .lease_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+    assert_eq!(startup.pending, []);
+
+    first.release().await;
+    assert!(client.is_running(&server_id).await);
+
+    second.release().await;
+    assert!(!client.is_running(&server_id).await);
+
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_lease_taken_after_the_last_release_starts_the_server_again() {
+    let (url, _received, server) = fake_server(None).await;
+    let server_id = McpServerId::new("moneybird");
+    let mut client = Client::new(IndexMap::from([(
+        "moneybird".to_owned(),
+        McpProviderConfig::Http(http_config(&url, None, false)),
+    )]));
+
+    let (mut startup, lease) = client
+        .lease_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+    startup.joins.join_next().await.unwrap().unwrap().unwrap();
+    lease.release().await;
+
+    let (mut startup, lease) = client
+        .lease_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+    assert_eq!(startup.pending, vec![server_id.clone()]);
+    startup.joins.join_next().await.unwrap().unwrap().unwrap();
+    assert!(client.is_running(&server_id).await);
+
+    lease.release().await;
+    server.abort();
+}
+
+/// Fake MCP server for testing two overlapping startups.
+///
+/// Responds to the first `initialize` immediately with `session-1`, and holds
+/// the second until `release` is notified before responding with `session-2`.
+struct TwoSessions {
+    url: String,
+
+    /// Session IDs recorded for each incoming `tools/call` request, in order.
+    called_sessions: Arc<Mutex<Vec<String>>>,
+    release: Arc<Notify>,
+    task: JoinHandle<()>,
+}
+
+async fn two_session_server() -> TwoSessions {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let called = Arc::new(Mutex::new(vec![]));
+    let release = Arc::new(Notify::new());
+    let initialized = Arc::new(AtomicUsize::new(0));
+
+    let router = Router::new().route(
+        "/mcp",
+        any({
+            let (called, release) = (called.clone(), release.clone());
+            move |request: Request| {
+                answer_in_session(
+                    request,
+                    initialized.clone(),
+                    called.clone(),
+                    release.clone(),
+                )
+            }
+        }),
+    );
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+
+    TwoSessions {
+        url,
+        called_sessions: called,
+        release,
+        task,
+    }
+}
+
+async fn answer_in_session(
+    request: Request,
+    initialized: Arc<AtomicUsize>,
+    called: Arc<Mutex<Vec<String>>>,
+    release: Arc<Notify>,
+) -> Response<Body> {
+    let status = |status: StatusCode| Response::builder().status(status).body(Body::empty());
+    if request.method() == Method::GET {
+        return status(StatusCode::METHOD_NOT_ALLOWED).unwrap();
+    }
+    if request.method() == Method::DELETE {
+        return status(StatusCode::OK).unwrap();
+    }
+
+    let session_id = request
+        .headers()
+        .get("mcp-session-id")
+        .map(|value| value.to_str().unwrap().to_owned());
+    let body = to_bytes(request.into_body(), usize::MAX).await.unwrap();
+    let message: Value = serde_json::from_slice(&body).unwrap();
+    let rpc_method = message["method"].as_str();
+
+    let session = match rpc_method {
+        Some("initialize") => {
+            let number = initialized.fetch_add(1, Ordering::SeqCst) + 1;
+            if number == 2 {
+                release.notified().await;
+            }
+            Some(format!("session-{number}"))
+        }
+        Some("tools/call") => {
+            called.lock().unwrap().push(session_id.clone().unwrap());
+            session_id
+        }
+        _ => session_id,
+    };
+
+    // JSON-RPC notifications receive 202 Accepted with no body.
+    let Some(result) = rpc_result(rpc_method, &message) else {
+        return status(StatusCode::ACCEPTED).unwrap();
+    };
+
+    Response::builder()
+        .header("content-type", "application/json")
+        .header("mcp-session-id", session.unwrap())
+        .body(Body::from(
+            json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }).to_string(),
+        ))
+        .unwrap()
+}
+
+/// Overlapping leases both start a server that is still initializing.
+/// The second startup must not replace the first connection once it is already
+/// in use.
+#[tokio::test]
+async fn a_startup_that_finishes_second_keeps_the_connection_in_use() {
+    let fake = two_session_server().await;
+    let server_id = McpServerId::new("moneybird");
+    let mut client = Client::new(IndexMap::from([(
+        "moneybird".to_owned(),
+        McpProviderConfig::Http(http_config(&fake.url, None, false)),
+    )]));
+    let call = |client: Client| async move {
+        client
+            .call_tool(
+                "transactions",
+                "moneybird",
+                &json!({ "period": "2026" }),
+                None,
+            )
+            .await
+            .unwrap();
+    };
+
+    let (mut first, first_lease) = client
+        .lease_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+    let (mut second, second_lease) = client
+        .lease_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+    assert_eq!(
+        second.pending,
+        vec![server_id.clone()],
+        "the first startup is still under way, so the second lease starts the server too"
+    );
+
+    // One startup finishes, and a turn calls a tool on its connection.
+    timeout(Duration::from_secs(5), async {
+        while !client.is_running(&server_id).await {
+            sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("one of the two startups finishes");
+    call(client.clone()).await;
+
+    // The other startup finishes while that connection is in use.
+    fake.release.notify_one();
+    for startup in [&mut first, &mut second] {
+        let finished = timeout(Duration::from_secs(5), startup.joins.join_next())
+            .await
+            .expect("the startup finishes");
+        assert_eq!(
+            finished.unwrap().unwrap().unwrap(),
+            Startup::Ready(server_id.clone())
+        );
+    }
+    call(client.clone()).await;
+
+    assert_eq!(*fake.called_sessions.lock().unwrap(), [
+        "session-1",
+        "session-1"
+    ]);
+
+    first_lease.release().await;
+    second_lease.release().await;
+    fake.task.abort();
 }
 
 #[test]

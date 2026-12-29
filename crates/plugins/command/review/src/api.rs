@@ -51,6 +51,9 @@ use crate::{
 /// Shared workspace state for HTTP API handlers.
 pub(crate) struct Workspace {
     pub root: Utf8PathBuf,
+
+    /// Root key identifying `root` in host requests.
+    pub root_key: String,
     pub config: Value,
     pub options: Options,
     pub store: Store,
@@ -68,6 +71,7 @@ impl Workspace {
     pub(crate) fn context(&self) -> Context<'_> {
         Context {
             root: self.root.clone(),
+            root_key: self.root_key.clone(),
             cwd: self.root.clone(),
             config: &self.config,
             options: &self.options,

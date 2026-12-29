@@ -77,6 +77,7 @@ fn init_message(root: &Utf8Path, args: &[&str]) -> InitMessage {
         version: jp_plugin::PROTOCOL_VERSION,
         workspace: WorkspaceInfo {
             root: root.to_path_buf(),
+            root_key: "3fa9c1d27b604e18".to_owned(),
             storage: root.join(".jp"),
             id: "test".to_owned(),
         },
@@ -381,7 +382,7 @@ fn a_host_older_than_the_plugin_is_refused() {
             assert!(
                 exit.reason
                     .as_deref()
-                    .is_some_and(|reason| reason.contains("needs `jp` protocol 12")),
+                    .is_some_and(|reason| reason.contains("needs `jp` protocol 17")),
                 "{:?}",
                 exit.reason
             );
@@ -858,6 +859,10 @@ fn track_reads_the_plan_through_the_host() {
         panic!("expected one query: {messages:?}");
     };
     assert!(query.new);
+    assert_eq!(
+        query.root_key, "3fa9c1d27b604e18",
+        "query should target the root key from `init`"
+    );
     assert!(query.schema.is_some());
     assert!(
         query

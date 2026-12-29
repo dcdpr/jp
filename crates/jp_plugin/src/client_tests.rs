@@ -106,6 +106,7 @@ fn stop(id: &str) -> PluginToHost {
 fn new_conversation(id: &str) -> PluginToHost {
     PluginToHost::Query(QueryRequest {
         id: Some(id.to_owned()),
+        root_key: "3fa9c1d27b604e18".to_owned(),
         conversation: String::new(),
         content: "Hi".to_owned(),
         new: true,

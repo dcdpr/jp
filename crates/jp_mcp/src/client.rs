@@ -26,7 +26,7 @@ use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::{ChildStderr, Command},
     runtime::Handle,
-    sync::{RwLock, broadcast},
+    sync::{Mutex as AsyncMutex, RwLock, broadcast},
     task::JoinSet,
 };
 use tracing::{trace, warn};
@@ -42,7 +42,7 @@ pub type StderrLine = (McpServerId, String);
 
 /// A batch of MCP servers starting in the background.
 ///
-/// Returned by [`Client::run_services`].
+/// Returned by [`Client::run_services`] and [`Client::lease_services`].
 /// Await the tasks in [`joins`] to learn when each server finishes starting;
 /// [`pending`] names the servers the batch is starting, so callers can report
 /// which ones are still booting.
@@ -100,6 +100,45 @@ impl Startup {
     }
 }
 
+/// Lease keeping the running MCP servers on a shared [`Client`] alive.
+///
+/// Returned by [`Client::lease_services`].
+/// Dropping a lease without calling [`Self::release`] leaves it counted, so the
+/// servers stay running until the last clone of the client is dropped.
+#[must_use = "servers keep running until the lease is released"]
+pub struct ServiceLease {
+    services: Arc<RwLock<HashMap<McpServerId, Connection>>>,
+    leases: Arc<AsyncMutex<usize>>,
+}
+
+impl std::fmt::Debug for ServiceLease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServiceLease").finish_non_exhaustive()
+    }
+}
+
+impl ServiceLease {
+    /// Release the lease, stopping all running servers when no other lease
+    /// remains.
+    ///
+    /// Servers that are still starting are not stopped.
+    /// Finish or drop the accompanying [`StartupSet`] before releasing the
+    /// lease.
+    pub async fn release(self) {
+        let mut leases = self.leases.lock().await;
+        *leases = leases.saturating_sub(1);
+        if *leases > 0 {
+            return;
+        }
+
+        let mut services = self.services.write().await;
+        for server_id in services.keys() {
+            trace!(id = %server_id, "Stopping MCP server.");
+        }
+        services.clear();
+    }
+}
+
 /// Outcome of attempting to start an MCP server.
 enum SpawnOutcome {
     /// Server started successfully.
@@ -130,6 +169,13 @@ pub struct Client {
     /// Connections to the running MCP servers.
     services: Arc<RwLock<HashMap<McpServerId, Connection>>>,
 
+    /// Active [`ServiceLease`] count.
+    ///
+    /// Held locked across lease acquisition and server shutdown so a new lease
+    /// taken while the last one is releasing starts servers after shutdown
+    /// completes.
+    leases: Arc<AsyncMutex<usize>>,
+
     /// Working directory for spawned stdio servers.
     ///
     /// `None` inherits the process cwd.
@@ -141,6 +187,7 @@ impl std::fmt::Debug for Client {
         f.debug_struct("Client")
             .field("servers", &self.servers)
             .field("services", &self.services.blocking_read().keys())
+            .field("leases", &self.leases)
             .field("child_cwd", &self.child_cwd)
             .finish()
     }
@@ -157,6 +204,7 @@ impl Client {
 
         Self {
             services: Arc::new(RwLock::new(HashMap::new())),
+            leases: Arc::default(),
             servers: Arc::new(RwLock::new(servers)),
             child_cwd: None,
         }
@@ -314,19 +362,33 @@ impl Client {
         self.start_services(server_ids, handle).await
     }
 
-    /// Start the servers `server_ids` names, leaving any others running.
+    /// Start any servers in `server_ids` that are not already running and
+    /// return a [`ServiceLease`] for a shared client.
     ///
-    /// [`Self::run_services`] makes the running set exactly what it is given
-    /// and stops the rest, which is right for a caller that owns the client
-    /// outright.
-    /// This one only adds, for a caller sharing the client with work already in
-    /// flight: stopping a server another turn is part-way through using would
-    /// fail its next tool call, and [`Self::call_tool`] does not restart one on
-    /// demand.
-    ///
-    /// The cost is a server process outliving the turn that needed it, until a
-    /// caller that owns the client prunes it.
-    pub async fn start_services(
+    /// Existing running servers outside `server_ids` are left running so
+    /// concurrent callers are not disrupted mid-tool-call.
+    /// All running servers stop when the last active lease is released via
+    /// [`ServiceLease::release`].
+    pub async fn lease_services(
+        &mut self,
+        server_ids: HashSet<McpServerId>,
+        handle: Handle,
+    ) -> Result<(StartupSet, ServiceLease)> {
+        let leases = Arc::clone(&self.leases);
+        let mut leases = leases.lock().await;
+
+        let startup = self.start_services(server_ids, handle).await?;
+        *leases += 1;
+
+        Ok((startup, ServiceLease {
+            services: Arc::clone(&self.services),
+            leases: Arc::clone(&self.leases),
+        }))
+    }
+
+    /// Start any servers in `server_ids` that are not already running, leaving
+    /// existing servers running.
+    async fn start_services(
         &mut self,
         server_ids: HashSet<McpServerId>,
         handle: Handle,
@@ -390,10 +452,15 @@ impl Client {
         match outcome {
             SpawnOutcome::Started(running) => {
                 let http = matches!(server, McpProviderConfig::Http(_));
+
+                // Two overlapping startups of one server both reach this
+                // point. The connection already in the map may have a tool
+                // call in flight, so it stays and this one is dropped.
                 services
                     .write()
                     .await
-                    .insert(server_id.clone(), Connection { running, http });
+                    .entry(server_id.clone())
+                    .or_insert(Connection { running, http });
                 Ok(Startup::Ready(server_id))
             }
             SpawnOutcome::OptionalFailed => Ok(Startup::Skipped(server_id)),

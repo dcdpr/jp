@@ -33,6 +33,9 @@ pub(crate) struct Context<'a> {
     /// path.
     pub root: Utf8PathBuf,
 
+    /// Root key identifying `root` in host requests.
+    pub root_key: String,
+
     /// Working directory where `jp` was invoked; user-supplied paths are
     /// resolved relative to `cwd` before `root`.
     pub cwd: Utf8PathBuf,
@@ -54,6 +57,7 @@ impl<'a> Context<'a> {
 
         Ok(Self {
             root,
+            root_key: init.workspace.root_key.clone(),
             cwd,
             config: &init.config,
             options,

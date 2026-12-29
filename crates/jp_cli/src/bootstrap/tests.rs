@@ -106,6 +106,32 @@ fn picker_resolution_is_silent() {
     assert_eq!(exec.foreign_root_notice(), None);
 }
 
+// When switching to another root, children and config loading use that root.
+#[test]
+fn another_root_of_the_invocation_runs_its_children_in_that_root() {
+    let exec = exec_at("/ws/a", Some("/ws/a"), RootSource::Cwd);
+
+    let other = exec.for_root(Utf8PathBuf::from("/ws/b"), RootSource::Plugin);
+
+    assert_eq!(other.root, "/ws/b");
+    assert_eq!(other.launch_cwd, "/ws/a");
+    assert_eq!(other.child_cwd(), Some(Utf8Path::new("/ws/b")));
+    assert_eq!(other.config_cwd(), "/ws/b");
+    assert_eq!(other.source, RootSource::Plugin);
+}
+
+// When launch_cwd is already inside the target root, children inherit the
+// process cwd so subdirectory `.jp.toml` loading continues to work.
+#[test]
+fn another_root_containing_launch_cwd_leaves_child_cwd_unset() {
+    let exec = exec_at("/ws/a", Some("/ws/b"), RootSource::CliPath);
+
+    let other = exec.for_root(Utf8PathBuf::from("/ws/b"), RootSource::Plugin);
+
+    assert_eq!(other.child_cwd(), None);
+    assert_eq!(other.config_cwd(), "/ws/b");
+}
+
 // Outside any workspace there is no competing answer to surprise anyone with,
 // and this is the steady state for someone who works via `jp w use`.
 #[test]

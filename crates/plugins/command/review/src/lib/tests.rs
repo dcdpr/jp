@@ -16,7 +16,7 @@ use jp_plugin::message::{
 use pretty_assertions::assert_eq;
 use serde_json::{Map, Value, json};
 
-use self::test_support::{CONVERSATION, Written, http};
+use self::test_support::{CONVERSATION, ROOT_KEY, Written, http};
 use super::*;
 use crate::{
     anchor::{Anchor, Target},
@@ -213,6 +213,7 @@ fn init_message(
         version: jp_plugin::PROTOCOL_VERSION,
         workspace: WorkspaceInfo {
             root: root.to_path_buf(),
+            root_key: ROOT_KEY.to_owned(),
             storage: root.join(".jp"),
             id: "test".to_owned(),
         },
@@ -356,7 +357,7 @@ fn a_host_older_than_the_plugin_is_refused() {
     assert!(
         ran.reason
             .as_deref()
-            .is_some_and(|reason| reason.contains("needs `jp` protocol 15")),
+            .is_some_and(|reason| reason.contains("needs `jp` protocol 17")),
         "{:?}",
         ran.reason
     );

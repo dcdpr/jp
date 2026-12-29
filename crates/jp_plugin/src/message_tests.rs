@@ -9,6 +9,7 @@ fn host_init_roundtrip() {
         version: 1,
         workspace: WorkspaceInfo {
             root: "/project".into(),
+            root_key: "3fa9c1d27b604e18".to_owned(),
             storage: "/project/.jp".into(),
             id: "abc12".to_owned(),
         },
@@ -39,6 +40,7 @@ fn host_init_with_a_tool_call_serializes_to_the_documented_shape() {
         version: 12,
         workspace: WorkspaceInfo {
             root: "/project".into(),
+            root_key: "3fa9c1d27b604e18".to_owned(),
             storage: "/project/.jp".into(),
             id: "abc12".to_owned(),
         },
@@ -64,7 +66,12 @@ fn host_init_with_a_tool_call_serializes_to_the_documented_shape() {
         json!({
             "type": "init",
             "version": 12,
-            "workspace": {"root": "/project", "storage": "/project/.jp", "id": "abc12"},
+            "workspace": {
+                "root": "/project",
+                "root_key": "3fa9c1d27b604e18",
+                "storage": "/project/.jp",
+                "id": "abc12"
+            },
             "paths": {},
             "config": {},
             "options": {"dir": "packages/foo/tickets"},
@@ -177,6 +184,17 @@ fn host_init_deserializes_from_json() {
     assert!(matches!(msg, HostToPlugin::Init(_)));
 }
 
+/// Hosts older than protocol 17 omit `root_key` in `init`.
+#[test]
+fn host_init_without_root_key_defaults_to_empty() {
+    let json = r#"{"type":"init","version":16,"workspace":{"root":"/p","storage":"/p/.jp","id":"x"},"config":{}}"#;
+    let HostToPlugin::Init(init) = from_str(json).unwrap() else {
+        panic!("expected Init");
+    };
+
+    assert_eq!(init.workspace.root_key, "");
+}
+
 #[test]
 fn host_init_paths_default_when_absent() {
     // Older hosts may not send the `paths` field. It should default gracefully.
@@ -251,33 +269,167 @@ fn a_ready_carrying_a_protocol_still_reads_on_a_host_that_predates_it() {
 }
 
 #[test]
-fn plugin_list_conversations_roundtrip() {
-    let msg = PluginToHost::ListConversations(OptionalId { id: None });
-    let json = serde_json::to_string(&msg).unwrap();
-    let parsed: PluginToHost = from_str(&json).unwrap();
-    assert_eq!(msg, parsed);
+fn list_roots_and_its_answer_roundtrip() {
+    let request = PluginToHost::ListRoots(OptionalId {
+        id: Some("1".to_owned()),
+    });
+    let json = serde_json::to_string(&request).unwrap();
+    assert_eq!(json, r#"{"type":"list_roots","id":"1"}"#);
+    assert_eq!(from_str::<PluginToHost>(&json).unwrap(), request);
+    assert_eq!(request.id(), Some("1"));
+
+    let answer = HostToPlugin::Roots(RootsResponse {
+        id: Some("1".to_owned()),
+        data: vec![
+            RootInfo {
+                root_key: "3fa9c1d27b604e18".to_owned(),
+                name: "main".to_owned(),
+                path: "/home/lisa/jp/main".into(),
+            },
+            RootInfo {
+                root_key: "b81e07c45a92df36".to_owned(),
+                name: "feature-x".to_owned(),
+                path: "/home/lisa/jp/feature-x".into(),
+            },
+        ],
+    });
+    let json = serde_json::to_string(&answer).unwrap();
+    assert_eq!(
+        json,
+        r#"{"type":"roots","id":"1","data":[{"root_key":"3fa9c1d27b604e18","name":"main","path":"/home/lisa/jp/main"},{"root_key":"b81e07c45a92df36","name":"feature-x","path":"/home/lisa/jp/feature-x"}]}"#
+    );
+    assert_eq!(from_str::<HostToPlugin>(&json).unwrap(), answer);
+    assert_eq!(answer.id(), Some("1"));
 }
 
 #[test]
-fn plugin_list_conversations_with_id() {
-    let json = r#"{"type":"list_conversations","id":"req-1"}"#;
-    let msg: PluginToHost = from_str(json).unwrap();
-    if let PluginToHost::ListConversations(req) = msg {
-        assert_eq!(req.id.as_deref(), Some("req-1"));
-    } else {
-        panic!("expected ListConversations");
+fn root_scoped_requests_serialize_root_key_after_id() {
+    let key = || "b81e07c45a92df36".to_owned();
+    let id = || Some("1".to_owned());
+    let conversation = || "jp-c17650000000".to_owned();
+
+    let requests = [
+        (
+            PluginToHost::ListConversations(RootRequest {
+                id: id(),
+                root_key: key(),
+            }),
+            r#"{"type":"list_conversations","id":"1","root_key":"b81e07c45a92df36"}"#,
+        ),
+        (
+            PluginToHost::ListConfigs(RootRequest {
+                id: id(),
+                root_key: key(),
+            }),
+            r#"{"type":"list_configs","id":"1","root_key":"b81e07c45a92df36"}"#,
+        ),
+        (
+            PluginToHost::ReadEvents(ReadEventsRequest {
+                id: id(),
+                root_key: key(),
+                conversation: conversation(),
+            }),
+            r#"{"type":"read_events","id":"1","root_key":"b81e07c45a92df36","conversation":"jp-c17650000000"}"#,
+        ),
+        (
+            PluginToHost::ReadConfig(ReadConfigRequest {
+                id: id(),
+                root_key: key(),
+                path: None,
+                reload: false,
+            }),
+            r#"{"type":"read_config","id":"1","root_key":"b81e07c45a92df36"}"#,
+        ),
+        (
+            PluginToHost::ArchiveConversation(ConversationRequest {
+                id: id(),
+                root_key: key(),
+                conversation: conversation(),
+            }),
+            r#"{"type":"archive_conversation","id":"1","root_key":"b81e07c45a92df36","conversation":"jp-c17650000000"}"#,
+        ),
+        (
+            PluginToHost::ReadDraft(ConversationRequest {
+                id: id(),
+                root_key: key(),
+                conversation: conversation(),
+            }),
+            r#"{"type":"read_draft","id":"1","root_key":"b81e07c45a92df36","conversation":"jp-c17650000000"}"#,
+        ),
+        (
+            PluginToHost::WriteDraft(WriteDraftRequest {
+                id: id(),
+                root_key: key(),
+                conversation: conversation(),
+                content: "hi".to_owned(),
+                revision: None,
+            }),
+            r#"{"type":"write_draft","id":"1","root_key":"b81e07c45a92df36","conversation":"jp-c17650000000","content":"hi"}"#,
+        ),
+        (
+            PluginToHost::SetTitle(SetTitleRequest {
+                id: id(),
+                root_key: key(),
+                conversation: conversation(),
+                title: Some("Roots".to_owned()),
+            }),
+            r#"{"type":"set_title","id":"1","root_key":"b81e07c45a92df36","conversation":"jp-c17650000000","title":"Roots"}"#,
+        ),
+        (
+            PluginToHost::Query(QueryRequest {
+                id: id(),
+                root_key: key(),
+                conversation: conversation(),
+                content: "hi".to_owned(),
+                new: false,
+                title: None,
+                cfg: vec![],
+                schema: None,
+                expires_in: None,
+            }),
+            r#"{"type":"query","id":"1","root_key":"b81e07c45a92df36","conversation":"jp-c17650000000","content":"hi"}"#,
+        ),
+        (
+            PluginToHost::Compact(CompactRequest {
+                id: id(),
+                root_key: key(),
+                conversation: conversation(),
+                compactions: vec![],
+            }),
+            r#"{"type":"compact","id":"1","root_key":"b81e07c45a92df36","conversation":"jp-c17650000000","compactions":[]}"#,
+        ),
+    ];
+
+    for (request, json) in requests {
+        assert_eq!(serde_json::to_string(&request).unwrap(), json);
+        assert_eq!(from_str::<PluginToHost>(json).unwrap(), request);
     }
 }
 
+/// Requests from pre-17 plugins omit `root_key` and must deserialize with an
+/// empty string so the host can return an error instead of closing the session.
 #[test]
-fn plugin_read_events_roundtrip() {
-    let msg = PluginToHost::ReadEvents(ReadEventsRequest {
-        id: None,
-        conversation: "17127583920".to_owned(),
-    });
-    let json = serde_json::to_string(&msg).unwrap();
-    let parsed: PluginToHost = from_str(&json).unwrap();
-    assert_eq!(msg, parsed);
+fn root_scoped_requests_without_root_key_deserialize_as_empty() {
+    let requests = [
+        r#"{"type":"list_conversations","id":"1"}"#,
+        r#"{"type":"list_configs","id":"1"}"#,
+        r#"{"type":"read_events","id":"1","conversation":"jp-c1"}"#,
+        r#"{"type":"read_config","id":"1"}"#,
+        r#"{"type":"archive_conversation","id":"1","conversation":"jp-c1"}"#,
+        r#"{"type":"read_draft","id":"1","conversation":"jp-c1"}"#,
+        r#"{"type":"write_draft","id":"1","conversation":"jp-c1","content":"hi"}"#,
+        r#"{"type":"set_title","id":"1","conversation":"jp-c1"}"#,
+        r#"{"type":"query","id":"1","conversation":"jp-c1","content":"hi"}"#,
+        r#"{"type":"compact","id":"1","conversation":"jp-c1","compactions":[]}"#,
+    ];
+
+    for json in requests {
+        let request: PluginToHost = from_str(json).unwrap();
+        let value = serde_json::to_value(&request).unwrap();
+
+        assert_eq!(value["root_key"], json!(""), "{json}");
+        assert_eq!(request.id(), Some("1"), "{json}");
+    }
 }
 
 #[test]
@@ -455,6 +607,7 @@ fn plugin_log_roundtrip() {
 fn plugin_read_config_with_path() {
     let msg = PluginToHost::ReadConfig(ReadConfigRequest {
         id: None,
+        root_key: "3fa9c1d27b604e18".to_owned(),
         path: Some("assistant.model".to_owned()),
         reload: false,
     });
@@ -467,27 +620,24 @@ fn plugin_read_config_with_path() {
 fn plugin_read_config_reload_is_omitted_unless_set() {
     let plain = PluginToHost::ReadConfig(ReadConfigRequest {
         id: None,
+        root_key: "3fa9c1d27b604e18".to_owned(),
         path: None,
         reload: false,
     });
     assert_eq!(
         serde_json::to_string(&plain).unwrap(),
-        r#"{"type":"read_config"}"#
+        r#"{"type":"read_config","root_key":"3fa9c1d27b604e18"}"#
     );
 
     let reload = PluginToHost::ReadConfig(ReadConfigRequest {
         id: None,
+        root_key: "3fa9c1d27b604e18".to_owned(),
         path: None,
         reload: true,
     });
-    assert_eq!(
-        serde_json::to_string(&reload).unwrap(),
-        r#"{"type":"read_config","reload":true}"#
-    );
-    assert_eq!(
-        from_str::<PluginToHost>(r#"{"type":"read_config","reload":true}"#).unwrap(),
-        reload
-    );
+    let json = r#"{"type":"read_config","root_key":"3fa9c1d27b604e18","reload":true}"#;
+    assert_eq!(serde_json::to_string(&reload).unwrap(), json);
+    assert_eq!(from_str::<PluginToHost>(json).unwrap(), reload);
 }
 
 /// A summary with fixed timestamps, so the expected JSON below is a literal.
@@ -532,12 +682,13 @@ fn conversation_summary_defaults_pinned_at_when_absent() {
 
 #[test]
 fn a_structured_temporary_query_reads_from_json() {
-    let json = r#"{"type":"query","id":"q1","content":"Summarize","new":true,"schema":{"type":"object"},"expires_in":"5m"}"#;
+    let json = r#"{"type":"query","id":"q1","root_key":"3fa9c1d27b604e18","content":"Summarize","new":true,"schema":{"type":"object"},"expires_in":"5m"}"#;
 
     assert_eq!(
         from_str::<PluginToHost>(json).unwrap(),
         PluginToHost::Query(QueryRequest {
             id: Some("q1".to_owned()),
+            root_key: "3fa9c1d27b604e18".to_owned(),
             conversation: String::new(),
             content: "Summarize".to_owned(),
             new: true,
@@ -555,7 +706,7 @@ fn turn(n: i64) -> NonZeroI64 {
 
 #[test]
 fn a_compact_request_carries_its_compactions() {
-    let json = r#"{"type":"compact","id":"c1","conversation":"123","compactions":[{"from":2,"to":-2,"reasoning":{"over_bytes":16384},"tool_calls":{"mode":"strip_responses","over_bytes":1048576}},{"from":1,"to":12,"summary":{"generate":{"model":"haiku","context":"the decisions"}}},{"from":-3,"to":-1,"reasoning":{},"summary":{"text":"We agreed on the design."}}]}"#;
+    let json = r#"{"type":"compact","id":"c1","root_key":"3fa9c1d27b604e18","conversation":"123","compactions":[{"from":2,"to":-2,"reasoning":{"over_bytes":16384},"tool_calls":{"mode":"strip_responses","over_bytes":1048576}},{"from":1,"to":12,"summary":{"generate":{"model":"haiku","context":"the decisions"}}},{"from":-3,"to":-1,"reasoning":{},"summary":{"text":"We agreed on the design."}}]}"#;
 
     let msg = from_str::<PluginToHost>(json).unwrap();
 
@@ -563,6 +714,7 @@ fn a_compact_request_carries_its_compactions() {
         msg,
         PluginToHost::Compact(CompactRequest {
             id: Some("c1".to_owned()),
+            root_key: "3fa9c1d27b604e18".to_owned(),
             conversation: "123".to_owned(),
             compactions: vec![
                 Compaction {
@@ -673,12 +825,11 @@ fn a_compacted_reply_carries_the_stored_compactions() {
     assert_eq!(from_str::<HostToPlugin>(&json).unwrap(), msg);
 }
 
-/// A plugin that asks for neither sends the same bytes it sent before the
-/// fields existed, so an older host still reads it.
 #[test]
 fn a_plain_query_writes_neither_schema_nor_expires_in() {
     let msg = PluginToHost::Query(QueryRequest {
         id: None,
+        root_key: "3fa9c1d27b604e18".to_owned(),
         conversation: "123".to_owned(),
         content: "hi".to_owned(),
         new: false,
@@ -690,7 +841,7 @@ fn a_plain_query_writes_neither_schema_nor_expires_in() {
 
     assert_eq!(
         serde_json::to_string(&msg).unwrap(),
-        r#"{"type":"query","conversation":"123","content":"hi"}"#
+        r#"{"type":"query","root_key":"3fa9c1d27b604e18","conversation":"123","content":"hi"}"#
     );
 }
 

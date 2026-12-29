@@ -24,19 +24,21 @@ use jp_config::{
     plugins::command::{CommandPluginConfig, RunPolicy},
     types::map::MergeableMap,
 };
+#[cfg(unix)]
+use jp_conversation::ConversationEvent;
 use jp_conversation::{Conversation, ConversationId, event::ChatResponse};
 use jp_editor::MockEditorBackend;
 use jp_inquire::InlineOption;
 use jp_llm::turn_summary::{GeneratedTurnSummary, transcripts};
 #[cfg(unix)]
 use jp_llm::{
-    DynProvider, Error as LlmError, EventStream, error::StreamError, event::Event,
+    DynProvider, Error as LlmError, EventStream, Provider, error::StreamError, event::Event,
     model::ModelDetails, provider::mock::MockProvider, query::ChatQuery,
 };
 #[cfg(unix)]
 use jp_plugin::registry::ApprovedPlugin;
 use jp_plugin::{
-    message::{ExitMessage, InterruptRequest, OptionalId, ReadEventsRequest, ReadyMessage},
+    message::{ExitMessage, InterruptRequest, ReadEventsRequest, ReadyMessage, RootRequest},
     registry::{PluginKind, RegistryPlugin},
 };
 use jp_storage::backend::{FsStorageBackend, PersistBackend as _};
@@ -44,14 +46,20 @@ use jp_test::env_var::EnvVarGuard;
 use relative_path::RelativePathBuf;
 use serde_json::json;
 use serial_test::serial;
+#[cfg(unix)]
+use tokio::sync::Barrier;
 use tokio::sync::{Notify, oneshot};
 
 use super::*;
 use crate::{
-    Globals, editor::tests::CUT_MARKER, shutdown::until_shutdown, tests::test_support::make_id,
+    Globals, cmd::plugin::roots::tests::test_support::Checkouts, editor::tests::CUT_MARKER,
+    shutdown::until_shutdown, tests::test_support::make_id,
 };
 #[cfg(unix)]
 use crate::{ctx::tests::test_support::FixedProvider, signals::tests::test_support::test_router};
+
+/// Placeholder root key for direct handler tests that already pass a workspace.
+const ROOT_KEY: &str = "3fa9c1d27b604e18";
 
 /// A workspace no request in these tests reaches into, so it needs no storage.
 fn bare_workspace() -> Workspace {
@@ -471,6 +479,7 @@ fn a_written_draft_reads_back_with_its_revision() {
 
     let written = draft(handle_write_draft(Some(&fs), &ws, WriteDraftRequest {
         id: Some("w1".to_owned()),
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         content: "half a thought".to_owned(),
         revision: None,
@@ -497,6 +506,7 @@ fn a_write_against_a_stale_revision_is_refused() {
 
     let first = draft(handle_write_draft(Some(&fs), &ws, WriteDraftRequest {
         id: None,
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         content: "what the other writer typed".to_owned(),
         revision: None,
@@ -506,6 +516,7 @@ fn a_write_against_a_stale_revision_is_refused() {
     // first write.
     let refused = draft(handle_write_draft(Some(&fs), &ws, WriteDraftRequest {
         id: Some("w2".to_owned()),
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         content: "what I typed".to_owned(),
         revision: None,
@@ -532,6 +543,7 @@ fn an_empty_write_removes_the_draft() {
 
     let written = draft(handle_write_draft(Some(&fs), &ws, WriteDraftRequest {
         id: None,
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         content: "to be discarded".to_owned(),
         revision: None,
@@ -539,6 +551,7 @@ fn an_empty_write_removes_the_draft() {
 
     let cleared = draft(handle_write_draft(Some(&fs), &ws, WriteDraftRequest {
         id: None,
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         content: String::new(),
         revision: written.revision,
@@ -563,6 +576,7 @@ fn writing_a_draft_without_user_local_storage_fails() {
 
     let response = handle_write_draft(None, &ws, WriteDraftRequest {
         id: Some("w3".to_owned()),
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         content: "nowhere to go".to_owned(),
         revision: None,
@@ -588,6 +602,7 @@ fn writing_a_draft_for_an_archived_conversation_fails() {
 
     let response = handle_write_draft(Some(&fs), &ws, WriteDraftRequest {
         id: Some("w4".to_owned()),
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         content: "typed against a stale list".to_owned(),
         revision: None,
@@ -633,6 +648,7 @@ fn a_stored_draft_reads_back_as_its_query_text() {
 
     let written = draft(handle_write_draft(Some(&fs), &ws, WriteDraftRequest {
         id: None,
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         content: "half a thought, finished".to_owned(),
         revision: read.revision,
@@ -665,6 +681,7 @@ fn writing_a_draft_for_a_conversation_archived_elsewhere_fails() {
 
     let response = handle_write_draft(Some(&fs), &ws, WriteDraftRequest {
         id: Some("w5".to_owned()),
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         content: "typed against a stale list".to_owned(),
         revision: None,
@@ -705,6 +722,7 @@ fn an_unreadable_draft_is_reported_rather_than_read_as_empty() {
 
     let response = handle_write_draft(Some(&fs), &ws, WriteDraftRequest {
         id: None,
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         content: "mine".to_owned(),
         revision: None,
@@ -728,6 +746,7 @@ fn set_title_names_a_conversation() {
 
     let response = handle_set_title(&ws, None, SetTitleRequest {
         id: Some("r1".to_owned()),
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         title: Some("  Tool call header misaligns  ".to_owned()),
     });
@@ -755,12 +774,14 @@ fn a_blank_set_title_clears_the_name() {
 
     handle_set_title(&ws, None, SetTitleRequest {
         id: None,
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         title: Some("Named".to_owned()),
     });
 
     handle_set_title(&ws, None, SetTitleRequest {
         id: None,
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         title: Some("   ".to_owned()),
     });
@@ -799,6 +820,7 @@ fn a_failed_write_is_reported_rather_than_confirmed() {
 
     let response = handle_set_title(&ws, None, SetTitleRequest {
         id: Some("r4".to_owned()),
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         title: Some("Never stored".to_owned()),
     });
@@ -898,13 +920,14 @@ async fn a_conversation_written_after_startup_is_listed() {
     fs.write_test_conversation(&second, &Conversation::default());
 
     let response = handle_request(
-        PluginToHost::ListConversations(OptionalId { id: None }),
+        PluginToHost::ListConversations(RootRequest {
+            id: None,
+            root_key: ROOT_KEY.to_owned(),
+        }),
         &mut sink,
         &mut ws,
-        &json!({}),
         None,
         None,
-        &AppConfig::new_test(),
     )
     .unwrap();
     assert_eq!(response, Flow::Continue);
@@ -941,21 +964,13 @@ async fn an_event_written_after_a_read_is_served_by_the_next_read() {
     let request = || {
         PluginToHost::ReadEvents(ReadEventsRequest {
             id: None,
+            root_key: ROOT_KEY.to_owned(),
             conversation: wire_id(id),
         })
     };
 
     // The read that populates the host's stream cache.
-    handle_request(
-        request(),
-        &mut sink,
-        &mut ws,
-        &json!({}),
-        None,
-        None,
-        &AppConfig::new_test(),
-    )
-    .unwrap();
+    handle_request(request(), &mut sink, &mut ws, None, None).unwrap();
 
     // Another process runs a turn on that same conversation.
     let stream = ConversationStream::new_test().with_turn("what the other terminal asked");
@@ -967,16 +982,7 @@ async fn an_event_written_after_a_read_is_served_by_the_next_read() {
     )
     .unwrap();
 
-    handle_request(
-        request(),
-        &mut sink,
-        &mut ws,
-        &json!({}),
-        None,
-        None,
-        &AppConfig::new_test(),
-    )
-    .unwrap();
+    handle_request(request(), &mut sink, &mut ws, None, None).unwrap();
 
     let sent = replies(&sink);
     let [HostToPlugin::Events(before), HostToPlugin::Events(after)] = sent.as_slice() else {
@@ -1028,7 +1034,6 @@ fn a_conversation_is_named_the_way_jp_prints_it() {
 #[tokio::test]
 async fn a_ready_carries_on_and_a_clean_exit_stops() {
     let mut ws = bare_workspace();
-    let config = json!({});
     let mut sink: Vec<u8> = Vec::new();
 
     assert_eq!(
@@ -1036,10 +1041,8 @@ async fn a_ready_carries_on_and_a_clean_exit_stops() {
             PluginToHost::Ready(ReadyMessage { protocol: 1 }),
             &mut sink,
             &mut ws,
-            &config,
             None,
             None,
-            &AppConfig::new_test(),
         )
         .unwrap(),
         Flow::Continue
@@ -1054,10 +1057,8 @@ async fn a_ready_carries_on_and_a_clean_exit_stops() {
             }),
             &mut sink,
             &mut ws,
-            &config,
             None,
             None,
-            &AppConfig::new_test(),
         )
         .unwrap(),
         Flow::Stop
@@ -1079,10 +1080,8 @@ async fn a_failing_exit_carries_its_code_and_reason() {
         }),
         &mut sink,
         &mut ws,
-        &json!({}),
         None,
         None,
-        &AppConfig::new_test(),
     )
     .expect_err("a non-zero exit is an error");
 
@@ -1106,10 +1105,8 @@ async fn an_exit_reporting_a_result_is_an_expected_error() {
         }),
         &mut sink,
         &mut ws,
-        &json!({}),
         None,
         None,
-        &AppConfig::new_test(),
     )
     .expect_err("a non-zero exit is still an error");
 
@@ -1342,12 +1339,12 @@ fn a_reload_reads_a_config_file_changed_since_startup() {
     let (workspace, fs, tmp, _env) = workspace_with_config("before");
 
     let first = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
-    assert_eq!(first["assistant"]["name"], json!("before"));
+    assert_eq!(first.json["assistant"]["name"], json!("before"));
 
     write_workspace_config(&tmp, "after");
 
     let second = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
-    assert_eq!(second["assistant"]["name"], json!("after"));
+    assert_eq!(second.json["assistant"]["name"], json!("after"));
 }
 
 /// The invocation's `--cfg` arguments still win over the files they are layered
@@ -1360,7 +1357,7 @@ fn a_reload_layers_the_invocation_cfg_arguments_over_the_files() {
 
     let config = reload_config(&overrides, &workspace, Some(&fs), tmp.path()).unwrap();
 
-    assert_eq!(config["assistant"]["name"], json!("from-cfg"));
+    assert_eq!(config.json["assistant"]["name"], json!("from-cfg"));
 }
 
 /// A file saved halfway through an edit is reported, not read as empty.
@@ -1396,7 +1393,7 @@ fn read_config_returns_plugin_options_in_the_shape_init_sends() {
     let config = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
 
     assert_eq!(
-        config["plugins"]["command"]["ticket"]["options"],
+        config.json["plugins"]["command"]["ticket"]["options"],
         json!({"dir": "docs/ticket"})
     );
 }
@@ -1419,7 +1416,7 @@ fn read_config_returns_plugin_options_without_their_merge_strategy() {
     let config = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
 
     assert_eq!(
-        config["plugins"]["command"]["ticket"]["options"],
+        config.json["plugins"]["command"]["ticket"]["options"],
         json!({"dir": "docs/ticket"})
     );
 }
@@ -1506,10 +1503,8 @@ async fn a_plugin_needing_a_newer_protocol_is_refused() {
         }),
         &mut sink,
         &mut ws,
-        &json!({}),
         None,
         None,
-        &AppConfig::new_test(),
     )
     .expect_err("a plugin needing a newer protocol must be refused");
 
@@ -1789,6 +1784,7 @@ fn a_late_title_does_not_replace_a_chosen_one() {
 
     handle_set_title(&ws, None, SetTitleRequest {
         id: None,
+        root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         title: Some("Chosen".to_owned()),
     });
@@ -1869,7 +1865,7 @@ async fn a_turn_stores_ready_summaries_through_its_lock() {
         tokio::task::yield_now().await;
     }
 
-    settle_summaries(Some(ready), &turn, &late).await;
+    settle_summaries(Some(ready), &turn, &late, ROOT_KEY).await;
     drop(turn);
 
     assert_eq!(stored_summaries(&ws, id), [Some(
@@ -1895,7 +1891,7 @@ async fn a_turn_does_not_wait_for_its_summaries() {
 
     tokio::time::timeout(
         SETTLE_TIMEOUT,
-        settle_summaries(Some(generating), &turn, &late),
+        settle_summaries(Some(generating), &turn, &late, ROOT_KEY),
     )
     .await
     .expect("settle_summaries must not wait on in-flight summaries");
@@ -1903,10 +1899,15 @@ async fn a_turn_does_not_wait_for_its_summaries() {
     assert_eq!(stored_summaries(&ws, id), [None]);
 
     finish.send(()).unwrap();
-    let Some(Arrival::Summaries(arrived)) = arrivals.recv().await else {
+    let Some(RootArrival {
+        root_key,
+        arrival: Arrival::Summaries(arrived),
+    }) = arrivals.recv().await
+    else {
         panic!("summaries should arrive on the channel");
     };
     assert_eq!(arrived, summarized(&ws, id));
+    assert_eq!(root_key, ROOT_KEY, "named for the root the turn ran in");
 }
 
 #[test]
@@ -1966,6 +1967,7 @@ fn list_configs_reports_the_user_global_root() {
 fn expiring_query(new: bool, expires_in: Option<&str>) -> QueryRequest {
     QueryRequest {
         id: None,
+        root_key: ROOT_KEY.to_owned(),
         conversation: String::new(),
         content: "Summarize".to_owned(),
         new,
@@ -2633,14 +2635,15 @@ fn reply_to_query(
 ) -> String {
     let (workspace, _id, fs, tmp) = workspace_with_drafts();
     let reply = tmp.path().join("reply");
+    let root_key = root_key(workspace.root());
 
     let script = script_plugin(
         tmp.path(),
         "asker",
         &format!(
             r#"read -r msg
-echo '{{"type":"ready","protocol":15}}'
-echo '{{"type":"query","id":"q","conversation":"jp-c17000000000","content":"Summarize"}}'
+echo '{{"type":"ready","protocol":17}}'
+echo '{{"type":"query","id":"q","root_key":"{root_key}","conversation":"jp-c17000000000","content":"Summarize"}}'
 {follow_up}
 while read -r msg; do
   case "$msg" in
@@ -2789,6 +2792,370 @@ fn a_turn_the_plugin_aborts_is_reported_as_aborted() {
             "conversation": "jp-c17000000000",
             "outcome": "aborted"
         })
+    );
+}
+
+/// Provider wrapper that blocks on a [`Barrier`] until two requests arrive
+/// concurrently, proving both turns execute in parallel rather than serially.
+#[cfg(unix)]
+struct BarrierProvider {
+    inner: MockProvider,
+    meet: Barrier,
+}
+
+#[cfg(unix)]
+impl Provider for BarrierProvider {
+    async fn model_details(&self, name: &Name) -> Result<ModelDetails, LlmError> {
+        Provider::model_details(&self.inner, name).await
+    }
+
+    async fn models(&self) -> Result<Vec<ModelDetails>, LlmError> {
+        Provider::models(&self.inner).await
+    }
+
+    async fn chat_completion_stream(
+        &self,
+        model: &ModelDetails,
+        query: ChatQuery,
+    ) -> Result<EventStream, LlmError> {
+        self.meet.wait().await;
+        Provider::chat_completion_stream(&self.inner, model, query).await
+    }
+}
+
+/// Write `.jp/config.toml` for the checkout at `root`.
+///
+/// Configures `assistant.name`, attaches `attachment`, and registers an
+/// optional MCP probe server that writes its working directory to `mcp-cwd` and
+/// exits.
+#[cfg(unix)]
+fn write_root_config(root: &Utf8Path, name: &str, attachment: &str) {
+    fs::write(
+        root.join(".jp/config.toml"),
+        format!(
+            r#"[assistant]
+name = "{name}"
+model.id = "anthropic/test"
+
+[conversation]
+attachments = ["file:{attachment}"]
+
+[conversation.title.generate]
+auto = false
+
+[conversation.turn_summary.generate]
+auto = false
+
+[conversation.tools.'*']
+run = "ask"
+
+[conversation.tools.probe]
+source = "mcp.probe"
+enable = true
+
+[providers.mcp.probe]
+type = "stdio"
+command = "sh"
+arguments = ["-c", "pwd -P > mcp-cwd"]
+optional = true
+"#
+        ),
+    )
+    .unwrap();
+}
+
+/// Extract `(content, resources)` pairs for every chat request sent to the
+/// provider, sorted by content.
+#[cfg(unix)]
+fn turns_sent(requests: &[ChatQuery]) -> Vec<(String, Vec<(String, String)>)> {
+    let mut sent: Vec<_> = requests
+        .iter()
+        .flat_map(|query| query.thread.events.iter())
+        .filter_map(ConversationEvent::as_chat_request)
+        .map(|request| {
+            let resources = request
+                .resources
+                .iter()
+                .map(|resource| {
+                    let text = resource.content.as_text().unwrap_or_default();
+                    (resource.uri.as_str().to_owned(), text.to_owned())
+                })
+                .collect();
+
+            (request.content.clone(), resources)
+        })
+        .collect();
+    sent.sort();
+
+    sent
+}
+
+/// Return the sorted title slugs of conversations projected under
+/// `<root>/.jp/conversations`.
+#[cfg(unix)]
+fn projected_titles(root: &Utf8Path) -> Vec<String> {
+    let mut titles: Vec<_> = root
+        .join(".jp/conversations")
+        .read_dir_utf8()
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_owned())
+        .map(|name| {
+            name.split_once('-')
+                .map_or_default(|(_, title)| title.to_owned())
+        })
+        .collect();
+    titles.sort();
+
+    titles
+}
+
+/// Verify concurrent turns in two roots each use their own root's config,
+/// attachments, MCP working directory, and conversation projection.
+///
+/// Both roots contain `one.md` and `two.md` with distinct contents while
+/// configuring different attachments, so each turn's attached URI proves which
+/// root's config ran and its text proves which root's files were read.
+#[cfg(unix)]
+#[test]
+#[serial(env_vars)]
+fn turns_in_two_roots_run_concurrently_in_their_own_roots() {
+    let checkouts = Checkouts::new();
+    let main = checkouts.add("main");
+    let feature = checkouts.add("feature-x");
+    write_root_config(&main, "Main", "one.md");
+    write_root_config(&feature, "Feature", "two.md");
+    fs::write(main.join("one.md"), "one in main").unwrap();
+    fs::write(main.join("two.md"), "two in main").unwrap();
+    fs::write(feature.join("one.md"), "one in feature-x").unwrap();
+    fs::write(feature.join("two.md"), "two in feature-x").unwrap();
+
+    let bin = checkouts.path("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let replies = checkouts.path("replies");
+    let (main_key, feature_key) = (root_key(&main), root_key(&feature));
+
+    // Wait for the first conversation to be created plus >100 ms so the second
+    // conversation ID (0.1 s granularity) does not collide.
+    let script = script_plugin(
+        &bin,
+        "asker",
+        &format!(
+            r#"read -r msg
+echo '{{"type":"ready","protocol":17}}'
+echo '{{"type":"query","id":"a","root_key":"{main_key}","content":"asked in main","new":true,"title":"In main"}}'
+answered=0
+while [ "$answered" -lt 2 ] && read -r msg; do
+  case "$msg" in
+    *'"type":"created","id":"a"'*)
+      sleep 0.2
+      echo '{{"type":"query","id":"b","root_key":"{feature_key}","content":"asked in feature-x","new":true,"title":"In feature-x"}}' ;;
+    *'"type":"query_complete"'*|*'"type":"error"'*)
+      printf '%s\n' "$msg" >> {replies}
+      answered=$((answered + 1)) ;;
+  esac
+done
+echo '{{"type":"exit","code":0}}'
+"#
+        ),
+        "",
+    );
+
+    let mut ctx = checkouts.ctx(&main, AppConfig::new_test());
+    let (provider, requests) = MockProvider::with_message("Done.").capturing_requests();
+    ctx.providers = Arc::new(FixedProvider(Arc::new(BarrierProvider {
+        inner: provider,
+        meet: Barrier::new(2),
+    })));
+
+    let ran = tokio::runtime::Runtime::new().unwrap().block_on(async {
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            run_plugin("asker", &script, &[], &mut ctx),
+        )
+        .await
+    });
+    let answered = fs::read_to_string(&replies).unwrap_or_default();
+    ran.unwrap_or_else(|_| panic!("the turns never met at the provider; answered: {answered}"))
+        .unwrap();
+
+    let mut outcomes: Vec<_> = answered
+        .lines()
+        .map(|line| match serde_json::from_str(line).unwrap() {
+            HostToPlugin::QueryComplete(done) => (done.id, done.outcome, done.answer),
+            other => panic!("expected a finished turn, got {other:?}"),
+        })
+        .collect();
+    outcomes.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(outcomes, [
+        (
+            Some("a".to_owned()),
+            QueryOutcome::Finished,
+            Some("Done.".to_owned())
+        ),
+        (
+            Some("b".to_owned()),
+            QueryOutcome::Finished,
+            Some("Done.".to_owned())
+        ),
+    ]);
+
+    assert_eq!(turns_sent(&requests.lock().unwrap()), [
+        ("asked in feature-x".to_owned(), vec![(
+            "file:///two.md".to_owned(),
+            "two in feature-x".to_owned()
+        )]),
+        ("asked in main".to_owned(), vec![(
+            "file:///one.md".to_owned(),
+            "one in main".to_owned()
+        )]),
+    ]);
+
+    assert_eq!(
+        fs::read_to_string(main.join("mcp-cwd")).unwrap(),
+        format!("{main}\n")
+    );
+    assert_eq!(
+        fs::read_to_string(feature.join("mcp-cwd")).unwrap(),
+        format!("{feature}\n")
+    );
+
+    assert_eq!(projected_titles(&main), ["in-main"]);
+    assert_eq!(projected_titles(&feature), ["in-feature-x"]);
+}
+
+#[cfg(unix)]
+#[test]
+#[serial(env_vars)]
+fn read_config_loads_from_target_root() {
+    let checkouts = Checkouts::new();
+    let main = checkouts.add("main");
+    let feature = checkouts.add("feature-x");
+    write_root_config(&main, "Main", "one.md");
+    write_root_config(&feature, "Feature", "two.md");
+
+    let bin = checkouts.path("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let replies = checkouts.path("replies");
+    let (main_key, feature_key) = (root_key(&main), root_key(&feature));
+
+    let script = script_plugin(
+        &bin,
+        "reader",
+        &format!(
+            r#"read -r msg
+echo '{{"type":"ready","protocol":17}}'
+echo '{{"type":"read_config","id":"a","root_key":"{feature_key}","path":"assistant.name"}}'
+read -r msg
+printf '%s\n' "$msg" >> {replies}
+echo '{{"type":"read_config","id":"b","root_key":"{main_key}","path":"assistant.name","reload":true}}'
+read -r msg
+printf '%s\n' "$msg" >> {replies}
+echo '{{"type":"exit","code":0}}'
+"#
+        ),
+        "",
+    );
+
+    let mut ctx = checkouts.ctx(&main, AppConfig::new_test());
+    tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(run_plugin("reader", &script, &[], &mut ctx))
+        .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&replies).unwrap(),
+        r#"{"type":"config","id":"a","path":"assistant.name","data":"Feature"}
+{"type":"config","id":"b","path":"assistant.name","data":"Main"}
+"#
+    );
+}
+
+/// A request omitting `root_key` returns an error without terminating the
+/// plugin session.
+#[cfg(unix)]
+#[test]
+fn a_request_without_a_root_key_is_refused_and_the_plugin_carries_on() {
+    let tmp = tempdir().unwrap();
+    let reply = tmp.path().join("reply");
+    let script = script_plugin(
+        tmp.path(),
+        "dated",
+        &format!(
+            r#"read -r msg
+echo '{{"type":"ready","protocol":16}}'
+echo '{{"type":"read_config","id":"c"}}'
+read -r msg
+printf '%s' "$msg" > {reply}
+echo '{{"type":"exit","code":0}}'
+"#
+        ),
+        "",
+    );
+
+    let root = tmp.path().join("workspace");
+    let backend = Arc::new(FsStorageBackend::new(&root.join(".jp")).unwrap());
+    let workspace = Workspace::in_memory(&root);
+    let (printer, _out, _err) = Printer::memory(OutputFormat::Text);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut ctx = Ctx::new(
+        crate::bootstrap::ExecutionContext::for_workspace(&workspace),
+        workspace,
+        Some(backend),
+        tokio::runtime::Runtime::new().unwrap(),
+        Globals::default(),
+        AppConfig::new_test(),
+        None,
+        printer,
+        Arc::new(ManualClock::default()),
+    );
+
+    runtime
+        .block_on(run_plugin("dated", &script, &[], &mut ctx))
+        .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&reply).unwrap(),
+        r#"{"type":"error","id":"c","request":"read_config","message":"this plugin sent a request without `root_key` to identify the target workspace root. Update the plugin for this version of `jp`."}"#
+    );
+}
+
+#[test]
+#[serial(env_vars)]
+fn a_late_title_is_stored_through_the_root_its_turn_ran_in() {
+    let checkouts = Checkouts::new();
+    let main = checkouts.add("main");
+    let feature = checkouts.add("feature-x");
+
+    // Conversation exists only in the feature root's `.jp` directory.
+    let id = make_id(1_700_000_000);
+    FsStorageBackend::new(&feature.join(".jp"))
+        .unwrap()
+        .write_test_conversation(&id, &Conversation::default());
+
+    let mut ctx = checkouts.ctx(&main, AppConfig::new_test());
+    let mut roots = Roots::new(&ctx);
+    let (late, _arrivals) = LateWrites::new();
+
+    late.store(&mut roots, &mut ctx, RootArrival {
+        root_key: root_key(&feature),
+        arrival: Arrival::Title(ArrivedTitle {
+            conversation: id,
+            title: "Rust or Python".to_owned(),
+        }),
+    });
+
+    // Reload from disk through the feature root.
+    let mut in_feature = roots.enter(&mut ctx, &root_key(&feature)).unwrap();
+    refresh_conversations(&mut in_feature.workspace);
+    let handle = in_feature.workspace.acquire_conversation(&id).unwrap();
+    assert_eq!(
+        in_feature
+            .workspace
+            .metadata(&handle)
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("Rust or Python")
     );
 }
 
