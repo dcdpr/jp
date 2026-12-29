@@ -17,8 +17,8 @@ A reply to a reviewer comment requires a verdict:
 - `ask`: you need clarification before changing anything.
 - `answered`: you explained or answered, and made no change; use `decline` when
   you reject a requested change.
-- `suggest`: a change is called for, and you offer one for the reviewer to
-  apply instead of making it; pass the replacement as `suggestion`.
+- `suggest`: you propose a change for the reviewer to apply instead of editing
+  files; pass the replacement text in `suggestion`.
 
 Omit `verdict` when replying to a comment you opened yourself.
 
@@ -34,13 +34,14 @@ With a verdict that makes no change (`decline`, `defer`, `ask`, `answered`),
 such as the code that answers a question. The reviewer sees it quoted under
 your reply, and nothing is recorded as changed.
 
-With `suggest`, edit no file: `lines` and `quote` name the text to replace, as
-the working-tree file holds it, and `suggestion` holds the replacement, empty
-to delete the text. The reviewer sees the change as a diff, and applies it,
-rejects it, or replies to question it. A later reply with another `suggestion`
-replaces this one. A suggestion replaces one contiguous range; describe a
-change that needs more with `ask` instead. In a reply to a comment you opened,
-which takes no verdict, pass `suggestion` without one.
+With `suggest`, do not edit any files. Use `lines` and `quote` to identify the
+text to replace in the current working-tree file, and pass the replacement text
+in `suggestion` (or an empty string to delete the range). The reviewer sees the
+change as a diff and can apply it, reject it, or reply in the thread to
+question it. A later reply with another `suggestion` replaces the previous
+suggestion. Each suggestion replaces one contiguous range; if a change spans
+multiple ranges, reply `ask` and describe it instead. When replying to a
+comment you opened yourself, omit `verdict` and pass `suggestion` on its own.
 """
 
 examples = """
@@ -103,12 +104,12 @@ summary = "Markdown reply body explaining what you changed or why not."
 [conversation.tools.review_reply.parameters.path]
 type = "string"
 required = false
-summary = "Tracked file containing the change, referenced passage, or text a suggestion replaces; defaults to the comment's file when omitted."
+summary = "Tracked file containing the change, referenced passage, or text to replace; defaults to the comment's file when omitted."
 
 [conversation.tools.review_reply.parameters.lines]
 type = "string"
 required = false
-summary = "Line (`42`) or line range (`42-45`) of the change, referenced passage, or text a suggestion replaces, in the current working-tree file."
+summary = "Line (`42`) or line range (`42-45`) of the change, referenced passage, or text to replace, in the current working-tree file."
 
 [conversation.tools.review_reply.parameters.quote]
 type = "string"
@@ -118,4 +119,4 @@ summary = "Exact substring occurring once in `lines` to narrow the range to colu
 [conversation.tools.review_reply.parameters.suggestion]
 type = "string"
 required = false
-summary = "With the verdict `suggest`, or no verdict on a comment you opened: replacement text for the range `lines` and `quote` name, which the reviewer applies or rejects; empty to suggest deleting it."
+summary = "Replacement text for the range identified by `lines` and `quote` (empty string to delete the range). Use with verdict `suggest`, or without a verdict on a comment you opened."

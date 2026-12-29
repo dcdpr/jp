@@ -1,9 +1,10 @@
-//! Writing a suggestion's replacement into a workspace file: finding the text
-//! it replaces in the working tree, and replacing the file whole.
+//! Writing a suggestion's replacement into a workspace file.
 //!
-//! [`crate::apply`] splices the text.
-//! `review_apply` ([`crate::tool`]) writes the reviewer's suggestions with this
-//! module, and `jp review apply` ([`crate::suggested`]) the assistant's.
+//! Locates the unchanged target range in the working tree and atomically
+//! replaces the file.
+//! [`crate::apply`] handles text splicing; both `review_apply`
+//! ([`crate::tool`]) and `jp review apply` ([`crate::suggested`]) write files
+//! through this module.
 
 use std::{
     fs::{self, File},
@@ -19,26 +20,25 @@ use crate::{
     text::{LineMap, Range, Text},
 };
 
-/// The bytes the text `range` of `path` covered in version `written` takes in
-/// version `now`; `None` when the text changed since, so it no longer stands
-/// there as it was written.
-pub(crate) fn standing(
+/// Return the UTF-8 byte range in `target_version` corresponding to `range` in
+/// `source_version` of `path`, or `None` if the target text has changed.
+pub(crate) fn unchanged_byte_range(
     review: &Review,
     blobs: &Blobs,
     path: &str,
     range: Range,
-    written: u32,
-    now: u32,
+    source_version: u32,
+    target_version: u32,
 ) -> Result<Option<ops::Range<usize>>, String> {
     let Some(old) = review
-        .blob(written, path)
+        .blob(source_version, path)
         .map(|name| blobs.get(name))
         .transpose()?
     else {
         return Ok(None);
     };
     let new = review
-        .blob(now, path)
+        .blob(target_version, path)
         .map(|name| blobs.get(name))
         .transpose()?
         .ok_or_else(|| format!("{path} is missing from the working tree."))?;
@@ -46,8 +46,8 @@ pub(crate) fn standing(
     let Some(projected) = LineMap::new(&old, &new).project(range) else {
         return Ok(None);
     };
-    // Table rows compare with their padding collapsed, so lines can match whose
-    // bytes don't; a suggestion replaces exactly the text it was written on.
+    // Table rows compare with collapsed padding, so lines can match even when
+    // their bytes differ; a suggestion must match its target text verbatim.
     if new.excerpt(projected) != old.excerpt(range) {
         return Ok(None);
     }
@@ -55,13 +55,13 @@ pub(crate) fn standing(
     Ok(new.bytes(projected))
 }
 
-/// Replace `path`, under `root`, with `text`, when it holds `base`.
+/// Atomically replace `path` under `root` with `text` if its current contents
+/// still equal `base`.
 ///
-/// The new text goes to a file beside the one it replaces, with the same
-/// permissions, and is renamed over it; a symlink is followed, so the file it
-/// points to is the one replaced.
-/// A write can still land between the read and the replacement: nothing that
-/// edits the file takes a lock.
+/// Writes to a sibling temporary file with the original permissions and renames
+/// it over the target (following symlinks).
+/// Another writer can still race between the read and rename because no file
+/// lock is held.
 pub(crate) fn replace(root: &Utf8Path, path: &str, base: &str, text: &str) -> Result<(), String> {
     let unread = |error: io::Error| format!("{path} couldn't be read: {error}");
     let target = root.join(path).canonicalize_utf8().map_err(unread)?;

@@ -1,27 +1,25 @@
-//! What the preview of a suggestion says beside its diff lines.
+//! Diff notes rendered beneath a suggestion preview.
 //!
-//! `jp review` and the browser both render a suggestion as the lines it removes
-//! and the lines it adds, and a reviewer applies a suggestion on what that
-//! preview shows.
-//! Both take the notes under those lines from here, so the two previews can't
-//! disagree on what a suggestion does to line endings.
+//! Both `jp review` and the browser render suggestions as removed and added
+//! lines.
+//! This module provides the shared line-ending notes shown beneath those lines
+//! so both previews agree on trailing-newline and CRLF/LF changes.
 
-/// The changes `replacement` makes to the line endings of `excerpt`, the text
-/// it replaces, each as a diff note (`\ ...`).
+/// Return diff notes (`\ ...`) describing line-ending differences between
+/// `excerpt` and `replacement`.
 ///
-/// Diff lines show text without its line endings, so they read the same for a
-/// replacement that adds or removes the line ending after its last line, or
-/// turns CRLF line endings into LF ones.
-/// Empty when the replacement makes no such change.
+/// Unified diff lines omit line-ending characters, so trailing-newline
+/// additions or removals and CRLF/LF changes would otherwise be invisible.
+/// Returns an empty `Vec` when line endings are unchanged.
 #[must_use]
 pub fn line_ending_notes(excerpt: &str, replacement: &str) -> Vec<String> {
     let mut notes = vec![];
     match (excerpt.ends_with('\n'), replacement.ends_with('\n')) {
-        (false, true) => notes.push("\\ Adds a line ending at the end".to_owned()),
-        (true, false) => notes.push("\\ Removes the line ending at the end".to_owned()),
+        (false, true) => notes.push("\\ Adds a trailing line ending".to_owned()),
+        (true, false) => notes.push("\\ Removes the trailing line ending".to_owned()),
         (true, true) | (false, false) => {}
     }
-    if let (Some(from), Some(to)) = (endings(excerpt), endings(replacement))
+    if let (Some(from), Some(to)) = (line_ending_style(excerpt), line_ending_style(replacement))
         && from != to
     {
         notes.push(format!("\\ Changes line endings from {from} to {to}"));
@@ -30,8 +28,9 @@ pub fn line_ending_notes(excerpt: &str, replacement: &str) -> Vec<String> {
     notes
 }
 
-/// The name of the line endings `text` holds; `None` when it holds none.
-fn endings(text: &str) -> Option<&'static str> {
+/// Return the line-ending style present in `text`, or `None` if `text` contains
+/// no newlines.
+fn line_ending_style(text: &str) -> Option<&'static str> {
     let crlf = text.matches("\r\n").count();
     let lf = text.matches('\n').count() - crlf;
 

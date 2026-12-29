@@ -11,11 +11,10 @@
 //! The diff includes the assistant's own edits from that pass, because edits
 //! made outside the turn while it ran can't be told apart from them.
 //!
-//! Under `## Your suggestions`, a pass says which of the suggestions the
-//! assistant made the reviewer applied or rejected since the last pass whose
-//! turn ran.
-//! Either resolves the suggestion's comment, so the pass sends no thread that
-//! would say so.
+//! Under `## Your suggestions`, a pass lists assistant suggestions that the
+//! reviewer applied or rejected since the last pass that ran a turn.
+//! Because applying or rejecting resolves the comment, the pass does not resend
+//! those threads.
 //!
 //! Under `## Read so far` and `## Approved`, every pass says how far the
 //! reviewer has read each file and which passages they approved, as the pass's
@@ -163,18 +162,18 @@ impl Prompt<'_> {
     }
 }
 
-/// Which suggestions of the assistant's the reviewer applied or rejected, as
-/// the pass reports them; nothing when it reports none.
+/// Render the `## Your suggestions` section for suggestions reported in this
+/// pass, or an empty string if none.
 fn suggestions(prompt: &Prompt<'_>) -> String {
     let mut lines = String::new();
     for comment in &prompt.review.comments {
-        for made in comment.suggestions_told_in(prompt.pass.number) {
-            let how = if made.applied_at.is_some() {
+        for suggestion in comment.suggestions_told_in(prompt.pass.number) {
+            let outcome = if suggestion.applied_at.is_some() {
                 "applied"
             } else {
                 "rejected"
             };
-            lines.push_str(&format!("- {}#{}: {how}\n", prompt.id, comment.number));
+            lines.push_str(&format!("- {}#{}: {outcome}\n", prompt.id, comment.number));
         }
     }
     if lines.is_empty() {
@@ -182,8 +181,8 @@ fn suggestions(prompt: &Prompt<'_>) -> String {
     }
 
     format!(
-        "\n## Your suggestions\n\nThe reviewer answered suggestions you made. An applied \
-         suggestion is in the files as you wrote it, and a rejected one changed nothing; either \
+        "\n## Your suggestions\n\nThe reviewer acted on your suggestions. Applied suggestions are \
+         in the files as you wrote them, and rejected suggestions left the files unchanged; each \
          resolved its comment.\n\n{lines}"
     )
 }

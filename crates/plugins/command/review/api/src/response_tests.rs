@@ -153,11 +153,9 @@ fn a_delegates_reply_says_where_it_came_from() {
     );
 }
 
-/// A reply that suggests a change carries the replacement, the text it
-/// replaces, and whether the reviewer can still answer it.
 #[test]
 fn a_reply_carries_the_change_it_suggests() {
-    let suggestion = Suggested {
+    let suggestion = Suggestion {
         anchor: AnchorView {
             version: 2,
             path: Some("docs/a.md".to_owned()),
@@ -197,7 +195,7 @@ fn a_reply_carries_the_change_it_suggests() {
         ),
     );
     pinned(
-        &Suggested {
+        &Suggestion {
             excerpt: None,
             applied_at: Some(at("2026-12-08T10:05:00Z")),
             pending: false,

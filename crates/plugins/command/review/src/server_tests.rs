@@ -760,10 +760,9 @@ async fn proposals_are_referred_one_at_a_time_and_in_bulk() {
 }
 
 impl Served {
-    /// Leave in the review `id` what a pass that ended leaves, whose assistant
-    /// answered each reviewer comment by suggesting a change: a comment for
-    /// each of `suggestions`, a range of `docs/a.md` and its replacement.
-    fn suggested(&self, id: &str, suggestions: &[(&str, &str)]) {
+    /// Create one reviewer comment and one assistant `suggest` reply per
+    /// `(range, replacement)` pair on `docs/a.md`, then finish the pass.
+    fn add_suggested_replies(&self, id: &str, suggestions: &[(&str, &str)]) {
         let id: ReviewId = id.parse().unwrap();
         let on = |range: &str| Anchor {
             version: 1,
@@ -820,14 +819,11 @@ impl Served {
     }
 }
 
-/// The browser applies one suggestion of the assistant's, which writes the file
-/// and resolves the comment, and rejects another, which only resolves it;
-/// neither is answered twice.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_suggestion_is_applied_or_rejected_from_the_browser() {
     let served = served().await;
     let id = served.start();
-    served.suggested(&id, &[("3:1-3:6", "Opening"), ("3:7-3:11", "row")]);
+    served.add_suggested_replies(&id, &[("3:1-3:6", "Opening"), ("3:7-3:11", "row")]);
     let file = served.tmp.path().join("notes/docs/a.md");
 
     let (_, before) = served.get(&format!("/api/reviews/{id}"));

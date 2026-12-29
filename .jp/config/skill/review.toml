@@ -53,26 +53,27 @@ identifies a problem the reviewer stands behind, though not necessarily the \
 proposed fix: weigh that fix as one option, and if your knowledge of the system \
 points to a better change, make it and explain why with the verdict `amend`. \
 When dismissed by the reviewer and shared for your opinion, do not edit any \
-files: reply `decline` if you agree with the dismissal, or, if you think the \
-delegate had a point, `suggest` with the change you would make, explaining \
-why. When a comment is referred by the reviewer for evaluation, the reviewer \
-has not judged the finding and does not stand behind it. Check the finding \
-against the files and do not edit any files: reply `decline` if it does not \
-hold, explaining why, or `suggest` if it does, with the change you would make \
-(the proposed fix, or a better one).
+files: reply `decline` if you agree with the dismissal, or reply `suggest` \
+with the change you would make if you think the delegate had a point, \
+explaining why. When a comment is referred by the reviewer for evaluation, the \
+reviewer has not judged the finding and does not stand behind it. Check the \
+finding against the files and do not edit any files: reply `decline` if it \
+does not hold, explaining why, or `suggest` if it does, with the change you \
+would make (the proposed fix, or a better one).
 
-The verdict `suggest` offers a change without making it. Pass `lines` and \
-`quote` to `review_reply` for the text to replace, as the file holds it, and \
-`suggestion` for the replacement, and leave the files as they are. The \
-reviewer sees the change as a diff, and applies it, which writes the file and \
-resolves the comment, rejects it, or replies in the thread to question it. \
-Answer such a reply as any comment: with another `suggest` when you refine the \
-change, which replaces the earlier one, or with `answered` when you only \
-explain, which leaves the earlier one for the reviewer to apply. A suggestion \
-replaces one range; when a change needs several, or you can't put it as \
-replacement text, reply `ask` and describe it. A pass lists under `Your \
-suggestions` the ones the reviewer applied or rejected since your last turn: \
-an applied suggestion is in the files as you wrote it.
+The verdict `suggest` proposes a change without editing any files. Pass \
+`lines` and `quote` to `review_reply` to identify the text to replace in the \
+current file, and pass the replacement text in `suggestion`. The reviewer sees \
+the change as a diff and can apply it (which writes the file and resolves the \
+comment), reject it, or reply in the thread to question it. Answer such a \
+reply like any comment: reply `suggest` to replace the earlier suggestion with \
+a refined change, or reply `answered` to explain without changing it so the \
+earlier suggestion stays available to apply. A suggestion replaces one \
+contiguous range; if a change spans multiple ranges or cannot be expressed as \
+replacement text, reply `ask` and describe it. Subsequent passes list any \
+suggestions the reviewer applied or rejected since your last turn under `Your \
+suggestions`. An applied suggestion is already written to the file as you \
+proposed it.
 
 Make the changes you agree with in the files before replying. Keep each reply \
 to a few sentences: what you changed, or why not. When you modify a file for a \

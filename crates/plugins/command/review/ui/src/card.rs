@@ -321,7 +321,7 @@ where
     for (index, sent) in comment.replies.iter().enumerate() {
         replies.extend(moved_after(index));
         let change = change_link(nav, here, comment, sent);
-        let reference = reference(nav, here, sent).or_else(|| suggested(nav, here, sent));
+        let reference = reference(nav, here, sent).or_else(|| reply_suggestion(nav, here, sent));
         replies.push(reply(sent.clone(), false, change, reference).into_any());
     }
     replies.extend(moved_after(comment.replies.len()));
@@ -569,12 +569,11 @@ fn reference(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
     )
 }
 
-/// Render the change `sent` suggests: a [`site_link`] to the text it replaces,
-/// the diff it makes, and what became of it; `None` when the reply suggests
-/// none.
-fn suggested(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
-    let made = sent.suggestion.as_ref()?;
-    let path = made.anchor.path.as_deref()?;
+/// Render the assistant suggestion attached to `sent`: a [`site_link`] to the
+/// target passage, the diff preview, and its resolution status.
+fn reply_suggestion(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
+    let item = sent.suggestion.as_ref()?;
+    let path = item.anchor.path.as_deref()?;
 
     Some(
         div()
@@ -584,14 +583,14 @@ fn suggested(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
                     nav,
                     here,
                     path,
-                    &made.anchor,
+                    &item.anchor,
                     text::suggested_for,
                 )),
                 suggestion(
-                    made.excerpt.as_deref().unwrap_or_default(),
-                    &made.replacement,
+                    item.excerpt.as_deref().unwrap_or_default(),
+                    &item.replacement,
                 ),
-                p().class("text-xs text-muted").child(text::suggested(made)),
+                p().class("text-xs text-muted").child(text::suggested(item)),
             ))
             .into_any(),
     )

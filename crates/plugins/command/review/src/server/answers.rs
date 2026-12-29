@@ -1,6 +1,5 @@
-//! HTTP routes for the reviewer's answers: to the proposals of a delegated
-//! review ([`crate::delegation`]), and to the changes the assistant suggested
-//! ([`crate::suggestion`]).
+//! HTTP routes for reviewer decisions on delegated proposals
+//! ([`crate::delegation`]) and assistant suggestions ([`crate::suggestion`]).
 
 use std::sync::Arc;
 
@@ -19,8 +18,8 @@ use crate::{
     delegation::Answer,
 };
 
-/// The routes that answer a proposal, or the proposals a request lists, and a
-/// suggestion of the assistant's.
+/// Build routes for endorsing/referring/dismissing proposals and
+/// applying/rejecting assistant suggestions.
 pub(super) fn routes() -> Router<Arc<Server>> {
     Router::new()
         .route("/api/reviews/{id}/comments/{number}/endorse", post(endorse))

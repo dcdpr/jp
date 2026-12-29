@@ -278,8 +278,6 @@ fn an_answer_refers_to_its_lines_without_a_change() {
     );
 }
 
-/// A reply with the verdict `suggest` stores the replacement for the range it
-/// names and leaves the file as it is; the reviewer reads it as a diff.
 #[test]
 fn a_reply_suggests_a_change_without_making_it() {
     let (root, id, _pass) = reviewed();
@@ -340,8 +338,6 @@ fn a_reply_suggests_a_change_without_making_it() {
     );
 }
 
-/// `suggestion` and the verdict `suggest` go together, on a range: any other
-/// pairing is refused, and stores no reply.
 #[test]
 fn a_suggestion_needs_its_verdict_and_a_range() {
     let (root, id, _pass) = reviewed();
@@ -351,8 +347,8 @@ fn a_suggestion_needs_its_verdict_and_a_range() {
     assert_eq!(
         reply(json!({ "comment": comment, "verdict": "suggest", "body": "x", "lines": "3" })),
         error(
-            "The verdict `suggest` carries the change it suggests: pass `suggestion` with \
-             `lines`, or reply `ask` to describe the change in words."
+            "The verdict `suggest` requires `suggestion` and `lines`; to describe a change in \
+             words instead, reply with verdict `ask`."
         )
     );
     assert_eq!(
@@ -360,16 +356,16 @@ fn a_suggestion_needs_its_verdict_and_a_range() {
             json!({ "comment": comment, "verdict": "accept", "body": "x", "lines": "3", "suggestion": "y" })
         ),
         error(
-            "`suggestion` goes with the verdict `suggest`, or with no verdict on a comment you \
-             opened, and leaves the files as they are; with another verdict, make the change \
-             yourself and point at it with `lines`."
+            "`suggestion` can only be used with verdict `suggest` (or without a verdict on a \
+             comment you opened). For other verdicts, edit the file directly and point at the \
+             modified range with `lines`."
         )
     );
     assert_eq!(
         reply(json!({ "comment": comment, "verdict": "suggest", "body": "x", "suggestion": "y" })),
         error(
-            "`suggestion` replaces a range of a file: name it with `lines`, and narrow it with \
-             `quote`."
+            "`suggestion` requires `lines` to identify the range to replace (and optionally \
+             `quote` to narrow it to columns)."
         )
     );
     assert_eq!(
@@ -383,9 +379,6 @@ fn a_suggestion_needs_its_verdict_and_a_range() {
         as [Reply; 0]);
 }
 
-/// A comment the assistant opened takes no verdict, so a reply to it suggests a
-/// change with `suggestion` alone: the verdict `suggest` is refused there as
-/// any verdict is.
 #[test]
 fn a_suggestion_on_the_assistants_own_comment_takes_no_verdict() {
     let (root, id, _pass) = reviewed();

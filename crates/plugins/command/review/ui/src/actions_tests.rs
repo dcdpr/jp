@@ -1,4 +1,4 @@
-use jp_review_api::{AnchorView, Proposal, Reply, Suggested};
+use jp_review_api::{AnchorView, Proposal, Reply, Suggestion};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -96,10 +96,6 @@ fn a_card_offers_what_its_comment_allows() {
     assert_eq!(actions(&resolved), [Action::Reopen]);
 }
 
-/// A comment whose thread holds a suggestion the reviewer can answer offers to
-/// apply or reject it, before replying; a draft reply holds both back, since
-/// either resolves the comment, and a suggestion already answered or replaced
-/// offers neither.
 #[test]
 fn a_pending_suggestion_is_applied_or_rejected() {
     let suggesting = |pending: bool, draft_reply: bool| {
@@ -109,7 +105,7 @@ fn a_pending_suggestion_is_applied_or_rejected() {
             &[Role::Assistant],
             draft_reply,
         );
-        comment.replies[0].suggestion = Some(Suggested {
+        comment.replies[0].suggestion = Some(Suggestion {
             anchor: comment.anchor.clone(),
             excerpt: Some("every interface".to_owned()),
             replacement: "loopback".to_owned(),

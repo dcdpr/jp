@@ -445,29 +445,28 @@ pub struct Reply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<Proposal>,
 
-    /// Replacement text the assistant suggests with its reply, and how the
-    /// reviewer answered it.
+    /// Suggested replacement text attached to this reply, and its resolution
+    /// state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub suggestion: Option<Suggested>,
+    pub suggestion: Option<Suggestion>,
 }
 
-/// Replacement text an assistant's reply suggests for a range, without having
-/// edited the file, and how the reviewer answered it.
+/// Replacement text suggested by the assistant without editing the file,
+/// together with its resolution state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Suggested {
-    /// The range the replacement is for, projected onto the displayed version.
+pub struct Suggestion {
+    /// Target range for the replacement, projected onto the displayed version.
     pub anchor: AnchorView,
 
-    /// The text the range covers in the version the suggestion was written
-    /// against.
+    /// Original text at the target range in the version the suggestion was
+    /// written against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
 
-    /// Text to replace the range with; empty to delete it.
+    /// Replacement text for the target range, or an empty string to delete it.
     pub replacement: String,
 
-    /// Timestamp when the reviewer applied the suggestion, which wrote the
-    /// replacement to the file.
+    /// Timestamp when the reviewer applied the suggestion to the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_at: Option<DateTime<Utc>>,
 
@@ -475,8 +474,10 @@ pub struct Suggested {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rejected_at: Option<DateTime<Utc>>,
 
-    /// Whether the reviewer can apply or reject the suggestion: it is the
-    /// latest in an open comment's thread, and neither applied nor rejected.
+    /// Whether the reviewer can still apply or reject this suggestion.
+    ///
+    /// True only for the latest suggestion in an open comment's thread when it
+    /// has been neither applied nor rejected.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pending: bool,
 }

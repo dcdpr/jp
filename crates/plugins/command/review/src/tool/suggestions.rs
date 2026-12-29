@@ -310,7 +310,7 @@ fn edit_for(
     policy
         .check_update(Utf8Path::new(path))
         .map_err(|error| format!("{path} can't be changed: {error}"))?;
-    let bytes = rewrite::standing(
+    let bytes = rewrite::unchanged_byte_range(
         review,
         blobs,
         path,

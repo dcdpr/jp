@@ -245,8 +245,8 @@ struct ReplyArguments {
 
     body: String,
 
-    /// Tracked file containing the change or referenced passage; defaults to
-    /// the comment's file when omitted.
+    /// Tracked file containing the change, referenced passage, or text to
+    /// replace; defaults to the comment's file when omitted.
     #[serde(default)]
     path: Option<String>,
 
@@ -256,63 +256,63 @@ struct ReplyArguments {
     #[serde(default)]
     quote: Option<String>,
 
-    /// Replacement text for the range `lines` and `quote` name, which the
-    /// reviewer applies or rejects; with the verdict `suggest`, or with no
-    /// verdict in a reply to a comment the assistant opened.
+    /// Replacement text for the range identified by `lines` and `quote` (used
+    /// with verdict `suggest`, or without a verdict on an assistant-opened
+    /// comment).
     #[serde(default)]
     suggestion: Option<String>,
 }
 
-/// What the range a reply names is to the reply.
+/// How a reply uses the file range specified by `lines` and `quote`.
 enum Site {
-    /// The change the assistant made in the files.
+    /// Range modified by the assistant.
     Change,
 
-    /// A passage the reply refers to without changing it.
+    /// Passage referenced without editing.
     Reference,
 
-    /// The range this replacement text is suggested for.
+    /// Target range for the suggested replacement text.
     Suggestion(String),
 }
 
 impl Site {
-    /// What a reply with `verdict` and `suggestion` names with its lines, which
-    /// it gives when `ranged`.
+    /// Classify a reply's target range from its `verdict`, `suggestion`, and
+    /// whether `lines` was provided.
     ///
-    /// A verdictless reply, to a comment the assistant opened, may still record
-    /// a change, so only a verdict that makes none names a reference.
-    /// It suggests a change with `suggestion` alone, since such a comment takes
-    /// no verdict.
-    /// Refused when a suggestion comes with a verdict other than `suggest` or
-    /// without a range, or the verdict `suggest` without a suggestion.
+    /// A verdictless reply (to an assistant-opened comment) may record a file
+    /// change or attach a `suggestion`; only an explicit non-mutating verdict
+    /// records a reference.
+    /// Returns an error for invalid combinations of `verdict`, `suggestion`,
+    /// and `lines`.
     fn of(
         verdict: Option<Verdict>,
         suggestion: Option<String>,
-        ranged: bool,
+        has_lines: bool,
     ) -> Result<Self, String> {
         match (verdict, suggestion) {
-            (Some(Verdict::Suggest) | None, Some(replacement)) if ranged => {
+            (Some(Verdict::Suggest) | None, Some(replacement)) if has_lines => {
                 Ok(Self::Suggestion(replacement))
             }
-            (Some(Verdict::Suggest) | None, Some(_)) => Err("`suggestion` replaces a range of a \
-                                                             file: name it with `lines`, and \
-                                                             narrow it with `quote`."
+            (Some(Verdict::Suggest) | None, Some(_)) => Err("`suggestion` requires `lines` to \
+                                                             identify the range to replace (and \
+                                                             optionally `quote` to narrow it to \
+                                                             columns)."
                 .to_owned()),
-            (Some(Verdict::Suggest), None) => Err("The verdict `suggest` carries the change it \
-                                                   suggests: pass `suggestion` with `lines`, or \
-                                                   reply `ask` to describe the change in words."
+            (Some(Verdict::Suggest), None) => Err("The verdict `suggest` requires `suggestion` \
+                                                   and `lines`; to describe a change in words \
+                                                   instead, reply with verdict `ask`."
                 .to_owned()),
-            (Some(_), Some(_)) => Err("`suggestion` goes with the verdict `suggest`, or with no \
-                                       verdict on a comment you opened, and leaves the files as \
-                                       they are; with another verdict, make the change yourself \
-                                       and point at it with `lines`."
+            (Some(_), Some(_)) => Err("`suggestion` can only be used with verdict `suggest` (or \
+                                       without a verdict on a comment you opened). For other \
+                                       verdicts, edit the file directly and point at the \
+                                       modified range with `lines`."
                 .to_owned()),
             (Some(verdict), None) if !verdict.changes() => Ok(Self::Reference),
             (_, None) => Ok(Self::Change),
         }
     }
 
-    /// How a tool result says what the range is.
+    /// Return the phrase describing this anchor in the tool result message.
     fn label(&self) -> &'static str {
         match self {
             Self::Change => "the change is at",
@@ -321,7 +321,7 @@ impl Site {
         }
     }
 
-    /// Record `anchor`, the range the reply names, on `reply` as what it is.
+    /// Store `anchor` on the matching field of `reply`.
     fn record(self, reply: &mut Reply, anchor: Option<Anchor>) {
         match self {
             Self::Change => reply.change = anchor,

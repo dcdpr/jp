@@ -677,8 +677,8 @@ pub(crate) fn resolve(store: &Store, comment: CommentRef) -> Result<Reply, ApiEr
     })
 }
 
-/// `POST /api/reviews/{id}/comments/{n}/apply`: write the suggestion waiting on
-/// a comment to its file, and resolve the comment.
+/// `POST /api/reviews/{id}/comments/{n}/apply`: apply the comment's pending
+/// suggestion to its file and resolve the comment.
 pub(crate) fn apply_suggestion(ctx: &Context<'_>, comment: CommentRef) -> Result<Reply, ApiError> {
     exists(&ctx.store, comment.review)?;
     suggested::apply(&ctx.store, &ctx.root, comment)?;
@@ -689,8 +689,8 @@ pub(crate) fn apply_suggestion(ctx: &Context<'_>, comment: CommentRef) -> Result
     })
 }
 
-/// `POST /api/reviews/{id}/comments/{n}/reject`: reject the suggestion waiting
-/// on a comment, and resolve the comment.
+/// `POST /api/reviews/{id}/comments/{n}/reject`: reject the comment's pending
+/// suggestion and resolve the comment.
 pub(crate) fn reject_suggestion(store: &Store, comment: CommentRef) -> Result<Reply, ApiError> {
     exists(store, comment.review)?;
     suggested::reject(store, comment)?;

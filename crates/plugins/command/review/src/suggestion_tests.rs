@@ -42,8 +42,6 @@ fn ended(minute: u32) -> Ended {
     }
 }
 
-/// The assistant's reply at `minute`, suggesting `replacement` for `1:1-1:3` of
-/// `a.md` when one is given.
 fn answer(minute: u32, replacement: Option<&str>) -> Reply {
     let (verdict, suggestion) = match replacement {
         Some(replacement) => (
@@ -67,9 +65,7 @@ fn answer(minute: u32, replacement: Option<&str>) -> Reply {
     }
 }
 
-/// A review of `a.md` whose reviewer comment #1 a first pass sent, which the
-/// assistant answered by suggesting `bb` for its first two characters.
-fn suggested() -> Review {
+fn review_with_suggestion() -> Review {
     let mut review = Review::new("Review".to_owned(), JANE.to_owned(), at(0), vec![
         "a.md".to_owned(),
     ]);
@@ -98,9 +94,7 @@ fn suggested() -> Review {
     review
 }
 
-/// The reviewer's reply in the thread of #1, sent with a pass the assistant
-/// answers with `reply`.
-fn questioned(review: &mut Review, minute: u32, reply: Reply) {
+fn reply_and_pass(review: &mut Review, minute: u32, reply: Reply) {
     review
         .reply(1, JANE.to_owned(), at(minute), "Why not cc?".to_owned())
         .unwrap();
@@ -109,7 +103,7 @@ fn questioned(review: &mut Review, minute: u32, reply: Reply) {
     review.passes.end(number, ended(minute));
 }
 
-fn replacement_pending(review: &Review) -> Option<(usize, &str)> {
+fn pending_replacement(review: &Review) -> Option<(usize, &str)> {
     review
         .comment(1)
         .unwrap()
@@ -117,30 +111,26 @@ fn replacement_pending(review: &Review) -> Option<(usize, &str)> {
         .map(|(index, suggestion)| (index, suggestion.replacement.as_str()))
 }
 
-/// A reviewer who questions a suggestion leaves it pending; the assistant's
-/// later suggestion replaces it, and a later reply without one doesn't.
 #[test]
 fn the_latest_suggestion_in_a_thread_is_the_one_pending() {
-    let mut review = suggested();
-    assert_eq!(replacement_pending(&review), Some((0, "bb")));
+    let mut review = review_with_suggestion();
+    assert_eq!(pending_replacement(&review), Some((0, "bb")));
 
-    questioned(&mut review, 5, answer(5, None));
+    reply_and_pass(&mut review, 5, answer(5, None));
     assert_eq!(
-        replacement_pending(&review),
+        pending_replacement(&review),
         Some((0, "bb")),
         "an explanation leaves the suggestion standing"
     );
 
-    questioned(&mut review, 6, answer(6, Some("cc")));
-    assert_eq!(replacement_pending(&review), Some((4, "cc")));
+    reply_and_pass(&mut review, 6, answer(6, Some("cc")));
+    assert_eq!(pending_replacement(&review), Some((4, "cc")));
     assert_eq!(review.pending_suggestion(1).unwrap().replacement, "cc");
 }
 
-/// Applying a suggestion records where its replacement stands as the reply's
-/// change, and resolves the comment.
 #[test]
 fn applying_a_suggestion_resolves_its_comment() {
-    let mut review = suggested();
+    let mut review = review_with_suggestion();
     let change = Anchor {
         version: 2,
         ..on("1:1-1:3")
@@ -164,11 +154,9 @@ fn applying_a_suggestion_resolves_its_comment() {
     assert_eq!(comment.pending_suggestion(), None);
 }
 
-/// A rejected suggestion changes nothing and resolves its comment; reopening
-/// the comment makes the suggestion wait for an answer again.
 #[test]
 fn rejecting_a_suggestion_resolves_its_comment_until_reopened() {
-    let mut review = suggested();
+    let mut review = review_with_suggestion();
 
     review.reject_suggestion(1, at(5)).unwrap();
 
@@ -188,33 +176,29 @@ fn rejecting_a_suggestion_resolves_its_comment_until_reopened() {
     );
 
     assert_eq!(review.comment_mut(1).unwrap().reopen(), Ok(true));
-    assert_eq!(replacement_pending(&review), Some((0, "bb")));
+    assert_eq!(pending_replacement(&review), Some((0, "bb")));
 }
 
-/// A comment reopened after its suggestion was applied has none left to answer:
-/// the replacement is in the file.
 #[test]
 fn an_applied_suggestion_stays_applied_when_its_comment_reopens() {
-    let mut review = suggested();
+    let mut review = review_with_suggestion();
     review.apply_suggestion(1, at(5), None).unwrap();
 
     assert_eq!(review.comment_mut(1).unwrap().reopen(), Ok(true));
 
     assert_eq!(
         review.apply_suggestion(1, at(6), None),
-        Err(Refusal::Suggestion(1, Unanswerable::Missing))
+        Err(Refusal::Suggestion(1, SuggestionRefusal::Missing))
     );
     assert_eq!(
         review.reject_suggestion(1, at(6)),
-        Err(Refusal::Suggestion(1, Unanswerable::Missing))
+        Err(Refusal::Suggestion(1, SuggestionRefusal::Missing))
     );
 }
 
-/// Answering a suggestion resolves its comment, which a draft reply would be
-/// stranded by; a comment with no suggestion has none to answer.
 #[test]
 fn a_suggestion_is_answered_only_where_one_waits() {
-    let mut review = suggested();
+    let mut review = review_with_suggestion();
     review
         .add_comment(NewComment {
             role: Role::Assistant,
@@ -243,14 +227,11 @@ fn a_suggestion_is_answered_only_where_one_waits() {
     );
     assert_eq!(
         review.reject_suggestion(2, at(7)),
-        Err(Refusal::Suggestion(2, Unanswerable::Missing))
+        Err(Refusal::Suggestion(2, SuggestionRefusal::Missing))
     );
     assert_eq!(review, before);
 }
 
-/// The pass after an answer reports it, once: a pass that failed before its
-/// turn ran never delivered it, so the next one reports it again, and a
-/// rejection taken back is reported anew when the suggestion is answered again.
 #[test]
 fn the_next_pass_whose_turn_runs_reports_an_answer() {
     let told_in = |review: &Review, number: u32| {
@@ -264,7 +245,7 @@ fn the_next_pass_whose_turn_runs_reports_an_answer() {
         message: Some("Go on.".to_owned()),
         ..pass(minute)
     };
-    let mut review = suggested();
+    let mut review = review_with_suggestion();
     review.reject_suggestion(1, at(5)).unwrap();
 
     let failed = review.submit(message(6)).unwrap();
@@ -289,11 +270,9 @@ fn the_next_pass_whose_turn_runs_reports_an_answer() {
     assert_eq!((told_in(&review, ran), told_in(&review, last)), (0, 1));
 }
 
-/// `review.json` keeps a suggestion on the reply that made it, and a reply
-/// written before suggestions reads back with none.
 #[test]
 fn a_suggestion_round_trips_through_review_json() {
-    let mut review = suggested();
+    let mut review = review_with_suggestion();
     review.reject_suggestion(1, at(5)).unwrap();
 
     let written = serde_json::to_value(&review).unwrap();

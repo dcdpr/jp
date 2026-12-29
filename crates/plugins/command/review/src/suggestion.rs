@@ -1,7 +1,6 @@
-//! Suggestions an assistant's reply carries: replacement text for a range of a
-//! file, which the reviewer applies or rejects.
+//! Assistant-suggested replacements carried on replies.
 //!
-//! A reply with the verdict `suggest` holds a [`Suggestion`] in `review.json`:
+//! A reply with the verdict `suggest` stores a [`Suggestion`] in `review.json`:
 //!
 //! ```json
 //! {
@@ -16,18 +15,20 @@
 //! }
 //! ```
 //!
-//! The assistant edits no file for a suggestion.
-//! The reviewer answers the latest suggestion in a comment's thread: applying
-//! it writes the replacement to the file, and rejecting it changes nothing, and
-//! either resolves the comment.
-//! A reviewer who replies in the thread instead leaves the suggestion pending,
-//! and a later reply of the assistant's that carries a suggestion replaces it.
-//! An answered suggestion's comment is resolved, so no pass sends its thread:
-//! the next pass reports the answer on its own, and records that it did in
-//! `told`.
+//! Suggestions do not modify workspace files when recorded.
+//! The reviewer acts on the latest suggestion in a comment thread: applying it
+//! writes the replacement to the file, rejecting it leaves the file unchanged,
+//! and either resolves the comment.
+//! Replying in the thread leaves the suggestion pending, and a later assistant
+//! reply carrying a suggestion supersedes it.
 //!
-//! This module holds the record and its transitions; [`crate::suggested`]
-//! writes the file.
+//! Because applying or rejecting a suggestion resolves its comment, subsequent
+//! passes do not resend the thread.
+//! Instead, the next pass reports the outcome under `## Your suggestions` and
+//! records that pass number in `told`.
+//!
+//! This module defines the data model and state transitions;
+//! [`crate::suggested`] writes the replacement to disk.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -38,62 +39,58 @@ use crate::{
     model::{Comment, Refusal, Reply, Review, Why},
 };
 
-/// Replacement text an assistant's reply suggests for a range, and how the
-/// reviewer answered it.
+/// Replacement text suggested by the assistant for a file range, together with
+/// its resolution state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Suggestion {
-    /// The range the replacement is for, in the version recorded when the
+    /// Target range for the replacement in the version recorded when the
     /// assistant replied.
     pub anchor: Anchor,
 
-    /// Text to replace the range with; empty to delete it.
+    /// Replacement text for the range, or an empty string to delete it.
     pub replacement: String,
 
-    /// When the reviewer applied it, which wrote the replacement to the file.
+    /// Timestamp when the reviewer applied the suggestion to the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_at: Option<DateTime<Utc>>,
 
-    /// When the reviewer rejected it.
+    /// Timestamp when the reviewer rejected the suggestion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rejected_at: Option<DateTime<Utc>>,
 
-    /// Pass number that first reported the reviewer's answer to the assistant;
-    /// `None` until a pass is sent after the answer.
+    /// Pass number that reported the reviewer's decision to the assistant, or
+    /// `None` if unreported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub told: Option<u32>,
 }
 
-/// Why a suggestion of the assistant's on a comment can't be applied or
-/// rejected.
+/// Reason an assistant suggestion on a comment cannot be applied or rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unanswerable {
-    /// No reply in the comment holds a suggestion the reviewer hasn't applied
-    /// or rejected.
+pub enum SuggestionRefusal {
+    /// The comment has no pending suggestion to apply or reject.
     Missing,
 
-    /// The text the suggestion replaces changed since the assistant suggested
-    /// the change.
+    /// The target text changed after the assistant created the suggestion.
     Outdated,
 }
 
-impl Unanswerable {
-    /// The refusal as it reads to the user, naming `comment`.
+impl SuggestionRefusal {
+    /// Format the user-facing refusal message for `comment`.
     pub fn message(self, comment: CommentRef) -> String {
         match self {
             Self::Missing => {
-                format!("{comment} holds no suggestion waiting to be applied or rejected.")
+                format!("{comment} has no pending suggestion to apply or reject.")
             }
             Self::Outdated => format!(
-                "The text the suggestion on {comment} replaces changed since the assistant \
-                 suggested it; reply in its thread to ask for another."
+                "The text targeted by the suggestion on {comment} has changed since it was \
+                 suggested; reply in the thread to ask for a new suggestion."
             ),
         }
     }
 }
 
 impl Suggestion {
-    /// A suggestion to replace the range `anchor` names with `replacement`,
-    /// which the reviewer hasn't answered.
+    /// Create a pending suggestion replacing `anchor` with `replacement`.
     pub fn new(anchor: Anchor, replacement: String) -> Self {
         Self {
             anchor,
@@ -104,45 +101,44 @@ impl Suggestion {
         }
     }
 
-    /// Whether the reviewer has neither applied nor rejected it.
-    fn unanswered(&self) -> bool {
+    /// Return whether the suggestion has neither been applied nor rejected.
+    fn is_pending(&self) -> bool {
         self.applied_at.is_none() && self.rejected_at.is_none()
     }
 }
 
 impl Comment {
-    /// The index of the reply holding the latest suggestion in the thread.
-    fn suggesting(&self) -> Option<usize> {
+    /// Return the index of the latest reply carrying a suggestion.
+    fn latest_suggestion_index(&self) -> Option<usize> {
         self.replies
             .iter()
             .rposition(|reply| reply.suggestion.is_some())
     }
 
-    /// The suggestion the reviewer can apply or reject, with the index of the
-    /// reply holding it: the latest in the thread, while it is unanswered.
+    /// Return the index and reference of the pending suggestion on this
+    /// comment, if the latest suggestion in the thread is still unanswered.
     ///
-    /// An earlier suggestion was replaced by the latest, whatever became of
-    /// that one.
+    /// Any earlier suggestion in the thread is superseded by the latest one.
     pub fn pending_suggestion(&self) -> Option<(usize, &Suggestion)> {
-        let index = self.suggesting()?;
+        let index = self.latest_suggestion_index()?;
         let suggestion = self.replies[index].suggestion.as_ref()?;
 
-        suggestion.unanswered().then_some((index, suggestion))
+        suggestion.is_pending().then_some((index, suggestion))
     }
 
-    /// The reply holding the suggestion the reviewer can apply or reject.
-    fn pending_reply(&mut self) -> Option<&mut Reply> {
+    /// Return a mutable reference to the reply carrying the pending suggestion.
+    fn pending_suggestion_reply_mut(&mut self) -> Option<&mut Reply> {
         let (index, _) = self.pending_suggestion()?;
 
         self.replies.get_mut(index)
     }
 
-    /// Record the latest suggestion in the thread as unanswered again, when the
-    /// reviewer rejected it.
+    /// Restore the latest suggestion to pending status if it was rejected.
     ///
-    /// An applied suggestion stays applied: its replacement is in the file.
-    pub(crate) fn unreject(&mut self) {
-        let Some(index) = self.suggesting() else {
+    /// Applied suggestions stay applied because their replacement is already
+    /// written to the file.
+    pub(crate) fn clear_suggestion_rejection(&mut self) {
+        let Some(index) = self.latest_suggestion_index() else {
             return;
         };
         if let Some(suggestion) = &mut self.replies[index].suggestion
@@ -152,8 +148,8 @@ impl Comment {
         }
     }
 
-    /// Clear the reported pass marker of every answer assigned to a pass in
-    /// `unread`, because those passes ended before the assistant read them.
+    /// Clear `told` for any suggestion whose outcome was assigned to a pass in
+    /// `unread` (passes that ended before the assistant read them).
     pub(crate) fn clear_suggestions_told(&mut self, unread: &[u32]) {
         for suggestion in self.suggestions_mut() {
             if suggestion.told.is_some_and(|pass| unread.contains(&pass)) {
@@ -162,18 +158,17 @@ impl Comment {
         }
     }
 
-    /// Mark every suggestion the reviewer answered, whose answer no pass has
-    /// reported, as reported in pass `number`.
+    /// Record pass `number` as having reported every applied or rejected
+    /// suggestion that has not yet been reported.
     pub(crate) fn mark_suggestions_told(&mut self, number: u32) {
         for suggestion in self.suggestions_mut() {
-            if !suggestion.unanswered() && suggestion.told.is_none() {
+            if !suggestion.is_pending() && suggestion.told.is_none() {
                 suggestion.told = Some(number);
             }
         }
     }
 
-    /// Return the suggestions whose answers pass `number` reports to the
-    /// assistant.
+    /// Return the suggestions whose outcomes are reported in pass `number`.
     pub fn suggestions_told_in(&self, number: u32) -> impl Iterator<Item = &Suggestion> {
         self.replies
             .iter()
@@ -181,7 +176,6 @@ impl Comment {
             .filter(move |suggestion| suggestion.told == Some(number))
     }
 
-    /// Every suggestion in the thread.
     fn suggestions_mut(&mut self) -> impl Iterator<Item = &mut Suggestion> {
         self.replies
             .iter_mut()
@@ -190,11 +184,11 @@ impl Comment {
 }
 
 impl Review {
-    /// The suggestion waiting for the reviewer's answer on comment `number`.
+    /// Return the pending suggestion on comment `number`.
     ///
-    /// Refused for a comment that isn't open or holds a draft reply, since
-    /// answering a suggestion resolves its comment, and for one with no
-    /// suggestion waiting.
+    /// Returns a refusal if the review is closed, the comment is not open, the
+    /// comment has a draft reply (since answering a suggestion resolves the
+    /// comment), or the comment has no pending suggestion.
     pub fn pending_suggestion(&self, number: u32) -> Result<&Suggestion, Refusal> {
         self.writable()?;
         let comment = self.comment(number)?;
@@ -206,15 +200,15 @@ impl Review {
         comment
             .pending_suggestion()
             .map(|(_, suggestion)| suggestion)
-            .ok_or(Refusal::Suggestion(number, Unanswerable::Missing))
+            .ok_or(Refusal::Suggestion(number, SuggestionRefusal::Missing))
     }
 
-    /// Record that the reviewer applied the suggestion waiting on comment
+    /// Record that the reviewer applied the pending suggestion on comment
     /// `number` at `at`, and resolve the comment.
     ///
-    /// `change` is where the replacement stands in the version recorded after
-    /// it was written, which becomes the change of the reply that suggested it;
-    /// `None` for a suggestion that deleted its text.
+    /// `change` is the anchor of the written replacement in the new version
+    /// (stored on the suggesting reply), or `None` if the suggestion deleted
+    /// its target text.
     pub fn apply_suggestion(
         &mut self,
         number: u32,
@@ -223,7 +217,7 @@ impl Review {
     ) -> Result<(), Refusal> {
         self.pending_suggestion(number)?;
         let comment = self.comment_mut(number)?;
-        if let Some(reply) = comment.pending_reply() {
+        if let Some(reply) = comment.pending_suggestion_reply_mut() {
             reply.change = change;
             if let Some(suggestion) = &mut reply.suggestion {
                 suggestion.applied_at = Some(at);
@@ -234,13 +228,13 @@ impl Review {
         Ok(())
     }
 
-    /// Record that the reviewer rejected the suggestion waiting on comment
+    /// Record that the reviewer rejected the pending suggestion on comment
     /// `number` at `at`, and resolve the comment.
     pub fn reject_suggestion(&mut self, number: u32, at: DateTime<Utc>) -> Result<(), Refusal> {
         self.pending_suggestion(number)?;
         let comment = self.comment_mut(number)?;
         if let Some(suggestion) = comment
-            .pending_reply()
+            .pending_suggestion_reply_mut()
             .and_then(|reply| reply.suggestion.as_mut())
         {
             suggestion.rejected_at = Some(at);

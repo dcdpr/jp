@@ -153,8 +153,8 @@ pub(crate) fn comment(
     texts: &Texts,
 ) -> wire::Comment {
     let content = &found.content;
-    // A suggestion is answered on an open comment: answering it resolves the
-    // comment.
+    // Only open comments can have a pending suggestion, because answering a
+    // suggestion resolves the comment.
     let pending = found
         .pending_suggestion()
         .filter(|_| found.status() == Status::Open)
@@ -181,10 +181,9 @@ pub(crate) fn comment(
             .iter()
             .enumerate()
             .map(|(index, sent)| wire::Reply {
-                suggestion: sent
-                    .suggestion
-                    .as_ref()
-                    .map(|made| suggested(review, made, pending == Some(index), shown, texts)),
+                suggestion: sent.suggestion.as_ref().map(|made| {
+                    suggestion_view(review, made, pending == Some(index), shown, texts)
+                }),
                 ..reply(review, sent, shown, texts)
             })
             .collect(),
@@ -392,28 +391,30 @@ fn read_line(
     })
 }
 
-/// The suggestion `made` by a reply in `review`, with its range placed in
-/// version `shown`; `pending` while the reviewer can apply or reject it.
-fn suggested(
+/// Convert `suggestion` into a [`wire::Suggestion`], projecting its anchor onto
+/// version `shown`.
+fn suggestion_view(
     review: &Review,
-    made: &Suggestion,
+    suggestion: &Suggestion,
     pending: bool,
     shown: u32,
     texts: &Texts,
-) -> wire::Suggested {
-    wire::Suggested {
-        anchor: anchor_view(review, &made.anchor, shown, texts),
-        excerpt: excerpt(review, &made.anchor, texts).map(ToOwned::to_owned),
-        replacement: made.replacement.clone(),
-        applied_at: made.applied_at,
-        rejected_at: made.rejected_at,
+) -> wire::Suggestion {
+    wire::Suggestion {
+        anchor: anchor_view(review, &suggestion.anchor, shown, texts),
+        excerpt: excerpt(review, &suggestion.anchor, texts).map(ToOwned::to_owned),
+        replacement: suggestion.replacement.clone(),
+        applied_at: suggestion.applied_at,
+        rejected_at: suggestion.rejected_at,
         pending,
     }
 }
 
 /// Convert `found` into a [`wire::Reply`], projecting its change and reference
-/// anchors onto version `shown`; the suggestion it holds is left out, for the
-/// comment it is in to place ([`suggested`]).
+/// anchors onto version `shown`.
+///
+/// Leaves `suggestion` unset; [`comment`] populates it via [`suggestion_view`]
+/// once it determines whether the suggestion is pending.
 fn reply(review: &Review, found: &Reply, shown: u32, texts: &Texts) -> wire::Reply {
     let site = |anchor: &Anchor| wire::ReplySite {
         anchor: anchor_view(review, anchor, shown, texts),

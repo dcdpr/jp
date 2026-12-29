@@ -44,12 +44,11 @@ pub enum Action {
     /// Dismiss a delegated review's proposal, with an optional note.
     Dismiss,
 
-    /// Apply the change the assistant suggested in its reply, which writes the
-    /// file and resolves the comment.
+    /// Apply the assistant's suggested change to the file and resolve the
+    /// comment.
     Apply,
 
-    /// Reject the change the assistant suggested in its reply, which resolves
-    /// the comment.
+    /// Reject the assistant's suggested change and resolve the comment.
     Reject,
 }
 
@@ -79,8 +78,9 @@ impl Action {
 /// Return the available card actions for `comment`.
 ///
 /// Pending proposals can be endorsed, referred, or dismissed; reviewer drafts
-/// can be edited or withdrawn; open comments can be replied to or resolved;
-/// resolved and dismissed comments can be reopened.
+/// can be edited or withdrawn; open comments can be replied to or resolved (and
+/// comments with a pending assistant suggestion can also be applied or
+/// rejected); resolved and dismissed comments can be reopened.
 /// Draft and open range-anchored comments (including answered proposals) can
 /// also be moved unless they are suggestions; moving a proposed reply moves its
 /// parent thread ([`move_target`]).
@@ -93,7 +93,7 @@ pub fn actions(comment: &Comment) -> Vec<Action> {
         (Status::Proposed, _) => vec![Action::Endorse, Action::Refer, Action::Dismiss],
         (Status::Draft, _) if comment.proposal.is_some() => vec![],
         (Status::Draft, _) => vec![Action::Edit, Action::Withdraw],
-        (Status::Open, false) if suggests(comment) => {
+        (Status::Open, false) if has_pending_suggestion(comment) => {
             vec![
                 Action::Apply,
                 Action::Reject,
@@ -112,9 +112,8 @@ pub fn actions(comment: &Comment) -> Vec<Action> {
     actions
 }
 
-/// Whether a reply in the thread of `comment` holds a suggestion the reviewer
-/// can apply or reject.
-fn suggests(comment: &Comment) -> bool {
+/// Return whether any reply in `comment` has a pending assistant suggestion.
+fn has_pending_suggestion(comment: &Comment) -> bool {
     comment
         .replies
         .iter()

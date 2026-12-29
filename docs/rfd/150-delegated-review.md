@@ -250,7 +250,7 @@ The assistant checks the finding against the files and edits nothing for it.
 It replies `decline` when the finding doesn't hold, or `suggest` when it does,
 with the change it would make (the delegate's fix or a better one) as a
 suggestion on its reply ([RFD 136]).
-The reviewer then decides, on the comment's card or from the terminal:
+The reviewer then decides, from the comment card or the terminal:
 
 - **Apply** writes the suggested change to the file and resolves the comment.
 - **Reject** leaves the file as it is and resolves the comment.
@@ -259,7 +259,7 @@ The reviewer then decides, on the comment's card or from the terminal:
   suggestion or an explanation.
 
 The assistant replies `ask`, describing the change in words, when the change
-doesn't fit one replacement of one range.
+spans multiple ranges or cannot be expressed as a single replacement.
 It doesn't reply `accept` or `amend`, because those verdicts signal that a file
 was edited: `review_reply` records their `lines` as the modified range, and `jp
 review resolve --accepted` resolves comments carrying `accept`.

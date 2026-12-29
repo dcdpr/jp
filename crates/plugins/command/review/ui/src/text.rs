@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use jp_review_api::{
-    Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Suggested,
+    Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Suggestion,
     Version, line_ending_notes,
 };
 
@@ -17,7 +17,8 @@ pub enum Line {
     Removed,
     Context,
 
-    /// A note on the lines before it, such as `\ No newline at end of file`.
+    /// A diff note attached to the preceding lines, such as `\ No newline at
+    /// end of file`.
     Note,
 }
 
@@ -51,9 +52,8 @@ pub fn diff_lines(diff: &str) -> Vec<(Line, &str)> {
         .collect()
 }
 
-/// A suggestion as diff lines: what its range holds, then what it would hold,
-/// then a note for each change it makes to line endings, which those lines
-/// don't show.
+/// Format a suggestion as diff lines (removed, added, and any line-ending
+/// notes).
 #[must_use]
 pub fn suggestion(excerpt: &str, replacement: &str) -> Vec<(Line, String)> {
     let removed = excerpt
@@ -208,11 +208,11 @@ pub fn suggested_for(path: &str, range: Option<&str>) -> String {
     format!("Suggested for {}", passage(path, range))
 }
 
-/// What became of a suggestion a reply made: `Applied 2026-11-17 10:04 UTC.`,
-/// or that it waits for the reviewer, or no longer does, as one a later
-/// suggestion replaced.
+/// Format the resolution status of an assistant suggestion: `"Applied
+/// 2026-11-17 10:04 UTC."`, `"Rejected 2026-11-17 10:04 UTC."`, or whether it
+/// is still pending.
 #[must_use]
-pub fn suggested(suggestion: &Suggested) -> String {
+pub fn suggested(suggestion: &Suggestion) -> String {
     match (suggestion.applied_at, suggestion.rejected_at) {
         (Some(at), _) => format!("Applied {}.", time(at)),
         (None, Some(at)) => format!("Rejected {}.", time(at)),

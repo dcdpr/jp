@@ -40,9 +40,6 @@ fn a_suggestion_removes_its_range_and_adds_its_replacement() {
     )]);
 }
 
-/// A suggestion's diff shows its lines without their line endings, so a
-/// replacement that differs from its range in line endings alone says so under
-/// them.
 #[test]
 fn a_suggestion_says_when_it_changes_line_endings() {
     let unchanged = [
@@ -58,14 +55,14 @@ fn a_suggestion_says_when_it_changes_line_endings() {
     assert_eq!(suggestion("return Ok(())", "return Ok(())"), unchanged);
     assert_eq!(
         suggestion("return Ok(())", "return Ok(())\n"),
-        noted("\\ Adds a line ending at the end")
+        noted("\\ Adds a trailing line ending")
     );
     assert_eq!(suggestion("a\nb", "a\r\nb\r\n"), [
         (Line::Removed, "-a".to_owned()),
         (Line::Removed, "-b".to_owned()),
         (Line::Added, "+a".to_owned()),
         (Line::Added, "+b".to_owned()),
-        (Line::Note, "\\ Adds a line ending at the end".to_owned()),
+        (Line::Note, "\\ Adds a trailing line ending".to_owned()),
         (
             Line::Note,
             "\\ Changes line endings from LF to CRLF".to_owned()
@@ -359,11 +356,10 @@ fn a_move_says_where_the_comment_was() {
     );
 }
 
-/// A suggestion says what became of it, and where it is for.
 #[test]
 fn a_suggestion_says_how_the_reviewer_answered_it() {
     let at = "2026-12-28T10:05:00Z".parse().unwrap();
-    let pending = Suggested {
+    let pending = Suggestion {
         anchor: AnchorView {
             version: 2,
             path: Some("docs/a.md".to_owned()),
@@ -379,15 +375,15 @@ fn a_suggestion_says_how_the_reviewer_answered_it() {
         rejected_at: None,
         pending: true,
     };
-    let replaced = Suggested {
+    let replaced = Suggestion {
         pending: false,
         ..pending.clone()
     };
-    let applied = Suggested {
+    let applied = Suggestion {
         applied_at: Some(at),
         ..replaced.clone()
     };
-    let rejected = Suggested {
+    let rejected = Suggestion {
         rejected_at: Some(at),
         ..replaced.clone()
     };

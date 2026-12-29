@@ -539,8 +539,9 @@ rendered files and comment bodies.
 ## Non-Goals
 
 - Direct file editing in the browser, or applying a reviewer's own suggestion
-  from it; the reviewer applies a change the assistant suggested there ([RFD
-  136]).
+  from the browser.
+  (Reviewers can apply assistant-suggested changes from the browser; see [RFD
+  136].)
 - Selecting a subset of draft comments for a pass (`--only`) from the web UI;
   the browser submits all pending items.
 - Reviewing git commits or assistant chat messages ([RFD 136]).

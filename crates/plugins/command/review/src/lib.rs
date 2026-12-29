@@ -326,7 +326,7 @@ enum Command {
     },
 
     #[command(flatten)]
-    Answer(Answering),
+    Answer(AnswerCommand),
 
     /// Mark comments resolved.
     ///
@@ -412,10 +412,9 @@ enum Command {
     },
 }
 
-/// The reviewer's answers: to what a delegated review proposed, and to a change
-/// the assistant suggested.
+/// Subcommands for answering delegated proposals and assistant suggestions.
 #[derive(Debug, Subcommand)]
-enum Answering {
+enum AnswerCommand {
     /// Endorse proposals from a delegated review so the next pass sends them to
     /// the assistant.
     ///
@@ -452,35 +451,33 @@ enum Answering {
         share: bool,
     },
 
-    /// Apply the change the assistant suggested in its reply to a comment, and
-    /// resolve the comment.
+    /// Apply the assistant's suggested change on a comment and resolve it.
     ///
-    /// The assistant suggests a change with the verdict `suggest`, without
-    /// editing the file; this writes the replacement to the file.
-    /// The latest suggestion in the comment's thread is the one applied.
-    /// Refused when the text it replaces changed since, while a pass or
-    /// delegated review runs, and while the comment holds a draft reply.
+    /// Writes the replacement from the latest `suggest` reply in the comment's
+    /// thread to the target file and resolves the comment.
+    /// Refused if the target text has changed since the suggestion was made,
+    /// while a pass or delegated review is running, or while the comment has a
+    /// draft reply.
+    ///
     /// To question a suggestion instead, reply to the comment: the next pass
-    /// sends the reply, and the assistant can suggest another change.
+    /// sends your reply so the assistant can refine the suggestion.
     Apply {
-        /// The comment: `R-1h4k2m9#2`.
+        /// Comment reference (e.g. `R-1h4k2m9#2`).
         comment: CommentRef,
     },
 
-    /// Reject the change the assistant suggested in its reply to a comment, and
-    /// resolve the comment.
+    /// Reject the assistant's suggested change on a comment and resolve it.
     ///
-    /// The files stay as they are.
-    /// `jp review reopen` opens the comment again, with the suggestion waiting
-    /// for an answer.
+    /// Leaves workspace files unchanged.
+    /// Use `jp review reopen` to reopen the comment and restore the suggestion
+    /// to pending status.
     Reject {
-        /// The comment: `R-1h4k2m9#2`.
+        /// Comment reference (e.g. `R-1h4k2m9#2`).
         comment: CommentRef,
     },
 }
 
-impl Answering {
-    /// Record the answer this command gives.
+impl AnswerCommand {
     fn run(self, ctx: &Context<'_>) -> Result<Output, String> {
         match self {
             Self::Endorse(answer) => answer.run(ctx, Answer::Endorse),
