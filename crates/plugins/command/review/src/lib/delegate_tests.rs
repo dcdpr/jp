@@ -318,8 +318,10 @@ fn a_referred_proposal_is_sent_for_the_assistant_to_evaluate() {
         comments,
         format!(
             "\n### {id}#1 at docs/a.md:3:1-3:6, by rfd's delegated review, referred by the \
-             reviewer for evaluation\n\n> First\n\nName it.\n\n#### The reviewer's note\n\nIs \
-             this right?\n"
+             reviewer for evaluation\n\nThe reviewer has not judged this finding and does not \
+             stand behind it. Evaluate it and reply with what you find; do not edit files for it \
+             until the reviewer asks for the change.\n\n> First\n\nName it.\n\n#### The \
+             reviewer's note\n\nIs this right?\n"
         )
     );
     let fates = query_of(&later)
@@ -334,6 +336,43 @@ fn a_referred_proposal_is_sent_for_the_assistant_to_evaluate() {
              dismissed by the reviewer"
         )
     );
+}
+
+/// The pass says to evaluate a referred comment only until the assistant has
+/// answered it: once the reviewer replies in the thread, the pass sends that
+/// reply alone, for the assistant to act on.
+#[test]
+fn a_referred_proposal_the_assistant_answered_is_no_longer_only_evaluated() {
+    let root = workspace();
+    let id = start(root.path());
+    delegated(root.path(), &id);
+    run_args(root.path(), &["refer", &format!("{id}#1")]);
+    run_args(root.path(), &["dismiss", &format!("{id}#2")]);
+    let first = session(vec![
+        init_step(root.path(), &["submit", &id]),
+        created(),
+        replying(
+            root.path(),
+            json!({ "comment": format!("{id}#1"), "verdict": "ask", "body": "It holds." }),
+        ),
+        completed(QueryOutcome::Finished),
+    ]);
+    run_args(root.path(), &["reply", &format!("{id}#1"), "Then name it."]);
+
+    let second = session(vec![
+        init_step(root.path(), &["submit", &id]),
+        completed(QueryOutcome::Finished),
+    ]);
+
+    let instruction = "The reviewer has not judged this finding";
+    assert!(
+        query_of(&first).content.contains(instruction),
+        "{}",
+        query_of(&first).content
+    );
+    let content = &query_of(&second).content;
+    assert!(!content.contains(instruction), "{content}");
+    assert!(content.ends_with("\n\nThen name it.\n"), "{content}");
 }
 
 /// A reason given to the delegate on a dismissal stays with the reviewer when
@@ -441,6 +480,64 @@ fn a_delegate_replies_in_a_thread_the_assistant_answered() {
     assert_eq!(
         shown["comments"][0]["replies"][1]["proposal"]["delegation"],
         2
+    );
+}
+
+/// A referred reply goes into its thread as an endorsed one does, and the pass
+/// says under it that the reviewer has not judged it.
+#[test]
+fn a_referred_reply_is_sent_into_its_thread_for_evaluation() {
+    let root = workspace();
+    let id = start(root.path());
+    delegated(root.path(), &id);
+    run_args(root.path(), &["endorse", "--all", &id]);
+    session(vec![
+        init_step(root.path(), &["submit", &id]),
+        created(),
+        replying(
+            root.path(),
+            json!({ "comment": format!("{id}#1"), "verdict": "decline", "body": "It is named." }),
+        ),
+        replying(
+            root.path(),
+            json!({ "comment": format!("{id}#2"), "verdict": "accept", "body": "Lengthened." }),
+        ),
+        completed(QueryOutcome::Finished),
+    ]);
+    session(vec![
+        init_with(root.path(), &["delegate", &id], profiled()),
+        proposing(
+            root.path(),
+            json!({ "review": id, "comment": format!("{id}#1"), "body": "It still says First." }),
+        ),
+        answered(QueryOutcome::Finished, None),
+    ]);
+    run_args(root.path(), &[
+        "refer",
+        &format!("{id}#3"),
+        "-m",
+        "Does it?",
+    ]);
+
+    let messages = session(vec![
+        init_step(root.path(), &["submit", &id]),
+        completed(QueryOutcome::Finished),
+    ]);
+
+    let content = &query_of(&messages).content;
+    let comments = content
+        .split_once("\n## Comments\n")
+        .map_or("", |(_, comments)| comments);
+    assert_eq!(
+        comments,
+        format!(
+            "\n### {id}#1 at docs/a.md:3:1-3:6, by rfd's delegated review, endorsed by the \
+             reviewer\n\n> First\n\n#### Reply by rfd's delegated review, referred by the \
+             reviewer for evaluation\n\nThe reviewer has not judged this finding and does not \
+             stand behind it. Evaluate it and reply with what you find; do not edit files for it \
+             until the reviewer asks for the change.\n\nIt still says First.\n\n#### The \
+             reviewer's note\n\nDoes it?\n"
+        )
     );
 }
 

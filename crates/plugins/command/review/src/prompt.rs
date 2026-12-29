@@ -30,6 +30,8 @@
 //! A comment a delegated review proposed says so in its heading, in a pass's
 //! message and a delegated review's alike, with the reviewer's answer: `, by
 //! rfd's delegated review, endorsed by the reviewer`.
+//! A pass adds [`EVALUATE`] under a comment or reply the reviewer referred,
+//! until the assistant answers it.
 //!
 //! A delegated review's message ([`delegation_message`]) opens with `# Review
 //! R-1h4k2m9, delegated review 1 (rfd)`.
@@ -51,6 +53,15 @@ use crate::{
     text::Text,
     view::{self, Texts},
 };
+
+/// What a pass says under a delegated review's comment or reply that the
+/// reviewer referred, until the assistant answers it.
+///
+/// The pass message carries it, so it reaches the assistant whatever the
+/// workspace's `review.toml` says about referred comments.
+const EVALUATE: &str = "The reviewer has not judged this finding and does not stand behind it. \
+                        Evaluate it and reply with what you find; do not edit files for it until \
+                        the reviewer asks for the change.";
 
 /// The review a message is about, and the version it shows the files in.
 struct Scope<'a> {
@@ -273,9 +284,12 @@ fn comment(prompt: &Prompt<'_>, found: &Comment) -> String {
     let view = view::comment(prompt.id, prompt.review, found, shown, prompt.texts);
 
     let mut out = format!("\n### {}\n", heading(&view, shown, false));
+    let (body, unanswered) = found.unanswered();
+    if body && view.proposal.as_ref().is_some_and(referred) {
+        out.push_str(&format!("\n{EVALUATE}\n"));
+    }
     out.push_str(&render::excerpt(&view));
 
-    let (body, unanswered) = found.unanswered();
     if body && !view.body.is_empty() {
         out.push_str(&format!("\n{}\n", view.body));
     }
@@ -308,10 +322,19 @@ fn comment(prompt: &Prompt<'_>, found: &Comment) -> String {
                 "Reply".to_owned()
             }
         };
-        out.push_str(&format!("\n#### {label}\n\n{}\n", reply.body));
+        out.push_str(&format!("\n#### {label}\n"));
+        if reply.proposal.as_ref().is_some_and(referred) {
+            out.push_str(&format!("\n{EVALUATE}\n"));
+        }
+        out.push_str(&format!("\n{}\n", reply.body));
     }
 
     out
+}
+
+/// Whether the reviewer referred `proposal` to the assistant.
+fn referred(proposal: &ProposalView) -> bool {
+    proposal.referred_at.is_some()
 }
 
 /// What a delegated review's message is made of.
