@@ -10,19 +10,19 @@
       "binaries": {
         "aarch64-apple-darwin": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-gui-aarch64-apple-darwin",
-          "sha256": "b464acfaab31beadf8e7746c1676781905aa40845b59e604ee8562ca9616a7f5"
+          "sha256": "0c44e162531b7dd81c606d1d144d3e00709a9fa1ec2a5e9ea722a1432a039eb4"
         },
         "x86_64-apple-darwin": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-gui-x86_64-apple-darwin",
-          "sha256": "4dc58e4e3cf75f6a6fee8d1134dde52defde7e9589f4db356d0ad51c26737079"
+          "sha256": "0339c974d30003afb8ba8b956d948f3f11d0d9ae8014ba70d7a8bd6ea257d646"
         },
         "x86_64-pc-windows-msvc": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-gui-x86_64-pc-windows-msvc",
-          "sha256": "d9fab39bbee216dcfa14e0df666d29b503d9882bb98e71972166233f4688472c"
+          "sha256": "7470e65e0fe6be78be0cb61408b3775deaa792a4bb0f70f8984aaa6adb69cb02"
         },
         "x86_64-unknown-linux-gnu": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-gui-x86_64-unknown-linux-gnu",
-          "sha256": "158d75b5c75f40825fba846c84cc9b21827c83243a087d25238640b8a76e183d"
+          "sha256": "d13c4b4755073527eaf095760d2ea3413ae719cf90462ec722b3ad22ada1bb72"
         }
       }
     },
@@ -35,19 +35,19 @@
       "binaries": {
         "aarch64-apple-darwin": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-path-aarch64-apple-darwin",
-          "sha256": "f489781038ee9571b9dcd06902e99e947ec98a16436e5c0189fff547184296c3"
+          "sha256": "58a32cabcfe474e6e5102024a0d7822dd0f421ea21c007ea423b2f85492a6a5c"
         },
         "x86_64-apple-darwin": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-path-x86_64-apple-darwin",
-          "sha256": "00ac5875b612af5bf140c1e561ce53852f83d20c4d60cb07f38d1a0ee8bb37d4"
+          "sha256": "f4c4dc84834caaad85cf9ba9d0c76eb1a604b789655e8710999a62c4099be7e7"
         },
         "x86_64-pc-windows-msvc": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-path-x86_64-pc-windows-msvc",
-          "sha256": "fb795ddddbd80e7a7f22fbd1a9ae7fff4d27e73e6ada174357790570d0846f39"
+          "sha256": "d6cc49f1d3d3070833e0282e796b8876b86beae5d34c0534042b68c552a8a0f7"
         },
         "x86_64-unknown-linux-gnu": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-path-x86_64-unknown-linux-gnu",
-          "sha256": "f399fbd38074412cb82e6f2ade838585e3d8ac8ca02575b80a695185bc2239ed"
+          "sha256": "9ece78aa2c3efc37eae5d1bbb46800e0d9db4e54d0ebb2a11f1f9b512923ab0c"
         }
       }
     },
@@ -72,19 +72,19 @@
       "binaries": {
         "aarch64-apple-darwin": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-serve-web-aarch64-apple-darwin",
-          "sha256": "2b06976ac4b9d63a694a14398479a19f8088190b6a9a194166f7488cc7273df8"
+          "sha256": "a77134a0dcff4e325829247217608740f7cfe3bd008cdeff5da6676958468b6d"
         },
         "x86_64-apple-darwin": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-serve-web-x86_64-apple-darwin",
-          "sha256": "7fb76773b805977b31ab23cd4d7ddbf94d9429961f67e8421db0d7697c7cb35d"
+          "sha256": "e66b69460715f936e9991967f37e13ca2d54402eb64b0f08f4a8b8084abd11b1"
         },
         "x86_64-pc-windows-msvc": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-serve-web-x86_64-pc-windows-msvc",
-          "sha256": "02b1619fc248e24a623015772c84c5709ef8d7c5d952ff2158e5c8aaffe4afff"
+          "sha256": "85b3f914056d6728d2ce4be979f7d3330d5a538517e8c519f8c9b7f0d15589f9"
         },
         "x86_64-unknown-linux-gnu": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-serve-web-x86_64-unknown-linux-gnu",
-          "sha256": "8c993ea32719dabec8d3474e75d8928e37190dea5fc1fc4709efacc3ab519360"
+          "sha256": "1b34a932f44e53f127d6ea3d43f7ddd5f179902b8f5d68a17153f9e5fbcfba22"
         }
       }
     }
