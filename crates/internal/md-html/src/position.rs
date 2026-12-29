@@ -40,6 +40,15 @@ impl<'s> Lines<'s> {
         Self { text, ranges }
     }
 
+    /// Build a line index mapping synthetic line numbers to explicit byte
+    /// `ranges` within `text`.
+    ///
+    /// Used when parsing slices of `text` joined by newlines so AST positions
+    /// resolve back to original byte offsets in `text`.
+    pub(crate) fn of_pieces(text: &'s str, ranges: Vec<Range<usize>>) -> Self {
+        Self { text, ranges }
+    }
+
     /// Convert a UTF-8 byte `offset` to a 1-based [`LineColumn`].
     ///
     /// `offset == text.len()` resolves to the position immediately after the

@@ -1,11 +1,5 @@
 # Case Studies
 
-<style>
-.features {
-  font-size: 0.75rem
-}
-</style>
-
 Jean-Pierre is designed to be used in a wide range of contexts, from simple
 command-line invocations to sophisticated tools-driven agentic workflows.
 The goal of the project is to integrate seamlessly into your existing workflow,
@@ -15,19 +9,15 @@ Let's explore some of the use cases that Jean-Pierre can help you with.
 These cases come from real-world scenarios, used in production environments by
 your peers in the industry.
 
-<br />
-
-:::tip Share Your Experience
-Want to inspire others with your real-world experience?
-[Get in touch]
-
-:::
+> [!TIP] Share Your Experience
+> Want to inspire others with your real-world experience?
+> [Get in touch]
 
 ## Git Commit Message Generator
 
-<span class="features">features: [send-query][],
-[custom-context][custom-context], [ephemeral-queries][], [hide-reasoning][],
-[disable-tool-use][], [command attachments][]</span>
+Features: [send-query][], [custom-context][custom-context],
+[ephemeral-queries][], [hide-reasoning][], [disable-tool-use][], [command
+attachments][]
 
 Jean-Pierre can be used to generate accurate and well-formatted commit messages
 for your project.
@@ -155,13 +145,13 @@ your project.
 
 Next, we add this persona to the context we created earlier:
 
-```json
-{
-  "persona_id": "commit", // [!code ++]
-  "attachments": {
-    ...
-  }
-}
+```diff
+ {
++  "persona_id": "commit",
+   "attachments": {
+     ...
+   }
+ }
 ```
 
 ### 3. Running The Query {#cli-usage}
@@ -179,20 +169,16 @@ jp query \
    "Write a commit message."
 ```
 
-<br />
-
-:::info Structured Output
-An alternative approach is to use JP's [structured output][].
-This allows you to get a JSON response from the model, separating different
-parts of the commit message.
-You can then use tools such as [jq] to reconstruct the final commit message.
-
-However, this approach is more complex, and hasn't proven to be more effective
-than the approach outlined in this use case.
-This alternative approach would be useful if you have a need for a more formal
-"commit message AST" to work with.
-
-:::
+> [!NOTE] Structured Output
+> An alternative approach is to use JP's [structured output][].
+> This allows you to get a JSON response from the model, separating different
+> parts of the commit message.
+> You can then use tools such as [jq] to reconstruct the final commit message.
+>
+> However, this approach is more complex, and hasn't proven to be more effective
+> than the approach outlined in this use case.
+> This alternative approach would be useful if you have a need for a more formal
+> "commit message AST" to work with.
 
 [Get in touch]: https://github.com/dcdpr/jp/issues/new?labels=use-case&template=use-case.yml&title=
 [attachment-feature]: ./features.md#attachments

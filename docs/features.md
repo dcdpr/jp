@@ -37,16 +37,12 @@ The editor to open is configurable via one of the following ways:
   jp query -E
   ```
 
-<br />
-
-:::tip Empty Queries
-Not providing a query (by omitting the inline query and using `--no-edit`) can
-be useful if your [context] is sufficient to instruct the model to a useful
-answer.
-For example, if you have a custom context to instruct the model to generate a
-commit message, you do not need to ask it to do so in the query.
-
-:::
+> [!TIP] Empty Queries
+> Not providing a query (by omitting the inline query and using `--no-edit`) can
+> be useful if your [context] is sufficient to instruct the model to a useful
+> answer.
+> For example, if you have a custom context to instruct the model to generate a
+> commit message, you do not need to ask it to do so in the query.
 
 ## Custom Context
 
@@ -141,12 +137,10 @@ However, most model providers have API capabilities to explicitly guide the use
 of tools by the model.
 You can reach this through the `--tool-use` flag.
 
-:::info Best Effort
-If a model provider does not support explicit tool usage instructions via their
-API, JP will try to guide the model to the correct tool usage by injecting
-explicit instructions into the prompt.
-
-:::
+> [!NOTE] Best Effort
+> If a model provider does not support explicit tool usage instructions via
+> their API, JP will try to guide the model to the correct tool usage by
+> injecting explicit instructions into the prompt.
 
 ### Choose Which Tools Are Available
 
@@ -186,12 +180,10 @@ jp query --no-tool-use "How many hours are there in a day?"
 jp query -U "How many days are there in a week?"
 ```
 
-:::info Guaranteed Support
-JP removes any tools from the request to the provider if this flag is set, so
-even if a provider does not support explicit tool usage instructions via their
-API, this flag will still work.
-
-:::
+> [!NOTE] Guaranteed Support
+> JP removes any tools from the request to the provider if this flag is set, so
+> even if a provider does not support explicit tool usage instructions via their
+> API, this flag will still work.
 
 ### Require Any Tool
 

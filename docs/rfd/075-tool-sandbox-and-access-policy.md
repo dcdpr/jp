@@ -254,17 +254,13 @@ Landlock is a Linux security module (kernel 5.13+) that lets unprivileged
 processes restrict their own path-level filesystem access and (since kernel 6.7)
 TCP port access, mapping directly to [RFD 076]'s `FsRule` and `NetRule` types:
 
-| AccessPolicy field        | Landlock flags                       |
-| ------------------------- | ------------------------------------ |
-| `FsRule { read: true }`   | `AccessFs::ReadFile                  |
-| `FsRule { create: true }` | `AccessFs::MakeDir                   |
-|                           | ...`                                 |
-| `FsRule { update: true }` | `AccessFs::WriteFile                 |
-|                           | ...`                                 |
-| `FsRule { delete: true }` | `AccessFs::RemoveFile                |
-|                           | AccessFs::RemoveDir`                 |
-| `NetRule` (any allow)     | `AccessNet::ConnectTcp` + port rules |
-|                           | (kernel 6.7+)                        |
+| AccessPolicy field        | Landlock flags                                     |
+| ------------------------- | -------------------------------------------------- |
+| `FsRule { read: true }`   | `AccessFs::ReadFile \| AccessFs::ReadDir`          |
+| `FsRule { create: true }` | `AccessFs::MakeDir \| AccessFs::MakeReg \| ...`    |
+| `FsRule { update: true }` | `AccessFs::WriteFile \| AccessFs::Refer \| ...`    |
+| `FsRule { delete: true }` | `AccessFs::RemoveFile \| AccessFs::RemoveDir`      |
+| `NetRule` (any allow)     | `AccessNet::ConnectTcp` + port rules (kernel 6.7+) |
 
 Landlock preserves more of [RFD 076]'s filesystem granularity than
 `sandbox-exec` (distinguishing read, create, update, and delete operations per

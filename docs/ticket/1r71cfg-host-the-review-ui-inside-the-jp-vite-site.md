@@ -150,6 +150,75 @@ RFD up front.
 4. The renderer, as question 1 is answered.
 5. One process, with T-1kyv4ey.
 
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-29T07:44:26Z
+
+## Question 1, "One renderer": findings from T-25sh4wz
+
+The spike evaluated the first option: rendering site documents with `md-html`.
+It works, and nothing found rules it out.
+The second option (extracting byte ranges from markdown-it) was not tested, so
+this is not a side-by-side benchmark.
+Measurements and rule-by-rule diffs are recorded in T-25sh4wz.
+
+### What works
+
+- `md-html` and `doc::heading` compile to WebAssembly unchanged and produce
+  identical bytes in Node and natively.
+- Replacing `md.renderAsync` in a single `markdown.config` hook covers both page
+  rendering and the local search index while leaving non-document pages on
+  markdown-it.
+- VitePress needs only heading `id` attributes and permalinks in rendered HTML
+  for both the outline and local search; `env.headers` feeds neither.
+- Full build times stay comparable (29 s vs. 31 s), and single-pass rendering of
+  all 692 documents is faster (2.5 s vs. 3.5 s).
+- Documents rely on almost no VitePress extensions beyond two custom heading IDs
+  in RFD 020 and code-block wrappers.
+- Two site plugins (`join-inline-code.mjs` and `escape-html.mjs`) become
+  unnecessary; both only worked around a markdown-it plugin, and
+  `join-inline-code.mjs` currently drops table rows in three RFDs.
+
+### Trade-offs
+
+- **Seven rules move to Rust:** metadata headers, mention links, task lists with
+  `data-checklist-item`, embeds, code-block wrappers, theme markup for alerts
+  and tables, and omitting HTML comments.
+  Most of this logic already exists in Rust for `jp wiki check` and `jp ticket`
+  (`doc::metadata`, `doc::references`, `ticket::checklist`, and `jp-wiki`'s
+  `embed.rs`), removing duplication between JavaScript and Rust.
+- **Mounted components.** `md-html` output is safe in Vue only inside static
+  regions (`v-pre` or `v-html`), whereas metadata headers mount `<DocLabels>`,
+  `<TicketChildren>`, and `<WikiChildren>` and one wiki page mounts a component
+  inline.
+  How to interleave static HTML and components still needs to be settled.
+- **3.4 MB Wasm binary** (1.5 MB gzipped) in each site repository because static
+  builds run without `jp`.
+  `jp vite sync` must write it alongside other site files and refresh it
+  whenever `md-html` changes.
+- **Larger HTML output:** 27.6 MB vs. 13.2 MB (growing `dist` by 36%) due to
+  source-mapping spans the site does not consume.
+  Adding a spanless mode to `md-html` would eliminate that overhead.
+- **Syntax highlighting shifts from Shiki to `syntect`:** colors differ, styling
+  uses CSS classes instead of inline styles, and 34 code blocks across 8
+  languages (`jsonc`, `console`, `wit`, `abnf`, and four others) lack grammars.
+- **Dead-link checking.** Routed pages do not populate `env.links` yet, so
+  VitePress skips dead-link checks on them.
+
+### Recommendation
+
+Take the first option (`md-html` as the renderer) based on these findings.
+The rules it moves to Rust overlap with code Rust already maintains, removing
+existing duplication, whereas keeping markdown-it preserves the duplication and
+requires threading byte ranges through every token-rewriting plugin.
+Settle component mounting first because it determines whether a page renders as
+one static region or multiple parts.
+
+The spike lives on branch `ticket-25sh4wz` (not for merging).
+
 [RFD 116]: ../rfd/116-shareable-rfd-ticket-and-site-tooling.md
 [RFD 128]: ../rfd/128-workspace-source-explorer-in-jp-vite.md
 [RFD 139]: ../rfd/139-browser-uis-in-rust-with-leptos.md

@@ -4,6 +4,9 @@
 .vitepress/cache
 .vitepress/dist
 .vitepress/.temp
+# Spike (T-25sh4wz): WebAssembly output and Vite cache for `md-html`.
+.vitepress/spike/pkg
+.vitepress/cache-md-html
 .yarn/*
 
 # Fetched at build time by `just plugin-registry-fetch`.

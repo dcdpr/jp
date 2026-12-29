@@ -19,8 +19,9 @@
 //! Each line is split into mapped spans per token, nested in spans whose
 //! classes name the `TextMate` scope atoms (for example, `hl-keyword hl-control
 //! hl-rust`).
-//! [`highlight_css`] generates the stylesheet that styles these classes for a
-//! light/dark theme pair.
+//! [`highlight_css`] generates the stylesheet for a light/dark theme pair using
+//! `prefers-color-scheme`, and [`highlight_css_by_class`] scopes the two themes
+//! to a class on `<html>`.
 //!
 //! `S` and `E` are UTF-8 byte offsets into the string passed to [`render`], and
 //! `E` is exclusive.
@@ -37,6 +38,11 @@
 //! [`render_with_anchors`] also gives headings the `id`s its caller names, for
 //! `#fragment` links to land on.
 //!
+//! [`render_with`] accepts [`Options`] to configure heading `id`s, [`Markup`],
+//! omitted byte ranges, and extra links on text spans.
+//! [`render_fragments`] renders the inline content of individual byte ranges
+//! for callers that assemble part of a document separately.
+//!
 //! [`render_text`] renders plain text as preformatted HTML (`<pre>`), wrapping
 //! each line in a `<span>` with its source byte range.
 //!
@@ -46,21 +52,28 @@
 //! See `docs/rfd/124-source-mapped-markdown-rendering.md`.
 
 mod formatter;
+mod options;
 mod position;
 mod range;
 mod span;
 mod syntax;
 mod text;
 
-use std::collections::BTreeMap;
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::BTreeMap,
+    ops::Range,
+};
 
 use comrak::{
-    Arena, Options, html::format_document_with_formatter, options::Plugins, parse_document,
+    Arena, Options as ParseOptions, html::format_document_with_formatter, nodes::Node,
+    options::Plugins, parse_document,
 };
 
 pub use crate::{
+    options::{Markup, Options, TextLink},
     position::{LineColumn, Lines},
-    syntax::css as highlight_css,
+    syntax::{css as highlight_css, css_by_class as highlight_css_by_class},
     text::render_text,
 };
 
@@ -90,30 +103,92 @@ pub fn render(source: &str) -> Rendered {
 /// into.
 #[must_use]
 pub fn render_with_anchors(source: &str, anchors: &BTreeMap<usize, String>) -> Rendered {
-    let options = options();
+    render_with(source, &Options {
+        anchors: anchors.clone(),
+        ..Options::default()
+    })
+}
+
+/// Render Markdown to HTML with source byte ranges, configured by `options`.
+#[must_use]
+pub fn render_with(source: &str, options: &Options) -> Rendered {
+    let parse = parse_options(options);
     let arena = Arena::new();
-    let root = parse_document(&arena, source, &options);
+    let root = parse_document(&arena, source, &parse);
+
+    Rendered {
+        html: format(root, &parse, source, options, None),
+    }
+}
+
+/// Render the inline content of each byte range in `ranges` without its
+/// enclosing block tags.
+///
+/// Inline elements that extend beyond a range omit their wrapper tags, and text
+/// extending beyond a range is truncated at the range boundary.
+/// [`Options::omit`] is ignored, so a range may target source bytes omitted
+/// from the full document.
+/// Invalid ranges (inverted, out of bounds, or not on UTF-8 character
+/// boundaries) produce an empty string.
+#[must_use]
+pub fn render_fragments(source: &str, options: &Options, ranges: &[Range<usize>]) -> Vec<String> {
+    let parse = parse_options(options);
+    let arena = Arena::new();
+    let root = parse_document(&arena, source, &parse);
+
+    ranges
+        .iter()
+        .map(|range| {
+            let valid = range.start <= range.end
+                && source.is_char_boundary(range.start)
+                && source.is_char_boundary(range.end);
+            if !valid {
+                return String::new();
+            }
+
+            format(root, &parse, source, options, Some(range.clone()))
+        })
+        .collect()
+}
+
+/// Format the parsed AST `root` from `source`, or only the inline content
+/// within `fragment`.
+fn format(
+    root: Node<'_>,
+    parse: &ParseOptions<'_>,
+    source: &str,
+    options: &Options,
+    fragment: Option<Range<usize>>,
+) -> String {
     let document = formatter::Document {
         lines: Lines::new(source),
-        anchors,
+        options,
+        fragment,
+        marked: RefCell::new(vec![]),
+        inline: false,
+        definitions: OnceCell::new(),
     };
 
     let mut html = String::new();
     // Writing to a `String` cannot fail.
     let _ = format_document_with_formatter(
         root,
-        &options,
+        parse,
         &mut html,
         &Plugins::default(),
         formatter::format_node,
         &document,
     );
 
-    Rendered { html }
+    html
 }
 
-fn options() -> Options<'static> {
-    let mut options = Options::default();
+/// Build comrak parse and render options from `rendering`.
+fn parse_options(rendering: &Options) -> ParseOptions<'static> {
+    let mut options = ParseOptions::default();
+    if rendering.front_matter {
+        options.extension.front_matter_delimiter = Some("---".to_owned());
+    }
     options.extension.strikethrough = true;
     options.extension.table = true;
     options.extension.autolink = true;
@@ -122,6 +197,8 @@ fn options() -> Options<'static> {
     // Emit backslash escapes as separate AST nodes so adjacent text nodes have
     // source positions that exclude the backslash.
     options.parse.escaped_char_spans = true;
+    // Add `contains-task-list` to lists containing task-list items.
+    options.render.tasklist_classes = rendering.markup == Markup::VitePress;
 
     options
 }

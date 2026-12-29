@@ -2244,6 +2244,76 @@ build-docs: (_docs "build")
 [group('docs')]
 preview-docs: (_docs "preview")
 
+# Spike (T-25sh4wz): build `md-html-node` for Node and print the Wasm size.
+#
+# Compiles `md-html-node` to `wasm32-unknown-unknown` and runs
+# `wasm-bindgen --target nodejs` into `docs/.vitepress/spike/pkg/`.
+[group('docs')]
+spike-md-html-build PROFILE="wasm-release": (_rustup_target "wasm32-unknown-unknown")
+    #!/usr/bin/env sh
+    set -eu
+
+    just _install-wasm-bindgen
+    target=$(cargo metadata --no-deps --format-version=1 | jq -r .target_directory)
+    cargo build {{quiet_flag}} --locked --package md-html-node --lib \
+        --target wasm32-unknown-unknown --profile "{{PROFILE}}"
+
+    out=docs/.vitepress/spike/pkg
+    rm -rf "$out"
+    wasm-bindgen --target nodejs --no-typescript --out-dir "$out" \
+        "${target}/wasm32-unknown-unknown/{{PROFILE}}/md_html_node.wasm"
+    # Generated bindings are CommonJS, while `docs/package.json` sets `"type": "module"`.
+    echo '{"type":"commonjs"}' > "$out/package.json"
+
+    module="$out/md_html_node_bg.wasm"
+    echo "md_html_node_bg.wasm ({{PROFILE}}): $(wc -c < "$module" | tr -d ' ') bytes," \
+        "$(gzip -9 -c "$module" | wc -c | tr -d ' ') gzipped"
+
+# Spike (T-25sh4wz): diff markdown-it and `md-html` HTML across all site pages.
+#
+# Writes reduced HTML snapshots and a summary to `tmp/spike-md-html/diff/`.
+# Requires `spike-md-html-build` first. Runs via `yarn node` so Yarn Plug'n'Play
+# resolves site dependencies.
+[group('docs')]
+[working-directory: 'docs']
+spike-md-html-diff: _docs-install
+    yarn node .vitepress/spike/diff.mjs
+
+# Spike (T-25sh4wz): serve markdown-it (port 5173) and `md-html` (port 5174)
+# side by side for visual comparison.
+#
+# Requires `spike-md-html-build` first (re-run it and restart this recipe after
+# Rust changes). Ctrl-C stops both servers.
+[group('docs')]
+[working-directory: 'docs']
+spike-md-html-compare: _docs-install
+    #!/usr/bin/env sh
+    set -eu
+
+    yarn vitepress dev --port 5173 --strictPort &
+    site=$!
+    trap 'kill "$site" 2>/dev/null || true' EXIT TERM
+
+    JP_MD_HTML=all yarn vitepress dev --port 5174 --strictPort
+
+# Spike (T-25sh4wz): benchmark full `vitepress build` with markdown-it vs. `md-html`.
+#
+# Clears `.vitepress/cache` and `.vitepress/dist` before each run. Requires
+# `spike-md-html-build` first.
+[group('docs')]
+[working-directory: 'docs']
+spike-md-html-time: _docs-install
+    #!/usr/bin/env sh
+    set -eu
+
+    for mode in "" all; do
+        rm -rf .vitepress/cache .vitepress/dist
+        start=$(date +%s)
+        JP_MD_HTML="$mode" yarn vitepress build > /dev/null
+        echo "vitepress build, JP_MD_HTML='${mode}': $(( $(date +%s) - start )) s," \
+            "$(du -sk .vitepress/dist | cut -f 1) KiB in dist"
+    done
+
 # Live-check the code, using Clippy and Bacon.
 [group('check')]
 check *FLAGS:
