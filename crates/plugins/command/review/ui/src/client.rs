@@ -104,6 +104,18 @@ pub fn move_url(id: &str, number: u32) -> String {
     format!("{}/move", comment_url(id, number))
 }
 
+/// `POST /api/reviews/{id}/comments/{number}/apply`.
+#[must_use]
+pub fn apply_url(id: &str, number: u32) -> String {
+    format!("{}/apply", comment_url(id, number))
+}
+
+/// `POST /api/reviews/{id}/comments/{number}/reject`.
+#[must_use]
+pub fn reject_url(id: &str, number: u32) -> String {
+    format!("{}/reject", comment_url(id, number))
+}
+
 /// `POST /api/reviews/{id}/comments/{number}/reopen`.
 #[must_use]
 pub fn reopen_comment_url(id: &str, number: u32) -> String {

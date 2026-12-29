@@ -72,6 +72,7 @@ fn reply_from(role: Role, verdict: Option<Verdict>) -> Reply {
         change: None,
         reference: None,
         proposed: None,
+        suggestion: None,
     }
 }
 

@@ -354,6 +354,8 @@ impl Review {
     /// joins its replies.
     /// A proposed reply it sends moves into its thread ([`Review::send_into`]),
     /// and the pass sends that thread in its place.
+    /// It reports what the reviewer answered the assistant's suggestions since
+    /// the last pass whose turn ran.
     /// A pass needs a comment to send or a message, runs only while no other
     /// pass or delegated review runs, and is refused while proposals wait: it
     /// would send them under the reviewer's name unread.
@@ -391,6 +393,12 @@ impl Review {
             let comment = self.comment_mut(sent)?;
             comment.clear_moves_told(&unread);
             comment.send(number);
+        }
+        // An answered suggestion's comment is resolved, so the pass doesn't
+        // send it: the answer is reported whichever comments the pass sends.
+        for comment in &mut self.comments {
+            comment.clear_suggestions_told(&unread);
+            comment.mark_suggestions_told(number);
         }
         let mut comments: Vec<u32> = comments
             .into_iter()
@@ -486,6 +494,7 @@ impl Review {
                 number: sent,
                 proposal: found,
             }),
+            suggestion: None,
         };
         if let Ok(target) = self.comment_mut(thread) {
             target.replies.push(reply);

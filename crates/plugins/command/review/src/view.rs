@@ -23,6 +23,7 @@ use crate::{
     moves::Move,
     pass::{Ended, Pass},
     progress::{Approval, ReadUntil},
+    suggestion::Suggestion,
     text::{self, LineMap, Range, Successor, Text, hunks},
 };
 
@@ -152,6 +153,12 @@ pub(crate) fn comment(
     texts: &Texts,
 ) -> wire::Comment {
     let content = &found.content;
+    // A suggestion is answered on an open comment: answering it resolves the
+    // comment.
+    let pending = found
+        .pending_suggestion()
+        .filter(|_| found.status() == Status::Open)
+        .map(|(index, _)| index);
 
     wire::Comment {
         id: CommentRef {
@@ -172,7 +179,14 @@ pub(crate) fn comment(
         replies: found
             .replies
             .iter()
-            .map(|sent| reply(review, sent, shown, texts))
+            .enumerate()
+            .map(|(index, sent)| wire::Reply {
+                suggestion: sent
+                    .suggestion
+                    .as_ref()
+                    .map(|made| suggested(review, made, pending == Some(index), shown, texts)),
+                ..reply(review, sent, shown, texts)
+            })
             .collect(),
         moves: found.moves.iter().filter_map(move_view).collect(),
         draft_reply: found
@@ -378,8 +392,28 @@ fn read_line(
     })
 }
 
+/// The suggestion `made` by a reply in `review`, with its range placed in
+/// version `shown`; `pending` while the reviewer can apply or reject it.
+fn suggested(
+    review: &Review,
+    made: &Suggestion,
+    pending: bool,
+    shown: u32,
+    texts: &Texts,
+) -> wire::Suggested {
+    wire::Suggested {
+        anchor: anchor_view(review, &made.anchor, shown, texts),
+        excerpt: excerpt(review, &made.anchor, texts).map(ToOwned::to_owned),
+        replacement: made.replacement.clone(),
+        applied_at: made.applied_at,
+        rejected_at: made.rejected_at,
+        pending,
+    }
+}
+
 /// Convert `found` into a [`wire::Reply`], projecting its change and reference
-/// anchors onto version `shown`.
+/// anchors onto version `shown`; the suggestion it holds is left out, for the
+/// comment it is in to place ([`suggested`]).
 fn reply(review: &Review, found: &Reply, shown: u32, texts: &Texts) -> wire::Reply {
     let site = |anchor: &Anchor| wire::ReplySite {
         anchor: anchor_view(review, anchor, shown, texts),
@@ -400,6 +434,7 @@ fn reply(review: &Review, found: &Reply, shown: u32, texts: &Texts) -> wire::Rep
             .proposed
             .as_ref()
             .map(|proposed| proposal_view(review, &proposed.proposal)),
+        suggestion: None,
     }
 }
 
@@ -420,12 +455,15 @@ pub(crate) fn blobs_needed(review: &Review, shown: u32) -> BTreeSet<&str> {
 }
 
 /// Return the blob hashes required by [`comment`] to project `found` and its
-/// replies' change and reference anchors onto version `shown`.
+/// replies' change, reference, and suggestion anchors onto version `shown`.
 pub(crate) fn blobs_of<'a>(review: &'a Review, found: &Comment, shown: u32) -> Vec<&'a str> {
     let changes = found
         .replies
         .iter()
-        .flat_map(|reply| reply.change.iter().chain(&reply.reference))
+        .flat_map(|reply| {
+            let suggested = reply.suggestion.as_ref().map(|made| &made.anchor);
+            reply.change.iter().chain(&reply.reference).chain(suggested)
+        })
         .flat_map(|anchor| anchor_blobs(review, anchor, shown));
 
     anchor_blobs(review, &found.content.anchor, shown)

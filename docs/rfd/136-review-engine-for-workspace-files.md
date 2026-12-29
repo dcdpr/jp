@@ -34,7 +34,7 @@ HTTP API.
 - **Pass**: a batch of comments and replies submitted to the assistant, together
   with the turn that answers them.
 - **Verdict**: the assistant's disposition on a comment: `accept`, `amend`,
-  `decline`, `defer`, or `ask`.
+  `decline`, `defer`, `ask`, `answered`, or `suggest`.
 
 Other review tools call a comment and its replies a thread; this RFD uses
 "comment" for both to avoid confusion with JP's conversation `Thread`.
@@ -230,13 +230,33 @@ reviewer's response.
 
 **Verdict.** Every assistant reply to a reviewer comment must include a verdict:
 
-| Verdict   | Meaning                                                                                 |
-| --------- | --------------------------------------------------------------------------------------- |
-| `accept`  | Agrees with the comment and makes the requested change.                                 |
-| `amend`   | Agrees with the underlying issue but makes a different change.                          |
-| `decline` | Makes no change and explains why.                                                       |
-| `defer`   | Agrees the point is valid but out of scope; names where it was tracked (e.g. a ticket). |
-| `ask`     | Asks a clarifying question before making a change.                                      |
+| Verdict    | Meaning                                                                                 |
+| ---------- | --------------------------------------------------------------------------------------- |
+| `accept`   | Agrees with the comment and makes the requested change.                                 |
+| `amend`    | Agrees with the underlying issue but makes a different change.                          |
+| `decline`  | Makes no change and explains why.                                                       |
+| `defer`    | Agrees the point is valid but out of scope; names where it was tracked (e.g. a ticket). |
+| `ask`      | Asks a clarifying question before making a change.                                      |
+| `answered` | Answers the comment with an explanation, and makes no change.                           |
+| `suggest`  | Suggests a change for the reviewer to apply, and makes none itself.                     |
+
+**Suggested change.** A reply with the verdict `suggest` carries replacement
+text for a range of a file, which the assistant leaves as it is.
+The reviewer answers the latest suggestion in a comment's thread:
+
+- **Apply** writes the replacement to the file, when the text it replaces stands
+  unchanged, records a version, and resolves the comment.
+  The reply's change then points at the new text.
+- **Reject** changes nothing and resolves the comment; reopening the comment
+  makes the suggestion wait for an answer again.
+- A **reply** in the thread leaves the suggestion pending.
+  The next pass sends the reply, and a later reply of the assistant's that
+  carries a suggestion replaces the earlier one.
+
+An answered suggestion's comment is resolved, so no pass sends its thread: the
+next pass lists the suggestions the reviewer applied or rejected under `## Your
+suggestions`.
+A suggestion is not applied while a pass or delegated review runs.
 
 **Pass.** A pass records the version it was submitted against, the comments and
 replies included in the submission, an optional overall message for the pass,
@@ -489,14 +509,15 @@ Once generated, those files belong to the workspace.
 
 **`review_reply`** posts an assistant reply to an existing comment:
 
-| Parameter | Type             | Meaning                                                                                                  |
-| --------- | ---------------- | -------------------------------------------------------------------------------------------------------- |
-| `comment` | string           | Target comment ID as formatted in the pass prompt (e.g. `R-1h4k2m9#2`).                                  |
-| `verdict` | enum             | One of the five verdicts. Required when replying to a reviewer comment; rejected on assistant-opened.    |
-| `body`    | string           | Markdown reply body.                                                                                     |
-| `lines`   | string, optional | Line or line range (`42` or `42-45`) of the change the reply is about, in the current working-tree file. |
-| `quote`   | string, optional | Exact substring within `lines` to narrow the change to columns; must occur there once.                   |
-| `path`    | string, optional | Tracked file the change is in; defaults to the comment's file. Requires `lines`.                         |
+| Parameter    | Type             | Meaning                                                                                                  |
+| ------------ | ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `comment`    | string           | Target comment ID as formatted in the pass prompt (e.g. `R-1h4k2m9#2`).                                  |
+| `verdict`    | enum             | One of the verdicts. Required when replying to a reviewer comment; rejected on assistant-opened.         |
+| `body`       | string           | Markdown reply body.                                                                                     |
+| `lines`      | string, optional | Line or line range (`42` or `42-45`) of the change the reply is about, in the current working-tree file. |
+| `quote`      | string, optional | Exact substring within `lines` to narrow the change to columns; must occur there once.                   |
+| `path`       | string, optional | Tracked file the change is in; defaults to the comment's file. Requires `lines`.                         |
+| `suggestion` | string, optional | With `suggest`: replacement text for the range `lines` and `quote` name, which no file is edited for.    |
 
 With `lines`, the tool snapshots a new version if the working tree differs from
 the latest, as `review_comment` does, and stores the change's anchor on the
@@ -622,6 +643,7 @@ wherever the store lives.
 | `edit COMMENT [--at ANCHOR] [--replace TEXT] [BODY]`                 | Change a draft comment, or the draft reply on a comment.                                  |
 | `withdraw COMMENT`                                                   | Withdraw a draft comment, or the draft reply on a comment.                                |
 | `resolve COMMENT... \| --accepted ID`                                | Mark specific comments, or all `accept`-verdict comments, closed.                         |
+| `apply COMMENT`, `reject COMMENT`                                    | Apply or reject the change the assistant suggested on a comment, and resolve it.          |
 | `submit ID [--only N,...] [-m BODY] [--id CONVERSATION] [--cfg ...]` | Submit pending comments/replies and run a pass.                                           |
 | `close ID`                                                           | Close a completed review.                                                                 |
 | `serve [--bind ADDR] [--port PORT] [--allowed-host NAME]`            | Run the local HTTP server.                                                                |
@@ -664,6 +686,7 @@ connection to the host so it can start turns with `query` and stop them with
 | `PATCH`, `DELETE /api/reviews/{id}/comments/{n}`                   | Change or withdraw a draft comment, or the draft reply on a comment.                          |
 | `POST /api/reviews/{id}/comments/{n}/replies`                      | Add or replace the draft reply.                                                               |
 | `POST /api/reviews/{id}/comments/{n}/resolve`                      | Resolve a comment.                                                                            |
+| `POST /api/reviews/{id}/comments/{n}/apply`, `/reject`             | Apply or reject the change the assistant suggested on a comment, and resolve it.              |
 | `POST /api/reviews/{id}/comments/{n}/reopen`                       | Reopen a resolved comment or a dismissed proposal.                                            |
 | `POST /api/reviews/{id}/comments/{n}/move`                         | Move a range-anchored comment to another range; sent comments record the move in the thread.  |
 | `POST /api/reviews/{id}/comments/{n}/endorse`, `/dismiss`          | Endorse or dismiss a delegated review proposal ([RFD 150]).                               |

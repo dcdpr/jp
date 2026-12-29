@@ -5,7 +5,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use jp_review_api::{
     AnchorView, Change, Comment as CommentView, Counts, Delegation as DelegationView, Detail,
     DiffView, Ended as EndedView, Move as MoveView, Pass as PassView, Placed,
-    Proposal as ProposalView, ReadUntil, Replaced, Reply as ReplyView, Summary, Version,
+    Proposal as ProposalView, ReadUntil, Replaced, Reply as ReplyView, Suggested, Summary, Version,
 };
 
 use crate::{
@@ -374,12 +374,36 @@ fn reply(reply: &ReplyView, lead: &str, shown: u32) -> String {
         let text = site.excerpt.as_deref().map_or_else(String::new, quote);
         format!("\nRefers to {}:\n\n{text}", place(&site.anchor, shown))
     });
+    let suggestion = reply
+        .suggestion
+        .as_ref()
+        .map_or_else(String::new, |made| suggested(made, shown));
 
     format!(
-        "\n### {lead}{}{verdict}{proposed}, {}\n\n{}\n{reference}",
+        "\n### {lead}{}{verdict}{proposed}, {}\n\n{}\n{reference}{suggestion}",
         reply.author,
         time(reply.created_at),
         reply.body
+    )
+}
+
+/// The suggestion a reply makes, under it: where it is for, how the reviewer
+/// answered it, and the diff it makes.
+fn suggested(made: &Suggested, shown: u32) -> String {
+    let answered = match (made.applied_at, made.rejected_at) {
+        (Some(at), _) => format!(", applied {}", time(at)),
+        (None, Some(at)) => format!(", rejected {}", time(at)),
+        (None, None) if made.pending => ", waiting for the reviewer".to_owned(),
+        (None, None) => String::new(),
+    };
+
+    format!(
+        "\nSuggests for {}{answered}:\n\n```diff\n{}```\n",
+        place(&made.anchor, shown),
+        changed(
+            made.excerpt.as_deref().unwrap_or_default(),
+            &made.replacement
+        )
     )
 }
 

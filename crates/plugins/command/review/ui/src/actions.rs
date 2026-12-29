@@ -43,6 +43,14 @@ pub enum Action {
 
     /// Dismiss a delegated review's proposal, with an optional note.
     Dismiss,
+
+    /// Apply the change the assistant suggested in its reply, which writes the
+    /// file and resolves the comment.
+    Apply,
+
+    /// Reject the change the assistant suggested in its reply, which resolves
+    /// the comment.
+    Reject,
 }
 
 impl Action {
@@ -62,6 +70,8 @@ impl Action {
             Self::Endorse => "Endorse",
             Self::Refer => "Refer",
             Self::Dismiss => "Dismiss",
+            Self::Apply => "Apply",
+            Self::Reject => "Reject",
         }
     }
 }
@@ -83,6 +93,14 @@ pub fn actions(comment: &Comment) -> Vec<Action> {
         (Status::Proposed, _) => vec![Action::Endorse, Action::Refer, Action::Dismiss],
         (Status::Draft, _) if comment.proposal.is_some() => vec![],
         (Status::Draft, _) => vec![Action::Edit, Action::Withdraw],
+        (Status::Open, false) if suggests(comment) => {
+            vec![
+                Action::Apply,
+                Action::Reject,
+                Action::Reply,
+                Action::Resolve,
+            ]
+        }
         (Status::Open, false) => vec![Action::Reply, Action::Resolve],
         (Status::Open, true) => vec![Action::EditReply, Action::WithdrawReply, Action::Resolve],
         (Status::Resolved | Status::Dismissed, _) => vec![Action::Reopen],
@@ -92,6 +110,16 @@ pub fn actions(comment: &Comment) -> Vec<Action> {
     }
 
     actions
+}
+
+/// Whether a reply in the thread of `comment` holds a suggestion the reviewer
+/// can apply or reject.
+fn suggests(comment: &Comment) -> bool {
+    comment
+        .replies
+        .iter()
+        .filter_map(|reply| reply.suggestion.as_ref())
+        .any(|suggestion| suggestion.pending)
 }
 
 /// Return whether `comment` can be moved: a draft or open range-anchored

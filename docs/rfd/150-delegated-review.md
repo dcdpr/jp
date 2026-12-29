@@ -247,17 +247,22 @@ no instructions for referred comments.
 `review.toml` tells the assistant that the reviewer does not stand behind a
 referred comment.
 The assistant checks the finding against the files and edits nothing for it.
-It replies `decline` when the finding doesn't hold, or `ask` when it does,
-describing the change it would make (the delegate's fix or a better one).
-The reviewer then decides.
-Replying in the thread to request the change sends that reply on the next pass,
-and the assistant acts on it like any other comment; resolving the comment
-closes it without changes.
+It replies `decline` when the finding doesn't hold, or `suggest` when it does,
+with the change it would make (the delegate's fix or a better one) as a
+suggestion on its reply ([RFD 136]).
+The reviewer then decides, on the comment's card or from the terminal:
 
-The assistant replies with `decline` or `ask` rather than `accept` or `amend`,
-because `accept` and `amend` signal that a file was edited: `review_reply`
-records their `lines` as the modified range, and `jp review resolve --accepted`
-resolves comments carrying those verdicts.
+- **Apply** writes the suggested change to the file and resolves the comment.
+- **Reject** leaves the file as it is and resolves the comment.
+- **Reply** questions the suggestion.
+  The next pass sends the reply, and the assistant answers with another
+  suggestion or an explanation.
+
+The assistant replies `ask`, describing the change in words, when the change
+doesn't fit one replacement of one range.
+It doesn't reply `accept` or `amend`, because those verdicts signal that a file
+was edited: `review_reply` records their `lines` as the modified range, and `jp
+review resolve --accepted` resolves comments carrying `accept`.
 
 `review_apply` refuses a referred suggestion until the assistant has replied to
 it, and applies it once the reviewer replies in the thread.
@@ -337,8 +342,8 @@ author and committer read apart.
 `review.toml` tells the assistant that the reviewer stands behind the problem an
 endorsed comment names, not necessarily the fix it proposes, which the assistant
 weighs as one option among its own; and that a shared dismissal asks only for
-its view, `decline` when it agrees and `ask` when it thinks the delegate had a
-point, with no change to the files.
+its view, `decline` when it agrees and `suggest` when it thinks the delegate had
+a point, with no change to the files.
 
 The instructions live in configuration, as a pass's do.
 `jp review init DIR` writes `delegate.toml` beside `review.toml`: a system
@@ -469,8 +474,8 @@ A tool call is a process of its own that the host closes after `init` ([RFD
 And the reviewer is the gate between a delegate's findings and the assistant
 that acts on them, so no tool answers a proposal: an assistant endorsing what
 its reviewer found would answer its own review.
-Referring keeps the gate: the assistant says what it would change, and the
-reviewer decides whether to make the change.
+Referring keeps the gate: the assistant suggests what it would change, and the
+reviewer decides whether the change is made.
 
 ## Drawbacks
 
@@ -521,9 +526,6 @@ reviewer decides whether to make the change.
   pass.
 - **Endorsing proposals automatically**, or sending a pass straight from a
   delegated review.
-- **A reply that carries a change for the reviewer to apply.** The assistant
-  describes the change it would make to a referred finding, and making it takes
-  another pass.
 - **Running a pass and a delegated review at once.**
 - **Migrating `just rfd-review` and `just pr-review`.** Moving the recipes onto
   delegated reviews is [T-1r5ydxf]'s work once this lands.

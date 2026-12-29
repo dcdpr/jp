@@ -444,6 +444,41 @@ pub struct Reply {
     /// reviewer answered it; its `author` is the delegate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<Proposal>,
+
+    /// Replacement text the assistant suggests with its reply, and how the
+    /// reviewer answered it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<Suggested>,
+}
+
+/// Replacement text an assistant's reply suggests for a range, without having
+/// edited the file, and how the reviewer answered it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Suggested {
+    /// The range the replacement is for, projected onto the displayed version.
+    pub anchor: AnchorView,
+
+    /// The text the range covers in the version the suggestion was written
+    /// against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
+
+    /// Text to replace the range with; empty to delete it.
+    pub replacement: String,
+
+    /// Timestamp when the reviewer applied the suggestion, which wrote the
+    /// replacement to the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_at: Option<DateTime<Utc>>,
+
+    /// Timestamp when the reviewer rejected the suggestion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected_at: Option<DateTime<Utc>>,
+
+    /// Whether the reviewer can apply or reject the suggestion: it is the
+    /// latest in an open comment's thread, and neither applied nor rejected.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pending: bool,
 }
 
 /// Anchor and excerpt for a passage referenced or changed by an assistant's
@@ -802,6 +837,8 @@ pub enum Verdict {
     Ask,
     /// Answers the comment without making a change.
     Answered,
+    /// Suggests a change for the reviewer to apply, without making it.
+    Suggest,
 }
 
 impl Verdict {
@@ -811,7 +848,7 @@ impl Verdict {
     pub fn changes(self) -> bool {
         match self {
             Self::Accept | Self::Amend => true,
-            Self::Decline | Self::Defer | Self::Ask | Self::Answered => false,
+            Self::Decline | Self::Defer | Self::Ask | Self::Answered | Self::Suggest => false,
         }
     }
 }
@@ -890,6 +927,7 @@ impl fmt::Display for Verdict {
             Self::Defer => "defer",
             Self::Ask => "ask",
             Self::Answered => "answered",
+            Self::Suggest => "suggest",
         })
     }
 }

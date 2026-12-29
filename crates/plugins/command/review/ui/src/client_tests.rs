@@ -73,6 +73,14 @@ fn the_write_endpoints_name_the_review_and_comment() {
         "/api/reviews/R-1h4k2m9/comments/3/move"
     );
     assert_eq!(
+        apply_url("R-1h4k2m9", 3),
+        "/api/reviews/R-1h4k2m9/comments/3/apply"
+    );
+    assert_eq!(
+        reject_url("R-1h4k2m9", 3),
+        "/api/reviews/R-1h4k2m9/comments/3/reject"
+    );
+    assert_eq!(
         withdraw_url("R-1h4k2m9", 3, Draft::Reply),
         "/api/reviews/R-1h4k2m9/comments/3?draft=reply"
     );

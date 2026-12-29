@@ -2,7 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use jp_review_api::{
-    Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Version,
+    Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Suggested,
+    Version,
 };
 
 use crate::{lines::Lines, route::Showing};
@@ -193,6 +194,26 @@ pub fn change_at(path: &str, range: Option<&str>) -> String {
 #[must_use]
 pub fn refers_to(path: &str, range: Option<&str>) -> String {
     format!("Refers to {}", passage(path, range))
+}
+
+/// Format the label for the passage a reply's suggestion replaces: `"Suggested
+/// for docs/b.md, line 3"`.
+#[must_use]
+pub fn suggested_for(path: &str, range: Option<&str>) -> String {
+    format!("Suggested for {}", passage(path, range))
+}
+
+/// What became of a suggestion a reply made: `Applied 2026-11-17 10:04 UTC.`,
+/// or that it waits for the reviewer, or no longer does, as one a later
+/// suggestion replaced.
+#[must_use]
+pub fn suggested(suggestion: &Suggested) -> String {
+    match (suggestion.applied_at, suggestion.rejected_at) {
+        (Some(at), _) => format!("Applied {}.", time(at)),
+        (None, Some(at)) => format!("Rejected {}.", time(at)),
+        (None, None) if suggestion.pending => "Waiting for you to apply or reject it.".to_owned(),
+        (None, None) => "No longer waiting for an answer.".to_owned(),
+    }
 }
 
 /// Format `path` with the line bounds parsed by [`Lines::from_range`] (for

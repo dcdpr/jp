@@ -21,6 +21,7 @@ use crate::{
     moves::Move,
     pass::Passes,
     progress::Progress,
+    suggestion::{Suggestion, Unanswerable},
 };
 
 /// Current `review.json` schema version.
@@ -183,6 +184,11 @@ pub struct Reply {
     /// reviewer answered it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposed: Option<Proposed>,
+
+    /// Replacement text the assistant suggests with the verdict `suggest`,
+    /// which the reviewer applies or rejects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<Suggestion>,
 }
 
 /// A comment to add to a review.
@@ -279,6 +285,10 @@ pub enum Refusal {
 
     /// Only range-anchored comments can be moved, and only to another range.
     MoveWithoutRange,
+
+    /// The suggestion of the assistant's on the comment with this number can't
+    /// be applied or rejected, for the reason given.
+    Suggestion(u32, Unanswerable),
 }
 
 /// What about a comment stands in the way of a change.
@@ -367,18 +377,7 @@ impl Refusal {
             Self::NotDelegating(number) => {
                 format!("Delegated review {number} of {id} is not running.")
             }
-            Self::Proposals(count) => {
-                let them = if *count == 1 {
-                    "1 proposal waits".to_owned()
-                } else {
-                    format!("{count} proposals wait")
-                };
-                format!(
-                    "{them} in {id}; endorse, refer, or dismiss them before sending a pass (`jp \
-                     review endorse --all {id}`, `jp review refer --all {id}`, or `jp review \
-                     dismiss --all {id}`)."
-                )
-            }
+            Self::Proposals(count) => proposals_wait(id, *count),
             Self::ApprovalWithoutRange => {
                 "An approval is of a range of a file: lines, or a span within them.".to_owned()
             }
@@ -386,8 +385,27 @@ impl Refusal {
             Self::MoveWithoutRange => {
                 "Only range-anchored comments can be moved, and only to another range.".to_owned()
             }
+            Self::Suggestion(number, why) => why.message(CommentRef {
+                review: id,
+                number: *number,
+            }),
         }
     }
+}
+
+/// That `count` proposals wait in the review `id`, and how to answer them, as a
+/// pass refused for them says it.
+fn proposals_wait(id: ReviewId, count: usize) -> String {
+    let them = if count == 1 {
+        "1 proposal waits".to_owned()
+    } else {
+        format!("{count} proposals wait")
+    };
+
+    format!(
+        "{them} in {id}; endorse, refer, or dismiss them before sending a pass (`jp review \
+         endorse --all {id}`, `jp review refer --all {id}`, or `jp review dismiss --all {id}`)."
+    )
 }
 
 /// Why a change to a review didn't happen: the review refused it, or something
@@ -613,6 +631,7 @@ impl Review {
             change: None,
             reference: None,
             proposed: None,
+            suggestion: None,
         });
 
         Ok(match replaced {
@@ -865,7 +884,8 @@ impl Comment {
 
     /// Open a resolved comment again, returning `false` when it was open
     /// already; a dismissed proposal is proposed again, for the reviewer to
-    /// answer anew.
+    /// answer anew, and a suggestion the reviewer rejected waits for an answer
+    /// again.
     ///
     /// A draft was never sent, so it was never resolved either.
     pub fn reopen(&mut self) -> Result<bool, Refusal> {
@@ -875,6 +895,7 @@ impl Comment {
             Status::Open => Ok(false),
             Status::Resolved => {
                 self.resolved_at = None;
+                self.unreject();
                 Ok(true)
             }
             Status::Dismissed => {

@@ -83,6 +83,7 @@ fn answer(review: &mut Review, number: u32) {
             change: None,
             reference: None,
             proposed: None,
+            suggestion: None,
         })
         .unwrap();
 }

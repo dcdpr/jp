@@ -12,6 +12,7 @@ use crate::{
     pass::NewPass,
     snapshot,
     store::{self, Serving},
+    suggestion::Suggestion,
 };
 
 /// What the file under review holds.
@@ -275,6 +276,103 @@ fn an_answer_refers_to_its_lines_without_a_change() {
         content.contains("\nHere.\n\nRefers to docs/a.md:3:21-3:36:\n\n> every interface\n"),
         "{content}"
     );
+}
+
+/// A reply with the verdict `suggest` stores the replacement for the range it
+/// names and leaves the file as it is; the reviewer reads it as a diff.
+#[test]
+fn a_reply_suggests_a_change_without_making_it() {
+    let (root, id, _pass) = reviewed();
+
+    let outcome = run_call(
+        root.path(),
+        "reply",
+        json!({
+            "comment": format!("{id}#1"),
+            "verdict": "suggest",
+            "body": "It should say so.",
+            "lines": "3",
+            "quote": "every interface",
+            "suggestion": "loopback"
+        }),
+    );
+
+    assert_eq!(
+        outcome,
+        success(&format!(
+            "Replied to {id}#1, suggest; it suggests a change to docs/a.md:3:21-3:36."
+        ))
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("docs/a.md")).unwrap(),
+        SOURCE
+    );
+    let review = stored(root.path(), id);
+    let reply = &comment_of(&review, 1).replies[0];
+    assert_eq!((&reply.change, &reply.reference), (&None, &None));
+    assert_eq!(
+        reply.suggestion,
+        Some(Suggestion::new(
+            Anchor {
+                version: 1,
+                target: Target::Range("docs/a.md".to_owned(), "3:21-3:36".parse().unwrap()),
+            },
+            "loopback".to_owned()
+        ))
+    );
+
+    let shown = run_call(
+        root.path(),
+        "show",
+        json!({ "review": id.to_string(), "comment": format!("{id}#1") }),
+    );
+    // The reply's heading carries the time it was written, from the clock, so
+    // only the suggestion under it is matched.
+    let Outcome::Success { content } = shown else {
+        panic!("{shown:?}");
+    };
+    assert!(
+        content.contains(
+            "\nIt should say so.\n\nSuggests for docs/a.md:3:21-3:36, waiting for the \
+             reviewer:\n\n```diff\n-every interface\n+loopback\n```\n"
+        ),
+        "{content}"
+    );
+}
+
+/// `suggestion` and the verdict `suggest` go together, on a range: any other
+/// pairing is refused, and stores no reply.
+#[test]
+fn a_suggestion_needs_its_verdict_and_a_range() {
+    let (root, id, _pass) = reviewed();
+    let reply = |arguments: Value| run_call(root.path(), "reply", arguments);
+    let comment = format!("{id}#1");
+
+    assert_eq!(
+        reply(json!({ "comment": comment, "verdict": "suggest", "body": "x", "lines": "3" })),
+        error(
+            "The verdict `suggest` carries the change it suggests: pass `suggestion` with \
+             `lines`, or reply `ask` to describe the change in words."
+        )
+    );
+    assert_eq!(
+        reply(
+            json!({ "comment": comment, "verdict": "accept", "body": "x", "lines": "3", "suggestion": "y" })
+        ),
+        error(
+            "`suggestion` goes with the verdict `suggest`, which leaves the files as they are; \
+             with another verdict, make the change yourself and point at it with `lines`."
+        )
+    );
+    assert_eq!(
+        reply(json!({ "comment": comment, "verdict": "suggest", "body": "x", "suggestion": "y" })),
+        error(
+            "`suggestion` replaces a range of a file: name it with `lines`, and narrow it with \
+             `quote`."
+        )
+    );
+    assert_eq!(comment_of(&stored(root.path(), id), 1).replies, []
+        as [Reply; 0]);
 }
 
 #[test]

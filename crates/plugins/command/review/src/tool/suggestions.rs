@@ -1,16 +1,11 @@
 //! `review_apply`: applying suggestions to the workspace files as written,
 //! several in one call, each succeeding or failing on its own.
 //!
-//! [`crate::apply`] splices the text; this module reads and writes the files,
-//! records the versions on either side of the change, and answers each
+//! [`crate::apply`] splices the text and [`crate::rewrite`] writes a file; this
+//! module records the versions on either side of the change, and answers each
 //! suggestion applied with `accept`.
 
-use std::{
-    collections::BTreeMap,
-    fs::{self, File},
-    io::{self, Write as _},
-    ops,
-};
+use std::collections::BTreeMap;
 
 use camino::Utf8Path;
 use chrono::{DateTime, Utc};
@@ -23,9 +18,9 @@ use crate::{
     apply,
     id::{CommentRef, ReviewId},
     model::{Comment, Reply, Review, Role, Status, Verdict},
-    render, snapshot,
+    render, rewrite, snapshot,
     store::{Blobs, now},
-    text::{LineMap, Range, Text},
+    text::Text,
 };
 
 /// What `review_apply` replies with on each suggestion it applied, when the
@@ -83,6 +78,7 @@ impl Writer<'_> {
                 change: None,
                 reference: None,
                 proposed: None,
+                suggestion: None,
             };
 
             Ok::<_, String>(spliced.write(self.root, review, blobs, id, &reply))
@@ -257,8 +253,6 @@ impl Spliced {
 /// new one.
 /// A file that changed since, or can't be read or written, fails the
 /// suggestions applied to it, in `outcomes`.
-/// A write can still land between the read and the replacement: nothing that
-/// edits the file takes a lock.
 fn write_files(
     root: &Utf8Path,
     files: BTreeMap<String, (String, apply::Spliced)>,
@@ -269,7 +263,7 @@ fn write_files(
         if spliced.applied.is_empty() {
             continue;
         }
-        match write_file(root, &path, &base, &spliced.text) {
+        match rewrite::replace(root, &path, &base, &spliced.text) {
             Ok(()) => written.push((path, spliced)),
             Err(why) => {
                 for (number, _) in spliced.applied {
@@ -280,38 +274,6 @@ fn write_files(
     }
 
     written
-}
-
-/// Replace `path`, under `root`, with `text`, when it holds `base`.
-///
-/// The new text goes to a file beside the one it replaces, with the same
-/// permissions, and is renamed over it; a symlink is followed, so the file it
-/// points to is the one replaced.
-fn write_file(root: &Utf8Path, path: &str, base: &str, text: &str) -> Result<(), String> {
-    let unread = |error: io::Error| format!("{path} couldn't be read: {error}");
-    let target = root.join(path).canonicalize_utf8().map_err(unread)?;
-    let held = fs::read_to_string(&target).map_err(unread)?;
-    if held != base {
-        return Err(format!(
-            "{path} changed while the suggestions were applied; apply them again."
-        ));
-    }
-
-    let permissions = fs::metadata(&target).map_err(unread)?.permissions();
-    let name = target.file_name().unwrap_or(path);
-    let temp = target.with_file_name(format!(".{name}.review-apply"));
-    let replaced = File::create(&temp)
-        .and_then(|mut file| {
-            file.write_all(text.as_bytes())?;
-            file.sync_all()
-        })
-        .and_then(|()| fs::set_permissions(&temp, permissions))
-        .and_then(|()| fs::rename(&temp, &target));
-
-    replaced.map_err(|error| {
-        drop(fs::remove_file(&temp));
-        format!("{path} couldn't be written: {error}")
-    })
 }
 
 /// The edit applying the suggestion of `comment` to the text its file holds in
@@ -348,13 +310,17 @@ fn edit_for(
     policy
         .check_update(Utf8Path::new(path))
         .map_err(|error| format!("{path} can't be changed: {error}"))?;
-    let bytes = standing(
+    let bytes = rewrite::standing(
         review,
         blobs,
         path,
         *range,
         found.content.anchor.version,
         before,
+    )?
+    .ok_or(
+        "the text it replaces changed since it was written; make the change by hand, or say why \
+         not.",
     )?;
 
     Ok((path.clone(), apply::Edit {
@@ -393,44 +359,6 @@ fn check_apply_allowed(comment: &Comment) -> Result<(), String> {
     }
 
     Ok(())
-}
-
-/// The bytes the text `range` of `path` covered in version `written` takes in
-/// version `now`, when it stands there unchanged.
-fn standing(
-    review: &Review,
-    blobs: &Blobs,
-    path: &str,
-    range: Range,
-    written: u32,
-    now: u32,
-) -> Result<ops::Range<usize>, String> {
-    let changed = || {
-        "the text it replaces changed since it was written; make the change by hand, or say why \
-         not."
-            .to_owned()
-    };
-    let old = review
-        .blob(written, path)
-        .map(|name| blobs.get(name))
-        .transpose()?
-        .ok_or_else(changed)?;
-    let new = review
-        .blob(now, path)
-        .map(|name| blobs.get(name))
-        .transpose()?
-        .ok_or_else(|| format!("{path} is missing from the working tree."))?;
-    let (old, new) = (Text::new(&old), Text::new(&new));
-    let projected = LineMap::new(&old, &new)
-        .project(range)
-        .ok_or_else(changed)?;
-    // Table rows compare with their padding collapsed, so lines can match whose
-    // bytes don't; a suggestion replaces exactly the text it was written on.
-    if new.excerpt(projected) != old.excerpt(range) {
-        return Err(changed());
-    }
-
-    new.bytes(projected).ok_or_else(changed)
 }
 
 #[cfg(test)]

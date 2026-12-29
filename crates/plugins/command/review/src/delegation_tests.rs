@@ -87,6 +87,7 @@ fn note(body: &str, minute: u32) -> Reply {
         change: None,
         reference: None,
         proposed: None,
+        suggestion: None,
     }
 }
 

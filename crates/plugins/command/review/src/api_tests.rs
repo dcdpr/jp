@@ -1125,6 +1125,7 @@ fn a_reply_carries_where_its_change_was_made() {
                     }),
                     reference: None,
                     proposed: None,
+                    suggestion: None,
                 })
                 .map_err(|refusal| refusal.message(id))
         })

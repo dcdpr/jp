@@ -39,6 +39,7 @@ use crate::{
     pass::PassRef,
     paths, render, snapshot,
     store::{Blobs, Store, now},
+    suggestion::Suggestion,
     text::{Range, Text},
     view,
 };
@@ -254,6 +255,79 @@ struct ReplyArguments {
 
     #[serde(default)]
     quote: Option<String>,
+
+    /// Replacement text for the range `lines` and `quote` name, which the
+    /// reviewer applies or rejects; with the verdict `suggest` alone.
+    #[serde(default)]
+    suggestion: Option<String>,
+}
+
+/// What the range a reply names is to the reply.
+enum Site {
+    /// The change the assistant made in the files.
+    Change,
+
+    /// A passage the reply refers to without changing it.
+    Reference,
+
+    /// The range this replacement text is suggested for.
+    Suggestion(String),
+}
+
+impl Site {
+    /// What a reply with `verdict` and `suggestion` names with its lines, which
+    /// it gives when `ranged`.
+    ///
+    /// A verdictless reply, to a comment the assistant opened, may still record
+    /// a change, so only a verdict that makes none names a reference.
+    /// Refused when a suggestion comes without the verdict `suggest` or a
+    /// range, or that verdict without a suggestion.
+    fn of(
+        verdict: Option<Verdict>,
+        suggestion: Option<String>,
+        ranged: bool,
+    ) -> Result<Self, String> {
+        match (verdict, suggestion) {
+            (Some(Verdict::Suggest), Some(replacement)) if ranged => {
+                Ok(Self::Suggestion(replacement))
+            }
+            (Some(Verdict::Suggest), Some(_)) => Err("`suggestion` replaces a range of a file: \
+                                                      name it with `lines`, and narrow it with \
+                                                      `quote`."
+                .to_owned()),
+            (Some(Verdict::Suggest), None) => Err("The verdict `suggest` carries the change it \
+                                                   suggests: pass `suggestion` with `lines`, or \
+                                                   reply `ask` to describe the change in words."
+                .to_owned()),
+            (_, Some(_)) => Err(
+                "`suggestion` goes with the verdict `suggest`, which leaves the files as they \
+                 are; with another verdict, make the change yourself and point at it with `lines`."
+                    .to_owned(),
+            ),
+            (Some(verdict), None) if !verdict.changes() => Ok(Self::Reference),
+            (_, None) => Ok(Self::Change),
+        }
+    }
+
+    /// How a tool result says what the range is.
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Change => "the change is at",
+            Self::Reference => "it refers to",
+            Self::Suggestion(_) => "it suggests a change to",
+        }
+    }
+
+    /// Record `anchor`, the range the reply names, on `reply` as what it is.
+    fn record(self, reply: &mut Reply, anchor: Option<Anchor>) {
+        match self {
+            Self::Change => reply.change = anchor,
+            Self::Reference => reply.reference = anchor,
+            Self::Suggestion(replacement) => {
+                reply.suggestion = anchor.map(|anchor| Suggestion::new(anchor, replacement));
+            }
+        }
+    }
 }
 
 /// Parse `lines`, `path`, and `quote` from `review_reply` into a [`Place`].
@@ -391,16 +465,15 @@ impl Writer<'_> {
     ///
     /// When `lines` is provided, snapshots the working tree as a new version if
     /// it differs from the latest version and anchors the reply to those lines
-    /// as a change (for `accept`/`amend` or verdictless replies) or as a
-    /// reference (for verdicts that make no change).
+    /// as a change (for `accept`/`amend` or verdictless replies), as a
+    /// reference (for verdicts that make no change), or as the range its
+    /// suggestion replaces (for `suggest`).
     fn reply(&self, args: ReplyArguments) -> Result<String, String> {
         let comment: CommentRef = args.comment.parse()?;
         let body = bounded(&args.body, self.options.max_chars)?;
+        let site = Site::of(args.verdict, args.suggestion, args.lines.is_some())?;
+        let what = site.label();
         let place = reply_place(args.lines.as_deref(), args.path, args.quote)?;
-        // A verdictless reply (to an assistant-opened comment) may still record
-        // a file change, so only explicit non-mutating verdicts store a
-        // reference.
-        let refers = args.verdict.is_some_and(|verdict| !verdict.changes());
         let at = now();
 
         let id = comment.review;
@@ -409,22 +482,19 @@ impl Writer<'_> {
             let anchor = place
                 .map(|place| self.place_at(review, blobs, comment, place, at))
                 .transpose()?;
-            let (change, reference) = if refers {
-                (None, anchor.clone())
-            } else {
-                (anchor.clone(), None)
-            };
-            let reply = Reply {
+            let mut reply = Reply {
                 role: Role::Assistant,
                 author: self.options.assistant.clone(),
                 created_at: at,
                 body,
                 verdict: args.verdict,
                 pass: None,
-                change,
-                reference,
+                change: None,
+                reference: None,
                 proposed: None,
+                suggestion: None,
             };
+            site.record(&mut reply, anchor.clone());
             review
                 .answer(comment.number, reply)
                 .map_err(|refusal| refusal.message(id))?;
@@ -436,11 +506,6 @@ impl Writer<'_> {
             .verdict
             .map_or_else(String::new, |verdict| format!(", {verdict}"));
         let at = anchor.map_or_else(String::new, |anchor| {
-            let what = if refers {
-                "it refers to"
-            } else {
-                "the change is at"
-            };
             format!("; {what} {}", render::written(&anchor))
         });
         Ok(format!("Replied to {comment}{verdict}{at}."))

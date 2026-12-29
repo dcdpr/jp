@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use jp_review_api::Outcome;
+use jp_review_api::{AnchorView, Outcome};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -323,6 +323,52 @@ fn a_move_says_where_the_comment_was() {
             ..found
         }),
         "Moved here by the assistant from docs/a.md:12:3-12:9 in version 4, 2026-11-17 10:04 UTC."
+    );
+}
+
+/// A suggestion says what became of it, and where it is for.
+#[test]
+fn a_suggestion_says_how_the_reviewer_answered_it() {
+    let at = "2026-12-28T10:05:00Z".parse().unwrap();
+    let pending = Suggested {
+        anchor: AnchorView {
+            version: 2,
+            path: Some("docs/a.md".to_owned()),
+            range: Some("3:21-3:36".to_owned()),
+            projected: None,
+            outdated: false,
+            resolved: None,
+            replaced: None,
+        },
+        excerpt: Some("every interface".to_owned()),
+        replacement: "loopback".to_owned(),
+        applied_at: None,
+        rejected_at: None,
+        pending: true,
+    };
+    let replaced = Suggested {
+        pending: false,
+        ..pending.clone()
+    };
+    let applied = Suggested {
+        applied_at: Some(at),
+        ..replaced.clone()
+    };
+    let rejected = Suggested {
+        rejected_at: Some(at),
+        ..replaced.clone()
+    };
+
+    assert_eq!(
+        suggested(&pending),
+        "Waiting for you to apply or reject it."
+    );
+    assert_eq!(suggested(&applied), "Applied 2026-12-28 10:05 UTC.");
+    assert_eq!(suggested(&rejected), "Rejected 2026-12-28 10:05 UTC.");
+    assert_eq!(suggested(&replaced), "No longer waiting for an answer.");
+    assert_eq!(
+        suggested_for("docs/a.md", Some("3:21-3:36")),
+        "Suggested for docs/a.md, line 3"
     );
 }
 

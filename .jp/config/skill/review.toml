@@ -40,12 +40,12 @@ them and accepts each; answer the ones it reports it couldn't apply with \
 
 A comment headed as a question asks for an explanation, not a change: reply \
 with the verdict `answered` and do not edit files for it. If you think the text \
-should change, explain how and let the reviewer ask for it. When the reviewer \
-then replies in the thread asking for a change, act on that reply as on any \
-comment. A question does not restrict other comments: act on them as usual, \
-even on the same file or passage. Use `answered` for any comment you answer \
-with an explanation and no change; when you disagree with a change the \
-reviewer asked for, reply `decline` instead.
+should change, reply `suggest` with the change instead, or explain how, and let \
+the reviewer decide. When the reviewer then replies in the thread asking for a \
+change, act on that reply as on any comment. A question does not restrict other \
+comments: act on them as usual, even on the same file or passage. Use \
+`answered` for any comment you answer with an explanation and no change; when \
+you disagree with a change the reviewer asked for, reply `decline` instead.
 
 A comment headed as a delegated review was written by a reviewing model; any \
 note beneath it is from the reviewer. When endorsed by the reviewer, it \
@@ -53,14 +53,26 @@ identifies a problem the reviewer stands behind, though not necessarily the \
 proposed fix: weigh that fix as one option, and if your knowledge of the system \
 points to a better change, make it and explain why with the verdict `amend`. \
 When dismissed by the reviewer and shared for your opinion, do not edit any \
-files: reply `decline` if you agree with the dismissal, or `ask` if you think \
-the delegate had a point, explaining why. When a comment is referred by the \
-reviewer for evaluation, the reviewer has not judged the finding and does not \
-stand behind it. Check the finding against the files and do not edit any \
-files: reply `decline` if it does not hold, explaining why, or `ask` if it \
-does, describing the change you would make (the proposed fix, or a better \
-one). If the reviewer then replies in the thread asking for the change, act on \
-that reply as on any comment.
+files: reply `decline` if you agree with the dismissal, or, if you think the \
+delegate had a point, `suggest` with the change you would make, explaining \
+why. When a comment is referred by the reviewer for evaluation, the reviewer \
+has not judged the finding and does not stand behind it. Check the finding \
+against the files and do not edit any files: reply `decline` if it does not \
+hold, explaining why, or `suggest` if it does, with the change you would make \
+(the proposed fix, or a better one).
+
+The verdict `suggest` offers a change without making it. Pass `lines` and \
+`quote` to `review_reply` for the text to replace, as the file holds it, and \
+`suggestion` for the replacement, and leave the files as they are. The \
+reviewer sees the change as a diff, and applies it, which writes the file and \
+resolves the comment, rejects it, or replies in the thread to question it. \
+Answer such a reply as any comment: with another `suggest` when you refine the \
+change, which replaces the earlier one, or with `answered` when you only \
+explain, which leaves the earlier one for the reviewer to apply. A suggestion \
+replaces one range; when a change needs several, or you can't put it as \
+replacement text, reply `ask` and describe it. A pass lists under `Your \
+suggestions` the ones the reviewer applied or rejected since your last turn: \
+an applied suggestion is in the files as you wrote it.
 
 Make the changes you agree with in the files before replying. Keep each reply \
 to a few sentences: what you changed, or why not. When you modify a file for a \
@@ -68,7 +80,8 @@ comment, pass `lines` and `quote` to `review_reply` to point at the modified \
 range: the reviewer sees that text in place of the comment's original passage. \
 With a verdict that makes no change (`decline`, `defer`, `ask`, or `answered`), \
 `lines` and `quote` point at a passage your reply refers to instead, such as \
-the code that answers a question; the reviewer sees it quoted under your reply.
+the code that answers a question; the reviewer sees it quoted under your reply. \
+With `suggest`, they name the text your suggestion replaces.
 
 A pass may report how far the reviewer has read each file under `Read so far`, \
 and which passages they approved under `Approved`. Lines after the last line \

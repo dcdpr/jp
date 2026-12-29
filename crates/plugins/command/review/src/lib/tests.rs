@@ -31,6 +31,9 @@ pub(crate) mod test_support;
 #[path = "delegate_tests.rs"]
 mod delegate_tests;
 
+#[path = "suggest_tests.rs"]
+mod suggest_tests;
+
 /// What the file under review holds when a test starts.
 const SOURCE: &str = "# Title\n\nFirst line.\nSecond line.\n";
 
