@@ -6,6 +6,7 @@ use jp_review_api::{
     AnchorView, Change, Comment as CommentView, Counts, Delegation as DelegationView, Detail,
     DiffView, Ended as EndedView, Move as MoveView, Pass as PassView, Placed,
     Proposal as ProposalView, ReadUntil, Replaced, Reply as ReplyView, Suggested, Summary, Version,
+    line_ending_notes,
 };
 
 use crate::{
@@ -335,12 +336,17 @@ fn quote(text: &str) -> String {
         .collect()
 }
 
-/// A suggestion as diff lines: what the range holds, then what it would hold.
+/// A suggestion as diff lines: what the range holds, then what it would hold,
+/// then a note for each change it makes to line endings, which those lines
+/// don't show.
 fn changed(excerpt: &str, replacement: &str) -> String {
     let removed = excerpt.lines().map(|line| format!("-{line}\n"));
     let added = replacement.lines().map(|line| format!("+{line}\n"));
+    let notes = line_ending_notes(excerpt, replacement)
+        .into_iter()
+        .map(|note| format!("{note}\n"));
 
-    removed.chain(added).collect()
+    removed.chain(added).chain(notes).collect()
 }
 
 /// Format a recorded move entry for a comment thread.

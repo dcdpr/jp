@@ -360,8 +360,9 @@ fn a_suggestion_needs_its_verdict_and_a_range() {
             json!({ "comment": comment, "verdict": "accept", "body": "x", "lines": "3", "suggestion": "y" })
         ),
         error(
-            "`suggestion` goes with the verdict `suggest`, which leaves the files as they are; \
-             with another verdict, make the change yourself and point at it with `lines`."
+            "`suggestion` goes with the verdict `suggest`, or with no verdict on a comment you \
+             opened, and leaves the files as they are; with another verdict, make the change \
+             yourself and point at it with `lines`."
         )
     );
     assert_eq!(
@@ -371,8 +372,82 @@ fn a_suggestion_needs_its_verdict_and_a_range() {
              `quote`."
         )
     );
+    assert_eq!(
+        reply(json!({ "comment": comment, "body": "x", "lines": "3", "suggestion": "y" })),
+        error(&format!(
+            "A reply to {id}#1, the reviewer's comment, needs a verdict: accept, amend, decline, \
+             defer, ask, answered, or suggest."
+        ))
+    );
     assert_eq!(comment_of(&stored(root.path(), id), 1).replies, []
         as [Reply; 0]);
+}
+
+/// A comment the assistant opened takes no verdict, so a reply to it suggests a
+/// change with `suggestion` alone: the verdict `suggest` is refused there as
+/// any verdict is.
+#[test]
+fn a_suggestion_on_the_assistants_own_comment_takes_no_verdict() {
+    let (root, id, _pass) = reviewed();
+    let opened = run_call(
+        root.path(),
+        "comment",
+        json!({ "review": id.to_string(), "path": "docs/a.md", "lines": "3", "body": "Loopback?" }),
+    );
+    let reply = |verdict: Option<&str>| {
+        let mut arguments = json!({
+            "comment": format!("{id}#2"),
+            "body": "It should say so.",
+            "lines": "3",
+            "quote": "every interface",
+            "suggestion": "loopback"
+        });
+        if let Some(verdict) = verdict {
+            arguments["verdict"] = json!(verdict);
+        }
+        run_call(root.path(), "reply", arguments)
+    };
+
+    let with_verdict = reply(Some("suggest"));
+    let without = reply(None);
+
+    assert_eq!(opened, success(&format!("Opened {id}#2 on docs/a.md:3.")));
+    assert_eq!(
+        with_verdict,
+        error(&format!(
+            "{id}#2 was opened by the assistant, so a reply to it takes no verdict."
+        ))
+    );
+    assert_eq!(
+        without,
+        success(&format!(
+            "Replied to {id}#2; it suggests a change to docs/a.md:3:21-3:36."
+        ))
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("docs/a.md")).unwrap(),
+        SOURCE
+    );
+    let review = stored(root.path(), id);
+    let replies = &comment_of(&review, 2).replies;
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].verdict, None);
+    assert_eq!(
+        replies[0].suggestion,
+        Some(Suggestion::new(
+            Anchor {
+                version: 1,
+                target: Target::Range("docs/a.md".to_owned(), "3:21-3:36".parse().unwrap()),
+            },
+            "loopback".to_owned()
+        ))
+    );
+    assert_eq!(
+        review
+            .pending_suggestion(2)
+            .map(|found| found.replacement.as_str()),
+        Ok("loopback")
+    );
 }
 
 #[test]
@@ -412,7 +487,7 @@ fn a_reply_to_the_reviewers_comment_needs_a_verdict() {
         outcome,
         error(&format!(
             "A reply to {id}#1, the reviewer's comment, needs a verdict: accept, amend, decline, \
-             defer, ask, or answered."
+             defer, ask, answered, or suggest."
         ))
     );
 }

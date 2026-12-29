@@ -21,6 +21,26 @@ fn outdated(replaced: Option<Replaced>) -> AnchorView {
     }
 }
 
+/// A suggestion's diff shows its lines without their line endings, so a
+/// replacement that differs from its range in line endings alone says so under
+/// them.
+#[test]
+fn a_suggestion_says_when_it_changes_line_endings() {
+    assert_eq!(
+        changed("return Ok(())", "return Ok(())"),
+        "-return Ok(())\n+return Ok(())\n"
+    );
+    assert_eq!(
+        changed("return Ok(())", "return Ok(())\n"),
+        "-return Ok(())\n+return Ok(())\n\\ Adds a line ending at the end\n"
+    );
+    assert_eq!(
+        changed("a\nb", "a\r\nb\r\n"),
+        "-a\n-b\n+a\n+b\n\\ Adds a line ending at the end\n\\ Changes line endings from LF to \
+         CRLF\n"
+    );
+}
+
 #[test]
 fn an_outdated_comment_names_the_lines_that_took_its_place() {
     let anchor = outdated(Some(Replaced {

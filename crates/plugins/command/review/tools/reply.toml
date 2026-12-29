@@ -39,7 +39,8 @@ the working-tree file holds it, and `suggestion` holds the replacement, empty
 to delete the text. The reviewer sees the change as a diff, and applies it,
 rejects it, or replies to question it. A later reply with another `suggestion`
 replaces this one. A suggestion replaces one contiguous range; describe a
-change that needs more with `ask` instead.
+change that needs more with `ask` instead. In a reply to a comment you opened,
+which takes no verdict, pass `suggestion` without one.
 """
 
 examples = """
@@ -117,4 +118,4 @@ summary = "Exact substring occurring once in `lines` to narrow the range to colu
 [conversation.tools.review_reply.parameters.suggestion]
 type = "string"
 required = false
-summary = "With the verdict `suggest`: replacement text for the range `lines` and `quote` name, which the reviewer applies or rejects; empty to suggest deleting it."
+summary = "With the verdict `suggest`, or no verdict on a comment you opened: replacement text for the range `lines` and `quote` name, which the reviewer applies or rejects; empty to suggest deleting it."

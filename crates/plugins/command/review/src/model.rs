@@ -453,7 +453,7 @@ impl Why {
             }
             Self::VerdictRequired => format!(
                 "A reply to {comment}, the reviewer's comment, needs a verdict: accept, amend, \
-                 decline, defer, ask, or answered."
+                 decline, defer, ask, answered, or suggest."
             ),
             Self::VerdictRefused => {
                 format!("{comment} was opened by the assistant, so a reply to it takes no verdict.")

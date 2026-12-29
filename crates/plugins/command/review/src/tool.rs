@@ -257,7 +257,8 @@ struct ReplyArguments {
     quote: Option<String>,
 
     /// Replacement text for the range `lines` and `quote` name, which the
-    /// reviewer applies or rejects; with the verdict `suggest` alone.
+    /// reviewer applies or rejects; with the verdict `suggest`, or with no
+    /// verdict in a reply to a comment the assistant opened.
     #[serde(default)]
     suggestion: Option<String>,
 }
@@ -280,30 +281,32 @@ impl Site {
     ///
     /// A verdictless reply, to a comment the assistant opened, may still record
     /// a change, so only a verdict that makes none names a reference.
-    /// Refused when a suggestion comes without the verdict `suggest` or a
-    /// range, or that verdict without a suggestion.
+    /// It suggests a change with `suggestion` alone, since such a comment takes
+    /// no verdict.
+    /// Refused when a suggestion comes with a verdict other than `suggest` or
+    /// without a range, or the verdict `suggest` without a suggestion.
     fn of(
         verdict: Option<Verdict>,
         suggestion: Option<String>,
         ranged: bool,
     ) -> Result<Self, String> {
         match (verdict, suggestion) {
-            (Some(Verdict::Suggest), Some(replacement)) if ranged => {
+            (Some(Verdict::Suggest) | None, Some(replacement)) if ranged => {
                 Ok(Self::Suggestion(replacement))
             }
-            (Some(Verdict::Suggest), Some(_)) => Err("`suggestion` replaces a range of a file: \
-                                                      name it with `lines`, and narrow it with \
-                                                      `quote`."
+            (Some(Verdict::Suggest) | None, Some(_)) => Err("`suggestion` replaces a range of a \
+                                                             file: name it with `lines`, and \
+                                                             narrow it with `quote`."
                 .to_owned()),
             (Some(Verdict::Suggest), None) => Err("The verdict `suggest` carries the change it \
                                                    suggests: pass `suggestion` with `lines`, or \
                                                    reply `ask` to describe the change in words."
                 .to_owned()),
-            (_, Some(_)) => Err(
-                "`suggestion` goes with the verdict `suggest`, which leaves the files as they \
-                 are; with another verdict, make the change yourself and point at it with `lines`."
-                    .to_owned(),
-            ),
+            (Some(_), Some(_)) => Err("`suggestion` goes with the verdict `suggest`, or with no \
+                                       verdict on a comment you opened, and leaves the files as \
+                                       they are; with another verdict, make the change yourself \
+                                       and point at it with `lines`."
+                .to_owned()),
             (Some(verdict), None) if !verdict.changes() => Ok(Self::Reference),
             (_, None) => Ok(Self::Change),
         }

@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use jp_review_api::{
     Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Suggested,
-    Version,
+    Version, line_ending_notes,
 };
 
 use crate::{lines::Lines, route::Showing};
@@ -17,7 +17,7 @@ pub enum Line {
     Removed,
     Context,
 
-    /// `\ No newline at end of file`.
+    /// A note on the lines before it, such as `\ No newline at end of file`.
     Note,
 }
 
@@ -51,7 +51,9 @@ pub fn diff_lines(diff: &str) -> Vec<(Line, &str)> {
         .collect()
 }
 
-/// A suggestion as diff lines: what its range holds, then what it would hold.
+/// A suggestion as diff lines: what its range holds, then what it would hold,
+/// then a note for each change it makes to line endings, which those lines
+/// don't show.
 #[must_use]
 pub fn suggestion(excerpt: &str, replacement: &str) -> Vec<(Line, String)> {
     let removed = excerpt
@@ -60,8 +62,11 @@ pub fn suggestion(excerpt: &str, replacement: &str) -> Vec<(Line, String)> {
     let added = replacement
         .lines()
         .map(|line| (Line::Added, format!("+{line}")));
+    let notes = line_ending_notes(excerpt, replacement)
+        .into_iter()
+        .map(|note| (Line::Note, note));
 
-    removed.chain(added).collect()
+    removed.chain(added).chain(notes).collect()
 }
 
 /// How many comments stand where: `1 draft, 2 open`; `no comments` when there

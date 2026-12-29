@@ -40,6 +40,39 @@ fn a_suggestion_removes_its_range_and_adds_its_replacement() {
     )]);
 }
 
+/// A suggestion's diff shows its lines without their line endings, so a
+/// replacement that differs from its range in line endings alone says so under
+/// them.
+#[test]
+fn a_suggestion_says_when_it_changes_line_endings() {
+    let unchanged = [
+        (Line::Removed, "-return Ok(())".to_owned()),
+        (Line::Added, "+return Ok(())".to_owned()),
+    ];
+    let noted = |note: &str| {
+        let mut lines = unchanged.to_vec();
+        lines.push((Line::Note, note.to_owned()));
+        lines
+    };
+
+    assert_eq!(suggestion("return Ok(())", "return Ok(())"), unchanged);
+    assert_eq!(
+        suggestion("return Ok(())", "return Ok(())\n"),
+        noted("\\ Adds a line ending at the end")
+    );
+    assert_eq!(suggestion("a\nb", "a\r\nb\r\n"), [
+        (Line::Removed, "-a".to_owned()),
+        (Line::Removed, "-b".to_owned()),
+        (Line::Added, "+a".to_owned()),
+        (Line::Added, "+b".to_owned()),
+        (Line::Note, "\\ Adds a line ending at the end".to_owned()),
+        (
+            Line::Note,
+            "\\ Changes line endings from LF to CRLF".to_owned()
+        ),
+    ]);
+}
+
 #[test]
 fn comment_counts_name_each_status_there_is() {
     assert_eq!(

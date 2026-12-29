@@ -765,7 +765,7 @@ fn refusals_name_the_comment_in_the_review() {
     assert_eq!(
         refused(2, Why::VerdictRequired).message(id()),
         "A reply to R-1h4k2m9#2, the reviewer's comment, needs a verdict: accept, amend, decline, \
-         defer, ask, or answered."
+         defer, ask, answered, or suggest."
     );
     assert_eq!(
         refused(2, Why::VerdictRefused).message(id()),

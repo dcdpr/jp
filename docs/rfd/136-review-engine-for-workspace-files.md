@@ -257,6 +257,11 @@ An answered suggestion's comment is resolved, so no pass sends its thread: the
 next pass lists the suggestions the reviewer applied or rejected under `## Your
 suggestions`.
 A suggestion is not applied while a pass or delegated review runs.
+A reply to an assistant-opened comment, which takes no verdict, suggests a
+change by carrying the replacement alone.
+The diff of a suggestion notes a change it makes to line endings, which its
+lines don't show: a line ending added or removed after the last line, or CRLF
+line endings turned into LF ones.
 
 **Pass.** A pass records the version it was submitted against, the comments and
 replies included in the submission, an optional overall message for the pass,
