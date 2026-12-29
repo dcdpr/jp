@@ -2,15 +2,11 @@ use indoc::formatdoc;
 use url::Url;
 
 use super::auth;
-use crate::{
-    Result,
-    github::{ORG, REPO},
-    to_xml,
-    util::OneOrMany,
-};
+use crate::{Result, github::Repository, to_xml, util::OneOrMany};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn github_create_issue_bug(
+    repository: &Repository,
     title: String,
     description: String,
     expected_behavior: String,
@@ -31,11 +27,11 @@ pub(crate) async fn github_create_issue_bug(
     auth().await?;
 
     if assignees.as_ref().is_some_and(|v| !v.is_empty()) {
-        check_assignees(assignees.as_deref()).await?;
+        check_assignees(repository, assignees.as_deref()).await?;
     }
 
     if labels.as_ref().is_some_and(|v| !v.is_empty()) {
-        check_labels(labels.as_deref()).await?;
+        check_labels(repository, labels.as_deref()).await?;
     }
 
     let mut body = formatdoc!(
@@ -76,7 +72,7 @@ pub(crate) async fn github_create_issue_bug(
                 if link.starts_with("http") {
                     link
                 } else {
-                    format!("- https://github.com/{ORG}/{REPO}/{link}")
+                    format!("- https://github.com/{repository}/{link}")
                 }
             })
             .collect::<Vec<_>>()
@@ -96,7 +92,7 @@ pub(crate) async fn github_create_issue_bug(
     }
 
     let issue = jp_github::instance()
-        .issues(ORG, REPO)
+        .issues(&repository.owner, &repository.name)
         .create(&title)
         .body(&body)
         .labels(Some(labels))
@@ -109,9 +105,9 @@ pub(crate) async fn github_create_issue_bug(
     })
 }
 
-async fn check_labels(as_ref: Option<&[String]>) -> Result<()> {
+async fn check_labels(repository: &Repository, as_ref: Option<&[String]>) -> Result<()> {
     let page = jp_github::instance()
-        .issues(ORG, REPO)
+        .issues(&repository.owner, &repository.name)
         .list_labels_for_repo()
         .send()
         .await?;
@@ -158,9 +154,9 @@ async fn check_labels(as_ref: Option<&[String]>) -> Result<()> {
     Ok(())
 }
 
-async fn check_assignees(assignees: Option<&[String]>) -> Result<()> {
+async fn check_assignees(repository: &Repository, assignees: Option<&[String]>) -> Result<()> {
     let page = jp_github::instance()
-        .repos(ORG, REPO)
+        .repos(&repository.owner, &repository.name)
         .list_collaborators()
         .send()
         .await?;

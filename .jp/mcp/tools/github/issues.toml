@@ -9,7 +9,7 @@ command = "just serve-tools {{context}} {{tool}}"
 # trip its secondary rate limit; every failure is reported.
 fan_out = { concurrency = 4 }
 
-summary = "Find one or more issues in a GitHub repository. Defaults to dcdpr/jp."
+summary = "Find one or more issues in a GitHub repository. Defaults to the current project's repository."
 
 examples = """
 List open issues in the current project's repo:
