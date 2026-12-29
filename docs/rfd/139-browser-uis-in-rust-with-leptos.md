@@ -1,10 +1,9 @@
 # RFD 139: Browser UIs in Rust with Leptos
 
-- **Status**: Accepted
+- **Status**: Implemented
 - **Category**: Decision
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-11-18
-- **Required by**: [RFD 140]
 - **Summary**: Adopts client-rendered Rust browser UIs with Leptos, shared API
   types, and bundles embedded in command plugins.
 

@@ -757,20 +757,22 @@ pub(crate) fn unstoppable(store: &Store, id: ReviewId) -> Result<Reply, ApiError
     }))
 }
 
-/// `POST /api/reviews/{id}/comments/{n}/endorse` and `/dismiss`: answer a
-/// proposal, with the reviewer's note when `request` holds one; a dismissal
-/// `request` shares goes to the assistant all the same.
+/// `POST /api/reviews/{id}/comments/{n}/endorse`, `/refer`, and `/dismiss`:
+/// answer a proposal with `answer` and the optional note in `request`.
+///
+/// For dismissals, `request.share` sends the proposal to the assistant on the
+/// next pass.
 pub(crate) fn answer(
     ctx: &Context<'_>,
     comment: CommentRef,
-    endorse: bool,
+    answer: Answer,
     request: &AnswerRequest,
 ) -> Result<Reply, ApiError> {
     let id = comment.review;
     exists(&ctx.store, id)?;
     let at = now();
     let note = note(ctx, at, request.note.as_deref())?;
-    let answer = answer_of(endorse, request.share);
+    let answer = with_share(answer, request.share);
 
     ctx.store.update(id, |review, _| {
         review
@@ -784,44 +786,47 @@ pub(crate) fn answer(
     })
 }
 
-/// `POST /api/reviews/{id}/proposals/endorse` and `/dismiss`: endorse or
-/// dismiss the proposals `request` names, or every one waiting, each with the
-/// note it holds; none of them when one can't be.
+/// `POST /api/reviews/{id}/proposals/endorse`, `/refer`, and `/dismiss`: answer
+/// the proposals listed in `request`, or all pending proposals when none are
+/// listed, attaching `request.note` to each.
+///
+/// Rejects the entire batch without modifying any proposal if any target cannot
+/// be answered.
 pub(crate) fn settle(
     ctx: &Context<'_>,
     id: ReviewId,
     request: &SettleRequest,
-    endorse: bool,
+    answer: Answer,
 ) -> Result<Reply, ApiError> {
     exists(&ctx.store, id)?;
     let named = (!request.comments.is_empty()).then_some(request.comments.as_slice());
     let at = now();
     let note = note(ctx, at, request.note.as_deref())?;
-    let answer = answer_of(endorse, request.share);
+    let answer = with_share(answer, request.share);
     let numbers = ctx.store.update(id, |review, _| {
         delegate::answer_all(review, named, answer, at, note.as_ref())
             .map_err(|refusal| ApiError::refused(id, &refusal))
     })?;
-    let (endorsed, dismissed) = if endorse {
-        (numbers, vec![])
-    } else {
-        (vec![], numbers)
-    };
-
-    Reply::new(StatusCode::OK, &Settled {
+    let mut settled = Settled {
         review: id.to_string(),
-        endorsed,
-        dismissed,
-    })
+        endorsed: vec![],
+        referred: vec![],
+        dismissed: vec![],
+    };
+    match answer {
+        Answer::Endorse => settled.endorsed = numbers,
+        Answer::Refer => settled.referred = numbers,
+        Answer::Dismiss { .. } => settled.dismissed = numbers,
+    }
+
+    Reply::new(StatusCode::OK, &settled)
 }
 
-/// The answer a request endorsing a proposal, or dismissing it when `endorse`
-/// is `false`, gives it; only a dismissal is shared.
-fn answer_of(endorse: bool, share: bool) -> Answer {
-    if endorse {
-        Answer::Endorse
-    } else {
-        Answer::Dismiss { share }
+/// Apply `share` to dismissals and ignore it for other answers.
+fn with_share(answer: Answer, share: bool) -> Answer {
+    match answer {
+        Answer::Dismiss { .. } => Answer::Dismiss { share },
+        Answer::Endorse | Answer::Refer => answer,
     }
 }
 

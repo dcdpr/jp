@@ -1,5 +1,5 @@
-//! `jp review delegate`, `endorse`, and `dismiss`: run a delegated review,
-//! whose model proposes comments, and answer what it proposed.
+//! `jp review delegate`, `endorse`, `refer`, and `dismiss`: run a delegated
+//! review, whose model proposes comments, and answer what it proposed.
 //!
 //! A delegated review holds the review's `.pass` lock ([`Store::lock_pass`])
 //! from before it is recorded until its outcome is, as a pass does:
@@ -263,8 +263,8 @@ fn report(ctx: &Context<'_>, id: ReviewId, review: &Review, number: u32) -> Resu
         );
         if !proposals.is_empty() {
             text.push_str(&format!(
-                "Endorse or dismiss them before the next pass: `jp review endorse --all {id}`, or \
-                 `jp review dismiss --all {id}`.\n"
+                "Endorse, refer, or dismiss them before the next pass: `jp review endorse --all \
+                 {id}`, `jp review refer --all {id}`, or `jp review dismiss --all {id}`.\n"
             ));
         }
         Output::from(text)
@@ -327,6 +327,7 @@ pub(crate) fn answer(
 
     let done = match answer {
         Answer::Endorse => "Endorsed",
+        Answer::Refer => "Referred",
         Answer::Dismiss { share: false } => "Dismissed",
         Answer::Dismiss { share: true } => "Dismissed, and shared with the assistant,",
     };

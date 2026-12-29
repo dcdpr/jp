@@ -634,11 +634,7 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
             suggest,
             body(compose, kind, asking),
             matches!(kind, Kind::Pass).then(|| conversation(compose)),
-            matches!(
-                kind,
-                Kind::Answer { endorse: false, .. } | Kind::Settle { endorse: false, .. }
-            )
-            .then(|| share(compose)),
+            kind.can_share().then(|| share(compose)),
             move || {
                 compose
                     .problem
@@ -698,26 +694,7 @@ fn asking(compose: Compose) -> Memo<bool> {
 /// Markdown"` while `asking` is `true`.
 fn body(compose: Compose, kind: &Kind, asking: Memo<bool>) -> impl RenderHtml + use<> {
     let commenting = matches!(kind, Kind::Comment { .. } | Kind::Edit { .. });
-    let hint = match kind {
-        Kind::Comment { .. } | Kind::Edit { .. } => "Comment, in Markdown",
-        Kind::Reply { .. } => "Reply, in Markdown",
-        Kind::Answer { endorse: true, .. } => {
-            "Optional note for the assistant (shown under the proposal)"
-        }
-        Kind::Answer { endorse: false, .. } => {
-            "Optional reason for dismissing (read by the delegate)"
-        }
-        Kind::Settle { endorse: true, .. } => {
-            "Optional note for the assistant (shown under each proposal)"
-        }
-        Kind::Settle { endorse: false, .. } => {
-            "Optional reason for dismissing each (read by the delegate)"
-        }
-        Kind::Pass => "A message to the assistant beside the comments (optional)",
-        Kind::Delegate { .. } => {
-            "Optional instructions for the delegate (e.g. a section or concern to focus on)"
-        }
-    };
+    let hint = kind.hint();
     // A note on a proposal is a line or two; a comment can run long.
     let rows = match kind {
         Kind::Answer { .. } | Kind::Settle { .. } | Kind::Delegate { .. } => "4",

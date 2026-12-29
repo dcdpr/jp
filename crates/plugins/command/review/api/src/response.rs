@@ -70,8 +70,8 @@ pub struct Summary {
 /// How many of a review's comments stand where.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Counts {
-    /// Pending proposals from a delegated review, awaiting endorsement or
-    /// dismissal.
+    /// Pending proposals from a delegated review, awaiting the reviewer's
+    /// answer.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub proposed: usize,
     pub draft: usize,
@@ -291,9 +291,14 @@ pub struct Proposal {
     pub profile: String,
 
     /// Timestamp when the reviewer endorsed the proposal; `None` while pending
-    /// or if dismissed.
+    /// or if referred or dismissed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endorsed_at: Option<DateTime<Utc>>,
+
+    /// Timestamp when the reviewer referred the proposal to the assistant for
+    /// evaluation, without endorsing it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub referred_at: Option<DateTime<Utc>>,
 
     /// Timestamp when the reviewer dismissed the proposal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -711,7 +716,7 @@ pub struct Stopping {
     pub stopping: bool,
 }
 
-/// Response body for endorsing or dismissing proposals.
+/// Response body for endorsing, referring, or dismissing proposals.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settled {
     pub review: String,
@@ -719,6 +724,10 @@ pub struct Settled {
     /// Comment numbers of endorsed proposals.
     #[serde(default)]
     pub endorsed: Vec<u32>,
+
+    /// Comment numbers of referred proposals.
+    #[serde(default)]
+    pub referred: Vec<u32>,
 
     /// Comment numbers of dismissed proposals.
     #[serde(default)]
@@ -755,10 +764,10 @@ pub enum State {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
-    /// Proposed by a delegated review, awaiting endorsement or dismissal.
+    /// Proposed by a delegated review, awaiting the reviewer's answer.
     Proposed,
-    /// Written by the reviewer (or an endorsed or shared proposal) and not yet
-    /// sent to the assistant.
+    /// Written by the reviewer (or an endorsed, referred, or shared proposal)
+    /// and not yet sent to the assistant.
     Draft,
     /// Sent, and waiting on one side or the other.
     Open,

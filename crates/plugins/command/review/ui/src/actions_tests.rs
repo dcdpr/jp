@@ -46,11 +46,11 @@ fn comment(status: Status, role: Role, replies: &[Role], draft_reply: bool) -> C
     }
 }
 
-/// A proposal is endorsed or dismissed, and holds the next pass back rather
-/// than going with it; answered, its text stays as the delegate wrote it, and a
-/// dismissal can be reopened.
+/// A proposal is endorsed, referred, or dismissed, and holds the next pass back
+/// rather than going with it; answered, its text stays as the delegate wrote
+/// it, and a dismissal can be reopened.
 #[test]
-fn a_proposal_is_endorsed_or_dismissed_and_holds_the_pass_back() {
+fn a_proposal_is_answered_and_holds_the_pass_back() {
     let proposal = comment(Status::Proposed, Role::Reviewer, &[], false);
     let draft = comment(Status::Draft, Role::Reviewer, &[], false);
     let delegated = |status| Comment {
@@ -58,13 +58,18 @@ fn a_proposal_is_endorsed_or_dismissed_and_holds_the_pass_back() {
             delegation: 1,
             profile: "rfd".to_owned(),
             endorsed_at: None,
+            referred_at: None,
             dismissed_at: None,
             shared: false,
         }),
         ..comment(status, Role::Reviewer, &[], false)
     };
 
-    assert_eq!(actions(&proposal), [Action::Endorse, Action::Dismiss]);
+    assert_eq!(actions(&proposal), [
+        Action::Endorse,
+        Action::Refer,
+        Action::Dismiss
+    ]);
     assert_eq!(actions(&delegated(Status::Draft)), []);
     assert_eq!(actions(&delegated(Status::Dismissed)), [Action::Reopen]);
     assert!(!awaits_assistant(&proposal));
@@ -108,6 +113,7 @@ fn a_comment_on_a_range_moves_while_draft_or_open() {
             delegation: 1,
             profile: "rfd".to_owned(),
             endorsed_at: Some("2026-11-17T10:00:00Z".parse().unwrap()),
+            referred_at: None,
             dismissed_at: None,
             shared: false,
         }),
@@ -128,6 +134,7 @@ fn a_comment_on_a_range_moves_while_draft_or_open() {
     assert_eq!(actions(&endorsed), [Action::Move]);
     assert_eq!(actions(&on_range(Status::Proposed)), [
         Action::Endorse,
+        Action::Refer,
         Action::Dismiss
     ]);
     let suggestion = Comment {
@@ -162,6 +169,7 @@ fn a_proposed_reply_moves_with_its_thread() {
             delegation: 1,
             profile: "rfd".to_owned(),
             endorsed_at: Some("2026-11-17T10:00:00Z".parse().unwrap()),
+            referred_at: None,
             dismissed_at: None,
             shared: false,
         }),

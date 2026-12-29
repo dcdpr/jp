@@ -161,11 +161,16 @@ fn a_delegated_review_says_it_runs_and_what_it_proposed() {
         delegation: 1,
         profile: "rfd".to_owned(),
         endorsed_at: None,
+        referred_at: None,
         dismissed_at: None,
         shared: false,
     };
     let endorsed = Proposal {
         endorsed_at: Some(at),
+        ..waiting.clone()
+    };
+    let referred = Proposal {
+        referred_at: Some(at),
         ..waiting.clone()
     };
     let dismissed = Proposal {
@@ -180,12 +185,9 @@ fn a_delegated_review_says_it_runs_and_what_it_proposed() {
     assert_eq!(running(&delegating), "Delegated review 1 running");
     assert_eq!(
         proposals_waiting(3),
-        (
-            "3 proposals to endorse or dismiss".to_owned(),
-            "3 to answer".to_owned()
-        )
+        ("3 proposals to answer".to_owned(), "3 to answer".to_owned())
     );
-    assert_eq!(proposals_waiting(1).0, "1 proposal to endorse or dismiss");
+    assert_eq!(proposals_waiting(1).0, "1 proposal to answer");
     assert_eq!(
         proposed(&waiting, None),
         "From delegated review 1, waiting for your answer"
@@ -197,6 +199,10 @@ fn a_delegated_review_says_it_runs_and_what_it_proposed() {
     assert_eq!(
         proposed(&endorsed, None),
         "From delegated review 1, endorsed by you"
+    );
+    assert_eq!(
+        proposed(&referred, None),
+        "From delegated review 1, referred by you to the assistant"
     );
     assert_eq!(
         proposed(&dismissed, None),

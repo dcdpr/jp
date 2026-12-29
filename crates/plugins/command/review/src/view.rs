@@ -211,6 +211,7 @@ fn proposal_view(review: &Review, proposal: &Proposal) -> wire::Proposal {
         delegation: proposal.delegation,
         profile: review.proposed_by(proposal).unwrap_or_default().to_owned(),
         endorsed_at: proposal.endorsed_at,
+        referred_at: proposal.referred_at,
         dismissed_at: proposal.dismissed_at,
         shared: proposal.shared,
     }
