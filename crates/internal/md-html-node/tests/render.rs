@@ -14,7 +14,8 @@
 
 use std::collections::BTreeMap;
 
-use md_html_node::{Kind, Part, Request, render_page};
+use indoc::indoc;
+use md_html_node::{Kind, Link, Page, Part, Request, render_page};
 use pretty_assertions::assert_eq;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -22,8 +23,37 @@ use wasm_bindgen_test::wasm_bindgen_test;
 /// Fenced Rust block that exercises embedded `two-face` syntax definitions.
 const CODE: &str = "```rust\nlet x = 1; // one\n```\n";
 
-/// Full RFD used as a realistic document fixture.
-const RFD: &str = include_str!("../../../../docs/rfd/124-source-mapped-markdown-rendering.md");
+/// An RFD with a metadata block, a named document, a link out of the site, a
+/// table with a wrapped row, an alert, a task list, and an HTML comment.
+///
+/// Kept inline so its line endings are LF on every platform.
+/// The byte ranges in the expected HTML count each line ending as one byte, and
+/// a file read from a Windows checkout has CRLF line endings.
+const RFD: &str = indoc! {"
+    # RFD 124: Source-Mapped Rendering
+
+    - **Status**: Implemented
+    - **Category**: Design
+    - **Authors**: Jean Mertz <git@example.com>
+    - **Date**: 2026-11-02
+    - **Label**: domain=tooling
+
+    RFD 136 reads the ranges [the crate](../../crates/internal/md-html) writes.
+
+    ## Spans
+
+    | Span   | Carries      |
+    | ------ | ------------ |
+    | mapped | `data-s` and |
+    |        | `data-e`     |
+
+    > [!NOTE]
+    > Offsets count bytes.
+
+    - [x] Render
+
+    <!-- end list -->
+"};
 
 fn request() -> Request {
     Request {
@@ -74,25 +104,81 @@ fn highlights_fenced_code_block() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
-fn renders_rfd_to_expected_parts() {
+fn renders_rfd_to_expected_page() {
     let page = render_page(RFD, &request());
 
-    assert_eq!(page.title, "RFD 124: Source-Mapped Markdown Rendering");
-    // Expected part kinds and byte sizes matching the native build.
-    let sizes: Vec<(bool, usize)> = page
-        .parts
-        .iter()
-        .map(|part| match part {
-            Part::Html(html) => (true, html.len()),
-            Part::Template(template) => (false, template.len()),
-        })
-        .collect();
-    assert_eq!(sizes, [
-        (true, 307),
-        (false, 22),
-        (true, 233),
-        (true, 176),
-        (false, 6),
-        (true, 42631),
-    ]);
+    assert_eq!(page, Page {
+        title: "RFD 124: Source-Mapped Rendering".to_owned(),
+        parts: vec![
+            Part::Html(
+                concat!(
+                    r##"<h1 id="rfd-124-source-mapped-rendering" tabindex="-1">"##,
+                    r##"<span data-s="2" data-e="34">RFD 124: Source-Mapped Rendering</span> "##,
+                    r##"<a class="header-anchor" href="#rfd-124-source-mapped-rendering" "##,
+                    r##"aria-label="Permalink to “RFD 124: Source-Mapped Rendering”">"##,
+                    "&#8203;</a></h1>\n",
+                )
+                .to_owned()
+            ),
+            Part::Template(r#"<div class="doc-meta">"#.to_owned()),
+            Part::Html(
+                concat!(
+                    r#"<p class="doc-meta-line">"#,
+                    r#"<span class="doc-badge doc-badge--implemented">Implemented</span>"#,
+                    r#"<span class="doc-meta-category">Design</span>"#,
+                    r#"<span class="doc-meta-date">2026-11-02</span>"#,
+                    r#"<span class="doc-meta-authors">Jean Mertz</span></p>"#,
+                    "\n",
+                )
+                .to_owned()
+            ),
+            Part::Template(r#"<DocLabels kind="rfd" labels="domain%3Dtooling" />"#.to_owned()),
+            Part::Template("</div>".to_owned()),
+            Part::Html(
+                concat!(
+                    "\n",
+                    r#"<p><a href="./136-review-engine-for-workspace-files">"#,
+                    r#"<span data-s="181" data-e="188">RFD 136</span></a>"#,
+                    r#"<span data-s="188" data-e="206"> reads the ranges </span>"#,
+                    r#"<a href="https://github.com/dcdpr/jp/tree/HEAD/crates/internal/md-html" "#,
+                    r#"target="_blank" rel="noreferrer">"#,
+                    r#"<span data-s="207" data-e="216">the crate</span></a>"#,
+                    r#"<span data-s="248" data-e="256"> writes.</span></p>"#,
+                    "\n",
+                    r##"<h2 id="spans" tabindex="-1"><span data-s="261" data-e="266">Spans</span> "##,
+                    r##"<a class="header-anchor" href="#spans" "##,
+                    r##"aria-label="Permalink to “Spans”">&#8203;</a></h2>"##,
+                    "\n",
+                    "<table tabindex=\"0\">\n<thead>\n<tr>\n",
+                    r#"<th><span data-s="270" data-e="274">Span</span></th>"#,
+                    "\n",
+                    r#"<th><span data-s="279" data-e="286">Carries</span></th>"#,
+                    "\n</tr>\n</thead>\n<tbody>\n<tr>\n",
+                    r#"<td><span data-s="322" data-e="328">mapped</span></td>"#,
+                    "\n",
+                    r#"<td><code><span data-s="332" data-e="338">data-s</span></code>"#,
+                    r#"<span data-s="339" data-e="343"> and</span>"#,
+                    "\n",
+                    r#"<code><span data-s="358" data-e="364">data-e</span></code></td>"#,
+                    "\n</tr>\n</tbody>\n</table>\n",
+                    "<div class=\"note custom-block github-alert\">\n",
+                    r#"<p class="custom-block-title">"#,
+                    r#"<span data-s="375" data-e="382" data-atom>NOTE</span></p>"#,
+                    "\n",
+                    r#"<p><span data-s="385" data-e="405">Offsets count bytes.</span></p>"#,
+                    "\n</div>\n",
+                    "<ul class=\"contains-task-list\">\n",
+                    r#"<li class="task-list-item">"#,
+                    r#"<input type="checkbox" class="task-list-item-checkbox" disabled checked> "#,
+                    r#"<span data-s="413" data-e="419">Render</span></li>"#,
+                    "\n</ul>\n",
+                )
+                .to_owned()
+            ),
+        ],
+        links: vec![Link {
+            url: "./136-review-engine-for-workspace-files".to_owned(),
+            line: Some(9),
+        }],
+    });
 }
