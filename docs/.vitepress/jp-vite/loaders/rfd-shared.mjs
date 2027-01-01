@@ -1,8 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+import { joinMultilineInlineCode } from '../join-inline-code.mjs'
+import { lineFragment } from '../lines.mjs'
 import { knownDocuments, mentionedLabels } from '../references.mjs'
 import { readSettings, workflowDir, workflowPath } from '../settings.mjs'
+import { workspaceRoot } from '../source-files.mjs'
+import { sourceTarget } from '../source-links.mjs'
 import { anyLabelQuery } from '../theme/label-filter.mjs'
 import { readMetadata } from './metadata.mjs'
 import {
@@ -91,6 +95,46 @@ export function referencedLabels(content, known = new Map()) {
     for (const label of mentionedLabels(content, known)) labels.add(label)
 
     return [...labels]
+}
+
+// Every workspace file or directory a body links to that is no page of the
+// site, as `{ path, lines }`: the workspace-relative path, and the lines the
+// link names, written `L88-L125`, or `null`. A path linked twice with the same
+// lines is listed once.
+//
+// `pageDir` is the document's directory relative to the workspace root. Links
+// are read from the markdown source, inline ones and reference definitions,
+// outside code. `sourceTarget` in `../source-links.mjs` decides which of them
+// count, the same way it does when the page is rendered.
+export function referencedFiles(
+    content,
+    pageDir,
+    settings = readSettings(),
+    root = workspaceRoot(settings),
+) {
+    // A code span may wrap onto a second line, which `stripCode` reads a line
+    // at a time.
+    const text = stripCode(joinMultilineInlineCode(content))
+    const destinations = [
+        ...text.matchAll(/\]\(\s*<?([^\s<>()]+)/g),
+        ...text.matchAll(/^ {0,3}\[[^\]]+\]:\s*<?([^\s<>]+)/gm),
+    ].map(match => match[1])
+
+    const seen = new Set()
+    const found = []
+    for (const destination of destinations) {
+        const target = sourceTarget(destination, pageDir, settings, root)
+        if (!target) continue
+
+        const lines = target.range ? lineFragment(target.range[0], target.range[1]) : null
+        const key = `${target.path}#${lines ?? ''}`
+        if (seen.has(key)) continue
+
+        seen.add(key)
+        found.push({ path: target.path, lines })
+    }
+
+    return found
 }
 
 // Build the RFD entries consumed by the index pages and cross-reference

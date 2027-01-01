@@ -1,19 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { classify, lineRange, rebase } from '../site/jp-vite/embed.mjs'
+import { classify, rebase } from '../site/jp-vite/embed.mjs'
 
 const SETTINGS = { site: 'docs' }
-
-test('a line range reads the way jp wiki reads one', () => {
-    assert.deepEqual(lineRange('L12'), [12, 12])
-    assert.deepEqual(lineRange('L12-L24'), [12, 24])
-    assert.deepEqual(lineRange('L12-24'), [12, 24])
-    assert.deepEqual(lineRange('12-24'), [12, 24])
-    assert.equal(lineRange('turn'), null)
-    assert.equal(lineRange('L12-'), null)
-    assert.equal(lineRange('12'), null)
-})
 
 // A section is shown on another page, so its links have to lead where they did
 // on its own.

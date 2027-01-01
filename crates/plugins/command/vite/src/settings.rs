@@ -7,8 +7,8 @@
 //! serves them, the RFD categories, the label keys a ticket or a wiki page
 //! names an RFD under, the ticket vocabulary, how much of the Done column the
 //! board shows, where links to repository files point and the branch they are
-//! edited on, the pages that moved, and the revision of the site files it was
-//! written with.
+//! edited on, what the source explorer serves, the pages that moved, and the
+//! revision of the site files it was written with.
 //!
 //! A workflow whose directory doesn't exist is `null`: the project doesn't have
 //! it, and the site neither loads it nor links to it.
@@ -18,13 +18,13 @@
 use std::collections::BTreeMap;
 
 use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
-use jp_label::{Unique, ValueType};
+use jp_label::{Unique, ValueType, Vocabulary};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
     git::Remote,
-    options::{Options, rfd_options, ticket_options, web_address, wiki_options},
+    options::{Options, SourceOptions, rfd_options, ticket_options, web_address, wiki_options},
     site,
 };
 
@@ -44,6 +44,9 @@ pub(crate) struct Settings {
     /// The repository's default branch, which a page is edited on, when git
     /// knows it.
     pub branch: Option<String>,
+
+    /// What the source explorer serves and publishes.
+    pub source: SourceOptions,
 
     /// The RFDs, when the project has them.
     pub rfd: Option<RfdSettings>,
@@ -210,22 +213,7 @@ pub(crate) fn snapshot(
             dir,
             route,
             done_limit: ticket_options.done_limit,
-            labels: ticket_options
-                .labels
-                .facets()
-                .map(|(key, facet)| {
-                    (key.to_owned(), Label {
-                        description: facet.description().to_owned(),
-                        values: facet.values().map(ToOwned::to_owned).collect(),
-                        retired: facet.retired().map(ToOwned::to_owned).collect(),
-                        open: facet.is_open(),
-                        min: facet.min(),
-                        max: facet.max(),
-                        unique: facet.unique().map(Unique::as_str),
-                        value_type: facet.value_type().map(ValueType::as_str),
-                    })
-                })
-                .collect(),
+            labels: labels(&ticket_options.labels),
         }
     });
 
@@ -245,11 +233,31 @@ pub(crate) fn snapshot(
             .clone()
             .or_else(|| remote.origin.as_deref().and_then(web_address)),
         branch: options.branch.clone().or_else(|| remote.branch.clone()),
+        source: options.source.clone(),
         rfd,
         ticket,
         wiki,
         redirects: options.redirects.clone(),
     })
+}
+
+/// The labels a ticket can carry, by key, as the snapshot writes them.
+fn labels(vocabulary: &Vocabulary) -> BTreeMap<String, Label> {
+    vocabulary
+        .facets()
+        .map(|(key, facet)| {
+            (key.to_owned(), Label {
+                description: facet.description().to_owned(),
+                values: facet.values().map(ToOwned::to_owned).collect(),
+                retired: facet.retired().map(ToOwned::to_owned).collect(),
+                open: facet.is_open(),
+                min: facet.min(),
+                max: facet.max(),
+                unique: facet.unique().map(Unique::as_str),
+                value_type: facet.value_type().map(ValueType::as_str),
+            })
+        })
+        .collect()
 }
 
 /// The VitePress source directory, which has to be inside the workspace: the

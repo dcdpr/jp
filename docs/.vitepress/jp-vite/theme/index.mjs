@@ -8,6 +8,7 @@ import DocReferences from './DocReferences.vue'
 import SiteProblem from './SiteProblem.vue'
 import TicketChecklist from './TicketChecklist.vue'
 import WikiEditor from './WikiEditor.vue'
+import { routeSource } from './source-route.mjs'
 import './style.css'
 
 // What the RFD, ticket, and wiki pages need from the project's theme entry: the
@@ -39,13 +40,15 @@ import './style.css'
 // - `<WikiIndex />`: every wiki page.
 // - `<WikiChildren />`: the wiki pages under the page it is on, or with no page
 //   around it, the top pages.
+// - `<SourceExplorer />`: the workspace's files, and the one the address names.
 // - `<DocLabels />`: a document's labels, which every RFD, ticket, and wiki
 //   page's header shows.
 //
 // Each but `<DocLabels />` is loaded when a page first renders it, rather than
-// with every page; that one is on most of them. A theme entry with an
-// `enhanceApp` of its own calls this from it.
-export function enhanceApp({ app }) {
+// with every page; that one is on most of them. The router is taught the source
+// explorer's addresses as well. A theme entry with an `enhanceApp` of its own
+// calls this from it, with what VitePress gave it.
+export function enhanceApp({ app, router, siteData }) {
     app.component('DocLabels', DocLabels)
     app.component('RfdIndex', defineAsyncComponent(() => import('./RfdIndex.vue')))
     app.component('RfdDraftIndex', defineAsyncComponent(() => import('./RfdDraftIndex.vue')))
@@ -55,6 +58,8 @@ export function enhanceApp({ app }) {
     app.component('TicketChildren', defineAsyncComponent(() => import('./TicketChildren.vue')))
     app.component('WikiIndex', defineAsyncComponent(() => import('./WikiIndex.vue')))
     app.component('WikiChildren', defineAsyncComponent(() => import('./WikiChildren.vue')))
+    app.component('SourceExplorer', defineAsyncComponent(() => import('./SourceExplorer.vue')))
+    routeSource(router, siteData)
 }
 
 // Render the components for the default layout's `doc-before` slot: any startup

@@ -10,6 +10,15 @@
 //! # The branch a page's "edit" link opens the forge's editor on.
 //! branch = "main"
 //!
+//! # Serve workspace files at `/source/` on the dev server, and point links to
+//! # them there.
+//! source.enable = true
+//! # Also write those files into the static build.
+//! source.publish = false
+//! # Files the explorer never serves or publishes, as globs relative to the
+//! # workspace root.
+//! source.exclude = ["crates/**/fixtures/**"]
+//!
 //! # Pages that moved: an old route, and the route or wiki page it went to.
 //! [plugins.command.vite.options.redirects]
 //! "architecture/ubiquitous-language" = "W-0a1b2c3"
@@ -17,7 +26,8 @@
 //!
 //! Every option is optional: `dir` defaults to `docs`, `repository` to the web
 //! address of git's `origin` remote, `branch` to the default branch git's
-//! `origin/HEAD` names, and `redirects` to none.
+//! `origin/HEAD` names, `source.enable` to `true`, `source.publish` to `false`,
+//! `source.exclude` to none, and `redirects` to none.
 //! The settings snapshot is committed, so a project whose checkouts disagree
 //! about `origin` sets `repository` and `branch` rather than reading them: a CI
 //! clone, for one, has no `origin/HEAD`.
@@ -37,7 +47,7 @@ use camino::Utf8PathBuf;
 use doc::repository::is_web_address;
 pub(crate) use doc::repository::web_address;
 use jp_label::Vocabulary;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 /// The VitePress source directory when `dir` isn't set.
@@ -80,6 +90,9 @@ pub(crate) struct Options {
     /// The branch a page is edited on; `None` takes git's `origin/HEAD`.
     pub branch: Option<String>,
 
+    /// The source explorer at `/source/`.
+    pub source: SourceOptions,
+
     /// Pages that moved: each old route, `/architecture/glossary`, and where it
     /// went, a route or a wiki page id, `W-0a1b2c3`.
     pub redirects: BTreeMap<String, String>,
@@ -91,7 +104,41 @@ impl Default for Options {
             dir: Utf8PathBuf::from(DEFAULT_SITE_DIR),
             repository: None,
             branch: None,
+            source: SourceOptions::default(),
             redirects: BTreeMap::new(),
+        }
+    }
+}
+
+/// The source explorer's settings, under `source`, which the settings snapshot
+/// carries as they are.
+///
+/// The explorer serves the files git tracks, so a link from a document to a
+/// workspace file opens on the site.
+/// `enable` and `publish` are separate because a dev server shows the files to
+/// whoever runs it, while a static build is deployed to everyone who can read
+/// the site, which may be public when the repository is not.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub(crate) struct SourceOptions {
+    /// Whether the dev server serves the files, and links to them lead there
+    /// rather than to `repository`.
+    pub enable: bool,
+
+    /// Whether a static build holds the files too.
+    pub publish: bool,
+
+    /// Globs, relative to the workspace root, of files that are never served or
+    /// published.
+    pub exclude: Vec<String>,
+}
+
+impl Default for SourceOptions {
+    fn default() -> Self {
+        Self {
+            enable: true,
+            publish: false,
+            exclude: vec![],
         }
     }
 }
@@ -136,26 +183,14 @@ impl Options {
             }
         };
 
-        let mut redirects = BTreeMap::new();
-        for (from, to) in &read.redirects {
-            let refused = |why: String| {
-                format!("`plugins.command.vite.options.redirects` maps `{from}`: {why}")
-            };
-            let from = route(from).map_err(refused)?;
-            let to = wiki_page(to)
-                .map_or_else(|| route(to), Ok)
-                .map_err(refused)?;
-            if redirects.insert(from.clone(), to).is_some() {
-                return Err(format!(
-                    "`plugins.command.vite.options.redirects` maps `{from}` more than once."
-                ));
-            }
-        }
-
         Ok(Self {
             repository,
             branch,
-            redirects,
+            source: SourceOptions {
+                exclude: exclude(&read.source.exclude)?,
+                ..read.source
+            },
+            redirects: redirects(&read.redirects)?,
             ..read
         })
     }
@@ -185,6 +220,60 @@ pub(crate) struct RfdOptions {
 
     /// The label key a ticket names an RFD its work belongs to under.
     pub relevant_key: String,
+}
+
+/// The globs `source.exclude` holds, each as [`workspace_glob`] reads it.
+fn exclude(configured: &[String]) -> Result<Vec<String>, String> {
+    configured
+        .iter()
+        .map(|glob| {
+            workspace_glob(glob).map_err(|why| {
+                format!("`plugins.command.vite.options.source.exclude` holds `{glob}`: {why}")
+            })
+        })
+        .collect()
+}
+
+/// The pages `redirects` moves, each old route mapped to the route or wiki page
+/// id it went to, both as the site names them.
+fn redirects(configured: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
+    let mut redirects = BTreeMap::new();
+    for (from, to) in configured {
+        let refused =
+            |why: String| format!("`plugins.command.vite.options.redirects` maps `{from}`: {why}");
+        let from = route(from).map_err(refused)?;
+        let to = wiki_page(to)
+            .map_or_else(|| route(to), Ok)
+            .map_err(refused)?;
+        if redirects.insert(from.clone(), to).is_some() {
+            return Err(format!(
+                "`plugins.command.vite.options.redirects` maps `{from}` more than once."
+            ));
+        }
+    }
+
+    Ok(redirects)
+}
+
+/// A glob as `source.exclude` names one: relative to the workspace root, with
+/// `/` between its parts and no `./` in front.
+///
+/// The error says what is wrong with `text`.
+fn workspace_glob(text: &str) -> Result<String, String> {
+    let glob = text.trim();
+    let glob = glob.strip_prefix("./").unwrap_or(glob);
+
+    if glob.is_empty() {
+        return Err("a glob names at least one file.".to_owned());
+    }
+    if glob.starts_with('/') || glob.contains('\\') {
+        return Err("a glob is relative to the workspace root, written with `/`.".to_owned());
+    }
+    if glob.split('/').any(|part| part == "..") {
+        return Err("a glob holds no `..` part.".to_owned());
+    }
+
+    Ok(glob.to_owned())
 }
 
 /// A route on the site as a redirect names it: below the site's root, with `/`

@@ -219,6 +219,21 @@ one static region or multiple parts.
 
 The spike lives on branch `ticket-25sh4wz` (not for merging).
 
+-----
+
+- **From**: jp
+- **Date**: 2026-12-29T10:35:38Z
+
+The source explorer no longer uses a query for its addresses: RFD 128 now serves
+`/source/<path>`, so "as RFD 128 addresses `/source/?path=...`" is no longer a
+reason for `/review/?id=R-1h4k2m9`.
+
+It also bears on question 4.
+The explorer shows many addresses with one VitePress page, through a hook on the
+router (`site/jp-vite/theme/source-route.mjs`) and a dev-server rewrite
+(`sourceServer` in `middleware.mjs`), without a dynamic route.
+`/review/R-1h4k2m9` could work the same way.
+
 [RFD 116]: ../rfd/116-shareable-rfd-ticket-and-site-tooling.md
 [RFD 128]: ../rfd/128-workspace-source-explorer-in-jp-vite.md
 [RFD 139]: ../rfd/139-browser-uis-in-rust-with-leptos.md

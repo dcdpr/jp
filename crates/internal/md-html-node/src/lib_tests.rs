@@ -6,15 +6,13 @@ use super::*;
 fn renders_page_from_json_request() {
     let request = r#"{"page":"rfd/042-a.md","kind":"rfd","site":"docs","clean_urls":true}"#;
 
-    let Ok(json) = render("Text.\n", request) else {
-        panic!("valid request JSON");
-    };
+    let json = render_json("Text.\n", request, &|_| None).unwrap();
 
     assert_eq!(
         json,
         concat!(
             r#"{"title":"","parts":[{"html":"<p><span data-s=\"0\" data-e=\"5\">Text.</span></p>\n"}],"#,
-            r#""links":[]}"#,
+            r#""links":[],"problems":[]}"#,
         )
     );
 }

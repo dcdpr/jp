@@ -35,7 +35,7 @@ use std::{
     sync::LazyLock,
 };
 
-use md_html_node::{Kind, Page, Part, Request, render_page};
+use md_html_node::{Entry, Kind, Page, Part, Request, render_page};
 use regex::{Captures, Regex};
 
 /// Document directories under `docs/`, paired with their [`Kind`] and mention
@@ -365,6 +365,26 @@ fn has_page(docs: &Path, page: &str, url: &str) -> bool {
     .is_file()
 }
 
+/// Describe the file or directory at workspace-relative `path`.
+///
+/// Reports every existing path as shown by the source explorer, without the
+/// site's check that git tracks it.
+fn entry(docs: &Path, path: &str) -> Option<Entry> {
+    let file = docs.join("..").join(path);
+    let directory = fs::metadata(&file).ok()?.is_dir();
+    let text = if directory {
+        String::new()
+    } else {
+        String::from_utf8_lossy(&fs::read(&file).ok()?).into_owned()
+    };
+
+    Some(Entry {
+        directory,
+        line_count: text.lines().count().try_into().unwrap(),
+        served: true,
+    })
+}
+
 fn size(page: &Page) -> usize {
     page.parts
         .iter()
@@ -387,9 +407,10 @@ fn rendered(docs: &Path, page: &str, kind: Kind, documents: &BTreeMap<String, St
         omit_ranges: false,
         documents: documents.clone(),
     };
-    let rendered = render_page(&source, &request);
+    let lookup = |path: &str| entry(docs, path);
+    let rendered = render_page(&source, &request, &lookup);
     request.omit_ranges = true;
-    let plain = render_page(&source, &request);
+    let plain = render_page(&source, &request, &lookup);
     let html: String = rendered
         .parts
         .iter()
@@ -397,12 +418,16 @@ fn rendered(docs: &Path, page: &str, kind: Kind, documents: &BTreeMap<String, St
             Part::Html(text) | Part::Template(text) => text.as_str(),
         })
         .collect();
-    let dead = rendered
-        .links
-        .iter()
-        .filter(|link| !has_page(docs, page, &link.url))
-        .map(|link| format!("{page}:{}: {}", link.line.unwrap_or(0), link.url))
-        .collect();
+    let dead =
+        rendered
+            .links
+            .iter()
+            .filter(|link| !has_page(docs, page, &link.url))
+            .map(|link| format!("{page}:{}: {}", link.line.unwrap_or(0), link.url))
+            .chain(rendered.problems.iter().map(|problem| {
+                format!("{page}:{}: {}", problem.line.unwrap_or(0), problem.message)
+            }))
+            .collect();
 
     Rendered {
         lines: normalize(reduce(&html)),

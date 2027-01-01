@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { posix, resolve } from 'node:path'
 
+import { lineRange } from './lines.mjs'
 import { readSettings, SRC_DIR } from './settings.mjs'
 
 // Embeds: a section of another document, or lines of a workspace file, shown
@@ -68,29 +69,6 @@ export function embedSections(md) {
             stack: [],
         })
     })
-}
-
-// A line range a fragment names: `L12`, `L12-L24`, `L12-24`, or `12-24`, as
-// `[start, end]` 1-based lines; `null` for any other fragment.
-export function lineRange(fragment) {
-    const number = text => (/^\d+$/.test(text) ? Number(text) : null)
-    const pair = (start, end) => (start === null || end === null ? null : [start, end])
-
-    if (fragment.startsWith('L')) {
-        const rest = fragment.slice(1)
-        const dash = rest.indexOf('-')
-        if (dash < 0) {
-            const line = number(rest)
-            return line === null ? null : [line, line]
-        }
-        const end = rest.slice(dash + 1)
-        return pair(number(rest.slice(0, dash)), number(end.startsWith('L') ? end.slice(1) : end))
-    }
-
-    const dash = fragment.indexOf('-')
-    if (dash < 0) return null
-
-    return pair(number(fragment.slice(0, dash)), number(fragment.slice(dash + 1)))
 }
 
 // `url`, a destination in the document at `from`, as it reads from the

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { buildGraph } from '../site/jp-vite/loaders/rfd-shared.mjs'
+import { buildGraph, referencedFiles } from '../site/jp-vite/loaders/rfd-shared.mjs'
 
 // Build the relationship graph from one RFD written to a scratch directory.
 function graphOf(filename, content) {
@@ -72,4 +72,29 @@ test('a relationship quoted in the body is not read as the header\'s', () => {
 `)
 
     assert.deepEqual(graph.get('001').requires, [])
+})
+
+// The links are the ones the page renders: a link quoted in code is none, and
+// neither is one to a page of the site or to another site.
+test('the workspace files a body links to are read from its links, outside code', () => {
+    const content = [
+        'See [`by_rfd`](../../crates/x/src/links.rs#L88-125) and [again](../../crates/x/src/links.rs#L88-L125).',
+        'The crate is [here](../../crates/x/), and `[not a link](../../Cargo.toml)`.',
+        'A code span that wraps, `[the',
+        'parser](../../justfile)`, is no link either.',
+        '',
+        '```md',
+        '[fenced](../../Cargo.lock)',
+        '```',
+        '',
+        'A [page](./002-b.md), a [site](https://example.com/a.rs), and a [reference][lib].',
+        '',
+        '[lib]: ../../crates/x/src/lib.rs',
+    ].join('\n')
+
+    assert.deepEqual(referencedFiles(content, 'docs/rfd', { site: 'docs' }, '/nowhere'), [
+        { path: 'crates/x/src/links.rs', lines: 'L88-L125' },
+        { path: 'crates/x', lines: null },
+        { path: 'crates/x/src/lib.rs', lines: null },
+    ])
 })

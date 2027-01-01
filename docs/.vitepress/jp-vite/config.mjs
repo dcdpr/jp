@@ -1,14 +1,18 @@
 import { posix } from 'node:path'
 
-import { embedSections, lineRange } from './embed.mjs'
+import { embedSections } from './embed.mjs'
 import { escapeHtml } from './escape-html.mjs'
 import { joinInlineCode } from './join-inline-code.mjs'
 import { metadataHeader } from './meta-header.mjs'
-import { devServer, editableWorkflows } from './middleware.mjs'
+import { devServer, editableWorkflows, sourceServer } from './middleware.mjs'
 import { redirectServer, writeRedirects } from './redirects.mjs'
 import { knownDocuments, linkMentions, relativeHref } from './references.mjs'
 import { readSettings } from './settings.mjs'
 import { slugify } from './slugify.mjs'
+import { eligibleFiles, sourceSettings, workspaceRoot } from './source-files.mjs'
+import { highlightOptions } from './source-highlight.mjs'
+import { keepExplorerLinks, setSourceLink, sourceLink, workspaceEntry } from './source-links.mjs'
+import { writeSource } from './source.mjs'
 import { renderTaskLists, ticketItemText } from './tasklist.mjs'
 import { wikiSidebar } from './wiki.mjs'
 
@@ -23,9 +27,9 @@ import { wikiSidebar } from './wiki.mjs'
 //     export default defineConfig(withJpVite({ title: 'My Project' }))
 //
 // Hooks the project sets as well (`markdown.preConfig`, `markdown.config`,
-// `transformPageData`, `buildEnd`) run after these, and lists are joined, so
-// neither side has to know what the other adds. A slug function, a wiki
-// sidebar, or an edit link the project sets itself is kept.
+// `markdown.shikiSetup`, `transformPageData`, `buildEnd`) run after these, and
+// lists are joined, so neither side has to know what the other adds. A slug
+// function, a wiki sidebar, or an edit link the project sets itself is kept.
 
 // The project's configuration, with the RFD, ticket, and wiki pages' needs
 // added.
@@ -36,6 +40,17 @@ export function withJpVite(config = {}) {
     const server = vite.server ?? {}
     const watch = server.watch ?? {}
     const optimizeDeps = vite.optimizeDeps ?? {}
+    // What the source explorer needs from this run: whether Vite is building
+    // the static site, and Shiki's highlighter, once VitePress has made it,
+    // with the options that give the colors of the site's code blocks and the
+    // languages the site adds; and whether its addresses leave out `.html`.
+    const explorer = {
+        build: false,
+        cleanUrls: config.cleanUrls ?? false,
+        highlighter: null,
+        options: highlightOptions(markdown),
+        languages: markdown.languages ?? [],
+    }
 
     return {
         ...config,
@@ -47,6 +62,9 @@ export function withJpVite(config = {}) {
             // The anchors `jp wiki check` computes, whatever VitePress's
             // default becomes. See `./slugify.mjs`.
             anchor: { slugify, ...markdown.anchor },
+            shikiSetup: chain((highlighter) => {
+                explorer.highlighter = highlighter
+            }, markdown.shikiSetup),
             // VitePress initializes its markdown-it singleton from two
             // concurrent `configResolved` hooks (for page rendering and local
             // search), so `preConfig` and `config` can run twice on the same
@@ -67,7 +85,8 @@ export function withJpVite(config = {}) {
                 // Before the links are rewritten, so the links an embed adds
                 // are rewritten like any other. See `./embed.mjs`.
                 embedSections(md)
-                rewriteRepositoryLinks(md, settings)
+                EXPLORERS.set(md, explorer)
+                rewriteSourceLinks(md, explorer)
                 linkDocumentMentions(md)
                 // After the embeds, so an embedded checklist renders too. See
                 // `./tasklist.mjs`.
@@ -88,10 +107,24 @@ export function withJpVite(config = {}) {
                 pageData.frontmatter.next ??= false
             }
         }, config.transformPageData),
-        buildEnd: chain(writeRedirects, config.buildEnd),
+        buildEnd: chain(
+            chain(writeRedirects, siteConfig => writeSource(siteConfig, explorer)),
+            config.buildEnd,
+        ),
         vite: {
             ...vite,
-            plugins: [redirectServer, ...devServer, ...(vite.plugins ?? [])],
+            plugins: [
+                {
+                    name: 'jp-vite-source-mode',
+                    config(_config, { command }) {
+                        explorer.build = command === 'build'
+                    },
+                },
+                redirectServer,
+                ...devServer,
+                sourceServer(explorer),
+                ...(vite.plugins ?? []),
+            ],
             // Preflight state from `jp vite serve`: which workflows accept
             // writes, and any blocking version-skew or stale-file error.
             // Static builds are always read-only with no error.
@@ -286,67 +319,66 @@ function linkDocumentMentions(md) {
     })
 }
 
-// Rewrite relative links that climb out of the site to the file in the
-// repository. Mapping it to the repository lets it resolve on the website and
-// skips the dead-link check (which only covers internal links), while the
-// markdown source keeps a plain relative link that stays clickable in a
-// checkout and on the forge.
+// What `withJpVite` knows of the source explorer, by the markdown renderer it set
+// up.
+const EXPLORERS = new WeakMap()
+
+// What a source link needs besides the page it is on, as `sourceLink` in
+// `./source-links.mjs` takes it. Read anew for each page, so a changed setting or
+// a file staged while the dev server runs counts from the next one.
+function sourceContext(explorer) {
+    const settings = readSettings()
+    const { enable, publish } = sourceSettings(settings)
+    const root = workspaceRoot(settings)
+
+    return {
+        settings,
+        root,
+        // The dev server serves the files itself. A static build has them only
+        // when it publishes them.
+        explorer: enable && (publish || !explorer.build),
+        cleanUrls: explorer.cleanUrls,
+        eligible: () => eligibleFiles(settings, root),
+    }
+}
+
+// The workspace as `md-html-node` asks for it while it renders a page in place of
+// `md`, a renderer `withJpVite` set up.
+export function workspaceOf(md) {
+    const context = sourceContext(EXPLORERS.get(md))
+
+    return { entry: path => workspaceEntry(path, context) }
+}
+
+// Check each source link of a page, a relative link to a workspace file or
+// directory that is no page of the site, and point it at the source explorer
+// or at the repository. The markdown keeps a plain relative link, which stays
+// clickable in a checkout and on the forge. See `./source-links.mjs`.
 //
-// Runs at parse time, before VitePress's link render rule, so a rewritten (now
-// external) href is treated as external and never recorded for dead-link
-// checking.
-function rewriteRepositoryLinks(md, settings) {
-    md.core.ruler.push('rewrite_repo_links', (state) => {
-        const rel = state.env?.relativePath
-        if (!rel) return
-        const pageDir = posix.dirname(posix.join(settings.site, rel))
+// A link to a file or to lines that aren't there throws, which fails a build
+// and shows on the page in the dev server. VitePress's dead-link check can't
+// say so itself: it knows the site's pages, not the workspace's files.
+//
+// Runs at parse time, before VitePress's link render rule, which then reads a
+// link to the repository as an external one, and leaves one to the explorer as
+// it is; see `keepExplorerLinks`.
+function rewriteSourceLinks(md, explorer) {
+    md.core.ruler.push('jp_vite_source_links', (state) => {
+        const page = state.env?.relativePath
+        if (!page) return
+
+        const shared = sourceContext(explorer)
+        const pageDir = posix.dirname(posix.join(shared.settings.site, page))
+        const context = { ...shared, page, pageDir }
+        keepExplorerLinks(state.md)
+
         for (const token of state.tokens) {
             if (token.type !== 'inline' || !token.children) continue
             for (const child of token.children) {
                 if (child.type !== 'link_open') continue
-                const url = repositoryLinkFor(child.attrGet('href'), pageDir, settings)
-                if (url) child.attrSet('href', url)
+                const url = sourceLink(child.attrGet('href'), context)
+                if (url) setSourceLink(child, url)
             }
         }
     })
-}
-
-// Where a relative link from `pageDir` points in the repository, when it
-// leaves the site: `null` for any link VitePress handles itself.
-//
-// `pageDir` is relative to the workspace root, as `settings.site` is. A
-// fragment naming lines, in any form `jp wiki check` reads, is written the way
-// a forge reads it: `#L12`, or `#L12-L24`.
-export function repositoryLinkFor(href, pageDir, settings) {
-    if (!href || !settings.repository) return null
-    // Schemes, protocol-relative, anchors, and site-absolute links: leave as-is.
-    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|[#/])/i.test(href)) return null
-
-    const cut = href.search(/[?#]/)
-    const linkPath = cut === -1 ? href : href.slice(0, cut)
-    const suffix = cut === -1 ? '' : href.slice(cut)
-
-    const resolved = posix.normalize(posix.join(pageDir, linkPath))
-    // Inside the site: a normal internal link, handled by VitePress.
-    const site = settings.site
-    if (site === '.' || resolved === site || resolved.startsWith(`${site}/`)) return null
-    // Above the repository root: can't map it, leave it for the dead-link check.
-    if (resolved.startsWith('..')) return null
-
-    // A last segment with an extension is a file (`/blob/`); otherwise treat
-    // it as a directory (`/tree/`). `HEAD` is the default branch, whatever its
-    // name.
-    const last = resolved.slice(resolved.lastIndexOf('/') + 1)
-    const kind = last.includes('.') ? 'blob' : 'tree'
-    return `${settings.repository}/${kind}/HEAD/${resolved}${forgeLines(suffix)}`
-}
-
-// `suffix`, the `?query` or `#fragment` of a link, with a fragment naming lines
-// written as a forge reads it.
-function forgeLines(suffix) {
-    const range = suffix.startsWith('#') ? lineRange(suffix.slice(1)) : null
-    if (!range) return suffix
-
-    const [start, end] = range
-    return start === end ? `#L${start}` : `#L${start}-L${end}`
 }

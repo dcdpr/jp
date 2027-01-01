@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 
 use indoc::indoc;
-use md_html_node::{Kind, Link, Page, Part, Request, render_page};
+use md_html_node::{Entry, Kind, Link, Page, Part, Request, render_page};
 use pretty_assertions::assert_eq;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -70,10 +70,20 @@ fn request() -> Request {
     }
 }
 
+/// A workspace holding the crate [`RFD`] links to, which the source explorer
+/// does not show.
+fn lookup(path: &str) -> Option<Entry> {
+    (path == "crates/internal/md-html").then_some(Entry {
+        directory: true,
+        line_count: 0,
+        served: false,
+    })
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn highlights_fenced_code_block() {
-    let page = render_page(CODE, &request());
+    let page = render_page(CODE, &request(), &lookup);
 
     assert_eq!(page.parts, [Part::Html(
         concat!(
@@ -105,7 +115,7 @@ fn highlights_fenced_code_block() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn renders_rfd_to_expected_page() {
-    let page = render_page(RFD, &request());
+    let page = render_page(RFD, &request(), &lookup);
 
     assert_eq!(page, Page {
         title: "RFD 124: Source-Mapped Rendering".to_owned(),
@@ -180,5 +190,6 @@ fn renders_rfd_to_expected_page() {
             url: "./136-review-engine-for-workspace-files".to_owned(),
             line: Some(9),
         }],
+        problems: vec![],
     });
 }

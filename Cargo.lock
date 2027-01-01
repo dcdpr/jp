@@ -3469,6 +3469,7 @@ dependencies = [
  "indoc",
  "jp_md",
  "md-html",
+ "percent-encoding",
  "pretty_assertions",
  "regex",
  "serde",

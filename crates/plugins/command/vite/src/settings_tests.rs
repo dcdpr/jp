@@ -4,6 +4,7 @@ use camino_tempfile::Utf8TempDir;
 use serde_json::json;
 
 use super::*;
+use crate::options::SourceOptions;
 
 /// A workspace with a site in `docs` and both workflows inside it.
 fn workspace() -> Utf8TempDir {
@@ -48,6 +49,7 @@ fn both_workflows_are_read_where_the_plugins_keep_them() {
         site: "docs".to_owned(),
         repository: None,
         branch: None,
+        source: SourceOptions::default(),
         rfd: Some(RfdSettings {
             dir: "docs/rfd".to_owned(),
             route: "rfd".to_owned(),
@@ -125,6 +127,24 @@ fn the_wiki_is_read_where_jp_wiki_keeps_it() {
             relevant_key: "rfd".to_owned(),
         })
     );
+}
+
+/// The snapshot carries what the explorer serves as the options set it.
+#[test]
+fn the_source_explorer_is_set_up_as_configured() {
+    let root = workspace();
+    let options = Options {
+        source: SourceOptions {
+            enable: true,
+            publish: true,
+            exclude: vec!["crates/**/fixtures/**".to_owned()],
+        },
+        ..options("docs")
+    };
+
+    let settings = snapshot(root.path(), &options, &json!({}), &Remote::default()).unwrap();
+
+    assert_eq!(settings.source, options.source);
 }
 
 #[test]
@@ -344,6 +364,11 @@ fn the_snapshot_renders_in_a_fixed_shape() {
         site: "docs".to_owned(),
         repository: Some("https://github.com/dcdpr/jp".to_owned()),
         branch: Some("main".to_owned()),
+        source: SourceOptions {
+            enable: true,
+            publish: true,
+            exclude: vec!["crates/**/fixtures/**".to_owned()],
+        },
         rfd: Some(RfdSettings {
             dir: "docs/rfd".to_owned(),
             route: "rfd".to_owned(),
@@ -399,6 +424,13 @@ fn the_snapshot_renders_in_a_fixed_shape() {
   "site": "docs",
   "repository": "https://github.com/dcdpr/jp",
   "branch": "main",
+  "source": {
+    "enable": true,
+    "publish": true,
+    "exclude": [
+      "crates/**/fixtures/**"
+    ]
+  },
   "rfd": {
     "dir": "docs/rfd",
     "route": "rfd",
@@ -475,6 +507,7 @@ fn the_wiki_and_the_redirects_render_last() {
         site: "docs".to_owned(),
         repository: None,
         branch: None,
+        source: SourceOptions::default(),
         rfd: None,
         ticket: None,
         wiki: Some(WikiSettings {
@@ -492,6 +525,11 @@ fn the_wiki_and_the_redirects_render_last() {
   "site": "docs",
   "repository": null,
   "branch": null,
+  "source": {
+    "enable": true,
+    "publish": false,
+    "exclude": []
+  },
   "rfd": null,
   "ticket": null,
   "wiki": {

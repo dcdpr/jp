@@ -8,6 +8,8 @@
 //! `pages/rfd/` goes to the RFD directory, `pages/ticket/` to the ticket
 //! directory, and `pages/wiki/` to the wiki directory, for the workflows the
 //! project has.
+//! `pages/source/` goes to `source/` in the source directory, where the site
+//! serves the source explorer, unless the explorer is turned off.
 //! A page is written only where there is none, and is the project's from then
 //! on: it renders its list with one tag, such as `<RfdIndex />`, which the
 //! theme entry registers.
@@ -91,24 +93,18 @@ pub(crate) fn owned(settings: &Settings) -> Vec<Owned> {
     owned
 }
 
-/// The starting pages of the workflows the project has, ordered by path.
+/// The directory the source explorer's page lives in, below the source
+/// directory: the site serves the explorer at `/source/`.
+const SOURCE_DIR: &str = "source";
+
+/// The starting pages of the workflows the project has, and the source
+/// explorer's unless it is turned off, ordered by path.
 pub(crate) fn pages(settings: &Settings) -> Vec<Owned> {
     let mut pages: Vec<Owned> = FILES
         .iter()
         .filter_map(|(path, contents)| {
-            let (dir, rest) = if let Some(rest) = path.strip_prefix("pages/rfd/") {
-                (&settings.rfd.as_ref()?.dir, rest)
-            } else if let Some(rest) = path.strip_prefix("pages/ticket/") {
-                (&settings.ticket.as_ref()?.dir, rest)
-            } else {
-                (
-                    &settings.wiki.as_ref()?.dir,
-                    path.strip_prefix("pages/wiki/")?,
-                )
-            };
-
             Some(Owned {
-                path: join(dir, rest),
+                path: page_path(settings, path)?,
                 contents: contents.to_vec(),
             })
         })
@@ -116,6 +112,33 @@ pub(crate) fn pages(settings: &Settings) -> Vec<Owned> {
     pages.sort_by(|a, b| a.path.cmp(&b.path));
 
     pages
+}
+
+/// Where the starting page at `path` in `site/` goes, relative to the workspace
+/// root; `None` for a file that is no page, or a page of something the project
+/// doesn't have.
+fn page_path(settings: &Settings, path: &str) -> Option<Utf8PathBuf> {
+    if let Some(rest) = path.strip_prefix("pages/rfd/") {
+        return Some(join(&settings.rfd.as_ref()?.dir, rest));
+    }
+    if let Some(rest) = path.strip_prefix("pages/ticket/") {
+        return Some(join(&settings.ticket.as_ref()?.dir, rest));
+    }
+    if let Some(rest) = path.strip_prefix("pages/wiki/") {
+        return Some(join(&settings.wiki.as_ref()?.dir, rest));
+    }
+
+    let rest = path.strip_prefix("pages/source/")?;
+    if !settings.source.enable {
+        return None;
+    }
+    let dir = if settings.site == "." {
+        Utf8PathBuf::from(SOURCE_DIR)
+    } else {
+        join(&settings.site, SOURCE_DIR)
+    };
+
+    Some(join(dir, rest))
 }
 
 #[cfg(test)]

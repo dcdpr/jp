@@ -212,6 +212,26 @@ run = "allow"
 [plugins.command.vite.options]
 repository = "https://github.com/dcdpr/jp"
 branch = "main"
+# The deployed site holds the tracked files too, so a link from an RFD, ticket,
+# or wiki page to a source file opens in the site's explorer at `/source/`.
+source.publish = true
+# Recorded provider responses and stored conversations are tracked, and are
+# about half of the repository's text: too much to publish a copy of.
+source.exclude = ["**/fixtures/**", ".jp/conversations/**"]
+
+# The pages of `docs/architecture/`, which moved into the wiki (RFD 127).
+[plugins.command.vite.options.redirects]
+"/architecture/" = "W-00fjx0a"
+"/architecture/anthropic-acp-qualification" = "W-00dxybe"
+"/architecture/architecture" = "W-00dxyb5"
+"/architecture/indexing-conventions" = "W-00dxyba"
+"/architecture/knowledge-base" = "W-00dxyb8"
+"/architecture/query-stream-pipeline" = "W-00dxyb6"
+"/architecture/structured-output" = "W-00dxyb7"
+"/architecture/ubiquitous-language" = "W-00dxybd"
+"/architecture/ubiquitous-language/" = "W-00dxybb"
+"/architecture/ubiquitous-language/conversation" = "W-00dxybc"
+"/architecture/wasm-tools" = "W-00dxyb9"
 
 # `jp review` is allowed by `config/plugins/review.toml`, extended above. Replies
 # and comments the assistant writes through the `review_*` tools are attributed

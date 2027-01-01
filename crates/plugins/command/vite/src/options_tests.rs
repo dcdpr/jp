@@ -23,6 +23,11 @@ fn every_option_has_a_default() {
             dir: Utf8PathBuf::from("docs"),
             repository: None,
             branch: None,
+            source: SourceOptions {
+                enable: true,
+                publish: false,
+                exclude: vec![],
+            },
             redirects: BTreeMap::new(),
         })
     );
@@ -35,14 +40,65 @@ fn configured_options_replace_the_defaults() {
             "dir": "site",
             "repository": "https://github.com/dcdpr/jp/",
             "branch": " main ",
+            "source": {
+                "enable": false,
+                "publish": true,
+                "exclude": [" ./crates/**/fixtures/** ", "Cargo.lock"],
+            },
         })),
         Ok(Options {
             dir: Utf8PathBuf::from("site"),
             repository: Some("https://github.com/dcdpr/jp".to_owned()),
             branch: Some("main".to_owned()),
+            source: SourceOptions {
+                enable: false,
+                publish: true,
+                exclude: vec!["crates/**/fixtures/**".to_owned(), "Cargo.lock".to_owned()],
+            },
             redirects: BTreeMap::new(),
         })
     );
+}
+
+/// A project that sets one of the explorer's options keeps the defaults of the
+/// others.
+#[test]
+fn a_source_option_left_out_keeps_its_default() {
+    assert_eq!(
+        read(json!({ "source": { "publish": true } }))
+            .unwrap()
+            .source,
+        SourceOptions {
+            enable: true,
+            publish: true,
+            exclude: vec![],
+        }
+    );
+}
+
+/// The explorer matches a glob against paths relative to the workspace root, so
+/// one that can't name such a path would exclude nothing without saying so.
+#[test]
+fn an_exclude_glob_that_names_no_workspace_path_is_refused() {
+    for (glob, why) in [
+        (" ", "a glob names at least one file."),
+        (
+            "/etc/**",
+            "a glob is relative to the workspace root, written with `/`.",
+        ),
+        (
+            "crates\\**",
+            "a glob is relative to the workspace root, written with `/`.",
+        ),
+        ("../elsewhere/**", "a glob holds no `..` part."),
+    ] {
+        assert_eq!(
+            read(json!({ "source": { "exclude": [glob] } })),
+            Err(format!(
+                "`plugins.command.vite.options.source.exclude` holds `{glob}`: {why}"
+            )),
+        );
+    }
 }
 
 #[test]

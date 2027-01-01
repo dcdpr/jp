@@ -25,6 +25,7 @@ md-html = { workspace = true }
 ticket = { workspace = true }
 
 camino = { workspace = true }
+percent-encoding = { workspace = true, features = ["alloc"] }
 regex = { workspace = true, features = ["std", "perf", "unicode"] }
 serde = { workspace = true, features = ["std", "derive"] }
 serde_json = { workspace = true, features = ["std"] }
