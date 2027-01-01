@@ -164,6 +164,131 @@ fn type_into(field: &HtmlInputElement, text: &str) {
         .unwrap();
 }
 
+/// Mock review detail response for a review of `a.md` and `c.md`, both missing
+/// from the working tree.
+fn detail_of_two_missing() -> String {
+    json!({
+        "workspace": "jp",
+        "revision": 1,
+        "running": null,
+        "working_tree_changed": false,
+        "missing": ["a.md", "c.md"],
+        "review": {
+            "id": ID,
+            "title": "Notes",
+            "status": "open",
+            "author": "Jane",
+            "created_at": "2026-11-17T10:00:00Z",
+            "files": ["a.md", "c.md"],
+            "revision": 1,
+            "version": 1,
+            "versions": [{
+                "number": 1,
+                "created_at": "2026-11-17T10:00:00Z",
+                "files": { "a.md": "ab", "c.md": "cd" }
+            }],
+            "comments": [],
+        },
+    })
+    .to_string()
+}
+
+/// Install a mocked `fetch` handler for a review of two missing files: review
+/// detail and file text.
+fn serve_two_missing() {
+    let answer = Closure::<dyn Fn(Request) -> Promise>::new(|request: Request| {
+        let url = request.url();
+        let (status, body) = if url.contains("/versions/1/file") {
+            let path = if url.contains("path=c.md") {
+                "c.md"
+            } else {
+                "a.md"
+            };
+            let file = json!({
+                "review": ID,
+                "version": 1,
+                "path": path,
+                "source": "Text.\n",
+                "html": "<p><span data-s=\"0\" data-e=\"5\">Text.</span></p>\n",
+            });
+            (200, file.to_string())
+        } else if url.contains(&format!("/api/reviews/{ID}")) {
+            (200, detail_of_two_missing())
+        } else {
+            (404, r#"{"error":"Nothing here."}"#.to_owned())
+        };
+        let init = ResponseInit::new();
+        init.set_status(status);
+        let response = Response::new_with_opt_str_and_init(Some(&body), &init).unwrap();
+
+        Promise::resolve(&JsValue::from(response))
+    });
+    Reflect::set(&window(), &JsValue::from_str("fetch"), answer.as_ref()).unwrap();
+    answer.forget();
+}
+
+/// The missing-file banner in `container`, as its text and the value of its
+/// field; `None` while it doesn't show.
+fn banner(container: &Element) -> Option<(String, String)> {
+    let field: HtmlInputElement = find(container, NEW_PATH_INPUT)?.unchecked_into();
+    let notice = field.closest("[role=status]").unwrap()?;
+    let text = find(&notice, "p")?.text_content()?;
+
+    Some((text, field.value()))
+}
+
+/// A destination typed for one missing file belongs to that file: showing
+/// another missing file starts its field empty.
+#[wasm_bindgen_test]
+async fn missing_file_banner_clears_input_when_another_file_is_shown() {
+    serve_two_missing();
+    let history = window().history().unwrap();
+    history
+        .replace_state_with_url(&JsValue::NULL, "", Some(&format!("/reviews/{ID}")))
+        .unwrap();
+    let container = document().create_element("div").unwrap();
+    document().body().unwrap().append_child(&container).unwrap();
+    let mounted = mount(&container);
+    until("the missing-file banner to appear", || {
+        banner(&container).is_some()
+    })
+    .await;
+    let field: HtmlInputElement = find(&container, NEW_PATH_INPUT).unwrap().unchecked_into();
+    type_into(&field, "b.md");
+    assert_eq!(
+        banner(&container),
+        Some((
+            "a.md is missing from the working tree. If it moved, enter its new path.".to_owned(),
+            "b.md".to_owned()
+        ))
+    );
+
+    // Show `c.md`, as the file picker does.
+    history
+        .push_state_with_url(
+            &JsValue::NULL,
+            "",
+            Some(&format!("/reviews/{ID}?file=c.md")),
+        )
+        .unwrap();
+    window()
+        .dispatch_event(&Event::new("popstate").unwrap())
+        .unwrap();
+
+    until("the banner to name c.md with an empty field", || {
+        banner(&container)
+            == Some((
+                "c.md is missing from the working tree. If it moved, enter its new path."
+                    .to_owned(),
+                String::new(),
+            ))
+    })
+    .await;
+
+    drop(mounted);
+    container.remove();
+}
+
 #[wasm_bindgen_test]
 async fn missing_file_banner_records_rename_and_preserves_input_across_polls() {
     serve();

@@ -244,6 +244,54 @@ fn missing_file_warnings_suggests_rename_command() {
     )]);
 }
 
+/// The suggested command is pasted into a shell, where an unquoted space splits
+/// the path into two arguments.
+#[test]
+fn missing_file_warning_quotes_path_for_the_shell() {
+    let workspace = Workspace::new();
+    let root = workspace.root();
+    fs::write(root.join("docs/Release notes.md"), BEFORE).unwrap();
+    let ctx = workspace.ctx();
+    let paths = vec!["docs/Release notes.md".to_owned()];
+    let id = cmd::create(&ctx, paths, None, None, None).unwrap().0;
+    let review = ctx.store.read(id).unwrap();
+
+    fs::remove_file(root.join("docs/Release notes.md")).unwrap();
+
+    assert_eq!(missing_file_warnings(&ctx.root, id, &review), [format!(
+        "docs/Release notes.md is missing from the working tree. If it moved, record the new path \
+         with `jp review rename {id} 'docs/Release notes.md' <NEW-PATH>`."
+    )]);
+}
+
+/// A directory at the tracked path is not the tracked file, so a file moved
+/// into a directory that took its name is missing, and its rename is recorded.
+#[test]
+fn rename_succeeds_when_directory_replaces_source_file() {
+    let workspace = Workspace::new();
+    let root = workspace.root();
+    fs::write(root.join("docs/notes"), BEFORE).unwrap();
+    let ctx = workspace.ctx();
+    let paths = vec!["docs/notes".to_owned()];
+    let id = cmd::create(&ctx, paths, None, None, None).unwrap().0;
+    let review = ctx.store.read(id).unwrap();
+
+    fs::remove_file(root.join("docs/notes")).unwrap();
+    fs::create_dir(root.join("docs/notes")).unwrap();
+    fs::write(root.join("docs/notes/README.md"), BEFORE).unwrap();
+
+    assert_eq!(missing_file_warnings(&ctx.root, id, &review), [format!(
+        "docs/notes is missing from the working tree. If it moved, record the new path with `jp \
+         review rename {id} docs/notes <NEW-PATH>`."
+    )]);
+    let output = rename(&ctx, id, "docs/notes", "docs/notes/README.md").unwrap();
+    assert_eq!(
+        output.text,
+        format!("Renamed docs/notes to docs/notes/README.md in {id} (version 2).\n")
+    );
+    assert_eq!(ctx.store.read(id).unwrap().paths, ["docs/notes/README.md"]);
+}
+
 #[test]
 fn closed_review_emits_no_missing_file_warnings_and_rejects_rename() {
     let workspace = Workspace::new();

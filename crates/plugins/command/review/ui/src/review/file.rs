@@ -5,7 +5,7 @@
 //! comment arriving leaves the reader's place and selection as they are.
 
 use jp_review_api::{Change, FileReply, Version};
-use reactive_graph::{prelude::*, signal::RwSignal};
+use reactive_graph::{effect::Effect, prelude::*, signal::RwSignal};
 use tachys::{
     html::{
         element::{div, p, pre, span},
@@ -76,6 +76,12 @@ fn banner(kind: Banner, text: String, action: Option<AnyView>) -> impl RenderHtm
 pub(super) fn notices(page: Page) -> impl RenderHtml {
     let missing = rename::missing_file(page);
     let moved_to = RwSignal::new(String::new());
+    // The path typed is the destination of one missing file. `missing` notifies
+    // only when the file changes, so the text survives polls for the same file.
+    Effect::new(move |_| {
+        missing.track();
+        moved_to.set(String::new());
+    });
 
     div().class(BANNERS).child((
         move || {

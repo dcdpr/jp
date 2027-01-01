@@ -4,11 +4,14 @@
 //! Recording a rename does not move files on disk; the file must already be
 //! moved in the working tree (by an editor, git, or a command such as `jp rfd
 //! rename`).
-//! [`record`] verifies that the old path is absent and the new path exists,
-//! snapshots the working tree, and updates the review via [`crate::renames`].
+//! [`record`] verifies that no file remains at the old path and that a file
+//! exists at the new path, snapshots the working tree, and updates the review
+//! via [`crate::renames`].
 //!
 //! [`missing_file_warnings`] formats warnings for tracked files missing from
 //! the working tree.
+
+use std::borrow::Cow;
 
 use camino::Utf8Path;
 use chrono::{DateTime, Utc};
@@ -74,8 +77,9 @@ pub(crate) fn rename(
 /// Validate and record a tracked-file rename on `review`, snapshotting the
 /// working tree as the next version.
 ///
-/// Fails unless `params.from` is currently tracked and absent from the working
-/// tree, and `params.to` is an untracked UTF-8 file inside the workspace.
+/// Fails unless `params.from` is currently tracked with no file left at that
+/// path in the working tree, and `params.to` is an untracked UTF-8 file inside
+/// the workspace.
 /// The caller must hold the review lock (for example, inside
 /// [`store::Store::update`]).
 pub(crate) fn record(
@@ -95,7 +99,9 @@ pub(crate) fn record(
         paths::tracked(&root, &cwd, params.from, tracked).unwrap_or_else(|| params.from.to_owned());
     let to = paths::existing(&root, &cwd, params.to).map_err(Failure::Invalid)?;
     let paths = review.paths_after_rename(&from, &to).map_err(refused)?;
-    if ctx.root.join(&from).exists() {
+    // A directory at `from` is not the tracked file: `notes` moved to
+    // `notes/README.md` leaves one.
+    if ctx.root.join(&from).is_file() {
         return Err(refused(RenameRefusal::StillPresent(from).into()));
     }
 
@@ -127,6 +133,7 @@ pub(crate) fn record(
 /// Return warnings for tracked files missing from the working tree under
 /// `root`, with the `jp review rename` command to record a move.
 ///
+/// The path in the command is quoted for a POSIX shell when it needs quoting.
 /// Returns an empty list for closed reviews, which cannot record renames.
 pub(crate) fn missing_file_warnings(root: &Utf8Path, id: ReviewId, review: &Review) -> Vec<String> {
     if review.state() == State::Closed {
@@ -136,9 +143,12 @@ pub(crate) fn missing_file_warnings(root: &Utf8Path, id: ReviewId, review: &Revi
     snapshot::missing(root, &review.paths)
         .into_iter()
         .map(|path| {
+            // `shlex::try_quote` only fails on NUL bytes, which a path a file
+            // was read from cannot contain.
+            let quoted = shlex::try_quote(&path).unwrap_or(Cow::Borrowed(&path));
             format!(
                 "{path} is missing from the working tree. If it moved, record the new path with \
-                 `jp review rename {id} {path} <NEW-PATH>`."
+                 `jp review rename {id} {quoted} <NEW-PATH>`."
             )
         })
         .collect()
