@@ -1004,7 +1004,6 @@ async fn an_event_written_after_a_read_is_served_by_the_next_read() {
     drop(tmp);
 }
 
-/// A context for a host whose workspace stores its conversations in `fs`.
 fn host_ctx(workspace: Workspace, fs: Arc<FsStorageBackend>) -> Ctx {
     let (printer, _out, _err) = Printer::memory(OutputFormat::Text);
 
@@ -1021,15 +1020,13 @@ fn host_ctx(workspace: Workspace, fs: Arc<FsStorageBackend>) -> Ctx {
     )
 }
 
-/// A `query` can run in a conversation another process created after the host
-/// loaded its conversation index.
 #[test]
 fn a_query_locks_a_conversation_written_after_startup() {
     let (ws, _first, fs, _tmp) = workspace_with_drafts();
     let mut ctx = host_ctx(ws, Arc::clone(&fs));
 
-    // Another process writes a second conversation, which the index loaded by
-    // `workspace_with_drafts` does not hold.
+    // Simulate another process creating a conversation after the host loaded
+    // its conversation index in `workspace_with_drafts`.
     let second = make_id(1_700_000_001);
     fs.write_test_conversation(&second, &Conversation::default());
 
@@ -1043,7 +1040,7 @@ fn a_query_locks_a_conversation_written_after_startup() {
 }
 
 #[test]
-fn a_query_for_a_conversation_no_store_holds_is_not_found() {
+fn a_query_for_a_missing_conversation_returns_not_found() {
     let (ws, _first, fs, _tmp) = workspace_with_drafts();
     let mut ctx = host_ctx(ws, fs);
 
@@ -1059,8 +1056,6 @@ fn a_query_for_a_conversation_no_store_holds_is_not_found() {
     );
 }
 
-/// `set_title` reaches a conversation another process created after the host
-/// loaded its conversation index.
 #[test]
 fn set_title_names_a_conversation_written_after_startup() {
     let (mut ws, _first, fs, _tmp) = workspace_with_drafts();
@@ -1090,7 +1085,7 @@ fn set_title_names_a_conversation_written_after_startup() {
 }
 
 #[test]
-fn set_title_for_a_conversation_no_store_holds_is_not_found() {
+fn set_title_for_a_missing_conversation_returns_not_found() {
     let (mut ws, _first, _fs, _tmp) = workspace_with_drafts();
 
     let response = handle_set_title(&mut ws, None, SetTitleRequest {

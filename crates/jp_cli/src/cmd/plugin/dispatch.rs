@@ -1475,8 +1475,8 @@ fn lock_for_query(
 /// Take exclusive hold of an existing conversation, failing rather than waiting
 /// when something else holds it.
 ///
-/// A conversation missing from the conversation index is looked up again after
-/// the index is re-read from the store.
+/// Reloads the conversation index from storage and retries the lookup once if
+/// `conversation` is not in the in-memory index.
 fn lock_existing(ctx: &mut Ctx, conversation: &str) -> Result<ConversationLock, String> {
     let id = parse_conversation_id(conversation)?;
 
@@ -2435,8 +2435,8 @@ fn action_failed(id: Option<String>, request: &str, message: String) -> HostToPl
 
 /// Take the lock a mutation needs, or say why it could not be had.
 ///
-/// A conversation missing from the conversation index is looked up again after
-/// the index is re-read from the store.
+/// Reloads the conversation index from storage and retries the lookup once if
+/// `conversation` is not in the in-memory index.
 fn lock_for_action(
     workspace: &mut Workspace,
     session: Option<&Session>,
@@ -2798,13 +2798,12 @@ fn refresh_conversations(workspace: &mut Workspace) {
     workspace.load_conversation_index();
 }
 
-/// Acquire a handle to conversation `id`, re-reading the conversation index
-/// when `id` is not in it.
+/// Acquire a handle for `id`, reloading the conversation index on a miss.
 ///
-/// The index is a snapshot of the store, so it lacks a conversation that
-/// another process created after the snapshot was taken.
-/// The index is only re-read on a miss, and a conversation the store does not
-/// hold either is reported as not found.
+/// The in-memory index is a snapshot of storage, so it does not include
+/// conversations created by other processes since the last load.
+/// If `id` is not in the index, reloads the index once and retries before
+/// returning a not-found error.
 fn find_conversation(
     workspace: &mut Workspace,
     id: &ConversationId,
