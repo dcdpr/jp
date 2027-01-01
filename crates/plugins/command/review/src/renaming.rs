@@ -99,8 +99,8 @@ pub(crate) fn record(
         paths::tracked(&root, &cwd, params.from, tracked).unwrap_or_else(|| params.from.to_owned());
     let to = paths::existing(&root, &cwd, params.to).map_err(Failure::Invalid)?;
     let paths = review.paths_after_rename(&from, &to).map_err(refused)?;
-    // A directory at `from` is not the tracked file: `notes` moved to
-    // `notes/README.md` leaves one.
+    // A directory at `from` does not block the rename (for example, moving
+    // `notes` to `notes/README.md`).
     if ctx.root.join(&from).is_file() {
         return Err(refused(RenameRefusal::StillPresent(from).into()));
     }
@@ -143,8 +143,8 @@ pub(crate) fn missing_file_warnings(root: &Utf8Path, id: ReviewId, review: &Revi
     snapshot::missing(root, &review.paths)
         .into_iter()
         .map(|path| {
-            // `shlex::try_quote` only fails on NUL bytes, which a path a file
-            // was read from cannot contain.
+            // `shlex::try_quote` only fails on NUL bytes, which filesystem
+            // paths cannot contain.
             let quoted = shlex::try_quote(&path).unwrap_or(Cow::Borrowed(&path));
             format!(
                 "{path} is missing from the working tree. If it moved, record the new path with \

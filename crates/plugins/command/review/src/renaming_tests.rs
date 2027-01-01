@@ -264,8 +264,9 @@ fn missing_file_warning_quotes_path_for_the_shell() {
     )]);
 }
 
-/// A directory at the tracked path is not the tracked file, so a file moved
-/// into a directory that took its name is missing, and its rename is recorded.
+/// Moving a file into a directory with the same name (for example, `docs/notes`
+/// to `docs/notes/README.md`) still counts the original file as missing and
+/// allows recording the rename.
 #[test]
 fn rename_succeeds_when_directory_replaces_source_file() {
     let workspace = Workspace::new();

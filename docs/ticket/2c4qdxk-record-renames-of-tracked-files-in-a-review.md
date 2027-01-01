@@ -29,8 +29,8 @@ Add an explicit rename operation to the review engine.
   readers, wire types, and views keep working unchanged.
 - **Record only, no disk move.** The file must already exist at its new path
   (moved by `jp rfd rename`, `git mv`, or an editor).
-  The rename fails if the old path still exists, if the new path does not exist
-  in the workspace, or if the review already tracks the new path.
+  The rename fails if a file still exists at the old path, if the new path does
+  not exist in the workspace, or if the review already tracks the new path.
 - **Former paths still resolve.** Former paths resolve to the current tracked
   path in `--at`, tool arguments, and API requests, so an active pass or browser
   tab referencing the old path continues to work.

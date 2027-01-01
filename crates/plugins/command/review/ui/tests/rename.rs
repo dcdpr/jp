@@ -227,8 +227,8 @@ fn serve_two_missing() {
     answer.forget();
 }
 
-/// The missing-file banner in `container`, as its text and the value of its
-/// field; `None` while it doesn't show.
+/// Return the missing-file banner's message text and input value, or `None` if
+/// the banner is not rendered.
 fn banner(container: &Element) -> Option<(String, String)> {
     let field: HtmlInputElement = find(container, NEW_PATH_INPUT)?.unchecked_into();
     let notice = field.closest("[role=status]").unwrap()?;
@@ -237,8 +237,6 @@ fn banner(container: &Element) -> Option<(String, String)> {
     Some((text, field.value()))
 }
 
-/// A destination typed for one missing file belongs to that file: showing
-/// another missing file starts its field empty.
 #[wasm_bindgen_test]
 async fn missing_file_banner_clears_input_when_another_file_is_shown() {
     serve_two_missing();
@@ -275,7 +273,7 @@ async fn missing_file_banner_clears_input_when_another_file_is_shown() {
         .dispatch_event(&Event::new("popstate").unwrap())
         .unwrap();
 
-    until("the banner to name c.md with an empty field", || {
+    until("the banner to show c.md with an empty field", || {
         banner(&container)
             == Some((
                 "c.md is missing from the working tree. If it moved, enter its new path."

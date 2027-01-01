@@ -76,8 +76,8 @@ fn banner(kind: Banner, text: String, action: Option<AnyView>) -> impl RenderHtm
 pub(super) fn notices(page: Page) -> impl RenderHtml {
     let missing = rename::missing_file(page);
     let moved_to = RwSignal::new(String::new());
-    // The path typed is the destination of one missing file. `missing` notifies
-    // only when the file changes, so the text survives polls for the same file.
+    // Clear the destination input when the displayed missing file changes;
+    // because `missing` is a memo, polls for the same file keep the typed text.
     Effect::new(move |_| {
         missing.track();
         moved_to.set(String::new());
