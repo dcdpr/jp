@@ -8,11 +8,11 @@
 - **Label**: relevant-rfd=072
 - **Label**: type=enhancement
 
-The plugin host holds the lock on the plugin's stdin while it answers most
-synchronous requests, including the ones that re-read the conversation index.
-While that scan runs, nothing else can write to the plugin: a delegated turn's
-reply, a compaction reply, an interrupt reply, and the `Shutdown` message all
-wait for it.
+The plugin host holds the plugin stdin lock while answering most synchronous
+requests, including requests that reload the conversation index.
+While an index scan runs, no other task can write to the plugin.
+Delegated turn replies, compaction replies, interrupt replies, and the
+`Shutdown` message all wait for the lock.
 
 Found in review of #1553, not measured.
 
@@ -22,7 +22,7 @@ Found in review of #1553, not measured.
 calls `handle_request`, which does the work and writes the response under that
 lock.
 
-The requests that scan the index there:
+These requests can trigger an index scan while holding the lock:
 
 | Request                | When it scans                             |
 | ---------------------- | ----------------------------------------- |
@@ -31,22 +31,25 @@ The requests that scan the index there:
 | `archive_conversation` | When the conversation is not in the index |
 | `set_title`            | When the conversation is not in the index |
 
-`archive_conversation` and `set_title` also write the conversation to the store
+`archive_conversation` and `set_title` also write the conversation to storage
 under the lock.
 
 A scan lists each storage root and checks every conversation directory.
-`ScanCache` skips a directory whose file stamps are unchanged, and parses its
+`ScanCache` skips directories whose file stamps are unchanged and parses
 `events.json` otherwise, so the cost grows with the number of conversations
 changed since the last scan.
 
 ## Proposal
 
-Have `handle_request` return the response instead of writing it, and lock the
-writer only to send it, as `answer` does for `read_config` and `list_configs`.
+Return the response from `handle_request` instead of writing it directly, and
+acquire the writer lock only while writing the response, as `answer` does for
+`read_config` and `list_configs`.
 
 ## Tasks
 
-- [ ] Measure a scan on a workspace with many conversations, to decide whether
+- [ ] Measure a scan on a workspace with many conversations to decide whether
       the delay is worth the change
-- [ ] Return the response from `handle_request` and write it after the work
-- [ ] A test that a turn's reply is written while a scan is in progress
+- [ ] Return the response from `handle_request` and acquire the writer lock only
+      to write the response
+- [ ] Add a test verifying that a turn reply is written while an index scan is
+      in progress

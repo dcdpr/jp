@@ -1077,8 +1077,8 @@ fn set_title_names_a_conversation_written_after_startup() {
         })
     );
 
-    // Read from storage, because the workspace's cached metadata holds the new
-    // title whether or not it was written.
+    // Read from storage directly, because cached workspace metadata holds the
+    // new title whether or not it was persisted.
     assert_eq!(
         fs.load_conversation_metadata(&second)
             .unwrap()
