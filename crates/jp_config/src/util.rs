@@ -562,6 +562,13 @@ pub fn load_partial_at_path_recursive<P: Into<PathBuf>>(
     let mut result: Option<PartialAppConfig> = None;
 
     for candidate in candidates.into_iter().rev() {
+        // A file that sets `inherit = false` stops every deeper one from
+        // merging over it, as `load_partials_with_inheritance` does for the
+        // outer layers.
+        if result.as_ref().is_some_and(|p| p.inherit == Some(false)) {
+            break;
+        }
+
         let partial = load_partial_at_path(&candidate)?;
 
         result = match (result, partial) {
