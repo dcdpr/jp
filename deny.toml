@@ -5,6 +5,7 @@ ignore = [
     { id = "RUSTSEC-2026-0462", reason = "Affects rmcp's built-in reqwest and unix-socket Streamable HTTP clients, which JP does not enable. JP's own client (jp_mcp::client::http) limits response bodies." },
     { id = "RUSTSEC-2026-0542", reason = "humantime is unmaintained; migration to jiff is tracked in T-1mf9dpb." },
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; migration to jiff is tracked in T-1mf9dpb." },
+    { id = "RUSTSEC-2026-0733", reason = "eventsource-stream panics on an SSE body that starts with a byte order mark, which only the configured provider endpoint can send. No fixed release exists; tracked in T-2c4s9k6." },
 ]
 
 [licenses]
