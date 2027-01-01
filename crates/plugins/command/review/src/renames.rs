@@ -98,11 +98,12 @@ impl Review {
         resolve_path(&self.paths, &self.renames, path)
     }
 
-    /// Resolve `typed` (relative to `cwd` first, then `root`) to a file of the
-    /// review: the current path of a named file, following any recorded
-    /// renames, or a path in `files`.
+    /// Resolve `typed` (relative to `cwd` first, then `root`) to a tracked file
+    /// in the review: either the current path of a named file (following
+    /// recorded renames) or an exact entry in `files`.
     ///
-    /// A review of a comparison names no files, so only `files` resolves there.
+    /// Comparison reviews have no static `paths`, so they resolve solely
+    /// against `files`.
     pub fn resolve_tracked_path(
         &self,
         root: &Utf8Path,

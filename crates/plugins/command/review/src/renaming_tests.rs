@@ -60,7 +60,7 @@ impl Workspace {
     fn review(&self) -> ReviewId {
         let paths = ["docs/old.md".to_owned(), "docs/other.md".to_owned()];
 
-        started(&self.ctx(), &paths)
+        start_review(&self.ctx(), &paths)
     }
 
     fn move_file(&self, text: &str) {
@@ -69,8 +69,7 @@ impl Workspace {
     }
 }
 
-/// Start a review of the named files `paths` with no base, returning its id.
-fn started(ctx: &Context<'_>, paths: &[String]) -> ReviewId {
+fn start_review(ctx: &Context<'_>, paths: &[String]) -> ReviewId {
     let subject = Subject::Files { paths, base: None };
 
     cmd::create(ctx, subject, None, None).unwrap().0
@@ -216,8 +215,6 @@ fn rename_fails_for_untracked_source_or_tracked_destination() {
     assert_eq!(ctx.store.read(id).unwrap(), before);
 }
 
-/// A version records a file that isn't UTF-8 text by its hash, so a move to
-/// such a file is recorded like any other.
 #[test]
 fn rename_records_non_utf8_destination_by_its_hash() {
     let workspace = Workspace::new();
@@ -275,7 +272,7 @@ fn missing_file_warning_quotes_path_for_the_shell() {
     let root = workspace.root();
     fs::write(root.join("docs/Release notes.md"), BEFORE).unwrap();
     let ctx = workspace.ctx();
-    let id = started(&ctx, &["docs/Release notes.md".to_owned()]);
+    let id = start_review(&ctx, &["docs/Release notes.md".to_owned()]);
     let review = ctx.store.read(id).unwrap();
 
     fs::remove_file(root.join("docs/Release notes.md")).unwrap();
@@ -295,7 +292,7 @@ fn rename_succeeds_when_directory_replaces_source_file() {
     let root = workspace.root();
     fs::write(root.join("docs/notes"), BEFORE).unwrap();
     let ctx = workspace.ctx();
-    let id = started(&ctx, &["docs/notes".to_owned()]);
+    let id = start_review(&ctx, &["docs/notes".to_owned()]);
     let review = ctx.store.read(id).unwrap();
 
     fs::remove_file(root.join("docs/notes")).unwrap();
