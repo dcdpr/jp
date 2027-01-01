@@ -334,17 +334,17 @@ impl Compare for Commands {
     }
 }
 
-/// Return `true` if the path `listed` by a comparison command is inside the
-/// workspace-relative directory `excluded`.
+/// Return `true` if `path` falls inside the workspace-relative directory
+/// `excluded`.
 ///
-/// A path that [`normalize_relative_path`] rejects is not excluded, so reading
-/// it reports the error.
-fn is_excluded(listed: &str, excluded: Option<&Utf8Path>) -> bool {
+/// Invalid paths rejected by [`normalize_relative_path`] return `false` so
+/// downstream validation surfaces the error.
+fn is_excluded(path: &str, excluded: Option<&Utf8Path>) -> bool {
     let Some(excluded) = excluded else {
         return false;
     };
 
-    normalize_relative_path(listed).is_ok_and(|path| Utf8Path::new(&path).starts_with(excluded))
+    normalize_relative_path(path).is_ok_and(|path| Utf8Path::new(&path).starts_with(excluded))
 }
 
 /// Normalize `path` to a `/`-separated workspace-relative path.

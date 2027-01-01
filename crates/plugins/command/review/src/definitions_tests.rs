@@ -187,12 +187,11 @@ fn init_with_a_version_control_system_writes_its_comparisons_too() {
     );
 }
 
-/// Read the plugin options from this repository's
-/// `.jp/config/plugins/review.toml`.
+/// Read plugin options from `.jp/config/plugins/review.toml` in the repository
+/// root.
 ///
-/// `CARGO_MANIFEST_DIR` is read at runtime because a target directory shared
-/// between worktrees can run a test binary that another worktree compiled,
-/// whose compile-time path names that worktree.
+/// Reads `CARGO_MANIFEST_DIR` at runtime so test binaries compiled in another
+/// worktree sharing `CARGO_TARGET_DIR` still read the current worktree.
 fn workspace_options() -> Options {
     let manifest = env::var("CARGO_MANIFEST_DIR")
         .expect("CARGO_MANIFEST_DIR: run tests via `cargo test` or `cargo nextest`");

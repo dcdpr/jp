@@ -151,9 +151,9 @@ impl<'a> Tree<'a> {
         let generated = self.options.generated();
         let mut capture = Capture::default();
         let mut base_files = Files::new();
-        // A store inside the workspace stays out of the change set: recording a
-        // version rewrites `review.json`, and holds the store's lock files,
-        // which Windows refuses to read while they are locked.
+        // Exclude an in-workspace review store from the change set: recording a
+        // version rewrites `review.json` while holding the store lock files,
+        // which Windows refuses to read while locked.
         for change in source.changes(self.root, self.store_in_workspace())? {
             let base_path = change.renamed_from.as_ref().unwrap_or(&change.path);
             let before = capture.entry(change.before, generated.matches(base_path));
