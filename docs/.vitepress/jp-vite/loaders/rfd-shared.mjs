@@ -103,12 +103,14 @@ export function referencedLabels(content, known = new Map()) {
 // Returns `{ path, lines }` entries where `path` is workspace-relative and
 // `lines` is a formatted range like `L88-L125` or `null`. `pageDir` is the
 // document's directory relative to the workspace root. Uses `sourceTarget` in
-// `../source-links.mjs` so classification matches page rendering.
+// `../source-links.mjs`, which also takes `servesPage`, so classification matches
+// page rendering.
 export function referencedFiles(
     content,
     pageDir,
     settings = readSettings(),
     root = workspaceRoot(settings),
+    servesPage = undefined,
 ) {
     // Join multiline inline code spans before `stripCode`, which processes one
     // line at a time.
@@ -121,7 +123,7 @@ export function referencedFiles(
     const seen = new Set()
     const found = []
     for (const destination of destinations) {
-        const target = sourceTarget(destination, pageDir, settings, root)
+        const target = sourceTarget(destination, pageDir, settings, root, servesPage)
         if (!target) continue
 
         const lines = target.range ? lineFragment(target.range[0], target.range[1]) : null

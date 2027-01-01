@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, posix, resolve } from 'node:path'
 
 import { readMetadata } from './loaders/metadata.mjs'
@@ -13,9 +13,10 @@ import {
     workspaceRoot,
 } from './source-files.mjs'
 import { highlightedLines, languageOf, PLAIN } from './source-highlight.mjs'
-import { pageHtml, referencesTo, viewHtml } from './source-html.mjs'
+import { isExplorerPage, pageHtml, referencesTo, viewHtml } from './source-html.mjs'
+import { servedPages } from './source-links.mjs'
 import { explorerActive } from './source-settings.mjs'
-import { copyPath, INDEX_FILE, isHidden, pagePath } from './source-urls.mjs'
+import { copyPath, explorerUrl, INDEX_FILE, isHidden, pagePath } from './source-urls.mjs'
 import { nodeAt, treeOf } from './theme/source-view.mjs'
 
 // Source explorer backend shared by the dev middleware (`./middleware.mjs`) and
@@ -42,8 +43,9 @@ async function sourceFile(path, explorer, root, cache) {
 }
 
 // Scan all RFD, ticket, and wiki documents under `srcDir` and return a `Map` from
-// each linked eligible workspace path to the documents linking to it.
-export function sourceReferences(settings, eligible, srcDir = SRC_DIR) {
+// each linked eligible workspace path to the documents linking to it. `servesPage`
+// comes from `servedPages` in `./source-links.mjs`.
+export function sourceReferences(settings, eligible, srcDir = SRC_DIR, servesPage = undefined) {
     const root = workspaceRoot(settings, srcDir)
     const documents = [...knownDocuments(settings, srcDir)]
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -58,7 +60,7 @@ export function sourceReferences(settings, eligible, srcDir = SRC_DIR) {
         }
 
         const pageDir = posix.dirname(posix.join(settings.site, file))
-        const linked = referencedFiles(content, pageDir, settings, root)
+        const linked = referencedFiles(content, pageDir, settings, root, servesPage)
             .filter(({ path }) => eligible.files.has(path) || eligible.dirs.has(path))
         if (linked.length === 0) continue
 
@@ -112,7 +114,7 @@ export function openSource(
                 return null
             }
 
-            references ??= sourceReferences(settings, eligible, srcDir)
+            references ??= sourceReferences(settings, eligible, srcDir, servedPages(explorer.siteConfig))
 
             return viewHtml(path, content, referencesTo(references, path), site)
         },
@@ -131,6 +133,19 @@ function rejectSitePages({ pages, rewrites }) {
     throw new Error(`The site has its own page \`${page}\` under \`/source/\`, where the source ` +
         'explorer serves workspace files. Move the page, or disable the explorer with ' +
         '`plugins.command.vite.options.source.enable = false`.')
+}
+
+// Throw if a source page would replace a page already in the build output, such as
+// a redirect stub or a file from `public/`. Explorer pages are replaced: VitePress
+// writes `source/index.html`, and keeps the output of earlier builds in MPA mode.
+function rejectOccupied(path, directory, outDir, cleanUrls) {
+    const file = resolve(outDir, pagePath(path, directory, cleanUrls))
+    if (!existsSync(file) || isExplorerPage(readFileSync(file, 'utf-8'))) return
+
+    throw new Error(`The site already has a page at \`${explorerUrl(path, { directory, cleanUrls })}\`, ` +
+        `where the source explorer publishes \`${path}\`. Remove the redirect or \`public/\` file at ` +
+        `that address, or add \`${path}${directory ? '/**' : ''}\` to ` +
+        '`plugins.command.vite.options.source.exclude`.')
 }
 
 // Emit static source explorer pages and `source-index.json` during `buildEnd`
@@ -154,6 +169,11 @@ export async function writeSource(siteConfig, explorer, settings = readSettings(
     const source = openSource(explorer, { settings, srcDir, base: site.base, cache })
     // Read `source/index.html` before the root directory view overwrites it.
     const shell = readFileSync(resolve(outDir, pagePath('', true)), 'utf-8')
+
+    // `pageHtml` checks the shell itself, with advice that fits it.
+    const directories = source.directories.filter(path => path !== '')
+    for (const path of directories) rejectOccupied(path, true, outDir, explorer.cleanUrls)
+    for (const path of source.files) rejectOccupied(path, false, outDir, explorer.cleanUrls)
 
     const pages = new Set()
     const write = (file, html) => {

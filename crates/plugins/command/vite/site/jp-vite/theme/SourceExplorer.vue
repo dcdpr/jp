@@ -47,6 +47,9 @@ const loading = ref(false)
 // Expanded directory paths in the file tree.
 const opened = ref(new Set())
 const view = ref(null)
+// Workspace path the rendered view belongs to. Differs from the address while the
+// next file loads.
+let displayed = null
 // Selected 1-based `[start, end]` line range and Shift-click anchor line.
 let selection = null
 let anchor = null
@@ -108,6 +111,7 @@ async function show() {
     if (path.value !== wanted) return
 
     html.value = shown
+    displayed = wanted
     failure.value = failed
     loading.value = false
     await nextTick()
@@ -165,8 +169,18 @@ function select(line, extend) {
 // that VitePress's router would treat as downloads (such as `.ts` or `.json`).
 function follow(event) {
     const link = event.target.closest('a')
+    if (!link || event.defaultPrevented || link.target) return
+
+    // Line links are fragments of the address. While the next file loads, they
+    // would combine its path with a line of the file still on screen.
+    const line = link.closest('.source-code') || link.classList.contains('source-reference-lines')
+    if (line && displayed !== pathAt(location.pathname)) {
+        event.preventDefault()
+        return
+    }
+
     const plain = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey
-    if (!link || !plain || event.defaultPrevented || link.target) return
+    if (!plain) return
 
     if (link.closest('.source-code')) {
         event.preventDefault()

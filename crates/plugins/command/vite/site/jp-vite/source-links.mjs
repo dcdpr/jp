@@ -19,8 +19,15 @@ import { explorerUrl, repositoryUrl, SOURCE_ROUTE } from './source-urls.mjs'
 // if it targets a non-page workspace path, or return `null` for external URLs,
 // site-absolute or fragment-only links, site pages, `public/` files, or paths
 // escaping the workspace root. `query` keeps its `?` and is empty if absent.
-// `pageDir` is relative to the workspace root.
-export function sourceTarget(href, pageDir, settings, root = workspaceRoot(settings)) {
+// `pageDir` is relative to the workspace root. `servesPage` comes from
+// `servedPages`.
+export function sourceTarget(
+    href,
+    pageDir,
+    settings,
+    root = workspaceRoot(settings),
+    servesPage = servedPages(),
+) {
     if (!href || /^(?:[a-z][a-z0-9+.-]*:|\/\/|[#/?])/i.test(href)) return null
 
     const [, rawPath, query, rawFragment] = href.match(/^([^?#]*)(\?[^#]*)?(?:#(.*))?$/s)
@@ -31,20 +38,35 @@ export function sourceTarget(href, pageDir, settings, root = workspaceRoot(setti
     if (resolved === '..' || resolved.startsWith('../')) return null
 
     const path = resolved === '.' ? '' : resolved
-    if (belongsToSite(path, settings.site, root)) return null
+    if (belongsToSite(path, settings.site, root, servesPage)) return null
 
     return { path, query: query ?? '', range: fragment ? lineRange(fragment) : null, fragment }
 }
 
+// Return a predicate testing whether VitePress serves a page at a Markdown path
+// relative to the source directory, such as `handbook/index.md`. Rewritten pages and
+// dynamic routes have no file at that path.
+//
+// `siteConfig` is VitePress's resolved configuration. Without it, no page is known
+// to be served.
+export function servedPages(siteConfig) {
+    if (!siteConfig) return () => false
+
+    return file => siteConfig.rewrites.inv[file] !== undefined || siteConfig.pages.includes(file)
+}
+
 // Return `true` if workspace-relative `path` is a site page (`.md`/`.html`,
 // extensionless page, or directory index) or a file under `public/`.
-function belongsToSite(path, site, root) {
+function belongsToSite(path, site, root, servesPage) {
     const below = belowSite(path, site)
     if (below === null) return false
     if (below === 'public' || below.startsWith('public/')) return true
     if (/\.(?:md|html)$/i.test(below)) return true
 
-    return isFile(resolve(root, `${path}.md`)) || isFile(resolve(root, path, 'index.md'))
+    return isFile(resolve(root, `${path}.md`))
+        || isFile(resolve(root, path, 'index.md'))
+        || servesPage(`${below}.md`)
+        || servesPage(posix.join(below, 'index.md'))
 }
 
 // Strip the `site` directory prefix from `path`, returning `''` for the site
@@ -101,14 +123,19 @@ export function inspectTarget(target, root) {
 
 // Return `{ directory, lineCount, served }` for workspace-relative `path`
 // (`''` for the workspace root), or `null` if it does not exist. Passed as the
-// filesystem lookup callback to `crates/internal/md-html-node`.
-export function workspaceEntry(path, { root, explorer, eligible }) {
+// filesystem lookup callback to `crates/internal/md-html-node`, which also uses it
+// to recognize site pages. A page VitePress serves without a file at `path` is
+// described as an empty file.
+export function workspaceEntry(path, { settings, root, explorer, eligible, servesPage }) {
     const file = resolve(root, path)
     let stat
     try {
         stat = statSync(file)
     } catch {
-        return null
+        const below = belowSite(path, settings.site)
+        return below !== null && servesPage(below)
+            ? { directory: false, lineCount: 0, served: false }
+            : null
     }
 
     const directory = stat.isDirectory()
@@ -122,8 +149,8 @@ export function workspaceEntry(path, { root, explorer, eligible }) {
 // or return `null` to leave it unchanged. Throws on missing targets or
 // out-of-range line numbers regardless of explorer or repository settings.
 export function sourceLink(href, context) {
-    const { page, pageDir, settings, root } = context
-    const target = sourceTarget(href, pageDir, settings, root)
+    const { page, pageDir, settings, root, servesPage } = context
+    const target = sourceTarget(href, pageDir, settings, root, servesPage)
     if (!target) return null
 
     const found = inspectTarget(target, root)

@@ -192,6 +192,11 @@ export function viewHtml(path, { entries = null, file = null }, references, site
 // Placeholder rendered by `SourceExplorer.vue` for static page HTML.
 const PLACE = '<noscript class="source-static"></noscript>'
 
+// Return `true` if `html` is the explorer's own page or a source page made from it.
+export function isExplorerPage(html) {
+    return html.includes('<noscript class="source-static">')
+}
+
 // Fallback CSS applied when JavaScript is disabled; JS mode highlights selected
 // lines directly.
 const STATIC_STYLE = '<style>.source-static{display:block;padding:1.5rem}' +

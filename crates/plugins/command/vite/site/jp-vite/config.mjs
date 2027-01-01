@@ -11,7 +11,13 @@ import { readSettings } from './settings.mjs'
 import { slugify } from './slugify.mjs'
 import { eligibleFiles, workspaceRoot } from './source-files.mjs'
 import { highlightOptions } from './source-highlight.mjs'
-import { keepExplorerLinks, setSourceLink, sourceLink, workspaceEntry } from './source-links.mjs'
+import {
+    keepExplorerLinks,
+    servedPages,
+    setSourceLink,
+    sourceLink,
+    workspaceEntry,
+} from './source-links.mjs'
 import { explorerActive } from './source-settings.mjs'
 import { writeSource } from './source.mjs'
 import { renderTaskLists, ticketItemText } from './tasklist.mjs'
@@ -42,9 +48,11 @@ export function withJpVite(config = {}) {
     const watch = server.watch ?? {}
     const optimizeDeps = vite.optimizeDeps ?? {}
     // Shared state for the source explorer across Vite and VitePress hooks:
-    // build mode, URL style, and the Shiki highlighter once initialized.
+    // build mode, VitePress's resolved configuration, URL style, and the Shiki
+    // highlighter once initialized.
     const explorer = {
         build: false,
+        siteConfig: null,
         cleanUrls: config.cleanUrls ?? false,
         highlighter: null,
         options: highlightOptions(markdown),
@@ -115,8 +123,9 @@ export function withJpVite(config = {}) {
             plugins: [
                 {
                     name: 'jp-vite-source-mode',
-                    config(_config, { command }) {
+                    config({ vitepress }, { command }) {
                         explorer.build = command === 'build'
+                        explorer.siteConfig = vitepress
                     },
                 },
                 redirectServer,
@@ -333,6 +342,7 @@ function sourceContext(explorer) {
         root,
         explorer: explorerActive(settings, explorer.build),
         cleanUrls: explorer.cleanUrls,
+        servesPage: servedPages(explorer.siteConfig),
         eligible: () => eligibleFiles(settings, root),
     }
 }

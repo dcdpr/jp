@@ -263,6 +263,34 @@ test('a site with its own page under /source/ can\'t publish its source', async 
     }
 })
 
+// Redirect stubs and `public/` files are in the output before the source pages.
+test('a build refuses to replace a page that is already at a source page\'s address', async () => {
+    for (const [file, path, address, glob] of [
+        ['source/Cargo.toml.html', 'Cargo.toml', '/source/Cargo.toml', 'Cargo.toml'],
+        ['source/crates/index.html', 'crates', '/source/crates/', 'crates/**'],
+    ]) {
+        const { root, siteConfig } = workspace()
+        write(root, { [`out/${file}`]: '<title>Redirecting to /guide</title>' })
+
+        await assert.rejects(writeSource(siteConfig, EXPLORER, SETTINGS), {
+            message: `The site already has a page at \`${address}\`, where the source explorer ` +
+                `publishes \`${path}\`. Remove the redirect or \`public/\` file at that address, or ` +
+                `add \`${glob}\` to \`plugins.command.vite.options.source.exclude\`.`,
+        })
+        assert.deepEqual(output(root), [file, 'source/index.html'].sort())
+        assert.equal(built(root, file), '<title>Redirecting to /guide</title>')
+    }
+})
+
+test('a redirect from an address without a source page is kept', async () => {
+    const { root, siteConfig } = workspace()
+    write(root, { 'out/source/guide.html': 'stub' })
+
+    await writeSource(siteConfig, EXPLORER, SETTINGS)
+
+    assert.equal(built(root, 'source/guide.html'), 'stub')
+})
+
 // Second build reuses cached highlights and only re-highlights modified files.
 test('a build highlights only the files that changed since the last one', async () => {
     const { root, siteConfig } = workspace()

@@ -8,6 +8,7 @@ import { eligibleOf } from '../site/jp-vite/source-files.mjs'
 import {
     inspectTarget,
     keepExplorerLinks,
+    servedPages,
     setSourceLink,
     sourceLink,
     sourceTarget,
@@ -127,6 +128,36 @@ test('a site at the workspace root tells its pages from its other files', () => 
     assert.equal(sourceTarget('docs/guide', '.', root, ROOT), null)
 })
 
+// VitePress serves `handbook/index.md` from `manual/overview.md`, and
+// `packages/a.md` from the dynamic route `packages/[name].md`.
+const SERVED = servedPages({
+    pages: ['index.md', 'manual/overview.md', 'packages/a.md'],
+    rewrites: {
+        map: { 'manual/overview.md': 'handbook/index.md' },
+        inv: { 'handbook/index.md': 'manual/overview.md' },
+    },
+})
+
+test('a link to a page without a file of its own is left to VitePress', () => {
+    const link = (href, root = ROOT) => sourceTarget(href, 'docs', SETTINGS, root, SERVED)
+
+    for (const href of ['./handbook/', './handbook', './handbook/index', './packages/a']) {
+        assert.equal(link(href), null, href)
+    }
+    assert.equal(link('./packages/b').path, 'docs/packages/b')
+
+    // A directory holding other files doesn't take the page's place.
+    const root = workspace()
+    mkdirSync(join(root, 'docs/handbook'))
+    writeFileSync(join(root, 'docs/handbook/sample.toml'), '')
+    assert.equal(link('./handbook/', root), null)
+    assert.equal(link('./handbook/sample.toml', root).path, 'docs/handbook/sample.toml')
+})
+
+test('without VitePress\'s configuration no page is known to be served', () => {
+    assert.equal(servedPages(undefined)('index.md'), false)
+})
+
 const inspect = href => inspectTarget(target(href), ROOT)
 
 test('a source link has to lead to a file or a directory', () => {
@@ -165,6 +196,7 @@ function context(overrides = {}) {
         root: ROOT,
         explorer: true,
         cleanUrls: true,
+        servesPage: SERVED,
         eligible: () => eligibleOf(['Cargo.toml', 'crates/x/src/lib.rs'], []),
         ...overrides,
     }
@@ -224,6 +256,7 @@ test('a link the site handles itself, or has nowhere to send, stays as written',
     const nowhere = context({ explorer: false, settings: { site: 'docs', repository: null } })
 
     assert.equal(sourceLink('./001-a.md', context()), null)
+    assert.equal(sourceLink('../handbook/', context()), null)
     assert.equal(sourceLink('https://example.com/a.rs', context()), null)
     assert.equal(sourceLink('../../crates/x/src/lib.rs', nowhere), null)
 })
@@ -312,13 +345,16 @@ test('the rule is kept once, and again when VitePress sets its own', () => {
 
 // Metadata callback consumed by `md-html-node`.
 test('a workspace path is described by what is there and whether the explorer has it', () => {
-    const served = { root: ROOT, explorer: true, eligible: () => eligibleOf(['crates/x/src/lib.rs'], []) }
+    const served = context({ eligible: () => eligibleOf(['crates/x/src/lib.rs'], []) })
 
     assert.deepEqual(workspaceEntry('crates/x/src/lib.rs', served), { directory: false, lineCount: 3, served: true })
     assert.deepEqual(workspaceEntry('crates/x', served), { directory: true, lineCount: 0, served: true })
     assert.deepEqual(workspaceEntry('', served), { directory: true, lineCount: 0, served: true })
     assert.deepEqual(workspaceEntry('Cargo.toml', served), { directory: false, lineCount: 1, served: false })
     assert.equal(workspaceEntry('crates/x/src/gone.rs', served), null)
+    // The renderer asks for these files to tell a page from a workspace path.
+    assert.deepEqual(workspaceEntry('docs/handbook/index.md', served), { directory: false, lineCount: 0, served: false })
+    assert.equal(workspaceEntry('handbook/index.md', served), null)
     assert.deepEqual(
         workspaceEntry('crates/x/src/lib.rs', { ...served, explorer: false }),
         { directory: false, lineCount: 3, served: false },
