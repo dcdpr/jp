@@ -8,7 +8,7 @@
 - **Label**: relevant-rfd=128
 - **Label**: type=bug
 
-VitePress can serve a page somewhere other than its file's location, through
+VitePress can serve a page at a route different from its source file path via
 `rewrites` or a dynamic route.
 `jp-vite` resolves relative links to workspace files from the served location,
 while editors and Git forges resolve them from the file.
@@ -38,8 +38,8 @@ Only links to workspace files should resolve from `realPath`.
 
 ## To settle while implementing
 
-- **Telling the two apart.** A relative link can name a page when resolved from
-  one location and a workspace file when resolved from the other.
+- **Disambiguating targets.** A relative link can resolve to a site page from
+  one location and a workspace file from the other.
   Decide which one wins.
-- **The other callers.** `md-html-node` resolves links from `Request::page`, and
-  `referencedFiles` from the document's location on disk.
+- **Other callers.** `md-html-node` resolves links from `Request::page`, and
+  `referencedFiles` from the document path on disk.
