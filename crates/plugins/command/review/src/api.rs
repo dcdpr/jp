@@ -13,8 +13,8 @@
 //! in addition to line/column ranges, and projected anchors include byte
 //! offsets alongside line/column ranges.
 //!
-//! [`progress`] implements the endpoints for recording approvals and read
-//! progress, and [`renames`] the one recording that a tracked file moved.
+//! [`progress`] implements endpoints for recording approvals and read progress,
+//! and [`renames`] implements the endpoint for recording tracked-file renames.
 
 pub(crate) mod progress;
 pub(crate) mod renames;
@@ -292,10 +292,10 @@ fn version(id: ReviewId, review: &Review, asked: Option<u32>) -> Result<u32, Api
     cmd::version(id, review, asked).map_err(ApiError::not_found)
 }
 
-/// The file among the review's that `path` names exactly, now or before a
-/// rename; a 404 for any other.
+/// Resolve `path` to a tracked file in `review` (matching current or former
+/// paths), or return 404.
 fn tracked<'a>(id: ReviewId, review: &'a Review, path: &str) -> Result<&'a str, ApiError> {
-    review.current(path).ok_or_else(|| {
+    review.resolve_path(path).ok_or_else(|| {
         ApiError::not_found(format!(
             "`{path}` is not a file in {id}, which tracks {}.",
             review.paths.join(", ")
@@ -370,7 +370,8 @@ pub(crate) fn detail(
     // read can't be what a version holds.
     let working_tree_changed =
         running.is_none() && snapshot::changed(&workspace.root, &review).unwrap_or(true);
-    // A running pass may be moving a file, and says where it went itself.
+    // Suppress missing-file warnings during an active pass, which may be
+    // mid-rename.
     let missing = if running.is_none() {
         snapshot::missing(&workspace.root, &review.paths)
     } else {

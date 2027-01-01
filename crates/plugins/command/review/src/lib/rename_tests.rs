@@ -4,24 +4,19 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 
-/// Move `docs/a.md` to `docs/b.md` in the workspace at `root`, as it is.
 fn move_file(root: &Utf8Path) {
     fs::rename(root.join("docs/a.md"), root.join("docs/b.md")).unwrap();
 }
 
-/// What `show` warns of while `docs/a.md` is gone and no rename is recorded.
-fn gone(id: &str) -> String {
+fn missing_warning(id: &str) -> String {
     format!(
-        "Warning: docs/a.md is gone from the working tree. If it moved, record where with `jp \
-         review rename {id} docs/a.md <NEW-PATH>`.\n"
+        "Warning: docs/a.md is missing from the working tree. If it moved, record the new path \
+         with `jp review rename {id} docs/a.md <NEW-PATH>`.\n"
     )
 }
 
-/// The case the command exists for: a tracked file moved outside the review.
-/// `show` says how to record it, and once recorded the comment on the file is
-/// on the same text under the new path.
 #[test]
-fn a_file_moved_outside_the_review_is_followed_once_its_rename_is_recorded() {
+fn rename_preserves_comments_for_externally_moved_file() {
     let root = workspace();
     let id = commented(root.path());
     move_file(root.path());
@@ -35,13 +30,13 @@ fn a_file_moved_outside_the_review_is_followed_once_its_rename_is_recorded() {
         Map::new(),
     ));
 
-    assert_eq!(lost.chrome, gone(&id));
+    assert_eq!(lost.chrome, missing_warning(&id));
     assert_eq!(
         (renamed.code, renamed.reason, renamed.text),
         (
             0,
             None,
-            format!("Renamed docs/a.md to docs/b.md in {id}, as version 2.\n")
+            format!("Renamed docs/a.md to docs/b.md in {id} (version 2).\n")
         )
     );
     assert_eq!(found.chrome, "");
@@ -61,7 +56,7 @@ fn a_file_moved_outside_the_review_is_followed_once_its_rename_is_recorded() {
 }
 
 #[test]
-fn a_rename_prints_json_under_a_json_format() {
+fn rename_outputs_json_when_json_format_selected() {
     let root = workspace();
     let id = start(root.path());
     move_file(root.path());
@@ -74,10 +69,8 @@ fn a_rename_prints_json_under_a_json_format() {
     );
 }
 
-/// After the rename, the path the file had still names it where a path is
-/// typed.
 #[test]
-fn the_old_path_still_names_the_file_in_a_command() {
+fn former_path_resolves_in_comment_command() {
     let root = workspace();
     let id = start(root.path());
     move_file(root.path());
@@ -95,11 +88,8 @@ fn the_old_path_still_names_the_file_in_a_command() {
     assert_eq!(commented["excerpt"], "Second line.");
 }
 
-/// The assistant moves the file during a pass and records it, so the pass ends
-/// with the file in the review, and the next pass names it by its new path and
-/// says that it moved.
 #[test]
-fn the_assistant_records_a_rename_and_the_next_pass_says_so() {
+fn assistant_rename_reported_in_next_pass() {
     let root = workspace();
     let id = commented(root.path());
     let (path, review) = (root.path().to_owned(), id.clone());
@@ -120,9 +110,9 @@ fn the_assistant_records_a_rename_and_the_next_pass_says_so() {
                     json!({
                         "type": "success",
                         "content": format!(
-                            "Renamed docs/a.md to docs/b.md in {review}, as version 2. The \
-                             review tracks the file under its new path; name it by that path \
-                             from here on."
+                            "Renamed docs/a.md to docs/b.md in {review} (version 2). The review \
+                             tracks the file under its new path. Refer to it by that path in \
+                             subsequent calls."
                         )
                     })
                 ),
@@ -157,8 +147,8 @@ Go on.
 
 ## Renamed files
 
-These files moved since you last read them. The review tracks each under its new path: the changes \
-             and comments below name it by that path, and so should your tool calls.
+These files moved since you last read them. The review tracks each under its new path. Changes and \
+             comments below use the new paths, and your tool calls should too.
 
 - docs/a.md is now docs/b.md
 
@@ -174,10 +164,8 @@ Name it.
     );
 }
 
-/// A delegate that read the file under its old path is told, on its next run,
-/// the path the review tracks it under.
 #[test]
-fn a_delegates_later_run_is_told_of_a_rename() {
+fn delegated_review_reports_rename_since_previous_run() {
     let root = workspace();
     let id = start(root.path());
     let delegate = |steps: Vec<Step>| {
@@ -199,17 +187,15 @@ fn a_delegates_later_run_is_told_of_a_rename() {
         query_of(&later).content,
         format!(
             "# Review {id}, delegated review 2 (rfd)\n\n## Renamed files\n\nThese files moved \
-             since you last read them. The review tracks each under its new path: the changes and \
-             comments below name it by that path, and so should your tool calls.\n\n- docs/a.md \
-             is now docs/b.md\n"
+             since you last read them. The review tracks each under its new path. Changes and \
+             comments below use the new paths, and your tool calls should too.\n\n- docs/a.md is \
+             now docs/b.md\n"
         )
     );
 }
 
-/// The assistant moved the file and recorded nothing: the pass still records
-/// how it ended, and says how to put the file back in the review.
 #[test]
-fn a_pass_that_moved_a_file_without_recording_it_says_how_to() {
+fn pass_moving_file_without_rename_completes_and_warns() {
     let root = workspace();
     let id = commented(root.path());
     let path = root.path().to_owned();
@@ -223,7 +209,11 @@ fn a_pass_that_moved_a_file_without_recording_it_says_how_to() {
 
     let ran = ran(&messages);
     assert_eq!((ran.code, ran.reason), (0, None));
-    assert!(ran.chrome.ends_with(&gone(&id)), "{}", ran.chrome);
+    assert!(
+        ran.chrome.ends_with(&missing_warning(&id)),
+        "{}",
+        ran.chrome
+    );
     let stored = stored(root.path(), &id);
     assert_eq!(stored["passes"][0]["ended"]["outcome"], "completed");
     assert_eq!(stored["versions"][1]["files"], json!({ "docs/a.md": null }));

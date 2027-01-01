@@ -89,7 +89,7 @@ pub(crate) fn anchor_at(
     let version = snapshot::record(&ctx.root, review, blobs, now)?;
     let (root, cwd) = ctx.bases();
     let (path, range) = anchor::place(at, &review.paths, |typed| {
-        review.tracked(&root, &cwd, typed)
+        review.resolve_tracked_path(&root, &cwd, typed)
     })?;
     let target = target(review, blobs, version, path, range)?;
 

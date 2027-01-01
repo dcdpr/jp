@@ -29,7 +29,7 @@ fn files(paths: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn a_rename_names_both_paths_and_its_version() {
+fn rename_round_trips_json() {
     pinned(
         &rename("docs/old.md", "docs/new.md", 5),
         concat!(
@@ -40,7 +40,7 @@ fn a_rename_names_both_paths_and_its_version() {
 }
 
 #[test]
-fn recording_a_rename_answers_the_version_it_recorded() {
+fn renamed_response_round_trips_json() {
     pinned(
         &Renamed {
             review: "R-1h4k2m9".to_owned(),
@@ -53,14 +53,14 @@ fn recording_a_rename_answers_the_version_it_recorded() {
 }
 
 #[test]
-fn a_tracked_path_names_itself() {
+fn resolve_path_returns_tracked_path_directly() {
     let files = files(&["docs/a.md", "docs/b.md"]);
 
-    assert_eq!(current_name(&files, &[], "docs/b.md"), Some("docs/b.md"));
+    assert_eq!(resolve_path(&files, &[], "docs/b.md"), Some("docs/b.md"));
 }
 
 #[test]
-fn a_former_path_names_the_file_it_became() {
+fn resolve_path_follows_chained_renames() {
     let files = files(&["docs/c.md", "docs/other.md"]);
     let renames = [
         rename("docs/a.md", "docs/b.md", 2),
@@ -68,27 +68,27 @@ fn a_former_path_names_the_file_it_became() {
     ];
 
     assert_eq!(
-        current_name(&files, &renames, "docs/a.md"),
+        resolve_path(&files, &renames, "docs/a.md"),
         Some("docs/c.md")
     );
     assert_eq!(
-        current_name(&files, &renames, "docs/b.md"),
+        resolve_path(&files, &renames, "docs/b.md"),
         Some("docs/c.md")
     );
 }
 
 #[test]
-fn a_path_never_tracked_names_no_file() {
+fn resolve_path_returns_none_for_untracked_path() {
     let files = files(&["docs/b.md"]);
     let renames = [rename("docs/a.md", "docs/b.md", 2)];
 
-    assert_eq!(current_name(&files, &renames, "docs/z.md"), None);
+    assert_eq!(resolve_path(&files, &renames, "docs/z.md"), None);
 }
 
-/// A file renamed back to a path it had before is tracked under that path, so
-/// the path names it directly, and the path in between leads back to it.
+/// When a file is renamed away and back to its original path, both paths
+/// resolve to the current tracked path.
 #[test]
-fn a_path_tracked_again_names_the_file_tracked_now() {
+fn resolve_path_handles_rename_back_to_original_path() {
     let files = files(&["docs/a.md"]);
     let renames = [
         rename("docs/a.md", "docs/b.md", 2),
@@ -96,11 +96,11 @@ fn a_path_tracked_again_names_the_file_tracked_now() {
     ];
 
     assert_eq!(
-        current_name(&files, &renames, "docs/a.md"),
+        resolve_path(&files, &renames, "docs/a.md"),
         Some("docs/a.md")
     );
     assert_eq!(
-        current_name(&files, &renames, "docs/b.md"),
+        resolve_path(&files, &renames, "docs/b.md"),
         Some("docs/a.md")
     );
 }

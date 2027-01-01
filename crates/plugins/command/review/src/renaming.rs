@@ -1,14 +1,14 @@
-//! Recording that a tracked file moved: `jp review rename`, and the operation
-//! it shares with the `review_rename` tool and the HTTP API.
+//! Recording tracked-file renames for `jp review rename`, the `review_rename`
+//! tool, and the HTTP API.
 //!
-//! A rename records a move already made in the working tree, by an editor, a
-//! version control system, or a command such as `jp rfd rename`.
-//! [`record`] checks that the working tree agrees (the old path holds nothing
-//! and the new one holds a file), snapshots the tracked files at their new
-//! paths, and has the review rename the file ([`crate::renames`]).
+//! Recording a rename does not move files on disk; the file must already be
+//! moved in the working tree (by an editor, git, or a command such as `jp rfd
+//! rename`).
+//! [`record`] verifies that the old path is absent and the new path exists,
+//! snapshots the working tree, and updates the review via [`crate::renames`].
 //!
-//! [`missing_notes`] is how the commands point at a rename that wasn't
-//! recorded: a tracked file the working tree no longer holds.
+//! [`missing_file_warnings`] formats warnings for tracked files missing from
+//! the working tree.
 
 use camino::Utf8Path;
 use chrono::{DateTime, Utc};
@@ -26,14 +26,13 @@ use crate::{
     store::{self, Blobs, now},
 };
 
-/// A rename, as a command, a tool call, or a request asks for it.
-pub(crate) struct Asked<'a> {
-    /// The tracked file, relative to the current directory or the workspace
-    /// root.
+/// Parameters for recording a tracked-file rename from the CLI, a tool call, or
+/// an HTTP request.
+pub(crate) struct RenameParams<'a> {
+    /// Currently tracked path, relative to `cwd` or the workspace root.
     pub from: &'a str,
 
-    /// The file it became, relative to the current directory or the workspace
-    /// root.
+    /// New path, relative to `cwd` or the workspace root.
     pub to: &'a str,
 
     pub role: Role,
@@ -41,8 +40,7 @@ pub(crate) struct Asked<'a> {
     pub at: DateTime<Utc>,
 }
 
-/// `jp review rename`: record that the tracked file `from` of the review `id`
-/// is at `to`.
+/// Handle `jp review rename`: record that tracked file `from` moved to `to`.
 pub(crate) fn rename(
     ctx: &Context<'_>,
     id: ReviewId,
@@ -53,7 +51,7 @@ pub(crate) fn rename(
     let at = now();
 
     let renamed = ctx.store.update(id, |review, blobs| {
-        record(ctx, id, review, blobs, Asked {
+        record(ctx, id, review, blobs, RenameParams {
             from,
             to,
             role: Role::Reviewer,
@@ -67,35 +65,36 @@ pub(crate) fn rename(
     }
 
     Ok(format!(
-        "Renamed {} to {} in {id}, as version {}.\n",
+        "Renamed {} to {} in {id} (version {}).\n",
         renamed.from, renamed.to, renamed.version
     )
     .into())
 }
 
-/// Record in `review`, the review `id`, that the tracked file `asked.from` is
-/// at `asked.to`, and the working tree as the version that holds it there.
+/// Validate and record a tracked-file rename on `review`, snapshotting the
+/// working tree as the next version.
 ///
-/// Refused unless the working tree shows the move: nothing at the old path, and
-/// a file of UTF-8 text at the new one, inside the workspace.
-/// The caller holds the review's lock, as inside [`store::Store::update`].
+/// Fails unless `params.from` is currently tracked and absent from the working
+/// tree, and `params.to` is an untracked UTF-8 file inside the workspace.
+/// The caller must hold the review lock (for example, inside
+/// [`store::Store::update`]).
 pub(crate) fn record(
     ctx: &Context<'_>,
     id: ReviewId,
     review: &mut Review,
     blobs: &Blobs,
-    asked: Asked<'_>,
+    params: RenameParams<'_>,
 ) -> Result<Renamed, Failure> {
     let refused = |refusal: Refusal| Failure::Refused(id, refusal);
     let (root, cwd) = ctx.bases();
 
-    // Only a path the review tracks now: one it tracked before a rename names
-    // a file that moved already.
+    // Match only currently tracked paths; former paths refer to a file that was
+    // already renamed.
     let tracked = |path: &str| review.paths.iter().find(|found| *found == path).cloned();
     let from =
-        paths::tracked(&root, &cwd, asked.from, tracked).unwrap_or_else(|| asked.from.to_owned());
-    let to = paths::existing(&root, &cwd, asked.to).map_err(Failure::Invalid)?;
-    let paths = review.paths_renamed(&from, &to).map_err(refused)?;
+        paths::tracked(&root, &cwd, params.from, tracked).unwrap_or_else(|| params.from.to_owned());
+    let to = paths::existing(&root, &cwd, params.to).map_err(Failure::Invalid)?;
+    let paths = review.paths_after_rename(&from, &to).map_err(refused)?;
     if ctx.root.join(&from).exists() {
         return Err(refused(RenameRefusal::StillPresent(from).into()));
     }
@@ -109,9 +108,9 @@ pub(crate) fn record(
             NewRename {
                 from: from.clone(),
                 to: to.clone(),
-                role: asked.role,
-                author: asked.author,
-                created_at: asked.at,
+                role: params.role,
+                author: params.author,
+                created_at: params.at,
             },
             store::manifest(&contents),
         )
@@ -125,12 +124,11 @@ pub(crate) fn record(
     })
 }
 
-/// What to tell the reviewer of each file `review`, the review `id`, tracks
-/// that the working tree under `root` no longer holds: that it is gone, and the
-/// command that records where it moved.
+/// Return warnings for tracked files missing from the working tree under
+/// `root`, with the `jp review rename` command to record a move.
 ///
-/// Nothing for a closed review, which takes no rename.
-pub(crate) fn missing_notes(root: &Utf8Path, id: ReviewId, review: &Review) -> Vec<String> {
+/// Returns an empty list for closed reviews, which cannot record renames.
+pub(crate) fn missing_file_warnings(root: &Utf8Path, id: ReviewId, review: &Review) -> Vec<String> {
     if review.state() == State::Closed {
         return vec![];
     }
@@ -139,8 +137,8 @@ pub(crate) fn missing_notes(root: &Utf8Path, id: ReviewId, review: &Review) -> V
         .into_iter()
         .map(|path| {
             format!(
-                "{path} is gone from the working tree. If it moved, record where with `jp review \
-                 rename {id} {path} <NEW-PATH>`."
+                "{path} is missing from the working tree. If it moved, record the new path with \
+                 `jp review rename {id} {path} <NEW-PATH>`."
             )
         })
         .collect()

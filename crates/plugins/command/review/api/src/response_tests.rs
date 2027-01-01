@@ -316,7 +316,7 @@ fn completed_pass() -> Pass {
 }
 
 #[test]
-fn a_detail_carries_the_renames_of_its_files() {
+fn detail_includes_recorded_renames() {
     pinned(
         &Detail {
             head: head(),

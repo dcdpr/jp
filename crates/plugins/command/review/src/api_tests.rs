@@ -1455,18 +1455,15 @@ fn a_refusal_answers_with_the_status_that_fits_it() {
     );
 }
 
-/// A rename of `docs/a.md` to `docs/c.md`, as a request asks for it.
-fn a_to_c() -> RenameRequest {
+fn rename_a_to_c() -> RenameRequest {
     RenameRequest {
         from: "docs/a.md".to_owned(),
         to: "docs/c.md".to_owned(),
     }
 }
 
-/// A tracked file moved outside the review is missing on the next poll, and
-/// recording the rename puts the file, and the comment on it, back.
 #[test]
-fn a_moved_file_is_missing_until_its_rename_is_recorded() {
+fn moved_file_reported_missing_until_rename_recorded() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
     let ctx = workspace.context();
@@ -1480,7 +1477,7 @@ fn a_moved_file_is_missing_until_its_rename_is_recorded() {
     let polled = || body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
 
     let before = polled();
-    let reply = rename(&ctx, id, &a_to_c()).unwrap();
+    let reply = rename(&ctx, id, &rename_a_to_c()).unwrap();
     let after = polled();
 
     assert_eq!(before["missing"], json!(["docs/a.md"]));
@@ -1503,10 +1500,8 @@ fn a_moved_file_is_missing_until_its_rename_is_recorded() {
     );
 }
 
-/// A pass that is running may be moving the file, and records where it went
-/// itself.
 #[test]
-fn a_file_gone_while_a_pass_runs_is_not_reported_missing() {
+fn missing_file_suppressed_while_pass_runs() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
     let pass = send(&workspace, id);
@@ -1518,10 +1513,8 @@ fn a_file_gone_while_a_pass_runs_is_not_reported_missing() {
     drop(pass);
 }
 
-/// A request made with the path a file had before its rename still reaches the
-/// file, as one from a page opened before the rename is.
 #[test]
-fn the_path_a_file_had_before_its_rename_still_reads_it() {
+fn former_path_resolves_in_file_endpoint() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
     fs::rename(
@@ -1529,7 +1522,7 @@ fn the_path_a_file_had_before_its_rename_still_reads_it() {
         workspace.root.join("docs/c.md"),
     )
     .unwrap();
-    rename(&workspace.context(), id, &a_to_c()).unwrap();
+    rename(&workspace.context(), id, &rename_a_to_c()).unwrap();
 
     let reply = file(&workspace.store, id, 1, &FileQuery {
         path: "docs/a.md".to_owned(),
@@ -1548,9 +1541,8 @@ fn the_path_a_file_had_before_its_rename_still_reads_it() {
     );
 }
 
-/// Each refusal says what stands in the way, and leaves the review as it was.
 #[test]
-fn a_rename_the_working_tree_doesnt_show_is_refused() {
+fn rename_refusals_return_expected_statuses_and_leave_review_unchanged() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
     let ctx = workspace.context();
@@ -1573,8 +1565,8 @@ fn a_rename_the_working_tree_doesnt_show_is_refused() {
     assert_eq!(
         asked("docs/a.md", "docs/c.md"),
         Err(ApiError::conflict(
-            "`docs/a.md` is still in the working tree. A rename records a move already made: move \
-             the file first, or name the tracked file that moved."
+            "`docs/a.md` still exists in the working tree. Recording a rename does not move \
+             files. Move the file first, or pass the tracked path that moved."
         ))
     );
     assert_eq!(
@@ -1586,7 +1578,7 @@ fn a_rename_the_working_tree_doesnt_show_is_refused() {
     assert_eq!(
         asked("docs/a.md", "docs/b.txt"),
         Err(ApiError::conflict(format!(
-            "{id} tracks `docs/b.txt` already."
+            "{id} already tracks `docs/b.txt`."
         )))
     );
     assert_eq!(workspace.store.read(id).unwrap().revision, 1);

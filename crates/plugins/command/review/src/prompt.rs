@@ -10,9 +10,8 @@
 //! only once.
 //! The diff includes the assistant's own edits from that pass, because edits
 //! made outside the turn while it ran can't be told apart from them.
-//! A message that carries a diff lists, under `## Renamed files`, the tracked
-//! files renamed since the version the diff starts from, which the reader knows
-//! by their old paths.
+//! A message carrying a diff lists tracked files renamed since the diff's base
+//! version under `## Renamed files`.
 //!
 //! Under `## Your suggestions`, a pass lists assistant suggestions that the
 //! reviewer applied or rejected since the last pass that ran a turn.
@@ -210,9 +209,8 @@ fn files(scope: &Scope<'_>) -> String {
     out
 }
 
-/// The tracked files renamed after version `since` and up to the scope's, which
-/// a reader of version `since` knows by their old paths; nothing when none
-/// were.
+/// Format the `## Renamed files` section for renames recorded after `since`
+/// through `scope.version`, or an empty string if none occurred.
 fn renamed(scope: &Scope<'_>, since: u32) -> String {
     let mut lines = String::new();
     for rename in scope.review.renamed_between(since, scope.version) {
@@ -224,8 +222,8 @@ fn renamed(scope: &Scope<'_>, since: u32) -> String {
 
     format!(
         "\n## Renamed files\n\nThese files moved since you last read them. The review tracks each \
-         under its new path: the changes and comments below name it by that path, and so should \
-         your tool calls.\n\n{lines}"
+         under its new path. Changes and comments below use the new paths, and your tool calls \
+         should too.\n\n{lines}"
     )
 }
 

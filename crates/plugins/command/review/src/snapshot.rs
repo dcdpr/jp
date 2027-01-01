@@ -51,8 +51,8 @@ pub fn changed(root: &Utf8Path, review: &Review) -> Result<bool, String> {
     Ok(review.latest().is_none_or(|latest| latest.files != files))
 }
 
-/// The paths in `paths` (relative to `root`) that the working tree holds
-/// nothing at: each tracked file there was deleted or moved.
+/// Return tracked paths (relative to `root`) that do not exist in the working
+/// tree (deleted or moved).
 pub fn missing(root: &Utf8Path, paths: &[String]) -> Vec<String> {
     paths
         .iter()

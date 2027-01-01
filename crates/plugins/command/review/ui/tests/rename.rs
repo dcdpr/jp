@@ -1,9 +1,9 @@
-//! The review page of a file the working tree no longer holds, mounted in a
-//! headless browser, with the server's answers mocked.
+//! Headless-browser tests for recording a tracked-file rename from the
+//! missing-file banner, with mocked `fetch` responses.
 //!
-//! Run with `cargo test --target wasm32-unknown-unknown --test rename`, and
-//! `wasm-bindgen-test-runner` as the target's runner; the host has no DOM, and
-//! builds this file empty.
+//! Run with `cargo test --target wasm32-unknown-unknown --test rename` using
+//! `wasm-bindgen-test-runner`.
+//! Builds empty on host targets without a DOM.
 
 #![cfg(target_arch = "wasm32")]
 
@@ -28,18 +28,17 @@ wasm_bindgen_test_configure!(run_in_browser);
 
 const ID: &str = "R-1h4k2m9";
 
-/// The field the path a file moved to is typed in.
-const FIELD: &str = r#"input[aria-label="The path the file is at now"]"#;
+const NEW_PATH_INPUT: &str = r#"input[aria-label="New file path"]"#;
 
 thread_local! {
-    /// Whether the page asked the server to record a rename, after which the
-    /// server tracks the file as `b.md`.
+    /// Set to `true` after the mocked `POST /renames` request runs, switching
+    /// subsequent responses from `a.md` to `b.md`.
     static RENAMED: Cell<bool> = const { Cell::new(false) };
 
-    /// The body of each rename the page asked the server to record.
+    /// Request bodies sent to `POST /renames`.
     static BODIES: RefCell<Vec<String>> = const { RefCell::new(vec![]) };
 
-    /// How many times the page asked for the review.
+    /// Number of review detail polls issued by the page.
     static POLLS: Cell<u32> = const { Cell::new(0) };
 }
 
@@ -51,9 +50,8 @@ fn document() -> Document {
     window().document().unwrap()
 }
 
-/// What the server answers for the review: a review of `a.md`, which the
-/// working tree no longer holds, until the rename is recorded; a review of
-/// `b.md` after.
+/// Mock review detail response: `a.md` (missing) before rename, `b.md`
+/// afterward.
 fn detail() -> String {
     let (file, missing, revision) = if RENAMED.get() {
         ("b.md", json!([]), 2)
@@ -96,8 +94,8 @@ fn file() -> String {
     .to_string()
 }
 
-/// Answer the page's requests: the review, its file, and a rename, whose body
-/// is kept in [`BODIES`]; a 404 for any other.
+/// Install a mocked `fetch` handler for review detail, file text, and `POST
+/// /renames`.
 fn serve() {
     let answer = Closure::<dyn Fn(Request) -> Promise>::new(|request: Request| {
         let url = request.url();
@@ -128,16 +126,17 @@ fn serve() {
     answer.forget();
 }
 
-/// Wait for `holds` to hold, for up to five seconds, failing with `what`.
-async fn until(what: &str, holds: impl Fn() -> bool) {
+/// Poll `condition` for up to 5 seconds, panicking with `description` on
+/// timeout.
+async fn until(description: &str, condition: impl Fn() -> bool) {
     for _ in 0..50 {
-        if holds() {
+        if condition() {
             return;
         }
         sleep(100).await;
     }
 
-    panic!("waited five seconds for: {what}");
+    panic!("waited five seconds for: {description}");
 }
 
 fn sleep(milliseconds: i32) -> impl Future<Output = ()> {
@@ -152,12 +151,10 @@ fn sleep(milliseconds: i32) -> impl Future<Output = ()> {
     }
 }
 
-/// The element in `within` matching `selector`, if there is one.
 fn find(within: &Element, selector: &str) -> Option<Element> {
     within.query_selector(selector).unwrap()
 }
 
-/// Type `text` into `field`, as the keyboard does.
 fn type_into(field: &HtmlInputElement, text: &str) {
     field.set_value(text);
     let init = EventInit::new();
@@ -167,11 +164,8 @@ fn type_into(field: &HtmlInputElement, text: &str) {
         .unwrap();
 }
 
-/// The page says the file shown is gone and takes the path it moved to.
-/// What is typed survives the page's next poll, and the rename asked for names
-/// both paths; once the server tracks the file where it is, the notice goes.
 #[wasm_bindgen_test]
-async fn a_file_gone_from_the_working_tree_is_renamed_from_its_notice() {
+async fn missing_file_banner_records_rename_and_preserves_input_across_polls() {
     serve();
     let path = format!("/reviews/{ID}");
     window()
@@ -182,20 +176,20 @@ async fn a_file_gone_from_the_working_tree_is_renamed_from_its_notice() {
     let container = document().create_element("div").unwrap();
     document().body().unwrap().append_child(&container).unwrap();
     let mounted = mount(&container);
-    until("the notice of the missing file shows", || {
-        find(&container, FIELD).is_some()
+    until("the missing-file banner to appear", || {
+        find(&container, NEW_PATH_INPUT).is_some()
     })
     .await;
-    let field: HtmlInputElement = find(&container, FIELD).unwrap().unchecked_into();
+    let field: HtmlInputElement = find(&container, NEW_PATH_INPUT).unwrap().unchecked_into();
     let notice = field.closest("[role=status]").unwrap().unwrap();
     assert_eq!(
         find(&notice, "p").unwrap().text_content().unwrap(),
-        "a.md is gone from the working tree. If it moved, enter the path it is at now."
+        "a.md is missing from the working tree. If it moved, enter its new path."
     );
 
     type_into(&field, "b.md");
     let polls = POLLS.get();
-    until("the page polls again", || POLLS.get() > polls).await;
+    until("the page to poll again", || POLLS.get() > polls).await;
     assert!(field.is_connected(), "a poll leaves the field in place");
     assert_eq!(field.value(), "b.md");
 
@@ -203,15 +197,15 @@ async fn a_file_gone_from_the_working_tree_is_renamed_from_its_notice() {
         .unwrap()
         .unchecked_into::<HtmlElement>()
         .click();
-    until("the page asks for the rename", || {
+    until("the rename request to be sent", || {
         BODIES.with_borrow(|bodies| !bodies.is_empty())
     })
     .await;
     assert_eq!(BODIES.with_borrow(Clone::clone), [
         r#"{"from":"a.md","to":"b.md"}"#
     ]);
-    until("the notice goes once the file is tracked", || {
-        find(&container, FIELD).is_none()
+    until("the banner to disappear once the file is tracked", || {
+        find(&container, NEW_PATH_INPUT).is_none()
     })
     .await;
 

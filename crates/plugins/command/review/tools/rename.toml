@@ -2,33 +2,33 @@
 [conversation.tools.review_rename]
 source = "plugin.command.review.rename"
 enable = false
-summary = "Record that a file under review moved to another path."
+summary = "Record that a tracked file moved to a new path."
 description = """
-Record that a file a review tracks is at another path, after you moved or
-renamed it. Call it right after the move, before any other review tool. Until
-the rename is recorded, the review reads the file as deleted, and the reviewer
-sees neither its text nor the comments on it.
+Record the new path of a tracked file after you move or rename it. Call this
+tool immediately after the move, before calling any other review tool. Until
+the rename is recorded, the review treats the file as missing, and the reviewer
+cannot see its text or comments.
 
-The tool moves no file. Move the file first, including by a command that
-renames a file as a side effect, such as one that retitles a document named
-after its title. Then pass the path the review tracks as `from` and the path the
-file is at as `to`, both relative to the workspace root. The call is refused
-while a file is still at `from`, when `to` holds no file, and when the review
-tracks `to` already.
+This tool does not move files on disk. Move the file first (including via
+commands that rename files as a side effect, such as retitling a document whose
+filename matches its title). Pass the previously tracked path as `from` and the
+new path as `to`, both relative to the workspace root. The call is rejected if
+a file still exists at `from`, if `to` does not exist, or if the review already
+tracks `to`.
 
-Afterward the review tracks the file under its new path in every version, and
-its comments stay on their text. Name the file by its new path in later calls.
+Afterward, the review tracks the file under `to` across all versions,
+preserving existing comments and anchors. Refer to the file by its new path in
+subsequent calls.
 """
 
 examples = """
-Record that a retitled document's file moved:
+Record a moved document after retitling it:
 ```json
 {"review": "R-1h4k2m9", "from": "docs/rfd/drafts/D12-attachment-limits.md", "to": "docs/rfd/drafts/D12-large-attachment-size-policy.md"}
 ```
 """
 
-# Renames recorded in one call are stored one at a time, so each reads the
-# tracked paths as the one before it left them.
+# Serialize renames within a single call so each sees the updated tracked paths.
 fan_out = { concurrency = 1 }
 
 [conversation.tools.review_rename.style]
@@ -44,9 +44,9 @@ summary = "Review ID (e.g. `R-1h4k2m9`)."
 [conversation.tools.review_rename.parameters.from]
 type = "string"
 required = true
-summary = "Path the review tracks the file under, relative to the workspace root."
+summary = "Currently tracked path of the moved file, relative to the workspace root."
 
 [conversation.tools.review_rename.parameters.to]
 type = "string"
 required = true
-summary = "Path the file is at now, relative to the workspace root."
+summary = "New path of the file, relative to the workspace root."

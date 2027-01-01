@@ -72,8 +72,7 @@ fn banner(kind: Banner, text: String, action: Option<AnyView>) -> impl RenderHtm
 }
 
 /// Render sticky banners above the file pane for poll errors, action notices,
-/// active move mode, working-tree changes, and a file shown that the working
-/// tree no longer holds.
+/// active move mode, working-tree changes, and missing files.
 pub(super) fn notices(page: Page) -> impl RenderHtml {
     let missing = rename::missing_file(page);
     let moved_to = RwSignal::new(String::new());
@@ -92,17 +91,21 @@ pub(super) fn notices(page: Page) -> impl RenderHtml {
         },
         move || moving(page),
         move || working_tree(page),
-        move || missing.get().map(|file| moved(page, file, moved_to)),
+        move || {
+            missing
+                .get()
+                .map(|file| missing_file_banner(page, file, moved_to))
+        },
     ))
 }
 
-/// That the working tree no longer holds `file`, the file shown, with the field
-/// that records the path it moved to, which `to` holds.
-fn moved(page: Page, file: String, to: RwSignal<String>) -> impl RenderHtml {
+/// Render a notice for a missing tracked file with a form to record its new
+/// path.
+fn missing_file_banner(page: Page, file: String, to: RwSignal<String>) -> impl RenderHtml {
     banner(
         Banner::Note,
-        format!("{file} is gone from the working tree. If it moved, enter the path it is at now."),
-        Some(rename::form_for(page, file, to).into_any()),
+        format!("{file} is missing from the working tree. If it moved, enter its new path."),
+        Some(rename::form(page, file, to).into_any()),
     )
 }
 

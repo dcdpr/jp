@@ -8,8 +8,8 @@
 //! `review_rename` are accepted only from the conversation bound to the review
 //! (or its currently running pass), and `review_propose` only from the
 //! conversation of the delegated review running on it.
-//! `review_apply` writes workspace files, each checked against the call's
-//! access policy, as is the file `review_rename` starts tracking.
+//! `review_apply` writes workspace files and `review_rename` reads the
+//! destination file; both check paths against the call's access policy.
 //! Each persists what it writes immediately under the review's lock, so partial
 //! progress survives if the turn is stopped.
 //! `review_show` and `review_diff` read a review, from its conversation or one
@@ -802,7 +802,7 @@ impl Writer<'_> {
             None => review.paths.clone(),
             Some(typed) => vec![
                 review
-                    .tracked(self.root, self.root, typed)
+                    .resolve_tracked_path(self.root, self.root, typed)
                     .ok_or_else(|| format!("`{typed}` is not a file in {id}."))?,
             ],
         };
@@ -928,12 +928,14 @@ impl Place {
         let Some(typed) = self.path else {
             return Ok(Target::Review);
         };
-        let path = review.tracked(root, root, &typed).ok_or_else(|| {
-            format!(
-                "`{typed}` is not a file in the review, which tracks {}.",
-                review.paths.join(", ")
-            )
-        })?;
+        let path = review
+            .resolve_tracked_path(root, root, &typed)
+            .ok_or_else(|| {
+                format!(
+                    "`{typed}` is not a file in the review, which tracks {}.",
+                    review.paths.join(", ")
+                )
+            })?;
 
         match (
             comments::target(review, blobs, version, path, self.lines)?,

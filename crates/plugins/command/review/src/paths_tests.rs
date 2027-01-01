@@ -90,10 +90,8 @@ fn a_tracked_path_is_found_from_either_directory() {
     assert_eq!(tracked(root, docs, "b.md", files), None);
 }
 
-/// A review may track a file under another path than the one typed, as after a
-/// rename.
 #[test]
-fn a_tracked_path_is_the_one_the_typed_path_names() {
+fn tracked_returns_resolved_path_for_former_name() {
     let root = Utf8Path::new("/work");
     let docs = Utf8Path::new("/work/docs");
     let renamed = |path: &str| (path == "docs/old.md").then(|| "docs/new.md".to_owned());

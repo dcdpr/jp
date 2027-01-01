@@ -18,8 +18,7 @@
 //!   wide screen and in a sheet over it on a narrow one.
 //! - `write` is what the page asks the server to change, and what it reads of
 //!   the reader's selections and clicks in the file.
-//! - `rename` is how the page records that the file shown moved to another
-//!   path.
+//! - `rename` renders the form to record a moved file's new path.
 
 mod file;
 mod header;
@@ -31,7 +30,7 @@ mod thread;
 mod write;
 
 use jp_review_api::{
-    Change, Detail, DetailReply, DiffView, FileDiff, FileReply, Profile, Running, current_name,
+    Change, Detail, DetailReply, DiffView, FileDiff, FileReply, Profile, Running, resolve_path,
 };
 use leptos_dom::helpers::request_animation_frame;
 use reactive_graph::{
@@ -83,7 +82,7 @@ struct Status {
     running: Option<Running>,
     working_tree_changed: bool,
 
-    /// The tracked files the working tree holds nothing at.
+    /// Tracked file paths missing from the working tree.
     missing: Vec<String>,
 
     /// The profiles a delegated review can run under, as the server is
@@ -104,8 +103,8 @@ struct Page {
     /// Why the last poll failed, until one doesn't.
     error: RwSignal<Option<String>>,
 
-    /// The file shown: the one the location names, by the path the review
-    /// tracks it under, or the review's first.
+    /// Currently displayed file path (resolved from the URL across renames,
+    /// defaulting to the review's first tracked file).
     shown: Memo<Option<String>>,
 
     /// The file shown, rendered, as the version shown holds it.
@@ -187,10 +186,10 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
     let shown = Memo::new(move |_| {
         let named = view.with(|view| view.file.clone());
         review.with(|review| match (named, review.as_ref()) {
-            // An address kept from before a rename names the file by the path
-            // it had then.
+            // Resolve URLs that still reference a file's former path before a
+            // rename.
             (Some(file), Some(review)) => Some(
-                current_name(&review.head.files, &review.renames, &file)
+                resolve_path(&review.head.files, &review.renames, &file)
                     .map_or(file, ToOwned::to_owned),
             ),
             (Some(file), None) => Some(file),

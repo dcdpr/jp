@@ -9,14 +9,9 @@ use serde_json::{Value, json};
 use super::*;
 use crate::{cmd, options::Options, store::Store};
 
-/// What `docs/old.md` holds when a test starts.
 const BEFORE: &str = "# Title\n\nFirst line.\n";
-
-/// What the file holds once it moved, in the tests that change it too.
 const AFTER: &str = "# A new title\n\nFirst line.\n";
 
-/// A workspace holding `docs/old.md` and `docs/other.md`, with what a command
-/// run in it reads of the configuration.
 struct Workspace {
     tmp: Utf8TempDir,
     config: Value,
@@ -41,8 +36,6 @@ impl Workspace {
         self.tmp.path().to_path_buf()
     }
 
-    /// A command run from `cwd`, a directory relative to the workspace root,
-    /// printing text.
     fn ctx_in(&self, cwd: &str) -> Context<'_> {
         Context {
             root: self.root(),
@@ -59,14 +52,12 @@ impl Workspace {
         self.ctx_in("")
     }
 
-    /// Start a review of both files, returning its id.
     fn review(&self) -> ReviewId {
         let paths = vec!["docs/old.md".to_owned(), "docs/other.md".to_owned()];
 
         cmd::create(&self.ctx(), paths, None, None, None).unwrap().0
     }
 
-    /// Move `docs/old.md` to `docs/new.md`, which then holds `text`.
     fn move_file(&self, text: &str) {
         fs::remove_file(self.root().join("docs/old.md")).unwrap();
         fs::write(self.root().join("docs/new.md"), text).unwrap();
@@ -74,7 +65,7 @@ impl Workspace {
 }
 
 #[test]
-fn a_moved_file_is_renamed_and_recorded_as_the_next_version() {
+fn rename_updates_tracked_path_and_records_new_version() {
     let workspace = Workspace::new();
     let id = workspace.review();
     workspace.move_file(AFTER);
@@ -84,18 +75,18 @@ fn a_moved_file_is_renamed_and_recorded_as_the_next_version() {
 
     assert_eq!(
         output.text,
-        format!("Renamed docs/old.md to docs/new.md in {id}, as version 2.\n")
+        format!("Renamed docs/old.md to docs/new.md in {id} (version 2).\n")
     );
     let review = ctx.store.read(id).unwrap();
     let blobs = ctx.store.blobs(id);
-    let held = |version| {
+    let blob_at = |version| {
         blobs
             .get(review.blob(version, "docs/new.md").unwrap())
             .unwrap()
     };
     assert_eq!(review.paths, ["docs/new.md", "docs/other.md"]);
-    assert_eq!(held(1), BEFORE);
-    assert_eq!(held(2), AFTER);
+    assert_eq!(blob_at(1), BEFORE);
+    assert_eq!(blob_at(2), AFTER);
     assert_eq!(
         review
             .renames
@@ -120,10 +111,10 @@ fn a_moved_file_is_renamed_and_recorded_as_the_next_version() {
     );
 }
 
-/// The version is what a later pass counts the rename from, so one is recorded
-/// for a file that moved as it was.
+/// Later passes report renames by version range, so an unchanged move still
+/// creates a version.
 #[test]
-fn a_file_moved_as_it_was_still_gets_a_version() {
+fn rename_records_version_even_when_contents_unchanged() {
     let workspace = Workspace::new();
     let id = workspace.review();
     workspace.move_file(BEFORE);
@@ -133,7 +124,7 @@ fn a_file_moved_as_it_was_still_gets_a_version() {
 
     assert_eq!(
         output.text,
-        format!("Renamed docs/old.md to docs/new.md in {id}, as version 2.\n")
+        format!("Renamed docs/old.md to docs/new.md in {id} (version 2).\n")
     );
     let review = ctx.store.read(id).unwrap();
     assert_eq!(
@@ -143,7 +134,7 @@ fn a_file_moved_as_it_was_still_gets_a_version() {
 }
 
 #[test]
-fn paths_are_read_from_the_current_directory_first() {
+fn rename_resolves_paths_relative_to_cwd_first() {
     let workspace = Workspace::new();
     let id = workspace.review();
     workspace.move_file(AFTER);
@@ -153,14 +144,12 @@ fn paths_are_read_from_the_current_directory_first() {
 
     assert_eq!(
         output.text,
-        format!("Renamed docs/old.md to docs/new.md in {id}, as version 2.\n")
+        format!("Renamed docs/old.md to docs/new.md in {id} (version 2).\n")
     );
 }
 
-/// A file copied to another path didn't move, and the review goes on tracking
-/// the one it has.
 #[test]
-fn a_rename_is_refused_while_the_old_path_still_holds_a_file() {
+fn rename_fails_when_source_path_still_exists() {
     let workspace = Workspace::new();
     let id = workspace.review();
     fs::write(workspace.root().join("docs/new.md"), AFTER).unwrap();
@@ -171,14 +160,14 @@ fn a_rename_is_refused_while_the_old_path_still_holds_a_file() {
 
     assert_eq!(
         refused,
-        "`docs/old.md` is still in the working tree. A rename records a move already made: move \
-         the file first, or name the tracked file that moved."
+        "`docs/old.md` still exists in the working tree. Recording a rename does not move files. \
+         Move the file first, or pass the tracked path that moved."
     );
     assert_eq!(ctx.store.read(id).unwrap(), before);
 }
 
 #[test]
-fn a_rename_needs_a_file_in_the_workspace_to_rename_to() {
+fn rename_fails_when_destination_missing_or_outside_workspace() {
     let workspace = Workspace::new();
     let id = workspace.review();
     fs::remove_file(workspace.root().join("docs/old.md")).unwrap();
@@ -197,7 +186,7 @@ fn a_rename_needs_a_file_in_the_workspace_to_rename_to() {
 }
 
 #[test]
-fn only_a_file_the_review_tracks_is_renamed_and_only_to_one_it_doesnt() {
+fn rename_fails_for_untracked_source_or_tracked_destination() {
     let workspace = Workspace::new();
     let id = workspace.review();
     workspace.move_file(AFTER);
@@ -210,14 +199,13 @@ fn only_a_file_the_review_tracks_is_renamed_and_only_to_one_it_doesnt() {
     );
     assert_eq!(
         rename(&ctx, id, "docs/old.md", "docs/other.md").unwrap_err(),
-        format!("{id} tracks `docs/other.md` already.")
+        format!("{id} already tracks `docs/other.md`.")
     );
     assert_eq!(ctx.store.read(id).unwrap(), before);
 }
 
-/// A version holds a file's text, so the file renamed to has to be text.
 #[test]
-fn a_rename_to_a_file_that_isnt_text_is_refused() {
+fn rename_fails_for_non_utf8_destination() {
     let workspace = Workspace::new();
     let id = workspace.review();
     fs::remove_file(workspace.root().join("docs/old.md")).unwrap();
@@ -238,24 +226,26 @@ fn a_rename_to_a_file_that_isnt_text_is_refused() {
 }
 
 #[test]
-fn a_tracked_file_the_working_tree_lost_is_pointed_out_with_the_command() {
+fn missing_file_warnings_suggests_rename_command() {
     let workspace = Workspace::new();
     let id = workspace.review();
     let ctx = workspace.ctx();
     let review = ctx.store.read(id).unwrap();
-    assert_eq!(missing_notes(&ctx.root, id, &review), Vec::<String>::new());
+    assert_eq!(
+        missing_file_warnings(&ctx.root, id, &review),
+        Vec::<String>::new()
+    );
 
     workspace.move_file(AFTER);
 
-    assert_eq!(missing_notes(&ctx.root, id, &review), [format!(
-        "docs/old.md is gone from the working tree. If it moved, record where with `jp review \
-         rename {id} docs/old.md <NEW-PATH>`."
+    assert_eq!(missing_file_warnings(&ctx.root, id, &review), [format!(
+        "docs/old.md is missing from the working tree. If it moved, record the new path with `jp \
+         review rename {id} docs/old.md <NEW-PATH>`."
     )]);
 }
 
-/// A closed review takes no rename, so it isn't told to record one.
 #[test]
-fn a_closed_review_is_not_told_of_a_lost_file() {
+fn closed_review_emits_no_missing_file_warnings_and_rejects_rename() {
     let workspace = Workspace::new();
     let id = workspace.review();
     workspace.move_file(AFTER);
@@ -263,7 +253,10 @@ fn a_closed_review_is_not_told_of_a_lost_file() {
     cmd::close(&ctx, id).unwrap();
     let review = ctx.store.read(id).unwrap();
 
-    assert_eq!(missing_notes(&ctx.root, id, &review), Vec::<String>::new());
+    assert_eq!(
+        missing_file_warnings(&ctx.root, id, &review),
+        Vec::<String>::new()
+    );
     assert_eq!(
         rename(&ctx, id, "docs/old.md", "docs/new.md").unwrap_err(),
         format!("{id} is closed.")

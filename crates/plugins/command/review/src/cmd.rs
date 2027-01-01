@@ -316,7 +316,7 @@ pub(crate) fn profiles(ctx: &Context<'_>) -> Result<Output, String> {
 
 /// Show a review, with its comments placed in version `asked`, or the latest.
 ///
-/// The output warns about each tracked file the working tree no longer holds.
+/// Warns about any tracked files missing from the working tree.
 pub(crate) fn show(ctx: &Context<'_>, id: ReviewId, asked: Option<u32>) -> Result<Output, String> {
     let review = ctx.store.read(id)?;
     let shown = version(id, &review, asked)?;
@@ -328,7 +328,7 @@ pub(crate) fn show(ctx: &Context<'_>, id: ReviewId, asked: Option<u32>) -> Resul
     } else {
         Output::from(render::detail(&detail))
     };
-    output.warnings = renaming::missing_notes(&ctx.root, id, &review);
+    output.warnings = renaming::missing_file_warnings(&ctx.root, id, &review);
 
     Ok(output)
 }

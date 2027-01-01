@@ -109,7 +109,7 @@ pub(crate) fn detail(detail: &Detail) -> String {
     out
 }
 
-/// Each rename, and the version it recorded: `docs/old.md to docs/new.md in
+/// Format recorded renames with their versions: `docs/old.md to docs/new.md in
 /// version 5`.
 fn renames(renames: &[Rename]) -> String {
     renames

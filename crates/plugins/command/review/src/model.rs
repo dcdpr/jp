@@ -57,7 +57,7 @@ pub struct Review {
     /// Tracked file paths, relative to the workspace root.
     pub paths: Vec<String>,
 
-    /// Renames of tracked files, in the order they were recorded.
+    /// Recorded renames of tracked files in chronological order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renames: Vec<Rename>,
 
@@ -295,7 +295,7 @@ pub enum Refusal {
     /// rejected.
     Suggestion(u32, SuggestionRefusal),
 
-    /// A tracked file cannot be renamed as asked.
+    /// A tracked file cannot be renamed as requested.
     Rename(RenameRefusal),
 }
 
@@ -416,15 +416,14 @@ fn pending_proposals_message(id: ReviewId, count: usize) -> String {
     )
 }
 
-/// Why a change to a review didn't happen: the review refused it, what was
-/// asked for names something the workspace can't give, or something else went
-/// wrong, such as reading its files.
+/// Reason a review mutation failed: a model refusal, invalid input, or an I/O
+/// or internal error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
     Refused(ReviewId, Refusal),
 
-    /// What was asked for names something the workspace doesn't hold as asked,
-    /// such as a path outside it, or one with no file of text.
+    /// Request input is invalid against the workspace (for example, a path
+    /// outside the workspace, a missing file, or a non-UTF-8 file).
     Invalid(String),
 
     Other(String),

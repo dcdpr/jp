@@ -1,28 +1,27 @@
-//! Renames of a review's tracked files.
+//! Tracked-file rename records and path resolution.
 //!
-//! A review names each file by its path, relative to the workspace root.
-//! A [`Rename`] records that a tracked file moved to another path: from then on
-//! the review tracks it under the new path, in every version.
-//! [`current_name`] resolves a path a file once had, so a request that names
-//! the old path still reaches the file.
+//! A review identifies each tracked file by its workspace-relative path.
+//! [`Rename`] records a move from one path to another, after which the review
+//! tracks the file under the new path across all versions.
+//! [`resolve_path`] resolves former file paths so requests referencing an old
+//! path still reach the file.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::response::Role;
 
-/// A recorded rename of a tracked file, as `review.json` stores it and the
-/// detail of a review carries it.
+/// A recorded rename of a tracked file, stored in `review.json` and returned in
+/// review detail responses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rename {
-    /// The path the review tracked the file under before the rename.
+    /// Tracked path before the rename.
     pub from: String,
 
-    /// The path the review tracks the file under since.
+    /// Tracked path after the rename.
     pub to: String,
 
-    /// The version recorded by the rename: the first one recorded from the file
-    /// at `to`.
+    /// Version recorded by the rename, capturing the file at `to`.
     pub version: u32,
 
     pub role: Role,
@@ -30,38 +29,43 @@ pub struct Rename {
     pub created_at: DateTime<Utc>,
 }
 
-/// What recording a rename answers, which is also what `jp -F json review
-/// rename` prints.
+/// Response from recording a file rename (`POST /api/reviews/{id}/renames` and
+/// `jp -F json review rename`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Renamed {
     pub review: String,
     pub from: String,
     pub to: String,
 
-    /// The version the rename recorded, which holds the file at `to`.
+    /// Version recorded by the rename, capturing the file at `to`.
     pub version: u32,
 }
 
-/// Resolve `path` to the tracked file in `files` it names: `path` itself when
-/// tracked, or the path that `renames`, in the order they were recorded, lead
-/// to from it.
+/// Resolve `path` to its current tracked path in `files`.
 ///
-/// Returns `None` when `path` names no tracked file, now or before a rename.
+/// Returns `path` directly if it is currently tracked, or follows recorded
+/// `renames` in chronological order to find the current path.
+/// Returns `None` if `path` does not match any current or former tracked file.
 #[must_use]
-pub fn current_name<'a>(files: &'a [String], renames: &[Rename], path: &str) -> Option<&'a str> {
-    let tracked = |name: &str| files.iter().find(|file| *file == name).map(String::as_str);
+pub fn resolve_path<'a>(files: &'a [String], renames: &[Rename], path: &str) -> Option<&'a str> {
+    let tracked = |candidate: &str| {
+        files
+            .iter()
+            .find(|file| *file == candidate)
+            .map(String::as_str)
+    };
     if let Some(found) = tracked(path) {
         return Some(found);
     }
 
-    let mut name = path;
+    let mut current = path;
     for rename in renames {
-        if rename.from == name {
-            name = &rename.to;
+        if rename.from == current {
+            current = &rename.to;
         }
     }
 
-    tracked(name)
+    tracked(current)
 }
 
 #[cfg(test)]

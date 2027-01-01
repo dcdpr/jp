@@ -15,8 +15,8 @@
 //!   described in: statuses, roles, verdicts, and how a pass ended.
 //! - [`preview`] formats line-ending notes shown beneath suggestion diffs in
 //!   both the terminal and browser.
-//! - [`rename`] holds the record of a tracked file's rename, and resolves a
-//!   path a file once had to the one the review tracks it under.
+//! - [`rename`] defines tracked-file rename records and resolves former file
+//!   paths to their current tracked paths.
 //!
 //! Identifiers travel as the text `jp review` prints: `R-1h4k2m9` for a review,
 //! `R-1h4k2m9#2` for a comment, and `jp-c17629384710` for a conversation.

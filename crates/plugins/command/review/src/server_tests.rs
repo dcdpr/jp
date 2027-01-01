@@ -977,10 +977,8 @@ async fn the_working_tree_is_reported_and_recorded() {
     );
 }
 
-/// A tracked file moved outside the review shows as missing on the next poll,
-/// and the request the page then offers records where it went.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_moved_file_is_reported_missing_and_its_rename_recorded() {
+async fn moved_file_reported_missing_and_renamed_over_http() {
     let served = served().await;
     let id = served.start();
     let docs = served.tmp.path().join("notes/docs");

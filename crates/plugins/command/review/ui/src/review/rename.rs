@@ -1,16 +1,15 @@
-//! Recording that the file shown moved: what tells the page the working tree no
-//! longer holds the file, and the form that names the path it is at now.
+//! Banner form for recording a tracked file's new path after it moves.
 //!
-//! The server lists the tracked files the working tree holds nothing at with
-//! every poll, and records a rename once told where a file went.
-//! The page moves no file itself.
+//! Each poll includes tracked files missing from the working tree.
+//! Submitting the form calls `POST /api/reviews/{id}/renames` without moving
+//! files on disk.
 
 use jp_review_api::{RenameRequest, Renamed};
 use leptos_dom::helpers::event_target_value;
 use reactive_graph::{computed::Memo, prelude::*, signal::RwSignal, spawn_local};
 use tachys::{
     html::{
-        element::{button, form, input},
+        element::{self, button, input},
         event as ev,
     },
     prelude::*,
@@ -24,11 +23,11 @@ use crate::{
     widget::{self, Tone},
 };
 
-/// The file shown, when the working tree no longer holds it and the review
-/// takes changes: the file a rename can be recorded for.
+/// Return the displayed file path when it is missing from the working tree and
+/// the review is writable.
 ///
-/// A memo, so what is drawn for it stays as it is from one poll to the next,
-/// and a path being typed is kept.
+/// Memoized so polls do not remount the form or discard the user's in-progress
+/// input.
 pub(super) fn missing_file(page: Page) -> Memo<Option<String>> {
     Memo::new(move |_| {
         let file = page.shown.get()?;
@@ -42,22 +41,22 @@ pub(super) fn missing_file(page: Page) -> Memo<Option<String>> {
     })
 }
 
-/// The field the path `from` moved to is typed in, which `to` holds, and the
-/// button that records the rename.
-pub(super) fn form_for(page: Page, from: String, to: RwSignal<String>) -> impl RenderHtml {
+/// Render the form to enter the new path for `from` (bound to `to`) and record
+/// the rename.
+pub(super) fn form(page: Page, from: String, to: RwSignal<String>) -> impl RenderHtml {
     let submit = move |event: SubmitEvent| {
         event.prevent_default();
         record(page, from.clone(), to);
     };
 
-    form()
+    element::form()
         .class("flex w-full flex-wrap items-center gap-2")
         .on(ev::submit, submit)
         .child((
             input()
                 .class(format!("{} min-w-0 flex-1 font-mono", widget::INPUT))
                 .attr("type", "text")
-                .attr("aria-label", "The path the file is at now")
+                .attr("aria-label", "New file path")
                 .attr("placeholder", "docs/new-name.md")
                 .attr("autocapitalize", "off")
                 .attr("spellcheck", "false")
@@ -68,12 +67,12 @@ pub(super) fn form_for(page: Page, from: String, to: RwSignal<String>) -> impl R
             button()
                 .attr("type", "submit")
                 .class(widget::button_class(Tone::Plain))
-                .child("Record the rename"),
+                .child("Record rename"),
         ))
 }
 
-/// Ask the server to record that `from` is at the path `to` holds, then show
-/// the file at that path in the version the rename recorded.
+/// Send `POST /api/reviews/{id}/renames` for `from` to `to`, then navigate to
+/// the renamed file at the latest version.
 fn record(page: Page, from: String, to: RwSignal<String>) {
     let path = to.get_untracked().trim().to_owned();
     if path.is_empty() {

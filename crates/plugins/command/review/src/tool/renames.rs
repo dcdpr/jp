@@ -1,5 +1,4 @@
-//! The `review_rename` tool: the assistant records that a tracked file it moved
-//! is at another path.
+//! The `review_rename` tool handler for recording tracked-file moves.
 
 use camino::Utf8Path;
 use jp_plugin::message::{InitMessage, ToolCall};
@@ -13,27 +12,28 @@ use crate::{
     model::Role,
     options::Options,
     paths,
-    renaming::{self, Asked},
+    renaming::{self, RenameParams},
     store::now,
 };
 
-/// What `review_rename` takes.
+/// Arguments accepted by `review_rename`.
 #[derive(Debug, Deserialize)]
 pub(super) struct RenameArguments {
     review: String,
 
-    /// The file as the review tracks it, relative to the workspace root.
+    /// Currently tracked path of the moved file, relative to the workspace
+    /// root.
     from: String,
 
-    /// The path the file moved to, relative to the workspace root.
+    /// New path of the file, relative to the workspace root.
     to: String,
 }
 
-/// Record that the tracked file `args.from` is at `args.to`, on behalf of the
-/// assistant, and the working tree as a new version.
+/// Record that tracked file `args.from` moved to `args.to` on behalf of the
+/// assistant, snapshotting the working tree as a new version.
 ///
-/// The file at the new path becomes part of the review, whose versions hold its
-/// text, so it must be readable under the call's access policy.
+/// Checks read access to `args.to` against `policy` before adding its text to
+/// the review.
 pub(super) fn rename(
     init: &InitMessage,
     call: &ToolCall,
@@ -52,7 +52,7 @@ pub(super) fn rename(
 
     let renamed = ctx.store.update(id, |review, blobs| {
         admit(review, id, &call.conversation)?;
-        renaming::record(&ctx, id, review, blobs, Asked {
+        renaming::record(&ctx, id, review, blobs, RenameParams {
             from: &args.from,
             to: &to,
             role: Role::Assistant,
@@ -63,8 +63,8 @@ pub(super) fn rename(
     })?;
 
     Ok(format!(
-        "Renamed {} to {} in {id}, as version {}. The review tracks the file under its new path; \
-         name it by that path from here on.",
+        "Renamed {} to {} in {id} (version {}). The review tracks the file under its new path. \
+         Refer to it by that path in subsequent calls.",
         renamed.from, renamed.to, renamed.version
     ))
 }

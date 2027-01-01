@@ -560,10 +560,8 @@ fn the_assistant_moves_a_sent_comment_to_where_its_text_went() {
     );
 }
 
-/// The assistant moved the file under review, and says where: the review tracks
-/// it there, with the comment on its line.
 #[test]
-fn the_assistant_records_that_it_moved_a_file() {
+fn assistant_records_file_rename() {
     let (root, id, _pass) = reviewed();
     fs::rename(root.path().join("docs/a.md"), root.path().join("docs/b.md")).unwrap();
 
@@ -576,8 +574,8 @@ fn the_assistant_records_that_it_moved_a_file() {
     assert_eq!(
         outcome,
         success(&format!(
-            "Renamed docs/a.md to docs/b.md in {id}, as version 2. The review tracks the file \
-             under its new path; name it by that path from here on."
+            "Renamed docs/a.md to docs/b.md in {id} (version 2). The review tracks the file under \
+             its new path. Refer to it by that path in subsequent calls."
         ))
     );
     let review = stored(root.path(), id);
@@ -596,10 +594,8 @@ fn the_assistant_records_that_it_moved_a_file() {
     });
 }
 
-/// A reply written after the rename by a turn that read the old path still
-/// lands on the file.
 #[test]
-fn the_old_path_still_names_the_file_in_a_later_call() {
+fn former_path_resolves_in_subsequent_tool_call() {
     let (root, id, _pass) = reviewed();
     fs::rename(root.path().join("docs/a.md"), root.path().join("docs/b.md")).unwrap();
     run_call(
@@ -617,9 +613,8 @@ fn the_old_path_still_names_the_file_in_a_later_call() {
     assert_eq!(outcome, success(&format!("Opened {id}#2 on docs/b.md:4.")));
 }
 
-/// Each refusal leaves the review tracking the file where it was.
 #[test]
-fn a_rename_is_refused_from_elsewhere_or_of_a_file_that_cant_be_read() {
+fn rename_rejected_from_unbound_conversation_or_unreadable_file() {
     let (root, id, _pass) = reviewed();
     fs::rename(root.path().join("docs/a.md"), root.path().join("docs/b.md")).unwrap();
     let arguments = json!({ "review": id.to_string(), "from": "docs/a.md", "to": "docs/b.md" });

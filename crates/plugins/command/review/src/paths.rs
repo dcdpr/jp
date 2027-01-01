@@ -56,18 +56,18 @@ pub fn existing(root: &Utf8Path, cwd: &Utf8Path, typed: &str) -> Result<String, 
 
 /// Resolve `typed` to a tracked path, checking `cwd` first and then `root`.
 ///
-/// `tracked` answers, for a path relative to `root`, the tracked path it names,
-/// if any: the path itself, or another the review tracks that file under.
+/// `resolve` maps a workspace-relative path to its current tracked path, or
+/// returns `None` if untracked.
 pub fn tracked(
     root: &Utf8Path,
     cwd: &Utf8Path,
     typed: &str,
-    tracked: impl Fn(&str) -> Option<String>,
+    resolve: impl Fn(&str) -> Option<String>,
 ) -> Option<String> {
     [cwd, root]
         .into_iter()
         .filter_map(|base| relative(root, base, typed))
-        .find_map(|path| tracked(&path))
+        .find_map(|path| resolve(&path))
 }
 
 #[cfg(test)]

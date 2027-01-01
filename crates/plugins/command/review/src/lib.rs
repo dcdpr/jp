@@ -320,26 +320,26 @@ enum Command {
         at: String,
     },
 
-    /// Record that a tracked file moved to another path.
+    /// Record that a tracked file moved to a new path.
     ///
-    /// The command moves no file.
-    /// It records a move already made, and is refused while the old path still
-    /// holds a file.
-    /// The review then tracks the file under the new path in every version, so
-    /// comments written before the move stay on their text, and the files as
-    /// they are now are recorded as a new version.
-    /// The next pass tells the assistant about the rename.
+    /// This command does not move files on disk.
+    /// Move the file first, then run this command to update the review; it
+    /// fails if a file still exists at `FROM`.
+    /// The review then tracks the file under `TO` across all versions,
+    /// preserving existing comments and anchors, and snapshots the working tree
+    /// as a new version.
+    /// The next pass informs the assistant about the rename.
     Rename {
-        /// The review: `R-1h4k2m9`.
+        /// Review ID (e.g. `R-1h4k2m9`).
         id: ReviewId,
 
-        /// The file as the review tracks it, which the working tree no longer
-        /// holds.
+        /// Currently tracked path of the moved file, missing from the working
+        /// tree.
         #[arg(value_name = "FROM")]
         from: String,
 
-        /// The path the file moved to, relative to the current directory or the
-        /// workspace root.
+        /// New path of the file, relative to the current directory or workspace
+        /// root.
         #[arg(value_name = "TO")]
         to: String,
     },

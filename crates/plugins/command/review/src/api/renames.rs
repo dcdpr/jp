@@ -1,4 +1,4 @@
-//! The endpoint recording that a tracked file moved.
+//! HTTP handler for recording tracked-file renames.
 
 use axum::http::StatusCode;
 use doc::author;
@@ -9,12 +9,12 @@ use crate::{
     cmd::Context,
     id::ReviewId,
     model::Role,
-    renaming::{self, Asked},
+    renaming::{self, RenameParams},
     store::now,
 };
 
-/// `POST /api/reviews/{id}/renames`: record that the tracked file
-/// `request.from` is at `request.to`, and the working tree as a new version.
+/// `POST /api/reviews/{id}/renames`: record that tracked file `request.from`
+/// moved to `request.to` and snapshot the working tree as a new version.
 ///
 /// Both paths are relative to the workspace root.
 pub(crate) fn rename(
@@ -27,7 +27,7 @@ pub(crate) fn rename(
     let at = now();
 
     let renamed = ctx.store.update(id, |review, blobs| {
-        renaming::record(ctx, id, review, blobs, Asked {
+        renaming::record(ctx, id, review, blobs, RenameParams {
             from: &request.from,
             to: &request.to,
             role: Role::Reviewer,

@@ -35,8 +35,10 @@ pub enum Target {
 }
 
 impl Anchor {
-    /// Point an anchor on the file `from` at the file `to`, keeping its version
-    /// and range; an anchor on another file, or on the review, stays as it is.
+    /// Update this anchor from `from` to `to`, preserving its version and
+    /// range.
+    ///
+    /// Anchors on other files or on the review itself are unchanged.
     pub(crate) fn rename(&mut self, from: &str, to: &str) {
         if let Target::File(path) | Target::Range(path, _) = &mut self.target
             && path == from

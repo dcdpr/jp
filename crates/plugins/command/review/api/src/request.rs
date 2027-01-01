@@ -113,18 +113,17 @@ pub struct ReplyRequest {
     pub body: String,
 }
 
-/// The body of `POST /api/reviews/{id}/renames`: a tracked file that moved, and
-/// where it is now.
+/// Request body for `POST /api/reviews/{id}/renames`.
 ///
-/// The request records a move already made in the working tree, and moves no
-/// file itself.
+/// Records a file move already performed in the working tree without moving
+/// files on disk.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenameRequest {
-    /// The file as the review tracks it, which is gone from the working tree.
+    /// Currently tracked path of the moved file, missing from the working tree.
     pub from: String,
 
-    /// The file it became, relative to the workspace root.
+    /// New path of the file, relative to the workspace root.
     pub to: String,
 }
 

@@ -102,7 +102,7 @@ pub(crate) fn unread(ctx: &Context<'_>, id: ReviewId, at: &str) -> Result<Output
 
     let (path, cleared) = ctx.store.update(id, |review, _| {
         let (path, _) = anchor::place(at, &review.paths, |typed| {
-            review.tracked(&root, &cwd, typed)
+            review.resolve_tracked_path(&root, &cwd, typed)
         })?;
         review.writable().map_err(|refusal| refusal.message(id))?;
         let cleared = review.progress.unread(&path);

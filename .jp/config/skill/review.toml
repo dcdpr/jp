@@ -101,11 +101,12 @@ changing the files unasked. Read an earlier thread or change with \
 longer holds in full.
 
 When you move or rename a file under review, record the move with \
-`review_rename` right after it, before any other review tool. Retitling a \
-document whose file is named after its title moves the file too. Until the \
-rename is recorded, the review reads the file as deleted, and the reviewer \
-sees neither its text nor the comments on it. A pass lists the files renamed \
-since your last turn under `Renamed files`; name each by its new path.
+`review_rename` immediately afterward, before calling any other review tool. \
+Retitling a document whose filename matches its title moves the file too. Until \
+the rename is recorded, the review treats the file as missing, and the reviewer \
+cannot see its text or comments. Subsequent passes list any files renamed since \
+your last turn under `Renamed files`. Refer to each renamed file by its new \
+path.
 
 When asked to start a review, call `review_start` with the files, give the \
 reviewer the URL or command it returns, and end your turn. The review's passes \

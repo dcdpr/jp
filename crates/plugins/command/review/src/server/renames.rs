@@ -1,4 +1,4 @@
-//! The HTTP route recording that a tracked file moved, handled by
+//! HTTP route for recording tracked-file renames, delegating to
 //! [`crate::api::renames`].
 
 use std::sync::Arc;

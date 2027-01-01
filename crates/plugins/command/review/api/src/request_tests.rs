@@ -119,7 +119,7 @@ fn a_reply_is_its_body() {
 }
 
 #[test]
-fn a_rename_names_the_tracked_path_and_the_new_one() {
+fn rename_request_serializes_from_and_to() {
     pinned(
         &RenameRequest {
             from: "docs/old.md".to_owned(),
