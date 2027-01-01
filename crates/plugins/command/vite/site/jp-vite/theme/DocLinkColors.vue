@@ -1,14 +1,27 @@
-<script setup>
+<script>
 import { useRoute } from 'vitepress'
 import { watch, nextTick, onMounted } from 'vue'
 import { describe, documentAt } from './documents.mjs'
 
-const route = useRoute()
+// Annotates document links on the page with status CSS classes and tooltips.
+//
+// Returns a null render function instead of an empty `<template>` so SSR
+// hydration matches the client.
+export default {
+    setup() {
+        const route = useRoute()
 
-function enhanceLinks() {
+        onMounted(() => nextTick(() => enhanceLinks(route.path)))
+        watch(() => route.path, path => nextTick(() => enhanceLinks(path)))
+
+        return () => null
+    },
+}
+
+function enhanceLinks(path) {
     // Status colouring is scoped to document pages, where the legend makes
     // sense. Tooltips apply everywhere a document link appears.
-    const colorize = documentAt(route.path) !== null
+    const colorize = documentAt(path) !== null
 
     for (const a of document.querySelectorAll('.vp-doc a[href]')) {
         const raw = a.getAttribute('href') ?? ''
@@ -33,11 +46,4 @@ function enhanceLinks() {
         a.classList.add('doc-link', `doc-link--${status}`)
     }
 }
-
-onMounted(() => nextTick(enhanceLinks))
-watch(() => route.path, () => nextTick(enhanceLinks))
 </script>
-
-<template>
-    <!-- Renders nothing; tags document links with status classes + tooltips. -->
-</template>

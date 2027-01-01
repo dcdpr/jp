@@ -1,6 +1,6 @@
 # RFD 128: Workspace Source Explorer in jp-vite
 
-- **Status**: Accepted
+- **Status**: Implemented
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-10-30
@@ -65,8 +65,8 @@ only when source publishing is enabled (see [Configuration](#configuration)).
 
    In `$EDITOR` and on a Git forge, that relative path resolves directly to the
    file.
-   In `jp-vite`, `rewriteRepositoryLinks` rewrites it to
-   `/source/?path=crates/plugins/command/rfd/src/links.rs#L88-L125`.
+   In `jp-vite`, `rewriteSourceLinks` rewrites it to
+   `/source/crates/plugins/command/rfd/src/links.rs#L88-L125`.
 
 2. **Line-range highlighting and scrolling.** URL fragments of the form `#L12`,
    `#L12-L24`, `#L12-24`, and `#12-24` highlight the target lines and scroll the
@@ -151,19 +151,29 @@ disk, but rewrite to `repository` instead of `/source/`.
 
 ### Architecture: Dev Server vs. Static Build
 
-Generating a separate Vue SSR page per source file would add thousands of pages
-to `vitepress build` in medium-sized repositories.
-Instead, `jp-vite` uses a single `/source/` viewer component (`<SourceExplorer
-/>`) backed by on-demand loading in the dev server and static JSON chunks in
-production builds:
+Every file and directory has its own URL under `/source/<path>`.
+Making each file a VitePress page would add thousands of pages to `vitepress
+build` and to the page-data table loaded by every page of the site.
+Instead, VitePress builds a single `/source/` page containing `<SourceExplorer
+/>`, and `jp-vite` handles all routes beneath it:
 
-```
+- One function renders the explorer HTML for a path: breadcrumbs, referencing
+  documents, and syntax-highlighted lines or directory entries.
+  The dev server returns that HTML on request, and a static build writes it into
+  one page per path.
+- In the browser, a VitePress router hook renders `<SourceExplorer />` for every
+  route under `/source/`, and the component displays the path's HTML alongside
+  the file tree.
+
+<!-- end list -->
+
+```text
 Markdown link: ../../crates/jp_llm/src/lib.rs#L12-L24
                      │
                      ▼
-        rewriteRepositoryLinks (config.mjs)
+        rewriteSourceLinks (config.mjs)
         ├── Verify target path & line range on disk (fails build if missing)
-        └── Rewrite href -> /source/?path=crates/jp_llm/src/lib.rs#L12-L24
+        └── Rewrite href -> /source/crates/jp_llm/src/lib.rs#L12-L24
                      │
                      ▼
              <SourceExplorer />
@@ -176,30 +186,57 @@ Markdown link: ../../crates/jp_llm/src/lib.rs#L12-L24
 
 `middleware.mjs` registers `/__source`:
 
-- `GET /__source?tree=1` returns the tree of eligible files and the reverse
-  reference map linking workspace paths to the RFDs, tickets, and wiki pages
-  that cite them.
-- `GET /__source?path=<workspace-relative-path>` reads an eligible file from the
-  working tree, highlights it with VitePress's Shiki instance, and rejects
-  ineligible or out-of-workspace paths.
+- `GET /__source?tree=1` returns the list of eligible files.
+- `GET /__source?path=<workspace-relative-path>` returns the HTML for an
+  eligible file or directory, read from the working tree and highlighted with
+  VitePress's Shiki instance, and rejects ineligible or out-of-workspace paths.
   Edits saved in `$EDITOR` appear immediately on page refresh with updated line
   numbers.
+- Browser HTML requests under `/source/` rewrite to `/source/` so Vite does not
+  treat paths such as `/source/src/main.ts` as site modules.
 
 #### Static Build (`vitepress build`)
 
 When `source.publish` is enabled, the `buildEnd` hook (which also copies raw
-`.md` files and generates RFD redirects) emits static assets for the explorer:
+`.md` files and generates RFD redirects) emits the explorer pages:
 
-- `jp-vite` writes `outDir/source-index.json` (the eligible file tree and
-  reverse reference map) and writes each eligible file to
-  `outDir/source-files/<path>.json` (containing the Shiki HTML or raw lines).
-- `<SourceExplorer />` fetches `source-index.json` and the requested file's JSON
-  chunk on navigation, so `vitepress build` compiles only a single Vue page
-  (`source/index.md`) regardless of repository size.
+- `jp-vite` writes a page for each eligible file (`outDir/source/<path>.html`)
+  and each directory (`outDir/source/<path>/index.html`).
+  Static hosts serve `/source/crates/foo/bar.rs` from `bar.rs.html`, matching
+  standard `cleanUrls` routing.
+- Each page wraps the built `/source/index.html` shell with that path's rendered
+  HTML inside a `<noscript>` block.
+  Browsers without JavaScript display the highlighted file, line numbers, and
+  line anchors directly; with JavaScript enabled, `<SourceExplorer />` extracts
+  the HTML from each target page so each file is published only once.
+- Syntax colors are emitted once per page as CSS classes, and tokens in the most
+  common color omit wrapper tags.
+  Shiki's default inline-styled HTML repeats styles on every token and expands
+  file size by roughly 8x.
+- `jp-vite` writes the list of files to `outDir/source-index.json` for the file
+  tree.
+- Highlighted lines are cached by content in VitePress's cache directory, so a
+  build only highlights files that changed since the previous one.
+
+Static hosts cannot serve every workspace path directly:
+
+- **Dotfiles.** VitePress's preview server blocks dotfiles, and GitHub's Pages
+  upload action always omits `.github` (and other dotfiles unless
+  `include-hidden-files` is enabled).
+- **Path collisions.** A static host maps `/source/web/index.html` to the
+  directory `web/` and `/source/web/a.html` to the file `web/a`.
+
+For dotfiles and colliding paths, `jp-vite` writes an additional bare HTML
+fragment under `outDir/source-copies/` using an escaped filename with no leading
+dots or collisions.
+When the host returns a 404 or the colliding page, `<SourceExplorer />` detects
+the mismatched `data-path` and fetches the fallback copy while preserving the
+original URL.
+Without JavaScript, these paths show whatever the static host serves.
 
 ### Build-Time Link and Line-Range Validation
 
-`rewriteRepositoryLinks` runs on every markdown token across the VitePress site,
+`rewriteSourceLinks` runs on every markdown token across the VitePress site,
 including RFDs, tickets, wiki pages, and user documentation.
 It classifies each relative link by its resolved target rather than by whether
 the path resolves outside the site directory:
@@ -218,12 +255,17 @@ Every source link is validated and rewritten as follows:
    the target must be a regular file and satisfy `1 <= start <= end <=
    line_count`, or the build fails.
 3. **Link target**: If the target is eligible and the explorer is active for the
-   current mode, the link rewrites to `/source/?path=...`; otherwise it rewrites
-   to `repository`.
+   current mode, the link rewrites to `/source/<path>`; otherwise it rewrites to
+   `repository`.
 
 Validation runs regardless of `source.enable` and `source.publish`, so broken
 paths and out-of-bounds line ranges fail the build even when the explorer is
 disabled or unpublished.
+
+Pages rendered by `md-html-node` enforce the same rules in its `workspace`
+module.
+Because the Wasm module has no filesystem access, `jp-vite` supplies a
+path-lookup callback.
 
 ### Reverse Reference Index
 
@@ -254,29 +296,43 @@ range cited by that document.
   document links to.
   `source.exclude` is the only mechanism to omit tracked files from published
   output.
-- **Larger static build output.** Writing every eligible file into
-  `outDir/source-files/` increases the built site size proportionally to the
-  repository's tracked text (a few megabytes for JP).
+- **Larger static build output.** Writing a page for every eligible file
+  increases the built site size proportionally to the repository's tracked text.
+  For JP that is about 110 MiB in 3,600 pages for 30 MiB of text, after
+  excluding recorded fixtures and stored conversations, and another 11 MiB of
+  copies.
+  A reader only loads the pages they open.
   Projects with large tracked fixtures must exclude them via `source.exclude`.
+- **Slower uncached builds.** Highlighting every eligible file adds about a
+  minute to JP's 35-second docs build when nothing is cached.
 - **Untracked files require `git add`.** Because only Git-tracked files are
   eligible, newly created files on a branch do not appear in the dev explorer
   (and links to them rewrite to `repository`) until staged with `git add`.
-- **Query-parameter URLs on static hosts.** Static hosts such as GitHub Pages
-  cannot serve arbitrary `/source/crates/foo/bar.rs` paths without generating an
-  HTML stub per file.
-  Routing via `/source/?path=crates/foo/bar.rs#L12-L24` works on every static
-  host from a single `/source/index.html` page, at the cost of using a query
-  parameter instead of a clean path.
+- **Full page reload when leaving the explorer.** VitePress expects SSR content
+  for the initial route in the DOM, so navigating from an initial `/source/`
+  landing page to a regular documentation page triggers a full reload instead of
+  client-side navigation.
+- **Requires an absolute site `base`.** Because published source pages copy
+  `source/index.html` into nested directories, asset links must resolve from any
+  depth.
+  Publishing with `base: './'` fails the build.
 
 ## Alternatives
 
 ### Generate one VitePress markdown page per source file
 
-Using VitePress dynamic routes (`source/[...file].paths.js`) produces clean path
-URLs (`/source/crates/jp_llm/src/lib.rs`) without query strings.
-Rejected because VitePress runs full Vue SSR compilation and bundle chunking for
-every dynamic route, turning a 1,500-file repository into a multi-minute docs
-build.
+VitePress dynamic routes (`source/[path].paths.mjs`) produce the same URLs.
+Rejected after trying it on JP's repository: VitePress writes two script chunks
+per page and lists every page in the global page-data table loaded by each page,
+which grew from 22 KB to 82 KB gzipped.
+It also rebuilt the file tree on every navigation and doubled build time.
+
+### Use query-parameter URLs
+
+`/source/?path=crates/foo/bar.rs` works on any static host from a single page
+backed by per-file JSON files.
+Rejected because files are unreadable without JavaScript and query-string URLs
+are less readable.
 
 ### Publish by default
 
@@ -349,9 +405,9 @@ Depends on Phase 1.
 
 ### Phase 3: Static build emission (`buildEnd`)
 
-Update `withJpVite`'s `buildEnd` hook to emit `source-index.json` and
-`source-files/` when `source.publish` is enabled, and rewrite eligible source
-links in static builds to `/source/?path=<path>#L...`.
+Update `withJpVite`'s `buildEnd` hook to emit `source-index.json` and a page per
+file and directory when `source.publish` is enabled, and rewrite eligible source
+links in static builds to `/source/<path>#L...`.
 Set `source.publish = true` in JP's `.jp/config.toml`.
 
 Depends on Phase 2.

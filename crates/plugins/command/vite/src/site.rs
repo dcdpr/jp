@@ -8,6 +8,8 @@
 //! `pages/rfd/` goes to the RFD directory, `pages/ticket/` to the ticket
 //! directory, and `pages/wiki/` to the wiki directory, for the workflows the
 //! project has.
+//! `pages/source/` is written to `source/` under the site directory unless
+//! `source.enable` is `false`.
 //! A page is written only where there is none, and is the project's from then
 //! on: it renders its list with one tag, such as `<RfdIndex />`, which the
 //! theme entry registers.
@@ -91,24 +93,17 @@ pub(crate) fn owned(settings: &Settings) -> Vec<Owned> {
     owned
 }
 
-/// The starting pages of the workflows the project has, ordered by path.
+/// Subdirectory under the site root for the source explorer page (`/source/`).
+const SOURCE_DIR: &str = "source";
+
+/// Starting pages for enabled workflows and the source explorer (when enabled),
+/// ordered by path.
 pub(crate) fn pages(settings: &Settings) -> Vec<Owned> {
     let mut pages: Vec<Owned> = FILES
         .iter()
         .filter_map(|(path, contents)| {
-            let (dir, rest) = if let Some(rest) = path.strip_prefix("pages/rfd/") {
-                (&settings.rfd.as_ref()?.dir, rest)
-            } else if let Some(rest) = path.strip_prefix("pages/ticket/") {
-                (&settings.ticket.as_ref()?.dir, rest)
-            } else {
-                (
-                    &settings.wiki.as_ref()?.dir,
-                    path.strip_prefix("pages/wiki/")?,
-                )
-            };
-
             Some(Owned {
-                path: join(dir, rest),
+                path: page_path(settings, path)?,
                 contents: contents.to_vec(),
             })
         })
@@ -116,6 +111,34 @@ pub(crate) fn pages(settings: &Settings) -> Vec<Owned> {
     pages.sort_by(|a, b| a.path.cmp(&b.path));
 
     pages
+}
+
+/// Resolve the workspace-relative output path for a starting page under
+/// `site/`.
+///
+/// Returns `None` for non-page files or pages belonging to disabled workflows.
+fn page_path(settings: &Settings, path: &str) -> Option<Utf8PathBuf> {
+    if let Some(rest) = path.strip_prefix("pages/rfd/") {
+        return Some(join(&settings.rfd.as_ref()?.dir, rest));
+    }
+    if let Some(rest) = path.strip_prefix("pages/ticket/") {
+        return Some(join(&settings.ticket.as_ref()?.dir, rest));
+    }
+    if let Some(rest) = path.strip_prefix("pages/wiki/") {
+        return Some(join(&settings.wiki.as_ref()?.dir, rest));
+    }
+
+    let rest = path.strip_prefix("pages/source/")?;
+    if !settings.source.enable {
+        return None;
+    }
+    let dir = if settings.site == "." {
+        Utf8PathBuf::from(SOURCE_DIR)
+    } else {
+        join(&settings.site, SOURCE_DIR)
+    };
+
+    Some(join(dir, rest))
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@ use indoc::indoc;
 use pretty_assertions::assert_eq;
 
 use super::*;
+use crate::workspace::Entry;
 
 fn request(page: &str, kind: Kind, documents: &[(&str, &str)]) -> Request {
     Request {
@@ -16,6 +17,10 @@ fn request(page: &str, kind: Kind, documents: &[(&str, &str)]) -> Request {
             .map(|(label, file)| ((*label).to_owned(), (*file).to_owned()))
             .collect(),
     }
+}
+
+fn render(source: &str, request: &Request) -> Page {
+    super::render(source, request, &|_| None)
 }
 
 fn html(text: &str) -> Part {
@@ -76,6 +81,7 @@ fn rfd_renders_status_line_labels_and_extra_fields() {
             url: "./110-acp".to_owned(),
             line: Some(8),
         }],
+        problems: vec![],
     });
 }
 
@@ -230,6 +236,46 @@ fn reports_link_lines_when_ranges_are_omitted() {
         r#"<p>See <a href="./missing">the guide</a>.</p>"#,
         "\n",
     ))]);
+}
+
+// Header fields and body are rendered separately; verify both report line numbers.
+#[test]
+fn reports_broken_workspace_links_with_their_lines() {
+    let source = indoc! {"
+        # RFD 155: Title
+
+        - **Status**: Discussion
+        - **Extends**: [a file](../../gone.rs)
+
+        See [the code](../../src/lib.rs#L9).
+    "};
+    let lookup = |path: &str| {
+        (path == "src/lib.rs").then_some(Entry {
+            directory: false,
+            line_count: 3,
+            served: true,
+        })
+    };
+
+    for omit_ranges in [false, true] {
+        let request = Request {
+            omit_ranges,
+            ..request("rfd/155-title.md", Kind::Rfd, &[])
+        };
+
+        assert_eq!(super::render(source, &request, &lookup).problems, [
+            Problem {
+                message: "the link `../../gone.rs` points at `gone.rs`, which doesn't exist."
+                    .to_owned(),
+                line: Some(4),
+            },
+            Problem {
+                message: "the link `../../src/lib.rs#L9` names lines 9 to 9, and the file has 3."
+                    .to_owned(),
+                line: Some(6),
+            },
+        ]);
+    }
 }
 
 #[test]
@@ -415,6 +461,10 @@ fn serializes_parts_with_variant_tags() {
                 line: None,
             },
         ],
+        problems: vec![Problem {
+            message: "broken".to_owned(),
+            line: Some(4),
+        }],
     };
 
     assert_eq!(
@@ -422,7 +472,8 @@ fn serializes_parts_with_variant_tags() {
         concat!(
             r#"{"title":"T","#,
             r#""parts":[{"html":"<p>a</p>"},{"template":"<TicketChildren />"}],"#,
-            r#""links":[{"url":"./a","line":3},{"url":"./b","line":null}]}"#,
+            r#""links":[{"url":"./a","line":3},{"url":"./b","line":null}],"#,
+            r#""problems":[{"message":"broken","line":4}]}"#,
         )
     );
 }

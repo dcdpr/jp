@@ -12,7 +12,7 @@
 //! - The [`InquiryBackend`] trait for testability
 //! - [`LlmInquiryBackend`] for real LLM calls
 //!
-//! See `docs/architecture/stateful-tool-inquiries.md` for the full design.
+//! See: `docs/rfd/028-structured-inquiry-system-for-tool-questions.md`
 
 use std::sync::Arc;
 

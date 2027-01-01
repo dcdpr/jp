@@ -3,7 +3,10 @@ use std::collections::BTreeMap;
 use camino::Utf8Path;
 
 use super::*;
-use crate::settings::{RfdSettings, TicketSettings, WikiSettings};
+use crate::{
+    options::SourceOptions,
+    settings::{RfdSettings, TicketSettings, WikiSettings},
+};
 
 /// Settings with a site in `docs` and the workflows `rfd` and `ticket` name.
 fn settings(rfd: Option<&str>, ticket: Option<&str>) -> Settings {
@@ -12,6 +15,7 @@ fn settings(rfd: Option<&str>, ticket: Option<&str>) -> Settings {
         site: "docs".to_owned(),
         repository: None,
         branch: None,
+        source: SourceOptions::default(),
         wiki: None,
         redirects: BTreeMap::new(),
         rfd: rfd.map(|route| RfdSettings {
@@ -48,9 +52,15 @@ fn contents<'a>(owned: &'a [Owned], path: &str) -> &'a str {
 fn every_site_file_has_a_place_in_a_project() {
     for (path, _) in FILES {
         assert!(
-            ["jp-vite/", "pages/rfd/", "pages/ticket/", "pages/wiki/"]
-                .iter()
-                .any(|prefix| path.starts_with(prefix)),
+            [
+                "jp-vite/",
+                "pages/rfd/",
+                "pages/source/",
+                "pages/ticket/",
+                "pages/wiki/"
+            ]
+            .iter()
+            .any(|prefix| path.starts_with(prefix)),
             "{path} has nowhere to go"
         );
     }
@@ -98,8 +108,37 @@ fn only_the_owned_directory_is_owned() {
 }
 
 #[test]
-fn a_project_without_workflows_gets_no_pages() {
-    assert_eq!(pages(&settings(None, None)), [] as [Owned; 0]);
+fn a_project_without_workflows_gets_only_the_source_explorer() {
+    let pages = pages(&settings(None, None));
+
+    assert_eq!(paths(&pages), ["docs/source/index.md"]);
+    assert!(
+        contents(&pages, "docs/source/index.md").contains("\n<SourceExplorer />\n"),
+        "docs/source/index.md is missing <SourceExplorer />"
+    );
+}
+
+#[test]
+fn a_disabled_source_explorer_gets_no_page() {
+    let settings = Settings {
+        source: SourceOptions {
+            enable: false,
+            ..SourceOptions::default()
+        },
+        ..settings(None, None)
+    };
+
+    assert_eq!(pages(&settings), [] as [Owned; 0]);
+}
+
+#[test]
+fn the_source_explorer_sits_below_the_source_directory() {
+    let settings = Settings {
+        site: ".".to_owned(),
+        ..settings(None, None)
+    };
+
+    assert_eq!(paths(&pages(&settings)), ["source/index.md"]);
 }
 
 #[test]
@@ -110,6 +149,7 @@ fn each_workflow_gets_its_pages() {
         "docs/rfd/drafts/index.md",
         "docs/rfd/index.md",
         "docs/rfd/priority.md",
+        "docs/source/index.md",
         "docs/ticket/board.md",
         "docs/ticket/index.md",
     ]);
@@ -133,7 +173,8 @@ fn the_wiki_gets_its_front_page_and_list() {
 
     assert_eq!(paths(&pages), [
         "docs/knowledge/all.md",
-        "docs/knowledge/index.md"
+        "docs/knowledge/index.md",
+        "docs/source/index.md",
     ]);
     for (path, tag) in [
         ("docs/knowledge/all.md", "<WikiIndex />"),
@@ -183,6 +224,7 @@ fn the_theme_registers_every_tag_the_pages_use() {
         "TicketBoard",
         "WikiIndex",
         "WikiChildren",
+        "SourceExplorer",
     ] {
         assert!(
             theme.contains(&format!("app.component('{tag}'")),

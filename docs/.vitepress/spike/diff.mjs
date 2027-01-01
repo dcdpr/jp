@@ -23,6 +23,7 @@ import { dirname, resolve } from 'node:path'
 
 import { createMarkdownRenderer, resolveConfig } from 'vitepress'
 
+import { workspaceOf } from '../jp-vite/config.mjs'
 import { readSettings } from '../jp-vite/settings.mjs'
 import { kindOf, loadModule, renderPage } from './md-html.mjs'
 
@@ -161,7 +162,7 @@ for (const page of [...config.pages].sort()) {
     start = performance.now()
     // Join both HTML and template parts so mounted component tags match the
     // baseline markdown-it output.
-    const ours = renderPage(module, src, env(), settings, kindOf(page, settings)).parts
+    const ours = renderPage(module, src, env(), settings, kindOf(page, settings), workspaceOf(md)).parts
         .map(part => part.html ?? part.template)
         .join('\n')
     time.ours += performance.now() - start

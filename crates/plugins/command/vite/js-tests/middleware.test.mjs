@@ -3,6 +3,7 @@ import { test } from 'node:test'
 
 import {
     editableWorkflows,
+    sourceServer,
     ticketCommands,
     wikiCommands,
     writeRefusal,
@@ -34,6 +35,29 @@ test('refuses all writes when JP_VITE_PROBLEM is set or JP_VITE_SERVE is unset',
         'This dev server is read-only. Start the site with `jp vite serve` to edit it.',
     )
     assert.deepEqual(editableWorkflows({}), [])
+})
+
+// Return the rewritten request URL for a browser HTML GET to `url`.
+function opened(url, source, base = '/') {
+    const handlers = []
+    const use = (...args) => handlers.push(args)
+    sourceServer({}, () => ({ source })).configureServer({ config: { base }, middlewares: { use } })
+
+    const [rewrite] = handlers.find(args => args.length === 1)
+    const req = { method: 'GET', url, headers: { accept: 'text/html' } }
+    rewrite(req, {}, () => {})
+
+    return req.url
+}
+
+test('rewrites HTML navigations under /source/ to the explorer page', () => {
+    assert.equal(opened('/source/src/main.ts', { enable: true }), '/source/')
+    assert.equal(opened('/docs/source/a.rs', { enable: true }, '/docs/'), '/docs/source/')
+    assert.equal(opened('/sources/guide', { enable: true }), '/sources/guide')
+})
+
+test('leaves /source/ routes untouched when the explorer is disabled', () => {
+    assert.equal(opened('/source/guide', { enable: false }), '/source/guide')
 })
 
 const edit = (fields) => ticketCommands({ action: 'edit', id: 'T-02wt0kx', ...fields })

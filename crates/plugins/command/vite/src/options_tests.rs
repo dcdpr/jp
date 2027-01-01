@@ -23,6 +23,11 @@ fn every_option_has_a_default() {
             dir: Utf8PathBuf::from("docs"),
             repository: None,
             branch: None,
+            source: SourceOptions {
+                enable: true,
+                publish: false,
+                exclude: vec![],
+            },
             redirects: BTreeMap::new(),
         })
     );
@@ -35,14 +40,63 @@ fn configured_options_replace_the_defaults() {
             "dir": "site",
             "repository": "https://github.com/dcdpr/jp/",
             "branch": " main ",
+            "source": {
+                "enable": false,
+                "publish": true,
+                "exclude": [" ./crates/**/fixtures/** ", "Cargo.lock"],
+            },
         })),
         Ok(Options {
             dir: Utf8PathBuf::from("site"),
             repository: Some("https://github.com/dcdpr/jp".to_owned()),
             branch: Some("main".to_owned()),
+            source: SourceOptions {
+                enable: false,
+                publish: true,
+                exclude: vec!["crates/**/fixtures/**".to_owned(), "Cargo.lock".to_owned()],
+            },
             redirects: BTreeMap::new(),
         })
     );
+}
+
+#[test]
+fn omitted_source_options_keep_defaults() {
+    assert_eq!(
+        read(json!({ "source": { "publish": true } }))
+            .unwrap()
+            .source,
+        SourceOptions {
+            enable: true,
+            publish: true,
+            exclude: vec![],
+        }
+    );
+}
+
+// Reject non-workspace-relative globs up front instead of silently matching
+// nothing.
+#[test]
+fn invalid_exclude_globs_are_rejected() {
+    for (glob, why) in [
+        (" ", "glob cannot be empty."),
+        (
+            "/etc/**",
+            "glob must be relative to the workspace root and use `/` separators.",
+        ),
+        (
+            "crates\\**",
+            "glob must be relative to the workspace root and use `/` separators.",
+        ),
+        ("../elsewhere/**", "glob cannot contain `..` segments."),
+    ] {
+        assert_eq!(
+            read(json!({ "source": { "exclude": [glob] } })),
+            Err(format!(
+                "`plugins.command.vite.options.source.exclude` has invalid glob `{glob}`: {why}"
+            )),
+        );
+    }
 }
 
 #[test]
