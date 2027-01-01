@@ -10,13 +10,12 @@
 //! # The branch a page's "edit" link opens the forge's editor on.
 //! branch = "main"
 //!
-//! # Serve workspace files at `/source/` on the dev server, and point links to
-//! # them there.
+//! # Serve workspace files at `/source/` on the dev server and rewrite links
+//! # to them.
 //! source.enable = true
-//! # Also write those files into the static build.
+//! # Include tracked workspace files in static builds.
 //! source.publish = false
-//! # Files the explorer never serves or publishes, as globs relative to the
-//! # workspace root.
+//! # Workspace-relative globs excluded from the source explorer.
 //! source.exclude = ["crates/**/fixtures/**"]
 //!
 //! # Pages that moved: an old route, and the route or wiki page it went to.
@@ -90,7 +89,7 @@ pub(crate) struct Options {
     /// The branch a page is edited on; `None` takes git's `origin/HEAD`.
     pub branch: Option<String>,
 
-    /// The source explorer at `/source/`.
+    /// Source explorer settings for `/source/`.
     pub source: SourceOptions,
 
     /// Pages that moved: each old route, `/architecture/glossary`, and where it
@@ -110,26 +109,28 @@ impl Default for Options {
     }
 }
 
-/// The source explorer's settings, under `source`, which the settings snapshot
-/// carries as they are.
+/// Configuration for the source explorer
+/// (`plugins.command.vite.options.source`).
 ///
-/// The explorer serves the files git tracks, so a link from a document to a
-/// workspace file opens on the site.
-/// `enable` and `publish` are separate because a dev server shows the files to
-/// whoever runs it, while a static build is deployed to everyone who can read
-/// the site, which may be public when the repository is not.
+/// The explorer serves git-tracked files so document links to workspace files
+/// open on the site.
+/// `enable` and `publish` are separate because the dev server is local, while a
+/// static build may be deployed publicly for a private repository.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub(crate) struct SourceOptions {
-    /// Whether the dev server serves the files, and links to them lead there
-    /// rather than to `repository`.
+    /// Whether the dev server serves workspace files and rewrites source links
+    /// to `/source/`.
+    ///
+    /// Defaults to `true`.
     pub enable: bool,
 
-    /// Whether a static build holds the files too.
+    /// Whether static builds also emit source explorer pages.
+    ///
+    /// Defaults to `false`.
     pub publish: bool,
 
-    /// Globs, relative to the workspace root, of files that are never served or
-    /// published.
+    /// Workspace-relative globs for files excluded from the source explorer.
     pub exclude: Vec<String>,
 }
 
@@ -187,10 +188,10 @@ impl Options {
             repository,
             branch,
             source: SourceOptions {
-                exclude: exclude(&read.source.exclude)?,
+                exclude: parse_exclude_globs(&read.source.exclude)?,
                 ..read.source
             },
-            redirects: redirects(&read.redirects)?,
+            redirects: parse_redirects(&read.redirects)?,
             ..read
         })
     }
@@ -222,21 +223,26 @@ pub(crate) struct RfdOptions {
     pub relevant_key: String,
 }
 
-/// The globs `source.exclude` holds, each as [`workspace_glob`] reads it.
-fn exclude(configured: &[String]) -> Result<Vec<String>, String> {
+/// Validate and normalize the globs in `source.exclude`.
+fn parse_exclude_globs(configured: &[String]) -> Result<Vec<String>, String> {
     configured
         .iter()
         .map(|glob| {
-            workspace_glob(glob).map_err(|why| {
-                format!("`plugins.command.vite.options.source.exclude` holds `{glob}`: {why}")
+            parse_workspace_glob(glob).map_err(|why| {
+                format!(
+                    "`plugins.command.vite.options.source.exclude` has invalid glob `{glob}`: \
+                     {why}"
+                )
             })
         })
         .collect()
 }
 
-/// The pages `redirects` moves, each old route mapped to the route or wiki page
-/// id it went to, both as the site names them.
-fn redirects(configured: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
+/// Validate and normalize redirect entries mapping old routes to target routes
+/// or wiki page IDs.
+fn parse_redirects(
+    configured: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, String> {
     let mut redirects = BTreeMap::new();
     for (from, to) in configured {
         let refused =
@@ -255,22 +261,24 @@ fn redirects(configured: &BTreeMap<String, String>) -> Result<BTreeMap<String, S
     Ok(redirects)
 }
 
-/// A glob as `source.exclude` names one: relative to the workspace root, with
-/// `/` between its parts and no `./` in front.
+/// Validate and normalize a workspace-relative glob for `source.exclude`.
 ///
-/// The error says what is wrong with `text`.
-fn workspace_glob(text: &str) -> Result<String, String> {
+/// Trims whitespace, strips a leading `./`, and rejects empty, absolute,
+/// backslash-separated, or parent-traversing (`..`) patterns.
+fn parse_workspace_glob(text: &str) -> Result<String, String> {
     let glob = text.trim();
     let glob = glob.strip_prefix("./").unwrap_or(glob);
 
     if glob.is_empty() {
-        return Err("a glob names at least one file.".to_owned());
+        return Err("glob cannot be empty.".to_owned());
     }
     if glob.starts_with('/') || glob.contains('\\') {
-        return Err("a glob is relative to the workspace root, written with `/`.".to_owned());
+        return Err(
+            "glob must be relative to the workspace root and use `/` separators.".to_owned(),
+        );
     }
     if glob.split('/').any(|part| part == "..") {
-        return Err("a glob holds no `..` part.".to_owned());
+        return Err("glob cannot contain `..` segments.".to_owned());
     }
 
     Ok(glob.to_owned())

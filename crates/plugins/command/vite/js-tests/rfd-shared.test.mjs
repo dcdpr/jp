@@ -74,9 +74,8 @@ test('a relationship quoted in the body is not read as the header\'s', () => {
     assert.deepEqual(graph.get('001').requires, [])
 })
 
-// The links are the ones the page renders: a link quoted in code is none, and
-// neither is one to a page of the site or to another site.
-test('the workspace files a body links to are read from its links, outside code', () => {
+// Ignore links inside code spans/blocks, site-page links, and external URLs.
+test('extracts workspace file links outside code spans and fenced blocks', () => {
     const content = [
         'See [`by_rfd`](../../crates/x/src/links.rs#L88-125) and [again](../../crates/x/src/links.rs#L88-L125).',
         'The crate is [here](../../crates/x/), and `[not a link](../../Cargo.toml)`.',

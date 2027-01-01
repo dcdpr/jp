@@ -38,14 +38,14 @@ const DARK_THEME: &str = "github-dark";
 
 #[wasm_bindgen]
 extern "C" {
-    /// JavaScript object through which the site's build describes the
-    /// workspace.
+    /// JavaScript callback object providing workspace file metadata from the
+    /// site build.
     ///
-    /// This module has no file access.
+    /// The Wasm module cannot access the filesystem directly.
     pub type Workspace;
 
-    /// Return the entry at a workspace-relative path, or `null` if nothing
-    /// exists there.
+    /// Return the entry at a workspace-relative path, or `null` if it does not
+    /// exist.
     #[wasm_bindgen(method)]
     fn entry(this: &Workspace, path: &str) -> Option<WorkspaceEntry>;
 
@@ -82,7 +82,7 @@ pub fn render(source: &str, request: &str, workspace: &Workspace) -> Result<Stri
     render_json(source, request, &lookup).map_err(|error| JsError::new(&error.to_string()))
 }
 
-/// Implement [`render`] without JavaScript types.
+/// Render Markdown to a [`Page`] JSON string without JavaScript FFI types.
 fn render_json(
     source: &str,
     request: &str,

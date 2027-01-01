@@ -18,27 +18,15 @@ import { pageHtml, referencesTo, viewHtml } from './source-html.mjs'
 import { copyPath, INDEX_FILE, isHidden, pagePath } from './source-urls.mjs'
 import { nodeAt, treeOf } from './theme/source-view.mjs'
 
-// What the source explorer shows: the eligible files, and each file and directory
-// as HTML, with the documents that link to it.
-//
-// The dev server answers both from the working tree on request (`/__source` in
-// `./middleware.mjs`). A static build that publishes its source writes a page for
-// each file and directory into its output (`writeSource`).
+// Source explorer backend shared by the dev middleware (`./middleware.mjs`) and
+// static build output (`writeSource`).
 
-// The largest file that is highlighted, in bytes. A larger one is shown as
-// plain text, because highlighting it takes seconds.
+// Maximum file size (bytes) sent to Shiki; larger files render as plain text to
+// keep builds fast.
 const MAX_HIGHLIGHTED_SIZE = 256 * 1024
 
-// The file at `path` below the workspace `root`, or `null` when the working tree
-// doesn't have it:
-//
-// - `{ size, styles, lines }` for a text file, its lines as `highlightedLines`
-//   gives them,
-// - `{ size, binary: true }` for a binary one, or
-// - `{ size, large: true }` for one too large to show.
-//
-// `explorer` holds the highlighter; see `highlightedLines`. `cache` holds the
-// highlighted lines of an earlier build, if any; see `openCache`.
+// Read and highlight `path` under `root`, consulting `cache` when provided.
+// Returns `null` if the file is unavailable in the working tree.
 async function sourceFile(path, explorer, root, cache) {
     const read = readSource(root, path)
     if (!read) return null
@@ -53,14 +41,8 @@ async function sourceFile(path, explorer, root, cache) {
     return { size: read.size, styles, lines }
 }
 
-// The documents that link to each file or directory `eligible` holds, by its
-// workspace-relative path: each as `{ label, title, status, path, lines }`, with
-// the document's name, `RFD 116` or `W-0a1b2c3`, its title with that name in
-// front, its status, its path on the site, and the lines its link names,
-// `L88-L125`, or `null`.
-//
-// Reads every RFD, ticket, and wiki page below `srcDir`, in the order of their
-// labels.
+// Scan all RFD, ticket, and wiki documents under `srcDir` and map each eligible
+// workspace path to the documents linking to it.
 export function sourceReferences(settings, eligible, srcDir = SRC_DIR) {
     const root = workspaceRoot(settings, srcDir)
     const documents = [...knownDocuments(settings, srcDir)]
@@ -100,15 +82,8 @@ export function sourceReferences(settings, eligible, srcDir = SRC_DIR) {
     return references
 }
 
-// The workspace's source as the explorer shows it:
-//
-// - `files` and `directories`, the workspace-relative paths it has, sorted, the
-//   root as `''`, and
-// - `view(path)`, the HTML for one of them, or `null` for a path that is neither,
-//   or a file the working tree has lost.
-//
-// `explorer` holds the highlighter, see `highlightedLines`, and the site's
-// `cleanUrls`. `base` is the site's, and `srcDir` its source directory.
+// Create a lazy source explorer reader returning sorted `files`, `directories`,
+// and an async `view(path)` HTML renderer.
 export function openSource(
     explorer,
     { settings = readSettings(), srcDir = SRC_DIR, base = '/', cache = null } = {},
@@ -118,7 +93,7 @@ export function openSource(
     const files = [...eligible.files].sort()
     const site = { base, cleanUrls: explorer.cleanUrls, repository: settings.repository ?? null }
 
-    // Read when the first view asks for them: the index needs neither.
+    // Computed lazily on first `view()` call so `?tree=1` skips scanning docs.
     let references = null
     let tree = null
 
@@ -144,32 +119,26 @@ export function openSource(
     }
 }
 
-// Write a page for each file and directory the explorer has into the build
-// output, for a site that publishes its source, where `pagePath` in
-// `./source-urls.mjs` says, and the list of files as `source-index.json`. Call
-// from `buildEnd`.
+// Emit static source explorer pages and `source-index.json` during `buildEnd`
+// when `source.enable` and `source.publish` are both true.
 //
-// A path whose address a host may not answer also gets a copy of its content; see
-// `copyPath` there. Of two paths with the same page, the first written keeps it, a
-// directory before a file, and the other has only its copy.
-//
-// Each page is the explorer's own, `source/index.html`, with the file's content
-// on it. See `openSource` for `explorer`.
+// Directories are written before files so directory index pages win collisions;
+// colliding and dotfile paths also emit fallback copies under `source-copies/`.
 export async function writeSource(siteConfig, explorer, settings = readSettings()) {
     const { enable, publish: published } = sourceSettings(settings)
     if (!enable || !published) return
 
     const { srcDir, outDir, site } = siteConfig
     if (!site.base.startsWith('/')) {
-        throw new Error('`source.publish` needs a site whose `base` starts with a `/`: the pages of ' +
-            'the source files are copies of one page, whose links to the site\'s assets have to work ' +
-            'from every directory.')
+        throw new Error('`source.publish` requires a `base` URL starting with `/`, because ' +
+            'published source pages are copied from `source/index.html` and asset links must ' +
+            'resolve from every directory.')
     }
 
     const stamp = cacheStamp(srcDir, explorer, settings)
     const cache = stamp ? openCache(siteConfig.cacheDir, stamp) : null
     const source = openSource(explorer, { settings, srcDir, base: site.base, cache })
-    // Read before the root directory's page takes its place.
+    // Read `source/index.html` before the root directory view overwrites it.
     const shell = readFileSync(resolve(outDir, pagePath('', true)), 'utf-8')
 
     const pages = new Set()

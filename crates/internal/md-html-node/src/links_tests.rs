@@ -3,7 +3,8 @@ use pretty_assertions::assert_eq;
 use super::*;
 use crate::workspace::Entry;
 
-/// A workspace whose crates exist, of which the explorer shows only `doc`.
+/// Test lookup where both crates exist and only `doc` is served by the
+/// explorer.
 fn lookup(path: &str) -> Option<Entry> {
     let (directory, line_count, served) = match path {
         "crates/internal/doc/src/lib.rs" => (false, 40, true),
@@ -97,7 +98,7 @@ fn slugifies_heading_fragments() {
     assert_eq!(link("a.md#Mock%20Tier"), r#"<a href="./a#mock-tier">x</a>"#);
 }
 
-// The router opens an explorer link in place, so it gets no `target`.
+// Explorer links are internal routes and omit `target="_blank"`.
 #[test]
 fn rewrites_links_to_served_files_to_the_explorer() {
     assert_eq!(

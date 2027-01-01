@@ -19,7 +19,7 @@ test('a file and a directory have the address of their path', () => {
     assert.equal(explorerUrl('a b/c#d.rs'), '/source/a%20b/c%23d.rs')
 })
 
-test('a site that shows `.html` in its addresses shows it in a file\'s', () => {
+test('appends `.html` to file URLs when cleanUrls is false', () => {
     const options = { cleanUrls: false, range: [3, 3] }
 
     assert.equal(explorerUrl('a/b.rs', options), '/source/a/b.rs.html#L3')
@@ -36,7 +36,8 @@ test('every name is in its address as it is', () => {
     assert.equal(explorerUrl('src/index.html'), '/source/src/index.html')
 })
 
-// Names that differ only in what an address or a host may drop or refuse.
+// Edge-case paths involving dotfiles, leading underscores, index files, and
+// `.html` suffixes.
 const PATHS = [
     'Cargo.toml',
     'crates/x/src/lib.rs',
@@ -67,7 +68,7 @@ test('an address reads back as the path it was made for', () => {
     }
 })
 
-// A copy is there for a host that refuses a dotfile, or gives two paths one page.
+// Fallback copies avoid dotfiles and path collisions.
 test('no two paths share a copy, and none is a dotfile', () => {
     const copies = PATHS.flatMap(path => [copyPath(path, false), copyPath(path, true)])
 

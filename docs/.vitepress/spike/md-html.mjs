@@ -86,8 +86,8 @@ function routed(relativePath) {
 // Render `src` via `md-html-node` and return `{ title, parts, links }`, where
 // each part is `{ html }` (static HTML) or `{ template }` (Vue template tag).
 //
-// `workspace` comes from `workspaceOf`. Throws when a link targets a workspace
-// file that does not exist or lacks the lines the link names.
+// `workspace` comes from `workspaceOf()`. Throws when a workspace link targets
+// a missing file or an out-of-range line number.
 export function renderPage(module, src, env, settings, kind, workspace) {
     const request = {
         page: env.relativePath,

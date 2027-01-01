@@ -70,8 +70,7 @@ fn request() -> Request {
     }
 }
 
-/// A workspace holding the crate [`RFD`] links to, which the source explorer
-/// does not show.
+/// Test lookup containing the unserved crate referenced by [`RFD`].
 fn lookup(path: &str) -> Option<Entry> {
     (path == "crates/internal/md-html").then_some(Entry {
         directory: true,

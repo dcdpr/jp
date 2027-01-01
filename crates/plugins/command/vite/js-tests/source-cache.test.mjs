@@ -10,7 +10,7 @@ const scratch = () => mkdtempSync(join(tmpdir(), 'jp-vite-source-cache-'))
 
 const HIGHLIGHTED = { styles: ['color:#c00'], lines: [[0, 'fn']] }
 
-// A highlighter answering `result`, and how often it was asked.
+// Mock highlighter returning `result` and counting invocations.
 function counted(result = HIGHLIGHTED) {
     const highlight = async () => {
         highlight.calls++
@@ -45,7 +45,7 @@ test('another text, language, or stamp is highlighted anew', async () => {
     assert.equal(highlight.calls, 4)
 })
 
-test('an entry the last build did not ask for is dropped', async () => {
+test('evicts entries not requested during the build', async () => {
     const dir = scratch()
     const highlight = counted()
     const first = openCache(dir, 'a')
@@ -68,7 +68,7 @@ test('lines that could not be highlighted are not kept', async () => {
     assert.equal(highlight.calls, 2)
 })
 
-test('a cache file cut short is an empty cache', async () => {
+test('treats a truncated cache file as empty', async () => {
     const dir = scratch()
     mkdirSync(join(dir, 'jp-vite'))
     writeFileSync(join(dir, 'jp-vite/source-highlight.json'), '{"stamp":"a","entr')
@@ -87,7 +87,7 @@ function site(version) {
     return dir
 }
 
-test('the stamp follows VitePress, the site files, and the site\'s themes and grammars', () => {
+test('cache stamp invalidates on VitePress, site revision, theme, or grammar changes', () => {
     const explorer = { options: { theme: 'nord' }, languages: [] }
     const settings = { revision: 'r1' }
     const stamp = cacheStamp(site('2.0.0'), explorer, settings)

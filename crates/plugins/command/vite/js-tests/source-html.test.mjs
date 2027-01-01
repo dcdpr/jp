@@ -7,7 +7,7 @@ const SITE = { base: '/', cleanUrls: true, repository: null }
 
 const file = (lines, styles = []) => ({ file: { size: 1, styles, lines } })
 
-// Style 0 is the most common, so its text gets no tag and the lines its color.
+// The most common style is applied on `<ol>` without wrapping tokens in `<b>`.
 test('a file is its path, then its lines, each with an anchor and a link to it', () => {
     const styles = ['color:#000', '--shiki-light:#c00;--shiki-dark:#f00']
 
@@ -39,8 +39,8 @@ test('nothing in a file or its name is markup', () => {
     assert.ok(colored.includes('.source-code .s1{/style>b>}</style>'), colored)
 })
 
-// A tag can't undo the color of the lines around it, so text without a color
-// decides what they have, however rare it is.
+// Unstyled text always uses the base `<ol>` style because child tags cannot
+// clear inherited color.
 test('text without a style keeps the color of the page', () => {
     const html = viewHtml('a', file([[0, 'fn', 1, 'a', 0, 'b']], ['color:#c00', '']), [], SITE)
 
@@ -67,16 +67,16 @@ test('a directory lists its entries', () => {
 test('a file without lines to show says why', () => {
     const shown = given => viewHtml('a', { file: given }, [], SITE).replace(/^.*?<\/p>/, '')
 
-    assert.equal(shown({ size: 1434, binary: true }), '<p class="source-notice">A binary file of 1.4 KiB.</p>')
+    assert.equal(shown({ size: 1434, binary: true }), '<p class="source-notice">Binary file (1.4 KiB).</p>')
     assert.equal(
         shown({ size: 3 * 1024 * 1024, large: true }),
-        '<p class="source-notice">A file of 3.0 MiB, which is too large to show here.</p>',
+        '<p class="source-notice">File is too large to display (3.0 MiB).</p>',
     )
-    assert.equal(shown({ size: 0, styles: [], lines: [] }), '<p class="source-notice">An empty file.</p>')
+    assert.equal(shown({ size: 0, styles: [], lines: [] }), '<p class="source-notice">Empty file.</p>')
 })
 
-// The lines a document cites are found without JavaScript through an anchor of
-// that name; a single line has one already.
+// Multi-line ranges get a `<span id=...>` anchor on their start line for no-JS
+// navigation.
 test('the documents that link to a file are named above it, with the lines they cite', () => {
     const references = [
         { label: 'RFD 116', title: 'RFD 116: "Tooling"', status: 'In Progress', path: '/rfd/116-tooling', lines: ['L1-L2', 'L2'] },
@@ -133,7 +133,8 @@ test('a file is referenced by the documents linking to it or to a directory abov
     assert.deepEqual(referencesTo({}, 'justfile'), [])
 })
 
-// `$&` would stand for the text replaced if it were read as a pattern.
+// Replacement callbacks avoid interpreting `$&` in titles or file contents as a
+// regex backreference.
 test('a page is the explorer\'s with a title and content of its own', () => {
     const shell = '<title>Source | Site</title><nav></nav><noscript class="source-static"></noscript>'
     const page = pageHtml(shell, 'a"b.rs', 'a<b.rs | $& Site', '<p>$&</p>')
@@ -155,9 +156,9 @@ test('a page fetches the script it is opened with', () => {
 
 test('a page without the explorer can\'t be made', () => {
     assert.throws(() => pageHtml('<title>Source</title>', 'a', 'a', ''), {
-        message: 'The page `source/index.md` doesn\'t show `<SourceExplorer />`, which the pages of ' +
-            'the published source files are made from. Delete it and run `jp vite sync` to write it ' +
-            'again.',
+        message: 'Page `source/index.md` does not render `<SourceExplorer />`, which is required ' +
+            'to generate published source pages. Delete `source/index.md` and run `jp vite sync` ' +
+            'to regenerate it.',
     })
 })
 

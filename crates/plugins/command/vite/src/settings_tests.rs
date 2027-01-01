@@ -129,9 +129,8 @@ fn the_wiki_is_read_where_jp_wiki_keeps_it() {
     );
 }
 
-/// The snapshot carries what the explorer serves as the options set it.
 #[test]
-fn the_source_explorer_is_set_up_as_configured() {
+fn snapshot_copies_source_explorer_options() {
     let root = workspace();
     let options = Options {
         source: SourceOptions {

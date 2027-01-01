@@ -4,18 +4,17 @@ import { resolve, sep } from 'node:path'
 
 import { SRC_DIR } from './settings.mjs'
 
-// The workspace files the source explorer serves and publishes.
+// Eligibility and reading of workspace files for the source explorer.
 //
-// A file is eligible when git tracks it as a regular file and no
-// `source.exclude` glob matches it. Untracked files never are, whatever the
-// ignore rules say, so a secret or a build artifact in the working tree stays
-// out of the site. A tracked symlink isn't either: it could lead out of the
-// workspace. A directory is eligible when it holds an eligible file.
+// A file is eligible if git tracks it as a regular file and no `source.exclude`
+// glob matches it. Untracked files and tracked symlinks are excluded so
+// secrets, build artifacts, and out-of-workspace targets are never served. A
+// directory is eligible if it contains at least one eligible file.
 //
-// The dev server's endpoint, the static build, and the rule that rewrites links
-// all ask `eligibleFiles`, so they agree on what the explorer has.
+// The dev middleware, static build, and link rewriter all query `eligibleFiles`
+// so they agree on the served file set.
 
-// The explorer's settings, with the defaults of a snapshot that has none.
+// Extract source explorer settings with defaults applied.
 export function sourceSettings(settings) {
     const source = settings.source ?? {}
 
@@ -26,17 +25,16 @@ export function sourceSettings(settings) {
     }
 }
 
-// The workspace root: `settings.site` names the source directory relative to
-// it, so it is as many directories above `srcDir` as that path has parts.
+// Resolve the workspace root from `settings.site` and `srcDir`.
 export function workspaceRoot(settings, srcDir = SRC_DIR) {
     if (settings.site === '.') return srcDir
 
     return resolve(srcDir, ...settings.site.split('/').map(() => '..'))
 }
 
-// `glob` as a pattern for a whole workspace-relative path. `*` and `?` match
-// within one path component, `**` matches across them, and `**/` also matches
-// no component at all, so `crates/**/fixtures/**` covers `crates/fixtures/a`.
+// Compile a workspace-relative glob into a `RegExp`. `*` and `?` match within
+// one path segment, `**` matches across segments, and `**/` also matches zero
+// segments (so `crates/**/fixtures/**` matches `crates/fixtures/a`).
 function globPattern(glob) {
     let source = ''
     for (let index = 0; index < glob.length; index++) {
@@ -61,17 +59,17 @@ function globPattern(glob) {
     return new RegExp(`^${source}$`)
 }
 
-// A function saying whether one of `globs` matches a workspace-relative path.
+// Return a predicate testing whether a workspace-relative path matches any glob
+// in `globs`.
 export function excluder(globs) {
     const patterns = globs.map(globPattern)
 
     return path => patterns.some(pattern => pattern.test(path))
 }
 
-// The regular files in `listing`, the output of `git ls-files --stage -z`: one
-// `<mode> <object> <stage>\t<path>` entry per file, ending in a NUL. A symlink
-// (`120000`) or a submodule (`160000`) is left out, and a file in a merge
-// conflict, which has an entry per side, is named once.
+// Parse regular file paths from `git ls-files --stage -z` output
+// (`<mode> <object> <stage>\t<path>\0`). Symlinks (`120000`) and submodules
+// (`160000`) are omitted, and merge-conflict entries are deduplicated.
 export function regularFiles(listing) {
     const files = new Set()
     for (const entry of listing.split('\0')) {
@@ -85,8 +83,8 @@ export function regularFiles(listing) {
     return [...files]
 }
 
-// The files git tracks below `root` as regular files, relative to it. Without
-// git, or outside a work tree, there are none.
+// List git-tracked regular files under `root` as workspace-relative paths.
+// Returns `[]` if git is unavailable or `root` is outside a work tree.
 function trackedFiles(root) {
     try {
         return regularFiles(execFileSync('git', ['ls-files', '--cached', '--stage', '-z'], {
@@ -101,9 +99,8 @@ function trackedFiles(root) {
     }
 }
 
-// The eligible files among `tracked`, and every directory holding one, the
-// workspace root as `''`: `{ files, dirs }`, both sets of workspace-relative
-// paths.
+// Filter `tracked` paths by `exclude` globs and collect all ancestor
+// directories (with `''` for the workspace root).
 export function eligibleOf(tracked, exclude) {
     const excluded = excluder(exclude)
     const files = new Set(tracked.filter(path => !excluded(path)))
@@ -122,15 +119,15 @@ export function eligibleOf(tracked, exclude) {
     return { files, dirs }
 }
 
-// How long a listing of the eligible files is reused, in milliseconds: long
-// enough that rendering a page asks git once, short enough that a file staged
-// with `git add` shows on the next refresh.
+// Cache lifetime for the git file listing (ms): avoids repeated git calls
+// within one page render while picking up newly staged files on refresh.
 const LISTING_AGE = 2000
 
-// The last listing, with the root and globs it was made for.
+// Cached eligible-file listing keyed by root and exclude globs.
 let listed = null
 
-// The eligible files of the workspace, as `eligibleOf` gives them.
+// Return `{ files, dirs }` of eligible workspace paths, cached briefly by root
+// and exclude globs.
 export function eligibleFiles(settings, root = workspaceRoot(settings)) {
     const { exclude } = sourceSettings(settings)
     const key = JSON.stringify([root, exclude])
@@ -143,21 +140,20 @@ export function eligibleFiles(settings, root = workspaceRoot(settings)) {
     return eligible
 }
 
-// How much of a file is read to tell text from binary, in bytes.
+// Number of leading bytes inspected for NUL bytes to detect binary files.
 const SNIFFED_SIZE = 8192
 
-// The largest file the explorer shows, in bytes. A larger one, such as a
-// recorded fixture, would make a page of tens of thousands of rows.
+// Maximum file size (bytes) rendered in the source explorer; larger files show
+// a size notice instead.
 export const MAX_SHOWN_SIZE = 2 * 1024 * 1024
 
-// The eligible file at `path`, read from the working tree below `root`:
+// Read an eligible workspace file from the working tree under `root`:
 //
-// - `{ size, text }` for a text file,
-// - `{ size, binary: true }` for one with a NUL in its first 8,192 bytes,
-// - `{ size, large: true }` for one above `MAX_SHOWN_SIZE`, or
-// - `null` when the working tree has no regular file there inside the
-//   workspace: git tracks a file that was since deleted, replaced by a symlink,
-//   or moved below a symlinked directory.
+// - `{ size, text }` for a UTF-8 text file
+// - `{ size, binary: true }` if a NUL byte appears in the first 8,192 bytes
+// - `{ size, large: true }` if the file exceeds `MAX_SHOWN_SIZE`
+// - `null` if the path is missing, not a regular file, or resolves outside
+//   `root` (e.g. deleted or replaced by a symlink in the working tree)
 export function readSource(root, path) {
     const file = resolve(root, path)
     try {
@@ -175,7 +171,8 @@ export function readSource(root, path) {
     }
 }
 
-// The lines of `text`. A file ending in a newline has no line after it.
+// Split `text` into lines, stripping a single trailing empty line after a final
+// newline.
 export function splitLines(text) {
     const lines = text.split(/\r?\n/)
     if (lines.at(-1) === '') lines.pop()

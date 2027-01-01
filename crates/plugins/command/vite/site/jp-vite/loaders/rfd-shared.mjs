@@ -97,23 +97,21 @@ export function referencedLabels(content, known = new Map()) {
     return [...labels]
 }
 
-// Every workspace file or directory a body links to that is no page of the
-// site, as `{ path, lines }`: the workspace-relative path, and the lines the
-// link names, written `L88-L125`, or `null`. A path linked twice with the same
-// lines is listed once.
+// Extract unique workspace source targets linked from markdown content
+// (excluding site pages and links inside code spans or fenced code blocks).
 //
-// `pageDir` is the document's directory relative to the workspace root. Links
-// are read from the markdown source, inline ones and reference definitions,
-// outside code. `sourceTarget` in `../source-links.mjs` decides which of them
-// count, the same way it does when the page is rendered.
+// Returns `{ path, lines }` entries where `path` is workspace-relative and
+// `lines` is a formatted range like `L88-L125` or `null`. `pageDir` is the
+// document's directory relative to the workspace root. Uses `sourceTarget` in
+// `../source-links.mjs` so classification matches page rendering.
 export function referencedFiles(
     content,
     pageDir,
     settings = readSettings(),
     root = workspaceRoot(settings),
 ) {
-    // A code span may wrap onto a second line, which `stripCode` reads a line
-    // at a time.
+    // Join multiline inline code spans before `stripCode`, which processes one
+    // line at a time.
     const text = stripCode(joinMultilineInlineCode(content))
     const destinations = [
         ...text.matchAll(/\]\(\s*<?([^\s<>()]+)/g),

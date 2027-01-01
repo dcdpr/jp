@@ -5,7 +5,7 @@
 //! [`rewrite_links`] rewrites each link `href` produced by `md-html`:
 //!
 //! - Links to workspace files resolve to the source explorer or the forge, and
-//!   are checked; see [`workspace_link`].
+//!   are validated; see [`workspace_link`].
 //! - Links to site pages drop `.md` (or replace it with `.html`) and slugify
 //!   heading fragments.
 //! - External links receive `target="_blank" rel="noreferrer"`.
@@ -72,7 +72,7 @@ pub(crate) struct PageLink {
     pub offset: Option<usize>,
 }
 
-/// A link to a workspace file that does not exist or lacks the lines it names.
+/// A workspace link targeting a missing path or an out-of-range line number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BrokenLink {
     pub message: String,
@@ -91,9 +91,9 @@ pub(crate) struct Rewritten {
 
 /// Rewrite every `<a href>` in `html` for `site`.
 ///
-/// A link to the source explorer is listed in [`Rewritten::links`] as a link to
-/// the explorer's own page, the only one of its pages `VitePress` knows.
-/// Broken links are left as written.
+/// Source explorer links are recorded in [`Rewritten::links`] as `/source/`,
+/// the only source-explorer route `VitePress` knows about.
+/// Broken links are left unchanged.
 pub(crate) fn rewrite_links(html: &str, site: &Site<'_>) -> Rewritten {
     let mut links = vec![];
     let mut broken = vec![];

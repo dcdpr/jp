@@ -1,12 +1,13 @@
-//! Check links to workspace files and resolve where each one leads.
+//! Validate links to workspace files and resolve their target URLs.
 //!
-//! A document links to a file or directory of the workspace with a plain
-//! relative path, such as `../../crates/doc/src/lib.rs#L12-L24`.
-//! [`workspace_link`] checks that the target exists and has the lines the link
-//! names, then resolves the link to the source explorer when the explorer shows
-//! the target, and to the repository on the forge otherwise.
+//! Documents link to workspace files and directories using relative paths such
+//! as `../../crates/doc/src/lib.rs#L12-L24`.
+//! [`workspace_link`] verifies that the target exists and contains any
+//! referenced line range, then rewrites the link to the source explorer when
+//! the target is served, or to the forge repository otherwise.
 //!
-//! This crate reads no files: a [`Lookup`] answers what is at a path.
+//! Because this crate has no filesystem access, callers supply a [`Lookup`]
+//! callback to inspect workspace paths.
 //!
 //! Mirrors `jp-vite`'s `source-links.mjs` and `source-urls.mjs`.
 
@@ -14,7 +15,7 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_perc
 
 use crate::links::{Site, has_extension};
 
-/// Route of the source explorer, which shows the workspace root.
+/// Base route for the source explorer.
 pub(crate) const SOURCE_ROUTE: &str = "/source/";
 
 /// Characters JavaScript `encodeURIComponent` percent-encodes.
@@ -29,7 +30,7 @@ const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'(')
     .remove(b')');
 
-/// A file or directory of the workspace.
+/// Metadata for a workspace file or directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
     pub directory: bool,
@@ -37,12 +38,12 @@ pub struct Entry {
     /// Number of lines in the file; `0` for a directory.
     pub line_count: u32,
 
-    /// Whether the source explorer shows it in this build.
+    /// Whether the source explorer serves this entry in the current build.
     pub served: bool,
 }
 
-/// Return the [`Entry`] at a path relative to the workspace root, or `None` if
-/// nothing exists there.
+/// Callback returning the [`Entry`] for a workspace-relative path, or `None` if
+/// missing.
 ///
 /// Paths use `/` separators; the empty path is the workspace root.
 pub type Lookup<'a> = dyn Fn(&str) -> Option<Entry> + 'a;
@@ -71,20 +72,20 @@ struct Target {
 ///
 /// Returns `None` when the link should be handled as a page or external link:
 /// it has a URI scheme, is site-absolute, targets a site page or a file under
-/// `public/`, leaves the workspace, or has neither an explorer page nor a
-/// repository to lead to.
+/// `public/`, leaves the workspace, or is not served by the explorer and no
+/// repository URL is configured.
 ///
 /// # Errors
 ///
-/// Returns a message naming the link when its target does not exist or does not
-/// have the lines the link names.
+/// Returns an error message naming the link when its target does not exist or
+/// its line range is out of bounds.
 pub(crate) fn workspace_link(href: &str, site: &Site<'_>) -> Result<Option<WorkspaceLink>, String> {
-    let Some(target) = target(href, site) else {
+    let Some(target) = parse_target(href, site) else {
         return Ok(None);
     };
-    let range = line_range(&target.fragment);
-    let entry =
-        inspect(&target, range, site).map_err(|problem| format!("the link `{href}` {problem}"))?;
+    let range = parse_line_range(&target.fragment);
+    let entry = validate_target(&target, range, site)
+        .map_err(|problem| format!("the link `{href}` {problem}"))?;
 
     if entry.served {
         let url = explorer_url(&target.path, entry.directory, range, site.clean_urls);
@@ -98,7 +99,7 @@ pub(crate) fn workspace_link(href: &str, site: &Site<'_>) -> Result<Option<Works
 
 /// Parse `href` into a [`Target`], or `None` if it does not target a workspace
 /// file outside the site.
-fn target(href: &str, site: &Site<'_>) -> Option<Target> {
+fn parse_target(href: &str, site: &Site<'_>) -> Option<Target> {
     if href.is_empty() || has_uri_scheme(href) || href.starts_with(['#', '/', '?']) {
         return None;
     }
@@ -106,11 +107,14 @@ fn target(href: &str, site: &Site<'_>) -> Option<Target> {
     let path_end = href.find(['?', '#']).unwrap_or(href.len());
     let fragment = href.split_once('#').map_or("", |(_, fragment)| fragment);
 
-    let page = normalize(&format!("{}/{}", site.root, site.page));
+    let page = normalize_path(&format!("{}/{}", site.root, site.page));
     let directory = page
         .rsplit_once('/')
         .map_or(".", |(directory, _)| directory);
-    let resolved = normalize(&format!("{directory}/{}", decode(&href[..path_end])));
+    let resolved = normalize_path(&format!(
+        "{directory}/{}",
+        percent_decode(&href[..path_end])
+    ));
     let path = resolved.trim_end_matches('/');
     if path == ".." || path.starts_with("../") {
         return None;
@@ -123,7 +127,7 @@ fn target(href: &str, site: &Site<'_>) -> Option<Target> {
 
     Some(Target {
         path: path.to_owned(),
-        fragment: decode(fragment),
+        fragment: percent_decode(fragment),
     })
 }
 
@@ -163,10 +167,14 @@ fn belongs_to_site(path: &str, site: &Site<'_>) -> bool {
     is_file(&format!("{path}.md")) || is_file(&index)
 }
 
-/// Look up `target` and check the lines it names.
+/// Look up `target` and validate any referenced line range.
 ///
-/// The error is the end of a sentence whose subject is the link.
-fn inspect(target: &Target, range: Option<(u64, u64)>, site: &Site<'_>) -> Result<Entry, String> {
+/// Error strings form a predicate appended after `"the link {href} "`.
+fn validate_target(
+    target: &Target,
+    range: Option<(u64, u64)>,
+    site: &Site<'_>,
+) -> Result<Entry, String> {
     let shown = if target.path.is_empty() {
         "."
     } else {
@@ -193,9 +201,9 @@ fn inspect(target: &Target, range: Option<(u64, u64)>, site: &Site<'_>) -> Resul
     Ok(entry)
 }
 
-/// Return the source explorer's URL for the file or directory at `path`.
+/// Return the source explorer URL for the file or directory at `path`.
 ///
-/// File URLs end in `.html` when `clean_urls` is `false`, as page URLs do.
+/// File URLs end in `.html` when `clean_urls` is `false`.
 fn explorer_url(
     path: &str,
     directory: bool,
@@ -221,7 +229,8 @@ fn explorer_url(
 
 /// Return the forge URL for `target` on the default branch of `repository`.
 ///
-/// A fragment that names no lines is kept, since the forge may define it.
+/// Non-line-range fragments are preserved because the forge may define anchors
+/// for them.
 fn repository_url(
     repository: &str,
     target: &Target,
@@ -252,7 +261,7 @@ fn encode_path(path: &str) -> String {
 /// Percent-decode `text` like JavaScript `decodeURIComponent`.
 ///
 /// Returns `text` unchanged if the decoded bytes are not valid UTF-8.
-fn decode(text: &str) -> String {
+fn percent_decode(text: &str) -> String {
     percent_decode_str(text)
         .decode_utf8()
         .map_or_else(|_| text.to_owned(), Into::into)
@@ -280,7 +289,7 @@ fn line_fragment(range: Option<(u64, u64)>) -> String {
 
 /// Parse a 1-based line range fragment (`L12`, `L12-L24`, `L12-24`, or
 /// `12-24`).
-fn line_range(fragment: &str) -> Option<(u64, u64)> {
+fn parse_line_range(fragment: &str) -> Option<(u64, u64)> {
     let number = |text: &str| {
         text.bytes()
             .all(|byte| byte.is_ascii_digit())
@@ -305,7 +314,7 @@ fn line_range(fragment: &str) -> Option<(u64, u64)> {
 
 /// Normalize a POSIX path by collapsing `.` and `..` segments, matching Node's
 /// `path.posix.normalize`.
-fn normalize(path: &str) -> String {
+fn normalize_path(path: &str) -> String {
     let absolute = path.starts_with('/');
     let mut parts: Vec<&str> = vec![];
     for part in path.split('/') {

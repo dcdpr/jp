@@ -8,8 +8,8 @@
 //! `pages/rfd/` goes to the RFD directory, `pages/ticket/` to the ticket
 //! directory, and `pages/wiki/` to the wiki directory, for the workflows the
 //! project has.
-//! `pages/source/` goes to `source/` in the source directory, where the site
-//! serves the source explorer, unless the explorer is turned off.
+//! `pages/source/` is written to `source/` under the site directory unless
+//! `source.enable` is `false`.
 //! A page is written only where there is none, and is the project's from then
 //! on: it renders its list with one tag, such as `<RfdIndex />`, which the
 //! theme entry registers.
@@ -93,12 +93,11 @@ pub(crate) fn owned(settings: &Settings) -> Vec<Owned> {
     owned
 }
 
-/// The directory the source explorer's page lives in, below the source
-/// directory: the site serves the explorer at `/source/`.
+/// Subdirectory under the site root for the source explorer page (`/source/`).
 const SOURCE_DIR: &str = "source";
 
-/// The starting pages of the workflows the project has, and the source
-/// explorer's unless it is turned off, ordered by path.
+/// Starting pages for enabled workflows and the source explorer (when enabled),
+/// ordered by path.
 pub(crate) fn pages(settings: &Settings) -> Vec<Owned> {
     let mut pages: Vec<Owned> = FILES
         .iter()
@@ -114,9 +113,10 @@ pub(crate) fn pages(settings: &Settings) -> Vec<Owned> {
     pages
 }
 
-/// Where the starting page at `path` in `site/` goes, relative to the workspace
-/// root; `None` for a file that is no page, or a page of something the project
-/// doesn't have.
+/// Resolve the workspace-relative output path for a starting page under
+/// `site/`.
+///
+/// Returns `None` for non-page files or pages belonging to disabled workflows.
 fn page_path(settings: &Settings, path: &str) -> Option<Utf8PathBuf> {
     if let Some(rest) = path.strip_prefix("pages/rfd/") {
         return Some(join(&settings.rfd.as_ref()?.dir, rest));

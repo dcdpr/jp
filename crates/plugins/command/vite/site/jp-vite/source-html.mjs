@@ -1,27 +1,24 @@
 import { explorerUrl, repositoryUrl } from './source-urls.mjs'
 import { parentsOf } from './theme/source-view.mjs'
 
-// What the source explorer shows for one file or directory, as HTML: the way to
-// it, the documents that link to it, and its lines or entries.
+// HTML renderer for a single file or directory in the source explorer:
+// breadcrumbs, referencing documents, and syntax-highlighted lines or listing.
 //
-// This is the one place that HTML is made. A static build puts it in the page it
-// writes for each file, where it is read without JavaScript too, the dev server
-// answers it on request, and `theme/SourceExplorer.vue` shows it beside the file
-// tree. Its styles are in that component.
-//
-// No Node imports, so it can be tested on its own.
+// Shared by static builds (embedded in `<noscript>` for no-JS viewing), the dev
+// server endpoint, and `theme/SourceExplorer.vue` (which owns its CSS). Kept
+// free of Node imports for standalone testing.
 
-// `text` as the content of an element.
+// Escape HTML text content.
 function escapeText(text) {
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-// `text` as an attribute's value, or as the content of an element.
+// Escape HTML attribute values and text content.
 function escapeHtml(text) {
     return escapeText(text).replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 }
 
-// The path `path` on the site as a link to it reads, below the site's base.
+// Prefix a site-root path with `site.base` and escape for HTML attributes.
 function siteUrl(path, site) {
     return escapeHtml(site.base.replace(/\/$/, '') + path)
 }
@@ -30,8 +27,8 @@ function sourceUrl(path, directory, site) {
     return siteUrl(explorerUrl(path, { directory, cleanUrls: site.cleanUrls }), site)
 }
 
-// The way from the workspace root to `path`, a link for each of its parts, and
-// the link to it on the forge.
+// Render breadcrumb links from the workspace root to `path`, plus a forge link
+// if configured.
 function crumbsHtml(path, directory, site) {
     let html = `<a href="${sourceUrl('', true, site)}">Source</a>`
     for (const crumb of path === '' ? [] : [...parentsOf(path), path]) {
@@ -47,11 +44,10 @@ function crumbsHtml(path, directory, site) {
     return `<p class="source-crumbs">${html}</p>`
 }
 
-// The documents that link to `path` or to a directory above it, each once, sorted
-// by label. `lines` holds the line ranges the document's links to `path` itself
-// name, such as `L88-L125`.
+// Collect unique documents referencing `path` or any ancestor directory, sorted
+// by label. `lines` includes only line ranges cited directly on `path`.
 //
-// `references` maps a workspace path to the documents linking to it; see
+// `references` maps workspace paths to referencing documents; see
 // `sourceReferences` in `./source.mjs`.
 export function referencesTo(references, path) {
     const documents = new Map()
@@ -72,11 +68,8 @@ export function referencesTo(references, path) {
         .sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0))
 }
 
-// `references`, as `referencesTo` gives them, each a badge in the color of the
-// document's status and a link for each range of lines it cites.
-//
-// A link to lines has the class `vp-raw`, which leaves the click to the explorer
-// instead of VitePress's router.
+// Render referencing document badges and line-range links. Line links carry
+// `vp-raw` so clicks are handled by the explorer instead of VitePress's router.
 function referencesHtml(references, site) {
     if (references.length === 0) return ''
 
@@ -95,18 +88,17 @@ function referencesHtml(references, site) {
     return `<p class="source-references"><span class="source-references-title">Referenced by</span>${html}</p>`
 }
 
-// The rule giving `selector` the colors of `style`. A file highlighted with one
-// theme has a `color`, which stands for both.
+// Build a CSS rule for `selector` from a Shiki style string, expanding
+// single-theme `color:` to both light and dark CSS variables.
 function styleRule(selector, style) {
     const colors = style.replace(/^color:([^;]*)$/, '--shiki-light:$1;--shiki-dark:$1')
 
     return `.source-code ${selector}{${colors.replace(/[<{}]/g, '')}}`
 }
 
-// The index of the style whose text is written without a tag, in the color of
-// the lines themselves: the one most pieces of `lines` have. Text without a
-// style is written that way whenever there is any, since a tag can't undo the
-// color around it.
+// Choose the style index rendered directly on `<ol>` without a `<b>` wrapper:
+// prefers the unstyled entry (since a child element cannot undo inherited
+// color), otherwise picks the most frequent style in `lines`.
 function bareStyle(styles, lines) {
     const unstyled = styles.indexOf('')
     if (unstyled >= 0) return unstyled
@@ -119,10 +111,8 @@ function bareStyle(styles, lines) {
     return counts.indexOf(Math.max(...counts))
 }
 
-// One line of a file. `line` is a string for a line that isn't highlighted, or a
-// list alternating the index of a style and the text it applies to; see
-// `highlightedLines` in `./source-highlight.mjs`. Text in the style `bare` gets
-// no tag.
+// Render one highlighted or plain line as HTML, omitting wrapper tags for
+// `bare`.
 function lineHtml(line, bare) {
     if (typeof line === 'string') return escapeText(line)
 
@@ -135,17 +125,13 @@ function lineHtml(line, bare) {
     return html
 }
 
-// The lines of a file, as `highlightedLines` gives them, each an `<li>` with the
-// line's anchor, `L12`, and a link to it, which CSS shows as the line number.
-//
-// `cited` holds the ranges documents link to. Each gets an anchor on its first
-// line, so such a link finds its lines without JavaScript as well.
-//
-// A repository has hundreds of thousands of lines, so what each one adds is kept
-// short: HTML needs neither the quotes nor the closing `</li>`, and a `<b>`
-// stands in for a `<span>`.
+// Render file lines as an `<ol>` where each `<li id=L{n}>` has a line anchor
+// and CSS-generated line number. Cited multi-line ranges get a `<span id=...>`
+// on their start line for no-JS navigation. Optional attribute quotes and
+// closing `</li>` tags are omitted, and `<b>` is used instead of `<span>` to
+// reduce HTML size across large repositories.
 function codeHtml({ styles, lines }, cited) {
-    if (lines.length === 0) return '<p class="source-notice">An empty file.</p>'
+    if (lines.length === 0) return '<p class="source-notice">Empty file.</p>'
 
     const anchors = new Map()
     for (const range of cited.filter(range => range.includes('-'))) {
@@ -166,8 +152,7 @@ function codeHtml({ styles, lines }, cited) {
         `<ol>${rows}</ol></div>`
 }
 
-// `size`, a count of bytes, as a reader takes it in: `812 bytes`, `1.4 KiB`,
-// `2.0 MiB`.
+// Format a byte count as human-readable bytes, KiB, or MiB.
 export function formatSize(size) {
     if (size < 1024) return `${size} ${size === 1 ? 'byte' : 'bytes'}`
     if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KiB`
@@ -176,9 +161,9 @@ export function formatSize(size) {
 }
 
 function fileHtml(file, cited) {
-    if (file.binary) return `<p class="source-notice">A binary file of ${formatSize(file.size)}.</p>`
+    if (file.binary) return `<p class="source-notice">Binary file (${formatSize(file.size)}).</p>`
     if (file.large) {
-        return `<p class="source-notice">A file of ${formatSize(file.size)}, which is too large to show here.</p>`
+        return `<p class="source-notice">File is too large to display (${formatSize(file.size)}).</p>`
     }
 
     return codeHtml(file, cited)
@@ -194,13 +179,8 @@ function listingHtml(entries, site) {
     return `<ul class="source-listing">${items}</ul>`
 }
 
-// What the explorer shows for `path`, as HTML.
-//
-// `content` is `{ entries }` for a directory, its entries as `treeOf` in
-// `./theme/source-view.mjs` gives a directory's children, or `{ file }`, as
-// `sourceFile` in `./source.mjs` gives one. `references` are the documents
-// `referencesTo` gives. `site` holds the site's `base`, its `cleanUrls`, and the
-// address of the `repository`, or `null`.
+// Render the complete explorer HTML for `path` (breadcrumbs, references, and
+// either directory listing or file contents).
 export function viewHtml(path, { entries = null, file = null }, references, site) {
     const content = entries
         ? listingHtml(entries, site)
@@ -209,32 +189,26 @@ export function viewHtml(path, { entries = null, file = null }, references, site
     return crumbsHtml(path, entries !== null, site) + referencesHtml(references, site) + content
 }
 
-// Where `SourceExplorer.vue` leaves room for a page's content.
+// Placeholder rendered by `SourceExplorer.vue` for static page HTML.
 const PLACE = '<noscript class="source-static"></noscript>'
 
-// The styles only a page read without JavaScript needs. With it, the explorer
-// marks the selected lines itself.
+// Fallback CSS applied when JavaScript is disabled; JS mode highlights selected
+// lines directly.
 const STATIC_STYLE = '<style>.source-static{display:block;padding:1.5rem}' +
     '.source-code li:target{background:var(--vp-code-line-highlight-color)}</style>'
 
-// The page of the file or directory at `path`, titled `title`, whose content is
-// `html`. It names the path, because a host can answer an address with the page
-// of another one.
+// Inject static explorer HTML and title into the built `source/index.html`
+// shell for `path`.
 //
-// `shell` is the explorer's own page as VitePress built it. The content goes in
-// a `<noscript>`: a browser without JavaScript shows it under the site's
-// navigation, and in any other the explorer starts and reads it from the page.
-//
-// VitePress has the browser fetch a page's script ahead of time, in the variant
-// for a page VitePress opens itself (`.lean.js`). `./theme/source-route.mjs` opens
-// this one, with the other variant.
-//
-// Throws when the shell has no explorer on it.
+// Rewrites VitePress `.lean.js` modulepreload links to `.js` so client
+// navigation works via `./theme/source-route.mjs`. Stores `data-path` so the
+// client can detect when a static host served a colliding page instead. Throws
+// if `shell` is missing the `<SourceExplorer />` placeholder.
 export function pageHtml(shell, path, title, html) {
     if (!shell.includes(PLACE)) {
-        throw new Error('The page `source/index.md` doesn\'t show `<SourceExplorer />`, which the ' +
-            'pages of the published source files are made from. Delete it and run `jp vite sync` ' +
-            'to write it again.')
+        throw new Error('Page `source/index.md` does not render `<SourceExplorer />`, which is ' +
+            'required to generate published source pages. Delete `source/index.md` and run ' +
+            '`jp vite sync` to regenerate it.')
     }
 
     return shell

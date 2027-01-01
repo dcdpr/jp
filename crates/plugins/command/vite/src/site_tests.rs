@@ -114,11 +114,10 @@ fn a_project_without_workflows_gets_only_the_source_explorer() {
     assert_eq!(paths(&pages), ["docs/source/index.md"]);
     assert!(
         contents(&pages, "docs/source/index.md").contains("\n<SourceExplorer />\n"),
-        "docs/source/index.md renders no <SourceExplorer />"
+        "docs/source/index.md is missing <SourceExplorer />"
     );
 }
 
-/// A project that turns the explorer off has no page for it.
 #[test]
 fn a_disabled_source_explorer_gets_no_page() {
     let settings = Settings {
@@ -132,8 +131,6 @@ fn a_disabled_source_explorer_gets_no_page() {
     assert_eq!(pages(&settings), [] as [Owned; 0]);
 }
 
-/// The site serves the explorer at `/source/`, wherever its source directory
-/// is.
 #[test]
 fn the_source_explorer_sits_below_the_source_directory() {
     let settings = Settings {

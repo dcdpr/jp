@@ -5,30 +5,20 @@ import { lineRange } from './lines.mjs'
 import { splitLines, workspaceRoot } from './source-files.mjs'
 import { explorerUrl, repositoryUrl, SOURCE_ROUTE } from './source-urls.mjs'
 
-// Source links: relative links from a document to a file or directory of the
-// workspace that is no page of the site.
+// Classification, validation, and rewriting of relative links from documents to
+// non-page workspace files and directories:
 //
 //     [`Links::by_rfd`](../../crates/plugins/command/rfd/src/links.rs#L88-L125)
 //
-// The markdown keeps a plain relative link, which an editor follows and a forge
-// resolves. The site checks that the file or directory exists and holds the
-// lines the link names, then points the link at the source explorer when the
-// explorer has the file, and at the repository otherwise.
-//
-// A link belongs to the site, and is left to VitePress, when it resolves to one
-// of the site's markdown pages or to a file under its `public/`. Every other
-// relative link into the workspace is a source link, including one to a file
-// inside the source directory, such as `.vitepress/config.mts`.
+// Markdown keeps plain relative paths for editors and forges. During site
+// builds, targets and line ranges are validated on disk and rewritten to the
+// source explorer (when served) or to the forge repository URL. Links to site
+// Markdown pages or `public/` assets are left to VitePress.
 
-// What the link `href` in a document in `pageDir` points at when it is a source
-// link: `{ path, range, fragment }`, with the workspace-relative `path` (`''`
-// for the workspace root), the lines its fragment names as `[start, end]` or
-// `null`, and the fragment as written, without its `#`.
-//
-// `null` for a link that is none: one naming a scheme, a path from the site's
-// root, or only a fragment; one to a page or public file of the site; and one
-// that climbs out of the workspace. `pageDir` is relative to the workspace
-// root, as `settings.site` is.
+// Parse a relative `href` from `pageDir` into `{ path, range, fragment }` if
+// it targets a non-page workspace path, or return `null` for external URLs,
+// site-absolute or fragment-only links, site pages, `public/` files, or paths
+// escaping the workspace root. `pageDir` is relative to the workspace root.
 export function sourceTarget(href, pageDir, settings, root = workspaceRoot(settings)) {
     if (!href || /^(?:[a-z][a-z0-9+.-]*:|\/\/|[#/?])/i.test(href)) return null
 
@@ -46,9 +36,8 @@ export function sourceTarget(href, pageDir, settings, root = workspaceRoot(setti
     return { path, range: fragment ? lineRange(fragment) : null, fragment }
 }
 
-// Whether the workspace-relative `path` is the site's own: one of its markdown
-// pages, linked with or without its extension or as its directory, or a file
-// under its `public/`.
+// Return `true` if workspace-relative `path` is a site page (`.md`/`.html`,
+// extensionless page, or directory index) or a file under `public/`.
 function belongsToSite(path, site, root) {
     const below = belowSite(path, site)
     if (below === null) return false
@@ -58,8 +47,8 @@ function belongsToSite(path, site, root) {
     return isFile(resolve(root, `${path}.md`)) || isFile(resolve(root, path, 'index.md'))
 }
 
-// `path` relative to the source directory `site`, `''` for the directory
-// itself; `null` when it is outside it.
+// Strip the `site` directory prefix from `path`, returning `''` for the site
+// root or `null` if outside it.
 function belowSite(path, site) {
     if (site === '.') return path
     if (path === site) return ''
@@ -83,9 +72,8 @@ function isFile(path) {
     }
 }
 
-// What the source link `target` leads to below `root`: `{ directory }`, saying
-// whether it is a directory, or `{ problem }`, the end of a sentence about the
-// link, when it leads nowhere or names lines that aren't there.
+// Validate `target` on disk under `root`, returning `{ directory }` or
+// `{ problem }` (a clause completing `"the link `<href>` ..."`).
 export function inspectTarget(target, root) {
     const shown = target.path || '.'
     let stat
@@ -111,14 +99,9 @@ export function inspectTarget(target, root) {
     return { directory }
 }
 
-// What is at the workspace-relative `path`, `''` for the workspace root:
-// `{ directory, lineCount, served }`, with a `lineCount` of 0 for a directory, and
-// `served` saying whether the explorer shows it in this run. `null` when nothing
-// is there.
-//
-// The renderer in `crates/internal/md-html-node` checks source links itself, and
-// asks this because it can't read files. `context` is as `sourceLink` takes it, of
-// which this reads `root`, `explorer`, and `eligible`.
+// Return `{ directory, lineCount, served }` for workspace-relative `path`
+// (`''` for the workspace root), or `null` if it does not exist. Passed as the
+// filesystem lookup callback to `crates/internal/md-html-node`.
 export function workspaceEntry(path, { root, explorer, eligible }) {
     const file = resolve(root, path)
     let stat
@@ -135,18 +118,9 @@ export function workspaceEntry(path, { root, explorer, eligible }) {
     return { directory, lineCount, served }
 }
 
-// Where the link `href` leads once the site renders it, or `null` to leave it
-// as written.
-//
-// `context` holds the document, `page`, and its directory relative to the
-// workspace root, `pageDir`; the `settings`; the workspace `root`; whether the
-// explorer serves files in this run, `explorer`; the site's `cleanUrls`; and
-// `eligible`, a function giving the files and directories the explorer has, as
-// `eligibleOf` does.
-//
-// A source link the explorer has leads there, and any other to the repository,
-// when the settings name one. Throws when a source link is broken, whichever
-// way it would lead, so a file that moved fails the build.
+// Validate and rewrite `href` to a source explorer URL or forge repository URL,
+// or return `null` to leave it unchanged. Throws on missing targets or
+// out-of-range line numbers regardless of explorer or repository settings.
 export function sourceLink(href, context) {
     const { page, pageDir, settings, root } = context
     const target = sourceTarget(href, pageDir, settings, root)
@@ -168,33 +142,30 @@ export function sourceLink(href, context) {
     }
     if (!settings.repository) return null
 
-    // A fragment naming no lines is a forge's own anchor, kept as written.
+    // Preserve non-line-range fragments because the forge may define anchors
+    // for them.
     const anchor = !target.range && target.fragment ? `#${encodeURIComponent(target.fragment)}` : ''
 
     return repositoryUrl(settings.repository, target.path, found.directory, target.range) + anchor
 }
 
-// Point `token`, a markdown-it `link_open` token, at `url`, which `sourceLink`
-// gave.
+// Set `href` on a markdown-it `link_open` token and tag explorer URLs for
+// `keepExplorerLinks`.
 export function setSourceLink(token, url) {
     token.attrSet('href', url)
     if (url.startsWith(SOURCE_ROUTE)) token.meta = { ...token.meta, jpViteSource: true }
 }
 
-// The link rules `keepExplorerLinks` made.
+// Tracks wrapped `link_open` render rules installed by `keepExplorerLinks`.
 const KEEPING = new WeakSet()
 
-// Have `md`, VitePress's markdown-it, write a link to the explorer the way
-// `setSourceLink` set it.
+// Wrap VitePress's `link_open` render rule so source explorer URLs are not
+// stripped of `.md`, lowercased in `#L` fragments, or flagged as dead links.
 //
-// VitePress's own rule takes any link on the site for one to a page it built: it
-// drops an `.md` at the end, writes `#L12` as the anchor of a heading, and reports
-// the page as missing. Here it is given the explorer's page instead, which it does
-// know, so a site without one still fails the dead-link check, and the site's base
-// is added as to any link. The rest of the address follows once it is done.
-//
-// Call it on every page: VitePress can set its rule again after the site's own
-// markdown configuration ran, when it makes its renderer twice at once.
+// Passes `/source/` to the original rule so VitePress applies `site.base` and
+// still checks that `/source/` exists, then appends the remaining file path.
+// Called per page because VitePress may re-register its default rule when
+// initializing concurrent renderers.
 export function keepExplorerLinks(md) {
     const rule = md.renderer.rules.link_open
     if (KEEPING.has(rule)) return

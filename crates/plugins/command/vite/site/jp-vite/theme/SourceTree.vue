@@ -3,19 +3,16 @@ import { withBase } from 'vitepress'
 
 import { explorerUrl } from '../source-urls.mjs'
 
-// One directory's entries in the source explorer's file tree, each a link to
-// the explorer's view of it. A directory in `opened` shows its own entries
-// below it, through this component again.
+// Recursive file-tree list for the source explorer sidebar.
 
 defineProps({
-    // The entries, as `treeOf` in `./source-view.mjs` gives a directory's
-    // children.
+    // Directory children produced by `treeOf()` in `./source-view.mjs`.
     nodes: { type: Array, required: true },
-    // The paths of the directories shown open, a `Set`.
+    // Set of expanded directory paths.
     opened: { type: Object, required: true },
-    // The path the explorer shows.
+    // Currently viewed workspace-relative path.
     current: { type: String, required: true },
-    // Whether the site's addresses leave out `.html`.
+    // Whether site URLs omit `.html` extensions.
     cleanUrls: { type: Boolean, required: true },
 })
 
@@ -31,7 +28,7 @@ defineEmits(['toggle'])
                     type="button"
                     class="source-tree-toggle"
                     :aria-expanded="opened.has(node.path)"
-                    :aria-label="`${opened.has(node.path) ? 'Close' : 'Open'} ${node.path}`"
+                    :aria-label="`${opened.has(node.path) ? 'Collapse' : 'Expand'} ${node.path}`"
                     @click="$emit('toggle', node.path)"
                 >{{ opened.has(node.path) ? '▾' : '▸' }}</button>
                 <span v-else class="source-tree-toggle" aria-hidden="true"></span>

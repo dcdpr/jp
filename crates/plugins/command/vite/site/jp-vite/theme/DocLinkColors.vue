@@ -3,12 +3,10 @@ import { useRoute } from 'vitepress'
 import { watch, nextTick, onMounted } from 'vue'
 import { describe, documentAt } from './documents.mjs'
 
-// Tags the links to documents on a page with status classes and tooltips. It
-// renders nothing itself.
+// Annotates document links on the page with status CSS classes and tooltips.
 //
-// Its `setup` returns a render function because a template without an element
-// doesn't hydrate: the server writes nothing for it, where the browser expects a
-// placeholder.
+// Returns a null render function instead of an empty `<template>` so SSR
+// hydration matches the client.
 export default {
     setup() {
         const route = useRoute()

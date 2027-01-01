@@ -73,8 +73,8 @@ pub struct Request {
     pub site: String,
 
     /// Repository URL on the forge without a trailing `/`.
-    /// When `None`, links to workspace files the source explorer does not show
-    /// are left as written.
+    /// When `None`, links to workspace files not served by the source explorer
+    /// are left unchanged.
     #[serde(default)]
     pub repository: Option<String>,
 
@@ -125,13 +125,13 @@ pub struct Page {
     /// Internal page links collected for dead-link verification.
     pub links: Vec<Link>,
 
-    /// Links to workspace files that do not exist or lack the lines the link
-    /// names.
-    /// A page with any should fail the site build.
+    /// Broken workspace links (missing targets or out-of-range line numbers).
+    ///
+    /// Any entry here should fail the site build.
     pub problems: Vec<Problem>,
 }
 
-/// A mistake in a document that should fail the site build.
+/// A document validation error that should fail the site build.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {
     pub message: String,
@@ -149,7 +149,7 @@ struct Collected {
 
 /// Render Markdown `source` according to `request`.
 ///
-/// `lookup` describes the workspace files that links in `source` target.
+/// `lookup` resolves workspace paths referenced by links in `source`.
 /// Byte offsets in `data-s` and `data-e` attributes index into `source`.
 #[must_use]
 pub fn render(source: &str, request: &Request, lookup: &Lookup<'_>) -> Page {

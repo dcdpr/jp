@@ -92,7 +92,7 @@ test('any other file inside the source directory is a source link', () => {
     assert.equal(target('../.vitepress').path, 'docs/.vitepress')
 })
 
-test('a link that names no relative path, or climbs out of the workspace, is none', () => {
+test('ignores non-relative links and paths escaping the workspace', () => {
     for (const href of [
         'https://example.com/a.rs',
         '//example.com/a.rs',
@@ -146,8 +146,8 @@ test('the lines a source link names have to be lines of the file', () => {
     })
 })
 
-// What rendering a link on an RFD's page is given. Git tracks the crate and
-// the manifest, and nothing in `docs`.
+// Build a link-rewriting context for an RFD page where git tracks `Cargo.toml`
+// and `crates/x/src/lib.rs`.
 function context(overrides = {}) {
     return {
         page: 'rfd/001-a.md',
@@ -272,7 +272,7 @@ test('a link to the explorer is written as it is, below the site\'s base', () =>
 
     const token = linkTo('/source/a&b/README.md#L2-L3')
     assert.equal(render(md, token), '<a class="x" href="/docs/source/a&amp;b/README.md#L2-L3">')
-    // The explorer's own page is the one looked for, and the token is unchanged.
+    // VitePress validates `/source/` while preserving the original token href.
     assert.deepEqual(md.found, ['/source/'])
     assert.equal(token.attrGet('href'), '/source/a&b/README.md#L2-L3')
     assert.deepEqual(token.meta, { vpLine: 7, jpViteSource: true })
@@ -298,7 +298,7 @@ test('the rule is kept once, and again when VitePress sets its own', () => {
     assert.equal(render(md, linkTo('/source/a.md')), '<a class="x" href="/source/a.md">')
 })
 
-// `md-html-node` can't read files, and decides where a link leads from this.
+// Metadata callback consumed by `md-html-node`.
 test('a workspace path is described by what is there and whether the explorer has it', () => {
     const served = { root: ROOT, explorer: true, eligible: () => eligibleOf(['crates/x/src/lib.rs'], []) }
 

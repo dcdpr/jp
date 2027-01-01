@@ -604,19 +604,18 @@ const rfdTicketsReader = {
     },
 }
 
-// The source explorer (`/source/`), which only reads.
+// Read-only Vite middleware for the source explorer (`/source/`).
 //
-// `?tree=1` answers the list of eligible files. `?path=` answers what the
-// explorer shows for one of them, or for a directory, as HTML made from the
-// working tree, so an edit shows on the next refresh. A path is served only when
-// the list has it, so no request reaches an untracked or excluded file, or one
-// outside the workspace.
+// `GET /__source?tree=1` returns the eligible file list. `GET /__source?path=`
+// renders a file or directory directly from the working tree as HTML so edits
+// appear on refresh. Only eligible paths are served, blocking untracked,
+// excluded, and out-of-workspace files.
 //
-// The explorer's page answers for every address below `/source/`. Left alone,
-// Vite would take `/source/src/main.ts` for a script of the site.
+// Browser HTML navigations under `/source/` are rewritten to `/source/` so Vite
+// does not try to serve paths such as `/source/src/main.ts` as site modules.
 //
-// `explorer` holds the highlighter that colors the lines, once VitePress has
-// made it; see `openSource` in `./source.mjs`.
+// `explorer` holds the Shiki highlighter once VitePress initializes it; see
+// `openSource` in `./source.mjs`.
 export function sourceServer(explorer) {
     return {
         name: 'source-explorer',
@@ -624,8 +623,8 @@ export function sourceServer(explorer) {
             const base = server.config.base
             const page = base.replace(/\/$/, '') + SOURCE_ROUTE
             server.middlewares.use((req, _res, next) => {
-                // A browser opening the address, not a script or a style the
-                // page asks for.
+                // Rewrite browser HTML navigations, not script or stylesheet
+                // requests.
                 const opened = req.method === 'GET' && req.headers.accept?.includes('text/html')
                 if (opened && req.url.startsWith(page)) req.url = page
                 next()
@@ -636,22 +635,22 @@ export function sourceServer(explorer) {
 
                 const settings = readSettings()
                 if (!sourceSettings(settings).enable) {
-                    return refuse(res, 404, 'The source explorer is turned off: ' +
-                        '`plugins.command.vite.options.source.enable` is false.')
+                    return refuse(res, 404, 'The source explorer is disabled ' +
+                        '(`plugins.command.vite.options.source.enable = false`).')
                 }
 
                 const params = new URL(req.url, 'http://localhost').searchParams
                 const source = openSource(explorer, { settings, base })
                 if (params.has('tree')) return reply(res, 200, { files: source.files })
                 if (!params.has('path')) {
-                    return refuse(res, 400, 'expected ?tree=1 or ?path=<file or directory>')
+                    return refuse(res, 400, 'Expected `?tree=1` or `?path=<path>` query parameter.')
                 }
 
                 const path = params.get('path')
                 const html = await source.view(path)
                 if (html === null) {
-                    return refuse(res, 404, `The source explorer has no \`${path}\`: it serves the ` +
-                        'files git tracks that `source.exclude` leaves in.')
+                    return refuse(res, 404, `Path \`${path}\` is not available in the source ` +
+                        'explorer. Only git-tracked files not matched by `source.exclude` are served.')
                 }
 
                 res.setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -661,7 +660,7 @@ export function sourceServer(explorer) {
     }
 }
 
-// Every endpoint that needs nothing from the configuration, as Vite plugins.
+// Vite plugins for endpoints that require no configuration arguments.
 export const devServer = [
     rfdPriorityWriter,
     rfdTicketsReader,

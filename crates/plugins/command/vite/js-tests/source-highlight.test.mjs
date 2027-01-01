@@ -44,8 +44,8 @@ function explorer(options = {}) {
     }
 }
 
-// Neighbours in one color are one piece, whitespace joins the text before it,
-// and an empty line, the last one included, is still a line.
+// Merge adjacent tokens with the same style, attach whitespace to the preceding
+// token, and preserve empty lines.
 test('a line is its text in pieces, each with the index of a style', async () => {
     const given = explorer({ defaultColor: false })
 
@@ -87,7 +87,7 @@ test('a file that cannot be highlighted keeps its lines as text', async (t) => {
 
     assert.deepEqual(await highlightedLines(explorer(), lines, 'cobol'), plain)
     assert.deepEqual(warn.mock.calls[0].arguments, [
-        "[jp-vite] can't highlight cobol: no such language",
+        '[jp-vite] failed to highlight cobol: no such language',
     ])
 })
 

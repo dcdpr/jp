@@ -66,16 +66,15 @@ jobs:
 
           # Via a file rather than a pipe: `grep -q` exits on the first match,
           # and the resulting SIGPIPE would trip `pipefail`, turning a match
-          # into a skip. A moved file is listed under both its paths: a page
-          # may still link to the old one.
+          # into a skip. List renamed files under both paths because a page
+          # may still link to the old path.
           git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed-files.txt"
 
-          # The build fails on a link from a page to a workspace file that is
-          # gone, or to lines the file no longer has, so a file a page links to
-          # is a source of the site as well. Such a link is relative: after its
-          # `../` parts it holds the file's path from the repository root. A
-          # deleted file can take its directories with it, and a link may name
-          # one of those.
+          # The site build fails when a page links to a missing workspace file
+          # or an out-of-range line number, so changes to linked workspace files
+          # must also trigger this job. Links use relative paths whose suffix
+          # after `../` is the repository-relative path. Deleting a file can
+          # also remove empty parent directories that a page links to.
           : > "$RUNNER_TEMP/linked-paths.txt"
           while IFS= read -r path; do
             case "$path" in docs/*) continue ;; esac
@@ -152,9 +151,9 @@ jobs:
       # the public directory into the deployed site (served at /plugins.json).
       - if: ${{ steps.task.outputs.run == 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) }}
         run: just plugin-registry-fetch
-      # The syntax highlighting of the published source files, which is most of
-      # an uncached build. `jp-vite` drops what no longer applies, so any earlier
-      # entry will do.
+      # Cache syntax-highlighted source files, which dominate an uncached build.
+      # `jp-vite` evicts unused entries on save, so restoring any prior cache
+      # entry is safe.
       - if: ${{ steps.task.outputs.run == 'true' }}
         uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5
         with:

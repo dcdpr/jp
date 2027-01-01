@@ -19,7 +19,6 @@ fn request(page: &str, kind: Kind, documents: &[(&str, &str)]) -> Request {
     }
 }
 
-/// Render `source` in a workspace without files.
 fn render(source: &str, request: &Request) -> Page {
     super::render(source, request, &|_| None)
 }
@@ -239,7 +238,7 @@ fn reports_link_lines_when_ranges_are_omitted() {
     ))]);
 }
 
-// The header's fields are rendered apart from the body, so both are covered.
+// Header fields and body are rendered separately; verify both report line numbers.
 #[test]
 fn reports_broken_workspace_links_with_their_lines() {
     let source = indoc! {"

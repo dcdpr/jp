@@ -39,8 +39,8 @@ const serveMarkdownAsUtf8 = {
 // `withJpVite` adds what the RFD, ticket, and wiki pages need, from the files
 // `jp vite sync` keeps in `./jp-vite/`: the dev server's board, ticket, and wiki
 // endpoints, short links and redirects, the wiki's sidebar and embeds, the
-// markdown fixes for inline code, checked links to workspace files, and the
-// source explorer those links open. Those files are synced from
+// markdown fixes for inline code, validated workspace source links, and the
+// source explorer. Those files are synced from
 // `crates/plugins/command/vite/site/`; change them there.
 export default defineConfig(withJpVite({
     // Spike (T-25sh4wz): empty unless `JP_MD_HTML` is set.

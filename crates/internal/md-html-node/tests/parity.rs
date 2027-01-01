@@ -365,10 +365,10 @@ fn has_page(docs: &Path, page: &str, url: &str) -> bool {
     .is_file()
 }
 
-/// Describe the file or directory at workspace-relative `path`.
+/// Return workspace metadata for `path`.
 ///
-/// Reports every existing path as shown by the source explorer, without the
-/// site's check that git tracks it.
+/// Marks every existing path as served by the source explorer without checking
+/// git tracking.
 fn entry(docs: &Path, path: &str) -> Option<Entry> {
     let file = docs.join("..").join(path);
     let directory = fs::metadata(&file).ok()?.is_dir();

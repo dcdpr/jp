@@ -143,7 +143,7 @@ test('a file and a directory are shown, the file highlighted', async () => {
     assert.ok(directory.endsWith('<ul class="source-listing"><li><a href="/source/crates/x/">x/</a></li></ul>'), directory)
 })
 
-// Excluded, untracked, or outside the workspace: the explorer has none of them.
+// Reject excluded, untracked, out-of-workspace, and trailing-slash paths.
 test('a path that is not eligible is not shown', async () => {
     const { srcDir } = workspace()
     const source = openSource(EXPLORER, { settings: SETTINGS, srcDir })
@@ -222,8 +222,7 @@ test('of two paths with one page, the directory or the first file keeps it', asy
     assert.ok(built(root, 'source-copies/web/index.html.html').includes('</a>index</ol>'))
 })
 
-// The second build reads what the first highlighted, and only highlights the
-// file that changed.
+// Second build reuses cached highlights and only re-highlights modified files.
 test('a build highlights only the files that changed since the last one', async () => {
     const { root, siteConfig } = workspace()
     write(root, { 'docs/node_modules/vitepress/package.json': '{"version":"2.0.0"}' })
@@ -246,7 +245,7 @@ test('a build highlights only the files that changed since the last one', async 
     assert.ok(built(root, 'source/Cargo.toml.html').includes('</a>[workspace]</ol>'))
 })
 
-test('a build that does not publish its source writes none of it', async () => {
+test('skips emitting source pages when disabled or unpublished', async () => {
     for (const source of [{ enable: true, publish: false }, { enable: false, publish: true }, undefined]) {
         const { root, siteConfig } = workspace()
 
@@ -258,10 +257,11 @@ test('a build that does not publish its source writes none of it', async () => {
     }
 })
 
-// The pages are copies of one page, so its links have to work from anywhere.
+// Published pages are copied from `source/index.html`, so asset links must
+// resolve from every nested directory.
 test('a site with a relative base can\'t publish its source', async () => {
     const { siteConfig } = workspace()
     siteConfig.site.base = './'
 
-    await assert.rejects(writeSource(siteConfig, EXPLORER, SETTINGS), /needs a site whose `base` starts with a `\/`/)
+    await assert.rejects(writeSource(siteConfig, EXPLORER, SETTINGS), /requires a `base` URL starting with `\/`/)
 })

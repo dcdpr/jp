@@ -45,7 +45,7 @@ pub(crate) struct Settings {
     /// knows it.
     pub branch: Option<String>,
 
-    /// What the source explorer serves and publishes.
+    /// Source explorer configuration.
     pub source: SourceOptions,
 
     /// The RFDs, when the project has them.
@@ -213,7 +213,7 @@ pub(crate) fn snapshot(
             dir,
             route,
             done_limit: ticket_options.done_limit,
-            labels: labels(&ticket_options.labels),
+            labels: snapshot_labels(&ticket_options.labels),
         }
     });
 
@@ -241,8 +241,8 @@ pub(crate) fn snapshot(
     })
 }
 
-/// The labels a ticket can carry, by key, as the snapshot writes them.
-fn labels(vocabulary: &Vocabulary) -> BTreeMap<String, Label> {
+/// Convert a ticket label [`Vocabulary`] into its serialized snapshot map.
+fn snapshot_labels(vocabulary: &Vocabulary) -> BTreeMap<String, Label> {
     vocabulary
         .facets()
         .map(|(key, facet)| {

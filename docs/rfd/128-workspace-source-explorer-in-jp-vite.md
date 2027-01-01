@@ -65,7 +65,7 @@ only when source publishing is enabled (see [Configuration](#configuration)).
 
    In `$EDITOR` and on a Git forge, that relative path resolves directly to the
    file.
-   In `jp-vite`, `rewriteRepositoryLinks` rewrites it to
+   In `jp-vite`, `rewriteSourceLinks` rewrites it to
    `/source/crates/plugins/command/rfd/src/links.rs#L88-L125`.
 
 2. **Line-range highlighting and scrolling.** URL fragments of the form `#L12`,
@@ -151,28 +151,27 @@ disk, but rewrite to `repository` instead of `/source/`.
 
 ### Architecture: Dev Server vs. Static Build
 
-Every file and directory has an address of its own, its workspace path below
-`/source/`.
-Making each a VitePress page would add thousands of pages to `vitepress build`,
-and to the table of pages that every page of the site loads.
-Instead, VitePress builds one page, `/source/`, with the viewer component
-(`<SourceExplorer />`), and `jp-vite` takes care of the addresses below it:
+Every file and directory has its own URL under `/source/<path>`.
+Making each file a VitePress page would add thousands of pages to `vitepress
+build` and to the page-data table loaded by every page of the site.
+Instead, VitePress builds a single `/source/` page containing `<SourceExplorer
+/>`, and `jp-vite` handles all routes beneath it:
 
-- One function renders what the explorer shows for a path: the way to it, the
-  documents that reference it, and its lines or entries, as HTML.
-  The dev server answers that HTML on request, and a static build writes it into
-  a page per path.
-- In the browser, a hook on VitePress's router shows the viewer for every
-  address below `/source/`, and the viewer puts the HTML for the address beside
+- One function renders the explorer HTML for a path: breadcrumbs, referencing
+  documents, and syntax-highlighted lines or directory entries.
+  The dev server returns that HTML on request, and a static build writes it into
+  one page per path.
+- In the browser, a VitePress router hook renders `<SourceExplorer />` for every
+  route under `/source/`, and the component displays the path's HTML alongside
   the file tree.
 
 <!-- end list -->
 
-```
+```text
 Markdown link: ../../crates/jp_llm/src/lib.rs#L12-L24
                      │
                      ▼
-        rewriteRepositoryLinks (config.mjs)
+        rewriteSourceLinks (config.mjs)
         ├── Verify target path & line range on disk (fails build if missing)
         └── Rewrite href -> /source/crates/jp_llm/src/lib.rs#L12-L24
                      │
@@ -193,51 +192,51 @@ Markdown link: ../../crates/jp_llm/src/lib.rs#L12-L24
   VitePress's Shiki instance, and rejects ineligible or out-of-workspace paths.
   Edits saved in `$EDITOR` appear immediately on page refresh with updated line
   numbers.
-- A browser opening an address below `/source/` gets the explorer's page.
-  Vite would otherwise take `/source/src/main.ts` for a script of the site.
+- Browser HTML requests under `/source/` rewrite to `/source/` so Vite does not
+  treat paths such as `/source/src/main.ts` as site modules.
 
 #### Static Build (`vitepress build`)
 
 When `source.publish` is enabled, the `buildEnd` hook (which also copies raw
-`.md` files and generates RFD redirects) emits the pages of the explorer:
+`.md` files and generates RFD redirects) emits the explorer pages:
 
-- `jp-vite` writes a page for each eligible file, `outDir/source/<path>.html`,
-  and each directory, `outDir/source/<path>/index.html`.
-  A static host answers `/source/crates/foo/bar.rs` with `bar.rs.html`, as it
-  answers every other page of a site with `cleanUrls`.
-- Each page is a copy of the one VitePress built for `/source/`, with the HTML
-  for its path in a `<noscript>`.
-  A browser without JavaScript shows it, with highlighting, line numbers, and
-  links to lines.
-  In any other, `<SourceExplorer />` starts, and reads the HTML of each path it
-  shows from that path's page, so a file is published once.
-- A file's colors are written once per page and referenced by class, and text in
-  the file's most common color gets no tag, because Shiki's own HTML repeats the
-  colors on every token and is about eight times the size of the source.
+- `jp-vite` writes a page for each eligible file (`outDir/source/<path>.html`)
+  and each directory (`outDir/source/<path>/index.html`).
+  Static hosts serve `/source/crates/foo/bar.rs` from `bar.rs.html`, matching
+  standard `cleanUrls` routing.
+- Each page wraps the built `/source/index.html` shell with that path's rendered
+  HTML inside a `<noscript>` block.
+  Browsers without JavaScript display the highlighted file, line numbers, and
+  line anchors directly; with JavaScript enabled, `<SourceExplorer />` extracts
+  the HTML from each target page so each file is published only once.
+- Syntax colors are emitted once per page as CSS classes, and tokens in the most
+  common color omit wrapper tags.
+  Shiki's default inline-styled HTML repeats styles on every token and expands
+  file size by roughly 8x.
 - `jp-vite` writes the list of files to `outDir/source-index.json` for the file
   tree.
 - Highlighted lines are cached by content in VitePress's cache directory, so a
   build only highlights files that changed since the previous one.
 
-A static host can't answer every address:
+Static hosts cannot serve every workspace path directly:
 
-- **Dotfiles.** VitePress's preview server refuses them, and GitHub's action for
-  uploading a site leaves out `.github` always, and every other dotfile unless
-  `include-hidden-files` is set.
-- **Two paths with one page.** A host answers `/source/web/index.html` with the
-  page of the directory `web`, and `/source/web/a.html` with the page of a file
-  `web/a`.
+- **Dotfiles.** VitePress's preview server blocks dotfiles, and GitHub's Pages
+  upload action always omits `.github` (and other dotfiles unless
+  `include-hidden-files` is enabled).
+- **Path collisions.** A static host maps `/source/web/index.html` to the
+  directory `web/` and `/source/web/a.html` to the file `web/a`.
 
-For these paths, `jp-vite` also writes the HTML alone to
-`outDir/source-copies/`, under a name any host serves.
-The host answers the address with its 404 page or the other path's page, the
-site starts on it, and `<SourceExplorer />` reads the copy.
-The address stays the file's own.
-Without JavaScript, such an address shows what the host answers.
+For dotfiles and colliding paths, `jp-vite` writes an additional bare HTML
+fragment under `outDir/source-copies/` using an escaped filename with no leading
+dots or collisions.
+When the host returns a 404 or the colliding page, `<SourceExplorer />` detects
+the mismatched `data-path` and fetches the fallback copy while preserving the
+original URL.
+Without JavaScript, these paths show whatever the static host serves.
 
 ### Build-Time Link and Line-Range Validation
 
-`rewriteRepositoryLinks` runs on every markdown token across the VitePress site,
+`rewriteSourceLinks` runs on every markdown token across the VitePress site,
 including RFDs, tickets, wiki pages, and user documentation.
 It classifies each relative link by its resolved target rather than by whether
 the path resolves outside the site directory:
@@ -263,9 +262,10 @@ Validation runs regardless of `source.enable` and `source.publish`, so broken
 paths and out-of-bounds line ranges fail the build even when the explorer is
 disabled or unpublished.
 
-Pages rendered by `md-html-node` instead of markdown-it follow the same rules,
-implemented in Rust in its `workspace` module.
-The module has no file access, so `jp-vite` tells it what is at each path.
+Pages rendered by `md-html-node` enforce the same rules in its `workspace`
+module.
+Because the Wasm module has no filesystem access, `jp-vite` supplies a
+path-lookup callback.
 
 ### Reverse Reference Index
 
@@ -308,30 +308,31 @@ range cited by that document.
 - **Untracked files require `git add`.** Because only Git-tracked files are
   eligible, newly created files on a branch do not appear in the dev explorer
   (and links to them rewrite to `repository`) until staged with `git add`.
-- **A full page load on the way out.** VitePress loads the first page it opens
-  itself without the text it expects in the HTML already.
-  A visit that starts in the explorer therefore loads the first other page it
-  goes to from the server, instead of swapping it in.
-- **Not on a site with a relative `base`.** The pages are copies of one page, so
-  its links have to work from every directory.
+- **Full page reload when leaving the explorer.** VitePress expects SSR content
+  for the initial route in the DOM, so navigating from an initial `/source/`
+  landing page to a regular documentation page triggers a full reload instead of
+  client-side navigation.
+- **Requires an absolute site `base`.** Because published source pages copy
+  `source/index.html` into nested directories, asset links must resolve from any
+  depth.
   Publishing with `base: './'` fails the build.
 
 ## Alternatives
 
 ### Generate one VitePress markdown page per source file
 
-VitePress dynamic routes (`source/[path].paths.mjs`) produce the same addresses.
+VitePress dynamic routes (`source/[path].paths.mjs`) produce the same URLs.
 Rejected after trying it on JP's repository: VitePress writes two script chunks
-per page, and lists every page in a table that each page of the site loads,
+per page and lists every page in the global page-data table loaded by each page,
 which grew from 22 KB to 82 KB gzipped.
-The file tree was also built again on every click, and the build took twice as
-long.
+It also rebuilt the file tree on every navigation and doubled build time.
 
-### Address files by query parameter
+### Use query-parameter URLs
 
-`/source/?path=crates/foo/bar.rs` works on every static host from a single page,
-with each file published as JSON.
-Rejected because nothing shows without JavaScript, and the address reads worse.
+`/source/?path=crates/foo/bar.rs` works on any static host from a single page
+backed by per-file JSON files.
+Rejected because files are unreadable without JavaScript and query-string URLs
+are less readable.
 
 ### Publish by default
 

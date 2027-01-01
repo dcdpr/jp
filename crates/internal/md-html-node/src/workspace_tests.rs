@@ -4,8 +4,7 @@ use super::*;
 
 const REPOSITORY: &str = "https://github.com/dcdpr/jp";
 
-/// A workspace with a crate the explorer shows, and a site in `docs` whose
-/// files it does not.
+/// Test lookup with a served crate and an unserved `docs` site.
 fn lookup(path: &str) -> Option<Entry> {
     let (directory, line_count, served) = match path {
         "" | "crates/x" => (true, 0, true),
@@ -26,7 +25,7 @@ fn lookup(path: &str) -> Option<Entry> {
     })
 }
 
-/// The same workspace in a build without the source explorer.
+/// Test lookup where the source explorer serves no files.
 fn unpublished(path: &str) -> Option<Entry> {
     lookup(path).map(|entry| Entry {
         served: false,
@@ -134,7 +133,7 @@ fn links_unserved_targets_to_the_repository() {
 }
 
 #[test]
-fn links_site_files_that_are_no_pages() {
+fn links_non_page_site_files() {
     assert_eq!(
         workspace_link("../.vitepress/config.mts", &SITE),
         Ok(Some(repository("blob/HEAD/docs/.vitepress/config.mts")))
@@ -164,7 +163,7 @@ fn leaves_site_pages_and_public_files() {
 }
 
 #[test]
-fn leaves_links_that_name_no_workspace_path() {
+fn skips_non_workspace_links() {
     for href in [
         "https://example.com/a.rs",
         "//example.com/a.rs",
@@ -191,7 +190,7 @@ fn leaves_unserved_targets_without_a_repository() {
 }
 
 #[test]
-fn site_at_the_workspace_root_tells_pages_from_other_files() {
+fn site_at_workspace_root_distinguishes_pages_from_source_files() {
     let site = Site {
         page: "README.md",
         root: ".",
@@ -206,8 +205,8 @@ fn site_at_the_workspace_root_tells_pages_from_other_files() {
     assert_eq!(workspace_link("docs/guide", &site), Ok(None));
 }
 
-// Broken links fail wherever they would lead, so a build without the explorer
-// or a repository still names a file that moved.
+// Broken links fail regardless of explorer or repository settings, so moved
+// files are always caught.
 #[test]
 fn reports_missing_targets_and_lines() {
     let nowhere = Site {
@@ -247,13 +246,13 @@ fn reports_missing_targets_and_lines() {
 
 #[test]
 fn parses_line_range_fragments() {
-    assert_eq!(line_range("L12"), Some((12, 12)));
-    assert_eq!(line_range("L12-L24"), Some((12, 24)));
-    assert_eq!(line_range("L12-24"), Some((12, 24)));
-    assert_eq!(line_range("12-24"), Some((12, 24)));
-    assert_eq!(line_range("12"), None);
-    assert_eq!(line_range("labels"), None);
-    assert_eq!(line_range("L1a"), None);
+    assert_eq!(parse_line_range("L12"), Some((12, 12)));
+    assert_eq!(parse_line_range("L12-L24"), Some((12, 24)));
+    assert_eq!(parse_line_range("L12-24"), Some((12, 24)));
+    assert_eq!(parse_line_range("12-24"), Some((12, 24)));
+    assert_eq!(parse_line_range("12"), None);
+    assert_eq!(parse_line_range("labels"), None);
+    assert_eq!(parse_line_range("L1a"), None);
 }
 
 #[test]
@@ -263,8 +262,8 @@ fn encodes_path_components_and_keeps_separators() {
 
 #[test]
 fn normalizes_posix_paths() {
-    assert_eq!(normalize("docs/rfd/../../crates/x.rs"), "crates/x.rs");
-    assert_eq!(normalize("docs/rfd/../../../x"), "../x");
-    assert_eq!(normalize("./docs//rfd/"), "docs/rfd/");
-    assert_eq!(normalize("a/.."), ".");
+    assert_eq!(normalize_path("docs/rfd/../../crates/x.rs"), "crates/x.rs");
+    assert_eq!(normalize_path("docs/rfd/../../../x"), "../x");
+    assert_eq!(normalize_path("./docs//rfd/"), "docs/rfd/");
+    assert_eq!(normalize_path("a/.."), ".");
 }

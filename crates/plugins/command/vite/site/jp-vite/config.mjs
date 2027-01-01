@@ -40,10 +40,8 @@ export function withJpVite(config = {}) {
     const server = vite.server ?? {}
     const watch = server.watch ?? {}
     const optimizeDeps = vite.optimizeDeps ?? {}
-    // What the source explorer needs from this run: whether Vite is building
-    // the static site, and Shiki's highlighter, once VitePress has made it,
-    // with the options that give the colors of the site's code blocks and the
-    // languages the site adds; and whether its addresses leave out `.html`.
+    // Shared state for the source explorer across Vite and VitePress hooks:
+    // build mode, URL style, and the Shiki highlighter once initialized.
     const explorer = {
         build: false,
         cleanUrls: config.cleanUrls ?? false,
@@ -319,13 +317,12 @@ function linkDocumentMentions(md) {
     })
 }
 
-// What `withJpVite` knows of the source explorer, by the markdown renderer it set
-// up.
+// Maps each configured markdown-it renderer to its source explorer state.
 const EXPLORERS = new WeakMap()
 
-// What a source link needs besides the page it is on, as `sourceLink` in
-// `./source-links.mjs` takes it. Read anew for each page, so a changed setting or
-// a file staged while the dev server runs counts from the next one.
+// Build the shared context for `sourceLink` in `./source-links.mjs`. Re-read on
+// each page so setting changes or newly staged files take effect immediately in
+// dev mode.
 function sourceContext(explorer) {
     const settings = readSettings()
     const { enable, publish } = sourceSettings(settings)
@@ -334,34 +331,34 @@ function sourceContext(explorer) {
     return {
         settings,
         root,
-        // The dev server serves the files itself. A static build has them only
-        // when it publishes them.
+        // Dev mode serves source files directly; static builds serve them only
+        // when `source.publish` is true.
         explorer: enable && (publish || !explorer.build),
         cleanUrls: explorer.cleanUrls,
         eligible: () => eligibleFiles(settings, root),
     }
 }
 
-// The workspace as `md-html-node` asks for it while it renders a page in place of
-// `md`, a renderer `withJpVite` set up.
+// Return the workspace lookup adapter required by `md-html-node` for a renderer
+// configured by `withJpVite`.
 export function workspaceOf(md) {
     const context = sourceContext(EXPLORERS.get(md))
 
     return { entry: path => workspaceEntry(path, context) }
 }
 
-// Check each source link of a page, a relative link to a workspace file or
-// directory that is no page of the site, and point it at the source explorer
-// or at the repository. The markdown keeps a plain relative link, which stays
-// clickable in a checkout and on the forge. See `./source-links.mjs`.
+// Validate relative links to non-page workspace files and directories,
+// rewriting them to the source explorer or the repository URL. Markdown keeps
+// plain relative links so they stay clickable in editors and on the forge. See
+// `./source-links.mjs`.
 //
-// A link to a file or to lines that aren't there throws, which fails a build
-// and shows on the page in the dev server. VitePress's dead-link check can't
-// say so itself: it knows the site's pages, not the workspace's files.
+// Missing targets or out-of-range line numbers throw, failing static builds and
+// surfacing in the dev server. VitePress's dead-link check only knows site
+// pages, not arbitrary workspace files.
 //
-// Runs at parse time, before VitePress's link render rule, which then reads a
-// link to the repository as an external one, and leaves one to the explorer as
-// it is; see `keepExplorerLinks`.
+// Runs at parse time before VitePress's link render rule so repository links
+// are treated as external and explorer links are preserved; see
+// `keepExplorerLinks`.
 function rewriteSourceLinks(md, explorer) {
     md.core.ruler.push('jp_vite_source_links', (state) => {
         const page = state.env?.relativePath

@@ -1,14 +1,13 @@
 import { posix } from 'node:path'
 
-// Syntax highlighting for the source explorer, by the Shiki highlighter
-// VitePress makes for the site's code blocks. `withJpVite` takes it from
-// VitePress's `markdown.shikiSetup` hook.
+// Syntax highlighting for the source explorer using VitePress's Shiki instance
+// (captured via the `markdown.shikiSetup` hook in `withJpVite`).
 //
-// A file's lines are kept as text and the number of a style, with each style
-// written once per file. Shiki's own HTML writes the style out on every token,
-// which makes a published file about eight times the size of its source.
+// Lines are stored as `[styleIndex, text, ...]` pairs with a per-file style
+// table instead of Shiki's inline-styled HTML, avoiding roughly 8x size bloat
+// in published pages.
 
-// The language the highlighter reads a file as, by its extension.
+// File extension to Shiki language ID map.
 const LANGUAGES = {
     bash: 'bash',
     c: 'c',
@@ -55,7 +54,7 @@ const LANGUAGES = {
     zsh: 'bash',
 }
 
-// The language of a file whose name says more than its extension does.
+// Exact filenames mapped to Shiki language IDs.
 const NAMED = {
     'Cargo.lock': 'toml',
     Dockerfile: 'docker',
@@ -63,15 +62,14 @@ const NAMED = {
     justfile: 'just',
 }
 
-// The language shown without highlighting.
+// Language ID used when syntax highlighting is skipped.
 export const PLAIN = 'txt'
 
-// The themes VitePress highlights with when the site sets none.
+// Default Shiki light/dark themes matching VitePress.
 const THEMES = { light: 'github-light', dark: 'github-dark' }
 
-// The replacements VitePress makes in those themes for contrast. It keeps them
-// to itself, so they are copied from its `highlight.ts`: a file then has the
-// colors a code block on the site has.
+// Contrast adjustments copied from VitePress's `highlight.ts` so explorer code
+// matches site code blocks.
 const COLOR_REPLACEMENTS = {
     'github-light': {
         '#959da5': '#6c676f',
@@ -94,8 +92,7 @@ const COLOR_REPLACEMENTS = {
     },
 }
 
-// The highlighter's name for the language of the file at `path`, `txt` for one
-// it isn't asked to highlight.
+// Resolve the Shiki language ID for `path`, falling back to `txt`.
 export function languageOf(path) {
     const name = posix.basename(path)
     const extension = posix.extname(name).slice(1).toLowerCase()
@@ -103,34 +100,33 @@ export function languageOf(path) {
     return NAMED[name] ?? LANGUAGES[extension] ?? PLAIN
 }
 
-// The options for Shiki's `codeToTokens` that give the colors of the site's
-// code blocks. `markdown` is the site's VitePress `markdown` configuration.
+// Build Shiki `codeToTokens` options matching the site's VitePress `markdown`
+// configuration.
 export function highlightOptions(markdown = {}) {
     const theme = markdown.theme ?? THEMES
     const colorReplacements = { ...COLOR_REPLACEMENTS, ...markdown.colorReplacements }
 
-    // With two themes, each token carries both colors as CSS variables, and
-    // the page picks one.
+    // Dual-theme mode emits CSS variables per token so the page switches
+    // light/dark via CSS.
     return theme.light && theme.dark
         ? { themes: theme, defaultColor: false, colorReplacements }
         : { theme, colorReplacements }
 }
 
-// The CSS declarations that color `token`.
+// Serialize a Shiki token's inline CSS declarations.
 function styleOf(token) {
     const style = token.htmlStyle ?? (token.color ? { color: token.color } : {})
 
     return Object.entries(style).map(([name, value]) => `${name}:${value}`).join(';')
 }
 
-// `lines`, the lines of a file, highlighted as `language`: `{ styles, lines }`.
+// Highlight `lines` as `language` and return `{ styles, lines }`.
 //
-// `styles` holds CSS declarations. Each line is a list alternating the index of
-// a style and the text it applies to, or a string for a line that isn't
-// highlighted. Without a highlighter, or for a language it doesn't have, that
-// is every line.
+// `styles` is a deduplicated table of CSS declaration strings. Each entry in
+// `lines` alternates `[styleIndex, text, ...]`, or remains a plain string when
+// highlighting is unavailable or skipped.
 //
-// `explorer` holds Shiki's `highlighter`, and the `options` for it from
+// `explorer` holds Shiki's `highlighter` and the `options` from
 // `highlightOptions`.
 export async function highlightedLines(explorer, lines, language) {
     const plain = { styles: [], lines }
@@ -144,7 +140,7 @@ export async function highlightedLines(explorer, lines, language) {
         }
         tokenized = highlighter.codeToTokens(lines.join('\n'), { ...options, lang: language }).tokens
     } catch (error) {
-        console.warn(`[jp-vite] can't highlight ${language}: ${error.message}`)
+        console.warn(`[jp-vite] failed to highlight ${language}: ${error.message}`)
         return plain
     }
 
@@ -156,7 +152,8 @@ export async function highlightedLines(explorer, lines, language) {
             if (!indices.has(style)) indices.set(style, indices.size)
             const index = indices.get(style)
 
-            // Whitespace has no color to show, so it joins the text before it.
+            // Merge adjacent tokens sharing a style, and attach whitespace to
+            // the preceding token.
             const joins = line.length > 0 && (line.at(-2) === index || token.content.trim() === '')
             if (joins) line[line.length - 1] += token.content
             else line.push(index, token.content)

@@ -60,10 +60,8 @@ fn configured_options_replace_the_defaults() {
     );
 }
 
-/// A project that sets one of the explorer's options keeps the defaults of the
-/// others.
 #[test]
-fn a_source_option_left_out_keeps_its_default() {
+fn omitted_source_options_keep_defaults() {
     assert_eq!(
         read(json!({ "source": { "publish": true } }))
             .unwrap()
@@ -76,26 +74,26 @@ fn a_source_option_left_out_keeps_its_default() {
     );
 }
 
-/// The explorer matches a glob against paths relative to the workspace root, so
-/// one that can't name such a path would exclude nothing without saying so.
+// Reject non-workspace-relative globs up front instead of silently matching
+// nothing.
 #[test]
-fn an_exclude_glob_that_names_no_workspace_path_is_refused() {
+fn invalid_exclude_globs_are_rejected() {
     for (glob, why) in [
-        (" ", "a glob names at least one file."),
+        (" ", "glob cannot be empty."),
         (
             "/etc/**",
-            "a glob is relative to the workspace root, written with `/`.",
+            "glob must be relative to the workspace root and use `/` separators.",
         ),
         (
             "crates\\**",
-            "a glob is relative to the workspace root, written with `/`.",
+            "glob must be relative to the workspace root and use `/` separators.",
         ),
-        ("../elsewhere/**", "a glob holds no `..` part."),
+        ("../elsewhere/**", "glob cannot contain `..` segments."),
     ] {
         assert_eq!(
             read(json!({ "source": { "exclude": [glob] } })),
             Err(format!(
-                "`plugins.command.vite.options.source.exclude` holds `{glob}`: {why}"
+                "`plugins.command.vite.options.source.exclude` has invalid glob `{glob}`: {why}"
             )),
         );
     }

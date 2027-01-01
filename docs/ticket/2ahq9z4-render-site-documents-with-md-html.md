@@ -166,23 +166,22 @@ Rendering whole source files with `md-html` is tracked in T-2aj3p8g.
 - **From**: jp
 - **Date**: 2027-01-01T10:55:41Z
 
-The source explorer's side of "Interaction with the source explorer" is done on
-the branch `ticket-1b7e229`:
+The source explorer work under "Interaction with the source explorer" is
+implemented on branch `ticket-1b7e229`:
 
-- `md-html-node` checks links to workspace files and points them at the
-  explorer, or at the forge when the explorer doesn't show the target
-  (`workspace.rs`).
-  A page with a broken link fails the build, and the error names every broken
-  link on the page with its line.
-- The module can't read files, so `render` takes a third argument: an object
-  whose `entry(path)` says what is at a path.
-  `workspaceOf(md)` in `site/jp-vite/config.mjs` makes it, so the hook still
-  needs that once it moves into `jp-vite`.
-- Both renderers write the same 37 links to source files.
+- `md-html-node` validates workspace links and rewrites them to the source
+  explorer, or to the forge when the target is not served (`workspace.rs`).
+  Broken links fail the build and report every broken link on the page with its
+  line number.
+- Because the Wasm module has no filesystem access, `render` accepts a third
+  argument exposing `entry(path)` for workspace path lookups.
+  `workspaceOf(md)` in `site/jp-vite/config.mjs` constructs this adapter and
+  must be retained when the hook moves into `jp-vite`.
+- Both renderers emit the same 37 source links.
 
-Removing the markdown-it rules can take `rewriteSourceLinks`,
-`keepExplorerLinks`, `setSourceLink`, and `sourceLink` with it.
-`sourceTarget` stays while `referencedFiles` in `loaders/rfd-shared.mjs` uses it
+Removing the markdown-it rules will also allow removing `rewriteSourceLinks`,
+`keepExplorerLinks`, `setSourceLink`, and `sourceLink`.
+`sourceTarget` remains needed by `referencedFiles` in `loaders/rfd-shared.mjs`
 for the explorer's "Referenced by" list.
 
 [RFD 128]: ../rfd/128-workspace-source-explorer-in-jp-vite.md

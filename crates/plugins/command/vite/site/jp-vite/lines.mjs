@@ -1,10 +1,10 @@
-// Line ranges, as a link's fragment names them and as the site writes them.
+// Line-range fragment parsing and formatting.
 //
-// `jp wiki check` reads the same four forms in Rust. No Node imports, so the
-// browser can use it too.
+// Matches the four forms accepted by `jp wiki check` in Rust. Kept free of Node
+// imports so browser code can reuse it.
 
-// A line range a fragment names: `L12`, `L12-L24`, `L12-24`, or `12-24`, as
-// `[start, end]` 1-based lines; `null` for any other fragment.
+// Parse a line-range fragment (`L12`, `L12-L24`, `L12-24`, or `12-24`) into a
+// 1-based `[start, end]` pair, or `null` for any other fragment.
 export function lineRange(fragment) {
     const number = text => (/^\d+$/.test(text) ? Number(text) : null)
     const pair = (start, end) => (start === null || end === null ? null : [start, end])
@@ -26,8 +26,7 @@ export function lineRange(fragment) {
     return pair(number(fragment.slice(0, dash)), number(fragment.slice(dash + 1)))
 }
 
-// The fragment naming lines `start` to `end`, written the way a forge reads
-// it: `L12`, or `L12-L24`.
+// Format a 1-based line range in forge format (`L12` or `L12-L24`).
 export function lineFragment(start, end) {
     return start === end ? `L${start}` : `L${start}-L${end}`
 }

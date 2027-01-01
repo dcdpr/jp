@@ -15,27 +15,20 @@ import {
 import SourceTree from './SourceTree.vue'
 import { parentsOf, selectedLines, treeOf } from './source-view.mjs'
 
-// The source explorer: the workspace's files as a tree, and the file or
-// directory the address names beside it.
+// Interactive source explorer displaying the workspace file tree alongside
+// syntax-highlighted files or directory listings for `/source/<path>`.
 //
-// The address is `/source/<workspace path>#L12-L24`; see `./source-route.mjs`.
-// The fragment names the lines that are highlighted and scrolled to. Clicking a
-// line number selects that line, and Shift-clicking another selects the lines
-// between them; either writes the fragment into the address, to be copied into a
-// document.
-//
-// What stands beside the tree is HTML made by `../source-html.mjs`. The dev
-// server answers it from the working tree. In a static build it is in the page of
-// each address, inside the `<noscript>` below, so the same page is read without
-// JavaScript.
+// Clicking a line number selects it and Shift-clicking selects a range,
+// updating the `#L` URL fragment. Content HTML is produced by
+// `../source-html.mjs` (from `/__source` in dev mode, or from the static page's
+// `<noscript>` block in production builds).
 
 const DEV = import.meta.env.DEV
 const source = settings.source ?? {}
 
-// Why this site has no source to show, when it has none: the explorer is
-// turned off, or this is a static build that doesn't publish its source.
+// Message shown when the source explorer is disabled or unpublished.
 const unavailable = source.enable === false
-    ? 'The source explorer is turned off for this site.'
+    ? 'The source explorer is disabled for this site.'
     : !DEV && !source.publish
         ? 'This site does not publish its source files.'
         : null
@@ -44,21 +37,21 @@ const route = useRoute()
 const router = useRouter()
 const { site } = useData()
 
-// The files the explorer has, and why they couldn't be read.
+// File tree paths and load error.
 const files = ref(null)
 const problem = ref(null)
-// The HTML for the address, and why it couldn't be read.
+// Rendered view HTML and load error.
 const html = ref(null)
 const failure = ref(null)
 const loading = ref(false)
-// The paths of the directories the tree shows open.
+// Expanded directory paths in the file tree.
 const opened = ref(new Set())
 const view = ref(null)
-// The selected lines, `[start, end]`, and the line a Shift-click extends from.
+// Selected 1-based `[start, end]` line range and Shift-click anchor line.
 let selection = null
 let anchor = null
 
-// The path the address names, `null` once the reader has left the explorer.
+// Workspace-relative path for the current route, or `null` outside `/source/`.
 const path = computed(() => pathAt(route.path))
 const tree = computed(() => treeOf(files.value ?? []))
 
@@ -66,16 +59,16 @@ function pathAt(pathname) {
     return sourcePath(pathname, withBase(SOURCE_ROUTE), site.value.cleanUrls)
 }
 
-// The text at `url`, or `null` when there is nothing there.
+// Fetch text from `url`, returning `null` on 404.
 async function read(url) {
     const response = await fetch(url)
     if (response.status === 404) return null
-    if (!response.ok) throw new Error(`This could not be read: ${await response.text()}`)
+    if (!response.ok) throw new Error(`Failed to load ${url}: ${await response.text()}`)
 
     return response.text()
 }
 
-// The HTML for `wanted`, the path at the address `address`.
+// Load rendered HTML for workspace path `wanted` from dev server or static page.
 async function readView(wanted, address) {
     let view = null
     if (DEV) {
@@ -83,19 +76,20 @@ async function readView(wanted, address) {
     } else {
         const page = new DOMParser().parseFromString(await read(address) ?? '', 'text/html')
         const found = page.querySelector('.source-static .source-view')
-        // A host may refuse the address, or answer it with another path's page;
-        // see `../source-urls.mjs`.
+        // Fall back to `source-copies/` if the static host returned a 404 or a
+        // colliding page; see `../source-urls.mjs`.
         view = found?.dataset.path === wanted
             ? found.innerHTML
             : await read(withBase(`/${encodePath(copyPath(wanted, address.endsWith('/')))}`))
     }
     if (view !== null) return view
 
-    throw new Error(`The explorer has no file or directory “${wanted}”. It shows the files git ` +
-        'tracks that the site\'s settings leave in.')
+    throw new Error(`File or directory "${wanted}" is not available in the source explorer. ` +
+        'Only git-tracked files not excluded by site settings are shown.')
 }
 
-// Show what the address names, with the tree open down to it.
+// Load and display the current route's file or directory, expanding its
+// ancestor folders.
 async function show() {
     const wanted = path.value
     if (wanted === null) return
@@ -110,7 +104,7 @@ async function show() {
     } catch (error) {
         failed = error.message
     }
-    // The address moved on while this was read.
+    // Discard stale response if navigation changed the route.
     if (path.value !== wanted) return
 
     html.value = shown
@@ -119,7 +113,7 @@ async function show() {
     await nextTick()
 
     selectLines(route.hash)
-    // VitePress keeps where the reader was in the history entry they left.
+    // Restore VitePress's saved scroll position on history navigation.
     const before = history.state?.scrollPosition
     if (before !== undefined) window.scrollTo(0, before)
     else if (!selection) window.scrollTo(0, 0)
@@ -129,10 +123,8 @@ function rows() {
     return view.value?.querySelectorAll('.source-code li') ?? []
 }
 
-// Mark the lines `range` names, `[start, end]`, or none.
-//
-// Done on the elements themselves: a file has thousands of lines, and all but a
-// few stay as they are.
+// Toggle selection classes directly on line elements to avoid re-rendering
+// large files.
 function mark(range) {
     selection = range
     rows().forEach((row, index) => {
@@ -144,7 +136,7 @@ function mark(range) {
     if (forge) forge.hash = range ? lineFragment(range[0], range[1]) : ''
 }
 
-// Select the lines the fragment `hash` names, and bring them into view.
+// Highlight and scroll to the line range in `hash`.
 function selectLines(hash) {
     const lines = rows()
     mark(selectedLines(hash, lines.length))
@@ -152,15 +144,15 @@ function selectLines(hash) {
     if (selection) lines[selection[0] - 1].scrollIntoView({ block: 'center' })
 }
 
-// Write the selection into the address, without adding a history entry and
-// without the router scrolling to it.
+// Update the URL hash in place without pushing a history entry or triggering
+// router scroll.
 function writeSelection() {
     const fragment = `#${lineFragment(selection[0], selection[1])}`
     history.replaceState(history.state, '', `${location.pathname}${location.search}${fragment}`)
     route.hash = fragment
 }
 
-// Select `line`, or with Shift held, the lines from the last one clicked to it.
+// Select `line`, or extend the selection from `anchor` when Shift is held.
 function select(line, extend) {
     const from = extend && anchor ? anchor : line
     if (!extend) anchor = line
@@ -169,9 +161,8 @@ function select(line, extend) {
     writeSelection()
 }
 
-// Follow a click on a link in the explorer that VitePress's router left alone: a
-// line number, the lines a document cites, and a file whose extension the router
-// takes for a download, such as `.ts` or `.json`.
+// Intercept clicks on line numbers, cited line ranges, and explorer file links
+// that VitePress's router would treat as downloads (such as `.ts` or `.json`).
 function follow(event) {
     const link = event.target.closest('a')
     const plain = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey
@@ -207,9 +198,9 @@ onMounted(async () => {
 
 watch(path, show)
 watch(() => route.hash, (hash) => {
-    // Written by a click on a line, which is selected already.
+    // Ignore hash updates produced by clicking a line number.
     if (selection && hash === `#${lineFragment(selection[0], selection[1])}`) return
-    // `show` selects the lines of a file that is still being read.
+    // `show()` applies the hash once loading finishes.
     if (!loading.value) selectLines(hash)
 })
 </script>
@@ -224,7 +215,7 @@ watch(() => route.hash, (hash) => {
             </p>
             <template v-else>
                 <nav class="source-tree" aria-label="Workspace files">
-                    <p v-if="problem" class="source-notice">The list of files could not be read: {{ problem }}</p>
+                    <p v-if="problem" class="source-notice">Failed to load file list: {{ problem }}</p>
                     <p v-else-if="!files" class="source-notice">Loading…</p>
                     <SourceTree
                         v-else
@@ -271,7 +262,7 @@ watch(() => route.hash, (hash) => {
     text-decoration: underline;
 }
 
-/* The tree stays in view while a long file scrolls past it. */
+/* Keep the file tree visible while scrolling long files. */
 .source-tree {
     position: sticky;
     top: calc(var(--vp-nav-height) + 1.5rem);
@@ -327,7 +318,7 @@ watch(() => route.hash, (hash) => {
 .source-reference a {
     text-decoration: none;
 }
-/* A document with no status still reads as a badge. */
+/* Ensure documents without a status still render with a badge border. */
 .source-reference .doc-badge {
     border: 1px solid var(--vp-c-divider);
 }
@@ -358,7 +349,7 @@ watch(() => route.hash, (hash) => {
     font-size: var(--vp-code-font-size);
     line-height: 1.5;
 }
-/* As wide as the longest line, so a selected line is marked over all of it. */
+/* Span the longest line so line selection highlights across horizontal overflow. */
 .source-code ol {
     width: max-content;
     min-width: 100%;
@@ -372,13 +363,13 @@ watch(() => route.hash, (hash) => {
     counter-increment: line;
     white-space: pre;
     tab-size: 4;
-    /* Clear of the navigation bar when the address names the line. */
+    /* Offset anchored lines below the fixed navigation bar. */
     scroll-margin-top: calc(var(--vp-nav-height) + 1.5rem);
 }
 .source-code li > span {
     scroll-margin-top: calc(var(--vp-nav-height) + 1.5rem);
 }
-/* The line number. As generated content, it isn't copied with the code. */
+/* Render line numbers via CSS counter so they are excluded from text selection. */
 .source-code li > a {
     display: inline-block;
     width: calc(var(--digits) * 1ch + 1.5rem);
@@ -398,8 +389,7 @@ watch(() => route.hash, (hash) => {
 .source-code li.source-line--selected {
     background: var(--vp-code-line-highlight-color);
 }
-/* The highlighter gives each piece of a line a color for either theme, and the
-   lines the most common one. */
+/* Apply per-theme Shiki CSS variables to default lines and highlighted tokens. */
 .source-code ol,
 .source-code b {
     color: var(--shiki-light);

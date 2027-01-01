@@ -212,14 +212,14 @@ run = "allow"
 [plugins.command.vite.options]
 repository = "https://github.com/dcdpr/jp"
 branch = "main"
-# The deployed site holds the tracked files too, so a link from an RFD, ticket,
-# or wiki page to a source file opens in the site's explorer at `/source/`.
+# Publish tracked source files in the static build so document links to
+# workspace files open in the source explorer at `/source/`.
 source.publish = true
-# Recorded provider responses and stored conversations are tracked, and are
-# about half of the repository's text: too much to publish a copy of.
+# Exclude recorded provider fixtures and stored conversations, which make up
+# about half of the tracked text.
 source.exclude = ["**/fixtures/**", ".jp/conversations/**"]
 
-# The pages of `docs/architecture/`, which moved into the wiki (RFD 127).
+# Redirects for `docs/architecture/` pages moved to the wiki (RFD 127).
 [plugins.command.vite.options.redirects]
 "/architecture/" = "W-00fjx0a"
 "/architecture/anthropic-acp-qualification" = "W-00dxybe"

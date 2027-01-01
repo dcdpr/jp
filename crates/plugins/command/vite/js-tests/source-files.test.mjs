@@ -105,7 +105,7 @@ test('a file with a NUL near its start is binary, and only its size is given', (
     assert.deepEqual(readSource(workspace(), 'logo.bin'), { size: 4, binary: true })
 })
 
-test('a file above the largest size shown is not read', () => {
+test('skips reading files larger than MAX_SHOWN_SIZE', () => {
     const root = workspace()
     writeFileSync(join(root, 'recorded.yml'), 'a'.repeat(MAX_SHOWN_SIZE + 1))
 
@@ -113,7 +113,7 @@ test('a file above the largest size shown is not read', () => {
 })
 
 // Git can track a path the working tree has since changed.
-test('a path that is no regular file inside the workspace is not read', () => {
+test('returns null for missing files, directories, symlinks, and paths outside the workspace', () => {
     const root = workspace()
     const outside = mkdtempSync(join(tmpdir(), 'jp-vite-source-outside-'))
     writeFileSync(join(outside, 'secret.txt'), 'secret\n')

@@ -40,14 +40,13 @@ import './style.css'
 // - `<WikiIndex />`: every wiki page.
 // - `<WikiChildren />`: the wiki pages under the page it is on, or with no page
 //   around it, the top pages.
-// - `<SourceExplorer />`: the workspace's files, and the one the address names.
+// - `<SourceExplorer />`: workspace file tree and source viewer.
 // - `<DocLabels />`: a document's labels, which every RFD, ticket, and wiki
 //   page's header shows.
 //
-// Each but `<DocLabels />` is loaded when a page first renders it, rather than
-// with every page; that one is on most of them. The router is taught the source
-// explorer's addresses as well. A theme entry with an `enhanceApp` of its own
-// calls this from it, with what VitePress gave it.
+// Each component except `<DocLabels />` is loaded lazily on first use. Also
+// registers client routing for `/source/` paths. Custom themes with their own
+// `enhanceApp` should forward VitePress's context object to this function.
 export function enhanceApp({ app, router, siteData }) {
     app.component('DocLabels', DocLabels)
     app.component('RfdIndex', defineAsyncComponent(() => import('./RfdIndex.vue')))
