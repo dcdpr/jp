@@ -162,6 +162,17 @@ its old path as absent, and the new path is not added to the review.
 A comparison review follows renames (see [Comparison
 Reviews](#comparison-reviews)).
 
+> [!TIP]
+> In a named-file review, renames can be recorded explicitly via `jp review
+> rename ID FROM TO`, the `review_rename` tool, or `POST
+> /api/reviews/{id}/renames` (T-2c4qdxk).
+> Recording a rename updates the file path across all versions so existing
+> comments remain anchored, and lists the rename under `## Renamed files` in the
+> next pass or delegated review.
+> The engine does not detect renames of named files automatically; an unrecorded
+> move still appears as absent, and `jp review show`, pass summaries, and the
+> browser UI prompt to record the new path.
+
 **Binary files.** Non-UTF-8 (binary) files are recorded by content SHA-256
 without storing the file bytes, so snapshots never fail on binary files and
 versions still detect when they change.
@@ -172,17 +183,6 @@ endpoint returns `415`, and diffs list the file without hunks.
 glob pattern (see [Configuration](#configuration)).
 Downstream consumers use this mark to omit generated file contents from pass
 prompts (T-2ah8378) and collapse generated files in the browser UI (T-2ah8379).
-
-> [!TIP]
-> Tracked-file renames can be recorded explicitly via `jp review rename ID FROM
-> TO`, the `review_rename` tool, or `POST /api/reviews/{id}/renames`
-> (T-2c4qdxk).
-> Recording a rename updates the file path across all versions so existing
-> comments remain anchored, and lists the rename under `## Renamed files` in the
-> next pass or delegated review.
-> The engine does not detect renames automatically; an unrecorded move still
-> appears as absent, and `jp review show`, pass summaries, and the browser UI
-> prompt to record the new path.
 
 **Anchor.** An anchor specifies a version, an optional file path, and an
 optional range within that file.
