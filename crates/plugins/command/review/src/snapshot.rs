@@ -151,10 +151,10 @@ impl<'a> Tree<'a> {
         let generated = self.options.generated();
         let mut capture = Capture::default();
         let mut base_files = Files::new();
-        for change in source.changes(self.root)? {
-            if self.is_in_store(&change.path) {
-                continue;
-            }
+        // A store inside the workspace stays out of the change set: recording a
+        // version rewrites `review.json`, and holds the store's lock files,
+        // which Windows refuses to read while they are locked.
+        for change in source.changes(self.root, self.store_in_workspace())? {
             let base_path = change.renamed_from.as_ref().unwrap_or(&change.path);
             let before = capture.entry(change.before, generated.matches(base_path));
             // When a file is renamed away from a path and a new file is added
@@ -189,11 +189,13 @@ impl<'a> Tree<'a> {
         Ok(capture)
     }
 
-    /// Return `true` if workspace-relative `path` is inside the review store.
-    fn is_in_store(&self, path: &str) -> bool {
+    /// Return the review store directory relative to the workspace root, or
+    /// `None` if the store is outside the workspace.
+    fn store_in_workspace(&self) -> Option<&'a Utf8Path> {
         self.store
             .strip_prefix(self.root)
-            .is_ok_and(|store| !store.as_str().is_empty() && Utf8Path::new(path).starts_with(store))
+            .ok()
+            .filter(|store| !store.as_str().is_empty())
     }
 
     /// Copy entries from the current base version into `base_files` for files

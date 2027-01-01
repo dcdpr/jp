@@ -78,8 +78,13 @@ impl Commands {
         })
     }
 
-    /// Run the `diff` command in `root` and reconcile each entry with disk.
-    fn run_diff(&self, root: &Utf8Path) -> Result<Vec<Change>, DiffMatchError> {
+    /// Run the `diff` command in `root` and reconcile each entry outside
+    /// `excluded` with disk.
+    fn run_diff(
+        &self,
+        root: &Utf8Path,
+        excluded: Option<&Utf8Path>,
+    ) -> Result<Vec<Change>, DiffMatchError> {
         let output = self
             .run(root, "diff", &self.diff)
             .map_err(DiffMatchError::Failed)?;
@@ -102,6 +107,7 @@ impl Commands {
 
         files
             .into_iter()
+            .filter(|file| !is_excluded(&file.path, excluded))
             .map(|file| self.match_working_tree(root, file))
             .collect()
     }
@@ -178,10 +184,11 @@ impl Commands {
     }
 
     /// Run `new_files` in `root` and return added [`Change`] entries for paths
-    /// not already present in `changes`.
+    /// outside `excluded` that are not already present in `changes`.
     fn collect_new_files(
         &self,
         root: &Utf8Path,
+        excluded: Option<&Utf8Path>,
         changes: &[Change],
     ) -> Result<Vec<Change>, String> {
         let Some(command) = &self.new_files else {
@@ -199,7 +206,7 @@ impl Commands {
                 continue;
             }
             let path = normalize_relative_path(&self.parse_listed_path(line)?)?;
-            if changes.iter().any(|change| change.path == path) {
+            if is_excluded(&path, excluded) || changes.iter().any(|change| change.path == path) {
                 continue;
             }
             // Skip files removed between listing and reading.
@@ -301,7 +308,7 @@ impl Commands {
 }
 
 impl Compare for Commands {
-    fn changes(&self, root: &Utf8Path) -> Result<Vec<Change>, String> {
+    fn changes(&self, root: &Utf8Path, excluded: Option<&Utf8Path>) -> Result<Vec<Change>, String> {
         let stale = |path: String| {
             format!(
                 "The `diff` command for comparison `{}` did not match the working tree content of \
@@ -310,21 +317,34 @@ impl Compare for Commands {
                 self.name
             )
         };
-        let mut changes = match self.run_diff(root) {
+        let mut changes = match self.run_diff(root, excluded) {
             Ok(changes) => changes,
             Err(DiffMatchError::Failed(error)) => return Err(error),
-            Err(DiffMatchError::Stale(_)) => match self.run_diff(root) {
+            Err(DiffMatchError::Stale(_)) => match self.run_diff(root, excluded) {
                 Ok(changes) => changes,
                 Err(DiffMatchError::Failed(error)) => return Err(error),
                 Err(DiffMatchError::Stale(path)) => return Err(stale(path)),
             },
         };
-        changes.extend(self.collect_new_files(root, &changes)?);
+        changes.extend(self.collect_new_files(root, excluded, &changes)?);
         changes.sort_by(|a, b| a.path.cmp(&b.path));
         changes.dedup_by(|later, earlier| later.path == earlier.path);
 
         Ok(changes)
     }
+}
+
+/// Return `true` if the path `listed` by a comparison command is inside the
+/// workspace-relative directory `excluded`.
+///
+/// A path that [`normalize_relative_path`] rejects is not excluded, so reading
+/// it reports the error.
+fn is_excluded(listed: &str, excluded: Option<&Utf8Path>) -> bool {
+    let Some(excluded) = excluded else {
+        return false;
+    };
+
+    normalize_relative_path(listed).is_ok_and(|path| Utf8Path::new(&path).starts_with(excluded))
 }
 
 /// Normalize `path` to a `/`-separated workspace-relative path.

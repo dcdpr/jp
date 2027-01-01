@@ -52,7 +52,11 @@ fn change(path: &str, before: Side, after: Side) -> Change {
 struct Fixed(Vec<Change>);
 
 impl Compare for Fixed {
-    fn changes(&self, _root: &Utf8Path) -> Result<Vec<Change>, String> {
+    fn changes(
+        &self,
+        _root: &Utf8Path,
+        _excluded: Option<&Utf8Path>,
+    ) -> Result<Vec<Change>, String> {
         Ok(self.0.clone())
     }
 }

@@ -78,7 +78,7 @@ fn the_branch_comparison_reads_every_kind_of_change_git_prints() {
     fs::write(dir.join("keep.txt"), "kept\n").unwrap();
     fs::write(dir.join("untracked.txt"), "new\n").unwrap();
 
-    let changes = shipped_commands("branch").changes(dir).unwrap();
+    let changes = shipped_commands("branch").changes(dir, None).unwrap();
 
     assert_eq!(changes, vec![
         change("added.txt", Side::Absent, text("added\n")),
@@ -126,12 +126,47 @@ fn the_uncommitted_comparison_reads_what_is_not_committed() {
     fs::remove_file(dir.join("empty-gone")).unwrap();
     fs::write(dir.join("naïve new.txt"), "new\n").unwrap();
 
-    let changes = shipped_commands("uncommitted").changes(dir).unwrap();
+    let changes = shipped_commands("uncommitted").changes(dir, None).unwrap();
 
     assert_eq!(changes, vec![
         change("edit.txt", text("one\n"), text("ONE")),
         change("empty-gone", text(""), Side::Absent),
         change("naïve new.txt", Side::Absent, text("new\n")),
+    ]);
+}
+
+/// Covers a tracked store file that the diff lists and an untracked store file
+/// that `new_files` lists.
+///
+/// On Unix the untracked file is unreadable, so the comparison fails if it
+/// reads the file before omitting it.
+/// Windows refuses to read a locked `.lock` file the same way.
+#[test]
+fn files_in_excluded_directory_are_omitted() {
+    let root = repository();
+    let dir = root.path();
+    fs::create_dir_all(dir.join(".jp/reviews/1h4k2m9")).unwrap();
+    fs::write(dir.join(".jp/reviews/1h4k2m9/review.json"), "{}\n").unwrap();
+    fs::write(dir.join("a.txt"), "one\n").unwrap();
+    commit(dir);
+    fs::write(dir.join(".jp/reviews/1h4k2m9/review.json"), "{ }\n").unwrap();
+    fs::write(dir.join(".jp/reviews/1h4k2m9/.lock"), "").unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(
+        dir.join(".jp/reviews/1h4k2m9/.lock"),
+        fs::Permissions::from_mode(0o000),
+    )
+    .unwrap();
+    fs::write(dir.join("a.txt"), "ONE\n").unwrap();
+    fs::write(dir.join("new.txt"), "new\n").unwrap();
+
+    let changes = shipped_commands("uncommitted")
+        .changes(dir, Some(Utf8Path::new(".jp/reviews")))
+        .unwrap();
+
+    assert_eq!(changes, vec![
+        change("a.txt", text("one\n"), text("ONE\n")),
+        change("new.txt", Side::Absent, text("new\n")),
     ]);
 }
 
@@ -142,7 +177,7 @@ fn a_comparison_that_finds_nothing_changes_no_file() {
     commit(root.path());
 
     assert_eq!(
-        shipped_commands("uncommitted").changes(root.path()),
+        shipped_commands("uncommitted").changes(root.path(), None),
         Ok(vec![])
     );
 }
@@ -159,7 +194,7 @@ fn the_base_side_takes_the_line_endings_the_file_has_on_disk() {
     commit(dir);
     fs::write(dir.join("dos.txt"), "one\r\nTWO\r\n").unwrap();
 
-    let changes = shipped_commands("uncommitted").changes(dir).unwrap();
+    let changes = shipped_commands("uncommitted").changes(dir, None).unwrap();
 
     assert_eq!(changes, vec![change(
         "dos.txt",
@@ -177,7 +212,7 @@ fn a_change_of_mode_alone_holds_the_file_on_both_sides() {
     commit(dir);
     fs::set_permissions(dir.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
 
-    let changes = shipped_commands("uncommitted").changes(dir).unwrap();
+    let changes = shipped_commands("uncommitted").changes(dir, None).unwrap();
 
     assert_eq!(changes, vec![change(
         "run.sh",
@@ -198,7 +233,7 @@ fn a_symbolic_link_is_read_as_git_prints_it() {
     symlink("target.txt", dir.join("link")).unwrap();
     git(dir, &["add", "--all"]);
 
-    let changes = shipped_commands("uncommitted").changes(dir).unwrap();
+    let changes = shipped_commands("uncommitted").changes(dir, None).unwrap();
 
     assert_eq!(changes, vec![change(
         "link",
@@ -221,7 +256,7 @@ fn an_untracked_symbolic_link_is_recorded_as_the_path_it_points_to() {
     symlink(outside.path().join("secret.txt"), dir.join("link")).unwrap();
     symlink(outside.path(), dir.join("linked-dir")).unwrap();
 
-    let changes = shipped_commands("uncommitted").changes(dir).unwrap();
+    let changes = shipped_commands("uncommitted").changes(dir, None).unwrap();
 
     assert_eq!(changes, vec![
         change(
@@ -245,7 +280,7 @@ fn a_file_replaced_by_a_directory_is_deleted() {
     fs::create_dir(dir.join("thing")).unwrap();
     fs::write(dir.join("thing/inner.txt"), "inner\n").unwrap();
 
-    let changes = shipped_commands("uncommitted").changes(dir).unwrap();
+    let changes = shipped_commands("uncommitted").changes(dir, None).unwrap();
 
     assert_eq!(changes, vec![
         change("thing", text("file\n"), Side::Absent),
@@ -263,7 +298,7 @@ fn a_directory_replaced_by_a_file_deletes_the_files_in_it() {
     fs::remove_dir_all(dir.join("thing")).unwrap();
     fs::write(dir.join("thing"), "file\n").unwrap();
 
-    let changes = shipped_commands("uncommitted").changes(dir).unwrap();
+    let changes = shipped_commands("uncommitted").changes(dir, None).unwrap();
 
     assert_eq!(changes, vec![
         change("thing", Side::Absent, text("file\n")),
@@ -353,7 +388,7 @@ fn end_of_options_prevents_flag_injection_in_git_commands() {
     };
     assert!(unchecked.diff.contains(&"--output=stolen".to_owned()));
 
-    let error = unchecked.changes(dir).unwrap_err();
+    let error = unchecked.changes(dir, None).unwrap_err();
 
     assert!(error.contains("--output=stolen"), "{error}");
     assert!(!dir.join("stolen").exists());
@@ -369,7 +404,7 @@ fn a_diff_that_prints_a_file_in_part_names_the_flag_that_prints_it_whole() {
     let short = commands("short", &["git", "diff", "HEAD", "--unified=1"]);
 
     assert_eq!(
-        short.changes(dir).unwrap_err(),
+        short.changes(dir, None).unwrap_err(),
         "The `diff` command for comparison `short` produced a partial diff for `long.txt`. It \
          must include full file context: pass `--unified=1000000`."
     );
@@ -382,7 +417,7 @@ fn a_diff_command_that_fails_says_what_it_printed() {
     commit(root.path());
     let bad = commands("bad", &["git", "diff", "no-such-revision", "--"]);
 
-    let error = bad.changes(root.path()).unwrap_err();
+    let error = bad.changes(root.path(), None).unwrap_err();
 
     // Exit status formatting and git stderr vary by platform and git version.
     assert!(
@@ -399,7 +434,7 @@ fn a_program_that_cannot_run_is_an_error() {
     let root = Utf8TempDir::new().unwrap();
     let missing = commands("missing", &["jp-review-test-no-such-program"]);
 
-    let error = missing.changes(root.path()).unwrap_err();
+    let error = missing.changes(root.path(), None).unwrap_err();
 
     assert!(
         error.starts_with(
@@ -430,7 +465,7 @@ fn retries_diff_once_on_working_tree_mismatch() {
         "echo run >> runs; if [ -e ran ]; then cat fresh.diff; else touch ran; cat stale.diff; fi";
     let twice = commands("twice", &["sh", "-c", script]);
 
-    let changes = twice.changes(dir).unwrap();
+    let changes = twice.changes(dir, None).unwrap();
 
     assert_eq!(changes, vec![change("a.txt", text("one\n"), text("ONE\n"))]);
     assert_eq!(fs::read_to_string(dir.join("runs")).unwrap(), "run\nrun\n");
@@ -446,7 +481,7 @@ fn fails_after_two_consecutive_working_tree_mismatches() {
     let stale = commands("stale", &["sh", "-c", "echo run >> runs; cat stale.diff"]);
 
     assert_eq!(
-        stale.changes(dir).unwrap_err(),
+        stale.changes(dir, None).unwrap_err(),
         "The `diff` command for comparison `stale` did not match the working tree content of \
          `a.txt` on two consecutive attempts. This can happen if a clean/smudge filter rewrites \
          the file on checkout or if the file is actively being modified."
@@ -466,7 +501,7 @@ fn a_diff_command_that_exits_with_one_found_differences() {
     let differs = commands("differs", &["sh", "-c", "cat fresh.diff; exit 1"]);
 
     assert_eq!(
-        differs.changes(dir),
+        differs.changes(dir, None),
         Ok(vec![change("a.txt", text("one\n"), text("ONE\n"))])
     );
 }
@@ -481,7 +516,7 @@ fn exit_status_one_without_a_diff_is_a_failure() {
     let failing = commands("failing", &["sh", "-c", script]);
 
     assert_eq!(
-        failing.changes(root.path()).unwrap_err(),
+        failing.changes(root.path(), None).unwrap_err(),
         "The `diff` command `sh -c echo 'no such base' >&2; exit 1` for comparison `failing` \
          failed (exit status: 1): no such base"
     );

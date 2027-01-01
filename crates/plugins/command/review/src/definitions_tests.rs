@@ -1,4 +1,4 @@
-use std::fs;
+use std::{env, fs};
 
 use camino_tempfile::Utf8TempDir;
 use pretty_assertions::assert_eq;
@@ -187,13 +187,25 @@ fn init_with_a_version_control_system_writes_its_comparisons_too() {
     );
 }
 
+/// Read the plugin options from this repository's
+/// `.jp/config/plugins/review.toml`.
+///
+/// `CARGO_MANIFEST_DIR` is read at runtime because a target directory shared
+/// between worktrees can run a test binary that another worktree compiled,
+/// whose compile-time path names that worktree.
+fn workspace_options() -> Options {
+    let manifest = env::var("CARGO_MANIFEST_DIR")
+        .expect("CARGO_MANIFEST_DIR: run tests via `cargo test` or `cargo nextest`");
+    let path = Utf8Path::new(&manifest).join("../../../../.jp/config/plugins/review.toml");
+
+    Options::read(&options_in(&fs::read_to_string(path).unwrap())).unwrap()
+}
+
 /// Keep the workspace review config in sync with the git comparisons shipped by
 /// `jp review init --vcs git`.
 #[test]
 fn workspace_comparisons_match_shipped_git_comparisons() {
-    let path = Utf8Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../.jp/config/plugins/review.toml");
-    let own = Options::read(&options_in(&fs::read_to_string(path).unwrap())).unwrap();
+    let own = workspace_options();
     let shipped = Options::read(&options_in(GIT_COMPARISONS)).unwrap();
 
     assert_eq!(own.compare, shipped.compare);
@@ -204,10 +216,7 @@ fn workspace_comparisons_match_shipped_git_comparisons() {
 /// `linguist-generated` in `.gitattributes`.
 #[test]
 fn workspace_generated_patterns_match_gitattributes() {
-    let path = Utf8Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../.jp/config/plugins/review.toml");
-    let own = Options::read(&options_in(&fs::read_to_string(path).unwrap())).unwrap();
-    let generated = own.generated();
+    let generated = workspace_options().generated();
 
     assert!(generated.matches("Cargo.lock"));
     assert!(generated.matches("crates/jp_llm/fixtures/anthropic/turn.yml"));

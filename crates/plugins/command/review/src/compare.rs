@@ -19,7 +19,10 @@ use camino::Utf8Path;
 pub(crate) trait Compare {
     /// Return every file that differs between the base and the working tree in
     /// `root`, with each path listed at most once.
-    fn changes(&self, root: &Utf8Path) -> Result<Vec<Change>, String>;
+    ///
+    /// Files inside the workspace-relative directory `excluded` are omitted
+    /// without being read.
+    fn changes(&self, root: &Utf8Path, excluded: Option<&Utf8Path>) -> Result<Vec<Change>, String>;
 }
 
 /// File that differs between the base state and the working tree.
