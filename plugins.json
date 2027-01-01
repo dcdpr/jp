@@ -18,7 +18,7 @@
         },
         "x86_64-pc-windows-msvc": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-gui-x86_64-pc-windows-msvc",
-          "sha256": "b0e7a412e1b8883196cf54463a163ddbedf182ace30aeb27a748ff3b32476ef1"
+          "sha256": "1dcff30d2296d415422a1d7e5896934f1b8aad0a867ad00106fb223c7fb1be85"
         },
         "x86_64-unknown-linux-gnu": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-gui-x86_64-unknown-linux-gnu",
@@ -43,7 +43,7 @@
         },
         "x86_64-pc-windows-msvc": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-path-x86_64-pc-windows-msvc",
-          "sha256": "c509f6493fea3f0237e7d34612f5ecbf7d31e6f5e2ffea3fe05206d8d55ac095"
+          "sha256": "28dfe541901fd1e3909d63855d0de828445076879b4811ea17b6470a47ab5ada"
         },
         "x86_64-unknown-linux-gnu": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-path-x86_64-unknown-linux-gnu",
@@ -80,7 +80,7 @@
         },
         "x86_64-pc-windows-msvc": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-serve-web-x86_64-pc-windows-msvc",
-          "sha256": "9c506defd6c13b77eeb3e1d9c36f77c4e010a507e704d83c9a546c26913b3a5c"
+          "sha256": "d49eb3c300acf8ea939635753956c79f8f88a16fd61f4fd7ef3d40d58c6dbe28"
         },
         "x86_64-unknown-linux-gnu": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-serve-web-x86_64-unknown-linux-gnu",
