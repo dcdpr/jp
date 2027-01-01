@@ -6,7 +6,7 @@ import { hookNavigation } from '../site/jp-vite/theme/source-navigation.mjs'
 
 const ORIGIN = 'https://example.com'
 
-// A `window` with the parts navigation uses.
+// Minimal browser `window` stub for navigation tests.
 function browser(path) {
     const window = {
         scrollY: 0,
@@ -24,7 +24,7 @@ function browser(path) {
     return window
 }
 
-// A promise settled from outside.
+// Externally resolvable promise.
 function deferred() {
     const made = {}
     made.promise = new Promise((resolve, reject) => Object.assign(made, { resolve, reject }))
@@ -32,10 +32,9 @@ function deferred() {
     return made
 }
 
-// A router following the page lifecycle of VitePress 2.0.0-alpha.21: a load
-// commits when no other load started since, and a failed one is retried once
-// before the router shows its 404 page. `pages` gives the pending page of each
-// path.
+// Minimal router matching VitePress 2.0.0-alpha.21 page loading: a load commits
+// unless superseded by a newer load, and a failed load retries once before
+// rendering 404. `pages` maps each path to a deferred page promise.
 function vitepress(window, pages) {
     let latest = null
     const route = { path: null, component: null }
@@ -81,7 +80,7 @@ function site() {
     return { window, guide, router }
 }
 
-test('an explorer address is shown by the explorer, titled by its path', async () => {
+test('renders explorer routes with the workspace path as title', async () => {
     const { window, router } = site()
 
     await router.go('/source/a/index.html#L3')
@@ -93,7 +92,7 @@ test('an explorer address is shown by the explorer, titled by its path', async (
     assert.equal(router.route.hash, '#L3')
 })
 
-test('a docs page still loading when the explorer opens does not replace it', async () => {
+test('prevents an in-flight docs page load from overwriting the explorer', async () => {
     const { window, guide, router } = site()
 
     router.go('/guide')
@@ -108,7 +107,7 @@ test('a docs page still loading when the explorer opens does not replace it', as
 })
 
 // The Back button loads a page without going through `router.go`.
-test('a docs page still loading does not replace an explorer reached by history', async () => {
+test('prevents an in-flight docs page load from overwriting history navigation to the explorer', async () => {
     const { window, guide, router } = site()
 
     router.go('/guide')
@@ -121,7 +120,7 @@ test('a docs page still loading does not replace an explorer reached by history'
     assert.equal(router.route.component, 'explorer')
 })
 
-test('a docs page that fails to load after the explorer opened shows no 404', async () => {
+test('ignores a failed docs page retry after navigating to the explorer', async () => {
     const { guide, router } = site()
 
     router.go('/guide')
@@ -134,7 +133,7 @@ test('a docs page that fails to load after the explorer opened shows no 404', as
     assert.equal(router.route.component, 'explorer')
 })
 
-test('a docs page the reader is still waiting for is shown', async () => {
+test('renders a normal docs page when navigation stays outside the explorer', async () => {
     const { guide, router } = site()
     const loaded = []
     const { onAfterPageLoad } = router

@@ -75,11 +75,11 @@ export function hookNavigation(router, { window, dev, pathAt, load, markRaw }) {
         return false
     }
 
-    // VitePress awaits this hook right before it shows a loaded page, unless
-    // another load started since. It doesn't know about explorer routes, which
-    // never reach its loader, so a page that was still loading when the reader
-    // opened the explorer would replace it. VitePress offers no way to cancel a
-    // load, so the hook of such a page never settles.
+    // VitePress awaits this hook before rendering a loaded page unless another
+    // VitePress load superseded it. Because explorer routes bypass VitePress's
+    // loader, an in-flight docs page would otherwise overwrite the explorer
+    // once resolved. VitePress has no cancellation API, so return a
+    // never-settling promise to drop the stale docs render.
     const afterPageLoad = router.onAfterPageLoad
     router.onAfterPageLoad = async (to) => {
         await afterPageLoad?.(to)

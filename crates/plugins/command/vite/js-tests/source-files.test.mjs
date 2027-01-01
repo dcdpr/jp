@@ -117,8 +117,8 @@ test('returns null for missing files, directories, symlinks, and paths outside t
     assert.equal(readSource(root, 'vendor/secret.txt'), null)
 })
 
-// `tracked` was a directory when git listed `tracked/a.txt`. What is there now
-// is another file of the workspace, which may be untracked or excluded.
+// Reject a tracked directory replaced by an in-workspace symlink (which could
+// expose untracked or excluded files).
 test('returns null for a path below a symlink that stays inside the workspace', () => {
     const root = workspace()
     mkdirSync(join(root, 'private'))

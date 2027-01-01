@@ -612,9 +612,9 @@ const rfdTicketsReader = {
 // excluded, and out-of-workspace files.
 //
 // Browser HTML navigations under `/source/` are rewritten to `/source/` so Vite
-// does not try to serve paths such as `/source/src/main.ts` as site modules. A
-// disabled explorer leaves them alone, since a project may have its own pages
-// there.
+// does not try to serve paths such as `/source/src/main.ts` as site modules.
+// When disabled, `/source/` paths are left untouched so projects can host their
+// own pages there.
 //
 // `explorer` holds the Shiki highlighter once VitePress initializes it; see
 // `openSource` in `./source.mjs`. `read` returns the current site settings.

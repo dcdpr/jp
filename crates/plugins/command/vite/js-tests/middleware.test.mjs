@@ -37,8 +37,7 @@ test('refuses all writes when JP_VITE_PROBLEM is set or JP_VITE_SERVE is unset',
     assert.deepEqual(editableWorkflows({}), [])
 })
 
-// The address Vite is asked for when a browser opens `url` on a site with these
-// explorer settings.
+// Return the rewritten request URL for a browser HTML GET to `url`.
 function opened(url, source, base = '/') {
     const handlers = []
     const use = (...args) => handlers.push(args)
@@ -51,14 +50,13 @@ function opened(url, source, base = '/') {
     return req.url
 }
 
-test('every address below /source/ opens the explorer', () => {
+test('rewrites HTML navigations under /source/ to the explorer page', () => {
     assert.equal(opened('/source/src/main.ts', { enable: true }), '/source/')
     assert.equal(opened('/docs/source/a.rs', { enable: true }, '/docs/'), '/docs/source/')
     assert.equal(opened('/sources/guide', { enable: true }), '/sources/guide')
 })
 
-// A project can have pages of its own there.
-test('a disabled explorer leaves the addresses below /source/ alone', () => {
+test('leaves /source/ routes untouched when the explorer is disabled', () => {
     assert.equal(opened('/source/guide', { enable: false }), '/source/guide')
 })
 
