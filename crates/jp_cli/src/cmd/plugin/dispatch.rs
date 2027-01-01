@@ -49,7 +49,9 @@ use jp_plugin::{
 use jp_printer::{OutputFormat, Printer};
 use jp_storage::backend::{FsStorageBackend, Projection};
 use jp_task::task::{TitleGeneratorTask, TurnSummaries, TurnSummaryTask};
-use jp_workspace::{ConversationLock, LockResult, Workspace, roots::root_key, session::Session};
+use jp_workspace::{
+    ConversationHandle, ConversationLock, LockResult, Workspace, roots::root_key, session::Session,
+};
 use serde_json::{Map, Value};
 use tokio::{
     sync::{
@@ -1472,12 +1474,13 @@ fn lock_for_query(
 
 /// Take exclusive hold of an existing conversation, failing rather than waiting
 /// when something else holds it.
-fn lock_existing(ctx: &Ctx, conversation: &str) -> Result<ConversationLock, String> {
+///
+/// A conversation missing from the conversation index is looked up again after
+/// the index is re-read from the store.
+fn lock_existing(ctx: &mut Ctx, conversation: &str) -> Result<ConversationLock, String> {
     let id = parse_conversation_id(conversation)?;
 
-    let handle = ctx
-        .workspace
-        .acquire_conversation(&id)
+    let handle = find_conversation(&mut ctx.workspace, &id)
         .map_err(|error| format!("conversation {conversation}: {error}"))?;
 
     match ctx
@@ -1731,7 +1734,7 @@ async fn prepare_turn(
 /// Returns `Some` if locking or config resolution fails before the task can
 /// start.
 fn run_compact(
-    ctx: &Ctx,
+    ctx: &mut Ctx,
     request: CompactRequest,
     stdin: &Arc<Mutex<ChildStdin>>,
     turns: &mut JoinSet<()>,
@@ -2431,15 +2434,17 @@ fn action_failed(id: Option<String>, request: &str, message: String) -> HostToPl
 }
 
 /// Take the lock a mutation needs, or say why it could not be had.
+///
+/// A conversation missing from the conversation index is looked up again after
+/// the index is re-read from the store.
 fn lock_for_action(
-    workspace: &Workspace,
+    workspace: &mut Workspace,
     session: Option<&Session>,
     conversation: &str,
 ) -> Result<ConversationLock, String> {
     let id = parse_conversation_id(conversation)?;
 
-    let handle = workspace
-        .acquire_conversation(&id)
+    let handle = find_conversation(workspace, &id)
         .map_err(|error| format!("conversation {conversation}: {error}"))?;
 
     match workspace.lock_conversation(handle, session) {
@@ -2483,7 +2488,7 @@ fn handle_archive(
 /// An empty title clears it, which leaves the conversation eligible for a
 /// generated one again rather than naming it the empty string.
 fn handle_set_title(
-    workspace: &Workspace,
+    workspace: &mut Workspace,
     session: Option<&Session>,
     req: SetTitleRequest,
 ) -> HostToPlugin {
@@ -2791,6 +2796,25 @@ fn handle_list_configs(
 fn refresh_conversations(workspace: &mut Workspace) {
     trace!("Re-reading the conversation index for a plugin request.");
     workspace.load_conversation_index();
+}
+
+/// Acquire a handle to conversation `id`, re-reading the conversation index
+/// when `id` is not in it.
+///
+/// The index is a snapshot of the store, so it lacks a conversation that
+/// another process created after the snapshot was taken.
+/// The index is only re-read on a miss, and a conversation the store does not
+/// hold either is reported as not found.
+fn find_conversation(
+    workspace: &mut Workspace,
+    id: &ConversationId,
+) -> Result<ConversationHandle, jp_workspace::Error> {
+    if let Ok(handle) = workspace.acquire_conversation(id) {
+        return Ok(handle);
+    }
+
+    refresh_conversations(workspace);
+    workspace.acquire_conversation(id)
 }
 
 fn handle_list_conversations(workspace: &Workspace, req_id: Option<String>) -> HostToPlugin {
