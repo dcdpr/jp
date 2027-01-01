@@ -41,7 +41,7 @@ use jp_plugin::{
     message::{ExitMessage, InterruptRequest, ReadEventsRequest, ReadyMessage, RootRequest},
     registry::{PluginKind, RegistryPlugin},
 };
-use jp_storage::backend::{FsStorageBackend, PersistBackend as _};
+use jp_storage::backend::{FsStorageBackend, LoadBackend as _, PersistBackend as _};
 use jp_test::env_var::EnvVarGuard;
 use relative_path::RelativePathBuf;
 use serde_json::json;
@@ -1077,9 +1077,13 @@ fn set_title_names_a_conversation_written_after_startup() {
         })
     );
 
-    let handle = ws.acquire_conversation(&second).unwrap();
+    // Read from storage, because the workspace's cached metadata holds the new
+    // title whether or not it was written.
     assert_eq!(
-        ws.metadata(&handle).unwrap().title.as_deref(),
+        fs.load_conversation_metadata(&second)
+            .unwrap()
+            .title
+            .as_deref(),
         Some("Started in a terminal")
     );
 }

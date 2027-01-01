@@ -55,8 +55,8 @@ Reloading only on a miss avoids extra I/O on the common path.
 
 ## Tasks
 
-- [x] A failing test: a conversation written by another `Workspace` after the
-      host loaded its index, then a `query` for it
+- [x] A failing test: the `query` lock path finds a conversation written to
+      storage after the host loaded its index
 - [x] Reload the index on a miss in both functions
 - [x] Test that a conversation that really doesn't exist is still reported as
       not found
