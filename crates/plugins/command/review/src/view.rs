@@ -74,6 +74,7 @@ pub(crate) fn detail(id: ReviewId, review: &Review, shown: u32, texts: &Texts) -
         revision: review.revision,
         version: shown,
         versions: review.versions.iter().map(version).collect(),
+        renames: review.renames.clone(),
         conversation: review.passes.conversation.clone(),
         passes: review.passes.list.iter().map(pass).collect(),
         delegations: review.delegations.list.iter().map(delegation).collect(),

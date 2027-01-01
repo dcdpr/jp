@@ -20,7 +20,7 @@ use crate::{
     model::{BASE_LABEL, Review, Status},
     options::Options,
     pass::PassRef,
-    paths,
+    paths, renaming,
     render::{self, counted},
     snapshot,
     store::{self, Blobs, Store, now},
@@ -315,17 +315,22 @@ pub(crate) fn profiles(ctx: &Context<'_>) -> Result<Output, String> {
 }
 
 /// Show a review, with its comments placed in version `asked`, or the latest.
+///
+/// The output warns about each tracked file the working tree no longer holds.
 pub(crate) fn show(ctx: &Context<'_>, id: ReviewId, asked: Option<u32>) -> Result<Output, String> {
     let review = ctx.store.read(id)?;
     let shown = version(id, &review, asked)?;
     let texts = load(&ctx.store.blobs(id), view::blobs_needed(&review, shown))?;
     let detail = view::detail(id, &review, shown, &texts);
 
-    if ctx.format.is_json() {
-        return json(&detail);
-    }
+    let mut output = if ctx.format.is_json() {
+        json(&detail)?
+    } else {
+        Output::from(render::detail(&detail))
+    };
+    output.warnings = renaming::missing_notes(&ctx.root, id, &review);
 
-    Ok(render::detail(&detail).into())
+    Ok(output)
 }
 
 /// The version `asked` names, or the latest, refused when the review has no

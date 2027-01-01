@@ -31,6 +31,9 @@ pub(crate) mod test_support;
 #[path = "delegate_tests.rs"]
 mod delegate_tests;
 
+#[path = "rename_tests.rs"]
+mod rename_tests;
+
 #[path = "suggest_tests.rs"]
 mod suggest_tests;
 
@@ -383,7 +386,7 @@ fn a_tool_call_is_answered_with_its_outcome() {
                 json!({
                     "type": "error",
                     "message": "`jp review` serves no tool named `resolve`. It serves: apply, \
-                                comment, diff, move, propose, reply, show, start.",
+                                comment, diff, move, propose, rename, reply, show, start.",
                     "trace": [],
                     "transient": true
                 })

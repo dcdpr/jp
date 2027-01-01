@@ -1,12 +1,13 @@
 use std::fs::{self, File};
 
 use camino_tempfile::Utf8TempDir;
-use jp_review_api::ReadQuery;
+use jp_review_api::{ReadQuery, RenameRequest};
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use super::{
     progress::{approve, read_until, unapprove, unread},
+    renames::rename,
     *,
 };
 use crate::{
@@ -1448,6 +1449,147 @@ fn a_refusal_answers_with_the_status_that_fits_it() {
         ApiError::from(Failure::Other("disk full".to_owned())),
         ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "disk full")
     );
+    assert_eq!(
+        ApiError::from(Failure::Invalid("No file at docs/c.md.".to_owned())),
+        ApiError::invalid("No file at docs/c.md.")
+    );
+}
+
+/// A rename of `docs/a.md` to `docs/c.md`, as a request asks for it.
+fn a_to_c() -> RenameRequest {
+    RenameRequest {
+        from: "docs/a.md".to_owned(),
+        to: "docs/c.md".to_owned(),
+    }
+}
+
+/// A tracked file moved outside the review is missing on the next poll, and
+/// recording the rename puts the file, and the comment on it, back.
+#[test]
+fn a_moved_file_is_missing_until_its_rename_is_recorded() {
+    let (_tmp, workspace) = workspace();
+    let id = started(&workspace);
+    let ctx = workspace.context();
+    let on_line_3 = json!({ "version": 1, "path": "docs/a.md", "range": "3" });
+    comment(&ctx, id, new_comment(&on_line_3, "Name it.")).unwrap();
+    fs::rename(
+        workspace.root.join("docs/a.md"),
+        workspace.root.join("docs/c.md"),
+    )
+    .unwrap();
+    let polled = || body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
+
+    let before = polled();
+    let reply = rename(&ctx, id, &a_to_c()).unwrap();
+    let after = polled();
+
+    assert_eq!(before["missing"], json!(["docs/a.md"]));
+    assert_eq!(reply.status, StatusCode::CREATED);
+    assert_eq!(
+        body(&reply),
+        json!({ "review": id.to_string(), "from": "docs/a.md", "to": "docs/c.md", "version": 2 })
+    );
+    assert_eq!(after.get("missing"), None);
+    assert_eq!(after["review"]["files"], json!(["docs/c.md", "docs/b.txt"]));
+    assert_eq!(
+        after["review"]["comments"][0]["anchor"],
+        json!({
+            "version": 1,
+            "path": "docs/c.md",
+            "range": "3",
+            "projected": { "version": 2, "range": "3", "bytes": [9, 20] },
+            "outdated": false
+        })
+    );
+}
+
+/// A pass that is running may be moving the file, and records where it went
+/// itself.
+#[test]
+fn a_file_gone_while_a_pass_runs_is_not_reported_missing() {
+    let (_tmp, workspace) = workspace();
+    let id = started(&workspace);
+    let pass = send(&workspace, id);
+    fs::remove_file(workspace.root.join("docs/a.md")).unwrap();
+
+    let polled = body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
+
+    assert_eq!(polled.get("missing"), None);
+    drop(pass);
+}
+
+/// A request made with the path a file had before its rename still reaches the
+/// file, as one from a page opened before the rename is.
+#[test]
+fn the_path_a_file_had_before_its_rename_still_reads_it() {
+    let (_tmp, workspace) = workspace();
+    let id = started(&workspace);
+    fs::rename(
+        workspace.root.join("docs/a.md"),
+        workspace.root.join("docs/c.md"),
+    )
+    .unwrap();
+    rename(&workspace.context(), id, &a_to_c()).unwrap();
+
+    let reply = file(&workspace.store, id, 1, &FileQuery {
+        path: "docs/a.md".to_owned(),
+        format: Format::Text,
+    })
+    .unwrap();
+
+    assert_eq!(
+        body(&reply),
+        json!({
+            "review": id.to_string(),
+            "version": 1,
+            "path": "docs/c.md",
+            "source": MARKDOWN
+        })
+    );
+}
+
+/// Each refusal says what stands in the way, and leaves the review as it was.
+#[test]
+fn a_rename_the_working_tree_doesnt_show_is_refused() {
+    let (_tmp, workspace) = workspace();
+    let id = started(&workspace);
+    let ctx = workspace.context();
+    let asked = |from: &str, to: &str| {
+        rename(&ctx, id, &RenameRequest {
+            from: from.to_owned(),
+            to: to.to_owned(),
+        })
+    };
+
+    assert_eq!(
+        asked("docs/a.md", "docs/c.md"),
+        Err(ApiError::invalid("No file at docs/c.md."))
+    );
+    assert_eq!(
+        asked("docs/a.md", "../c.md"),
+        Err(ApiError::invalid("../c.md is outside the workspace."))
+    );
+    fs::write(workspace.root.join("docs/c.md"), MARKDOWN).unwrap();
+    assert_eq!(
+        asked("docs/a.md", "docs/c.md"),
+        Err(ApiError::conflict(
+            "`docs/a.md` is still in the working tree. A rename records a move already made: move \
+             the file first, or name the tracked file that moved."
+        ))
+    );
+    assert_eq!(
+        asked("docs/z.md", "docs/c.md"),
+        Err(ApiError::not_found(format!(
+            "`docs/z.md` is not a file in {id}, which tracks docs/a.md, docs/b.txt."
+        )))
+    );
+    assert_eq!(
+        asked("docs/a.md", "docs/b.txt"),
+        Err(ApiError::conflict(format!(
+            "{id} tracks `docs/b.txt` already."
+        )))
+    );
+    assert_eq!(workspace.store.read(id).unwrap().revision, 1);
 }
 
 #[test]

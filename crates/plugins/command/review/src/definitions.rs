@@ -19,6 +19,7 @@ pub(crate) const DEFINITIONS: Definitions = Definitions {
         ("diff.toml", include_str!("../tools/diff.toml")),
         ("move.toml", include_str!("../tools/move.toml")),
         ("propose.toml", include_str!("../tools/propose.toml")),
+        ("rename.toml", include_str!("../tools/rename.toml")),
         ("reply.toml", include_str!("../tools/reply.toml")),
         ("show.toml", include_str!("../tools/show.toml")),
         ("start.toml", include_str!("../tools/start.toml")),

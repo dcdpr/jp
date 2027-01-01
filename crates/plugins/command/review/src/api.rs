@@ -14,9 +14,10 @@
 //! offsets alongside line/column ranges.
 //!
 //! [`progress`] implements the endpoints for recording approvals and read
-//! progress.
+//! progress, and [`renames`] the one recording that a tracked file moved.
 
 pub(crate) mod progress;
+pub(crate) mod renames;
 
 use axum::http::StatusCode;
 use camino::{Utf8Path, Utf8PathBuf};
@@ -41,6 +42,7 @@ use crate::{
     model::{self, Content, Edit, Failure, NewComment, Refusal, Review, Role, Why},
     options::Options,
     pass::{PassRef, Unspanned},
+    renames::RenameRefusal,
     snapshot,
     store::{Blobs, Store, now},
     submit::{self, Request, Run},
@@ -134,9 +136,9 @@ impl ApiError {
     /// appropriate HTTP status code.
     pub(crate) fn refused(id: ReviewId, refusal: &Refusal) -> Self {
         let status = match refusal {
-            Refusal::Comment(_, Why::Missing | Why::Withdrawn) | Refusal::Approval(_) => {
-                StatusCode::NOT_FOUND
-            }
+            Refusal::Comment(_, Why::Missing | Why::Withdrawn)
+            | Refusal::Approval(_)
+            | Refusal::Rename(RenameRefusal::Untracked(..)) => StatusCode::NOT_FOUND,
             Refusal::EmptyBody
             | Refusal::SuggestionWithoutRange
             | Refusal::QuestionWithSuggestion
@@ -155,7 +157,8 @@ impl ApiError {
             | Refusal::DelegationRunning(_)
             | Refusal::NotDelegating(_)
             | Refusal::Proposals(_)
-            | Refusal::Suggestion(..) => StatusCode::CONFLICT,
+            | Refusal::Suggestion(..)
+            | Refusal::Rename(_) => StatusCode::CONFLICT,
         };
 
         Self::new(status, refusal.message(id))
@@ -181,6 +184,7 @@ impl From<Failure> for ApiError {
     fn from(failure: Failure) -> Self {
         match failure {
             Failure::Refused(id, refusal) => Self::refused(id, &refusal),
+            Failure::Invalid(message) => Self::invalid(message),
             Failure::Other(message) => message.into(),
         }
     }
@@ -288,19 +292,15 @@ fn version(id: ReviewId, review: &Review, asked: Option<u32>) -> Result<u32, Api
     cmd::version(id, review, asked).map_err(ApiError::not_found)
 }
 
-/// The file among the review's that `path` names exactly; a 404 for any other.
+/// The file among the review's that `path` names exactly, now or before a
+/// rename; a 404 for any other.
 fn tracked<'a>(id: ReviewId, review: &'a Review, path: &str) -> Result<&'a str, ApiError> {
-    review
-        .paths
-        .iter()
-        .find(|tracked| *tracked == path)
-        .map(String::as_str)
-        .ok_or_else(|| {
-            ApiError::not_found(format!(
-                "`{path}` is not a file in {id}, which tracks {}.",
-                review.paths.join(", ")
-            ))
-        })
+    review.current(path).ok_or_else(|| {
+        ApiError::not_found(format!(
+            "`{path}` is not a file in {id}, which tracks {}.",
+            review.paths.join(", ")
+        ))
+    })
 }
 
 /// `GET /api/reviews`: every review, oldest first, and every one that can't be
@@ -370,12 +370,19 @@ pub(crate) fn detail(
     // read can't be what a version holds.
     let working_tree_changed =
         running.is_none() && snapshot::changed(&workspace.root, &review).unwrap_or(true);
+    // A running pass may be moving a file, and says where it went itself.
+    let missing = if running.is_none() {
+        snapshot::missing(&workspace.root, &review.paths)
+    } else {
+        vec![]
+    };
 
     Reply::new(StatusCode::OK, &DetailReply {
         workspace: workspace.name().to_owned(),
         revision: review.revision,
         running,
         working_tree_changed,
+        missing,
         profiles: workspace.options.profiles(),
         review: changed.then(|| view::detail(id, &review, shown, &texts)),
     })

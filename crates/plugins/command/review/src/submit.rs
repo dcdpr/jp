@@ -40,7 +40,7 @@ use crate::{
     model::{Failure, Review, Role},
     pass::{Ended, NewPass, Outcome},
     prompt::{self, Prompt},
-    render, snapshot,
+    renaming, render, snapshot,
     store::{Store, now},
     view::{self, PassReport},
 };
@@ -334,6 +334,9 @@ pub(crate) fn finish(
 
 /// What the command prints once the pass has ended: a summary, or a record
 /// under `jp -F json`, and an error when the turn didn't run.
+///
+/// The output warns about each tracked file the working tree no longer holds,
+/// which a turn that moved a file without recording the rename leaves behind.
 fn report(ctx: &Context<'_>, id: ReviewId, review: &Review, number: u32) -> Result<Output, String> {
     let report = view::pass_report(id, review, number)
         .ok_or_else(|| format!("{id} has no pass {number}."))?;
@@ -344,6 +347,9 @@ fn report(ctx: &Context<'_>, id: ReviewId, review: &Review, number: u32) -> Resu
     };
     output.failure = failure(&report);
     output.warnings.extend(warning(&report));
+    output
+        .warnings
+        .extend(renaming::missing_notes(&ctx.root, id, review));
 
     Ok(output)
 }

@@ -113,6 +113,21 @@ pub struct ReplyRequest {
     pub body: String,
 }
 
+/// The body of `POST /api/reviews/{id}/renames`: a tracked file that moved, and
+/// where it is now.
+///
+/// The request records a move already made in the working tree, and moves no
+/// file itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenameRequest {
+    /// The file as the review tracks it, which is gone from the working tree.
+    pub from: String,
+
+    /// The file it became, relative to the workspace root.
+    pub to: String,
+}
+
 /// The body of `POST /api/reviews/{id}/passes`, which may be left out.
 ///
 /// A pass runs under the configurations `plugins.command.review.options.cfg`

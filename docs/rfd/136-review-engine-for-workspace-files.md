@@ -153,6 +153,18 @@ the last version that had the file.
 Renames are not followed: moving a tracked file records its old path as absent,
 and the new path is not part of the review.
 
+> [!TIP]
+> T-2c4qdxk added a way to record a rename: `jp review rename ID FROM TO`, the
+> `review_rename` tool, and `POST /api/reviews/{id}/renames` tell a review that a
+> tracked file is at another path.
+> The review then tracks the file under the new path in every version, so its
+> comments stay on their text, and the next pass or delegated review lists the
+> rename under `## Renamed files`.
+> The engine still detects no rename on its own.
+> A tracked file that moves without a recorded rename is absent, as described
+> above, and `jp review show`, the end of a pass, and the browser UI say how to
+> record it.
+
 **Anchor.** An anchor specifies a version, an optional file path, and an
 optional range within that file.
 Omitting the file path anchors the comment to the review as a whole; omitting

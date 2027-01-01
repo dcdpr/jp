@@ -560,6 +560,95 @@ fn the_assistant_moves_a_sent_comment_to_where_its_text_went() {
     );
 }
 
+/// The assistant moved the file under review, and says where: the review tracks
+/// it there, with the comment on its line.
+#[test]
+fn the_assistant_records_that_it_moved_a_file() {
+    let (root, id, _pass) = reviewed();
+    fs::rename(root.path().join("docs/a.md"), root.path().join("docs/b.md")).unwrap();
+
+    let outcome = run_call(
+        root.path(),
+        "rename",
+        json!({ "review": id.to_string(), "from": "docs/a.md", "to": "./docs/b.md" }),
+    );
+
+    assert_eq!(
+        outcome,
+        success(&format!(
+            "Renamed docs/a.md to docs/b.md in {id}, as version 2. The review tracks the file \
+             under its new path; name it by that path from here on."
+        ))
+    );
+    let review = stored(root.path(), id);
+    assert_eq!(review.paths, ["docs/b.md"]);
+    assert_eq!(
+        review
+            .renames
+            .iter()
+            .map(|rename| (rename.role, rename.author.as_str(), rename.version))
+            .collect::<Vec<_>>(),
+        [(Role::Assistant, "assistant", 2)]
+    );
+    assert_eq!(comment_of(&review, 1).content.anchor, Anchor {
+        version: 1,
+        target: Target::Range("docs/b.md".to_owned(), "3".parse().unwrap()),
+    });
+}
+
+/// A reply written after the rename by a turn that read the old path still
+/// lands on the file.
+#[test]
+fn the_old_path_still_names_the_file_in_a_later_call() {
+    let (root, id, _pass) = reviewed();
+    fs::rename(root.path().join("docs/a.md"), root.path().join("docs/b.md")).unwrap();
+    run_call(
+        root.path(),
+        "rename",
+        json!({ "review": id.to_string(), "from": "docs/a.md", "to": "docs/b.md" }),
+    );
+
+    let outcome = run_call(
+        root.path(),
+        "comment",
+        json!({ "review": id.to_string(), "path": "docs/a.md", "lines": "4", "body": "Vague." }),
+    );
+
+    assert_eq!(outcome, success(&format!("Opened {id}#2 on docs/b.md:4.")));
+}
+
+/// Each refusal leaves the review tracking the file where it was.
+#[test]
+fn a_rename_is_refused_from_elsewhere_or_of_a_file_that_cant_be_read() {
+    let (root, id, _pass) = reviewed();
+    fs::rename(root.path().join("docs/a.md"), root.path().join("docs/b.md")).unwrap();
+    let arguments = json!({ "review": id.to_string(), "from": "docs/a.md", "to": "docs/b.md" });
+
+    let elsewhere = run_with(
+        root.path(),
+        json!({}),
+        &call("rename", arguments.clone(), "jp-c17629380000"),
+    );
+    let mut unreadable = call("rename", arguments, CONVERSATION);
+    unreadable.access = Some(json!({
+        "fs": [{ "lexical_path": ".user", "read": true, "update": true, "create": true }]
+    }));
+    let unreadable = run_with(root.path(), json!({}), &unreadable);
+
+    assert_eq!(
+        elsewhere,
+        error(&format!(
+            "{id} runs its passes in {CONVERSATION}, and this call comes from jp-c17629380000."
+        ))
+    );
+    assert!(
+        matches!(&unreadable, Outcome::Error { message, .. }
+            if message.starts_with("`rename` can't read docs/b.md: ")),
+        "{unreadable:?}"
+    );
+    assert_eq!(stored(root.path(), id).paths, ["docs/a.md"]);
+}
+
 #[test]
 fn the_assistant_does_not_move_a_draft() {
     let (root, id, _pass) = reviewed();
@@ -782,7 +871,7 @@ fn an_unknown_tool_and_a_preview_are_refused() {
         run_call(root.path(), "resolve", json!({})),
         error(
             "`jp review` serves no tool named `resolve`. It serves: apply, comment, diff, move, \
-             propose, reply, show, start."
+             propose, rename, reply, show, start."
         )
     );
     assert_eq!(

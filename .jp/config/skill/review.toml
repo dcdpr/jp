@@ -13,6 +13,7 @@ extends = [
     "../../mcp/tools/review/comment.toml",
     "../../mcp/tools/review/diff.toml",
     "../../mcp/tools/review/move.toml",
+    "../../mcp/tools/review/rename.toml",
     "../../mcp/tools/review/reply.toml",
     "../../mcp/tools/review/show.toml",
     "../../mcp/tools/review/start.toml",
@@ -99,6 +100,13 @@ changing the files unasked. Read an earlier thread or change with \
 `review_show` and `review_diff` when a pass refers to one the conversation no \
 longer holds in full.
 
+When you move or rename a file under review, record the move with \
+`review_rename` right after it, before any other review tool. Retitling a \
+document whose file is named after its title moves the file too. Until the \
+rename is recorded, the review reads the file as deleted, and the reviewer \
+sees neither its text nor the comments on it. A pass lists the files renamed \
+since your last turn under `Renamed files`; name each by its new path.
+
 When asked to start a review, call `review_start` with the files, give the \
 reviewer the URL or command it returns, and end your turn. The review's passes \
 run in this conversation, so the reviewer's comments arrive here as subsequent \
@@ -110,6 +118,7 @@ review_reply = { enable = true, run = "allow", result = "allow" }
 review_apply = { enable = true, run = "allow", result = "allow" }
 review_comment = { enable = true, run = "allow", result = "allow" }
 review_move = { enable = true, run = "allow", result = "allow" }
+review_rename = { enable = true, run = "allow", result = "allow" }
 review_start = { enable = true, run = "allow", result = "allow" }
 review_show = { enable = true, run = "allow", result = "allow" }
 review_diff = { enable = true, run = "allow", result = "allow" }

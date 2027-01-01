@@ -5,7 +5,7 @@
 //! comment arriving leaves the reader's place and selection as they are.
 
 use jp_review_api::{Change, FileReply, Version};
-use reactive_graph::prelude::*;
+use reactive_graph::{prelude::*, signal::RwSignal};
 use tachys::{
     html::{
         element::{div, p, pre, span},
@@ -15,7 +15,7 @@ use tachys::{
 };
 use web_sys::MouseEvent;
 
-use super::{Page, entry, write};
+use super::{Page, entry, rename, write};
 use crate::{
     blocks::{self, Block},
     card::{DIFF, line_view},
@@ -72,8 +72,12 @@ fn banner(kind: Banner, text: String, action: Option<AnyView>) -> impl RenderHtm
 }
 
 /// Render sticky banners above the file pane for poll errors, action notices,
-/// active move mode, and working-tree changes.
+/// active move mode, working-tree changes, and a file shown that the working
+/// tree no longer holds.
 pub(super) fn notices(page: Page) -> impl RenderHtml {
+    let missing = rename::missing_file(page);
+    let moved_to = RwSignal::new(String::new());
+
     div().class(BANNERS).child((
         move || {
             page.error
@@ -88,7 +92,18 @@ pub(super) fn notices(page: Page) -> impl RenderHtml {
         },
         move || moving(page),
         move || working_tree(page),
+        move || missing.get().map(|file| moved(page, file, moved_to)),
     ))
+}
+
+/// That the working tree no longer holds `file`, the file shown, with the field
+/// that records the path it moved to, which `to` holds.
+fn moved(page: Page, file: String, to: RwSignal<String>) -> impl RenderHtml {
+    banner(
+        Banner::Note,
+        format!("{file} is gone from the working tree. If it moved, enter the path it is at now."),
+        Some(rename::form_for(page, file, to).into_any()),
+    )
 }
 
 /// Render the active move-mode banner with a cancel button.

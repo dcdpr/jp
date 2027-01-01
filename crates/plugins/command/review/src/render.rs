@@ -5,7 +5,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use jp_review_api::{
     AnchorView, Change, Comment as CommentView, Counts, Delegation as DelegationView, Detail,
     DiffView, Ended as EndedView, Move as MoveView, Pass as PassView, Placed,
-    Proposal as ProposalView, ReadUntil, Replaced, Reply as ReplyView, Suggestion, Summary,
+    Proposal as ProposalView, ReadUntil, Rename, Replaced, Reply as ReplyView, Suggestion, Summary,
     Version, line_ending_notes,
 };
 
@@ -67,6 +67,9 @@ pub(crate) fn detail(detail: &Detail) -> String {
     out.push_str(&format!("- **Status**: {}\n", head.status));
     out.push_str(&format!("- **Author**: {}\n", head.author));
     out.push_str(&format!("- **Files**: {}\n", head.files.join(", ")));
+    if !detail.renames.is_empty() {
+        out.push_str(&format!("- **Renamed**: {}\n", renames(&detail.renames)));
+    }
     out.push_str(&format!("- **Versions**: {}\n", versions(&detail.versions)));
     out.push_str(&format!("- **Showing**: version {}\n", detail.version));
     if let Some(conversation) = &detail.conversation {
@@ -104,6 +107,21 @@ pub(crate) fn detail(detail: &Detail) -> String {
     }
 
     out
+}
+
+/// Each rename, and the version it recorded: `docs/old.md to docs/new.md in
+/// version 5`.
+fn renames(renames: &[Rename]) -> String {
+    renames
+        .iter()
+        .map(|rename| {
+            format!(
+                "{} to {} in version {}",
+                rename.from, rename.to, rename.version
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Each version's number, and its label if it has one: `1 (base), 2, 3`.

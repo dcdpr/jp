@@ -15,6 +15,8 @@
 //!   described in: statuses, roles, verdicts, and how a pass ended.
 //! - [`preview`] formats line-ending notes shown beneath suggestion diffs in
 //!   both the terminal and browser.
+//! - [`rename`] holds the record of a tracked file's rename, and resolves a
+//!   path a file once had to the one the review tracks it under.
 //!
 //! Identifiers travel as the text `jp review` prints: `R-1h4k2m9` for a review,
 //! `R-1h4k2m9#2` for a comment, and `jp-c17629384710` for a conversation.
@@ -25,7 +27,8 @@
 //! See `docs/rfd/140-browser-frontend-for-the-review-engine.md`.
 
 pub mod preview;
+pub mod rename;
 pub mod request;
 pub mod response;
 
-pub use crate::{preview::*, request::*, response::*};
+pub use crate::{preview::*, rename::*, request::*, response::*};

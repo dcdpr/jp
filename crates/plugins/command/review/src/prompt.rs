@@ -10,6 +10,9 @@
 //! only once.
 //! The diff includes the assistant's own edits from that pass, because edits
 //! made outside the turn while it ran can't be told apart from them.
+//! A message that carries a diff lists, under `## Renamed files`, the tracked
+//! files renamed since the version the diff starts from, which the reader knows
+//! by their old paths.
 //!
 //! Under `## Your suggestions`, a pass lists assistant suggestions that the
 //! reviewer applied or rejected since the last pass that ran a turn.
@@ -124,12 +127,15 @@ pub(crate) fn message(prompt: &Prompt<'_>) -> String {
 
     match prompt.carry {
         Carry::Files => out.push_str(&files(&scope)),
-        Carry::Changes { pass, version } => out.push_str(&changes(
-            &scope,
-            version,
-            &format!("Changes since pass {pass} was sent"),
-            "This includes your own edits from that pass.",
-        )),
+        Carry::Changes { pass, version } => {
+            out.push_str(&renamed(&scope, version));
+            out.push_str(&changes(
+                &scope,
+                version,
+                &format!("Changes since pass {pass} was sent"),
+                "This includes your own edits from that pass.",
+            ));
+        }
     }
     out.push_str(&suggestions(prompt));
     out.push_str(&read_so_far(&scope));
@@ -202,6 +208,25 @@ fn files(scope: &Scope<'_>) -> String {
     }
 
     out
+}
+
+/// The tracked files renamed after version `since` and up to the scope's, which
+/// a reader of version `since` knows by their old paths; nothing when none
+/// were.
+fn renamed(scope: &Scope<'_>, since: u32) -> String {
+    let mut lines = String::new();
+    for rename in scope.review.renamed_between(since, scope.version) {
+        lines.push_str(&format!("- {} is now {}\n", rename.from, rename.to));
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+
+    format!(
+        "\n## Renamed files\n\nThese files moved since you last read them. The review tracks each \
+         under its new path: the changes and comments below name it by that path, and so should \
+         your tool calls.\n\n{lines}"
+    )
 }
 
 /// `text`, each line after its number: ` 9 | line`.
@@ -433,6 +458,7 @@ pub(crate) fn delegation_message(prompt: &DelegationPrompt<'_>) -> String {
     match prompt.previous {
         None => out.push_str(&files(&scope)),
         Some(previous) => {
+            out.push_str(&renamed(&scope, previous.version));
             out.push_str(&changes(
                 &scope,
                 previous.version,
