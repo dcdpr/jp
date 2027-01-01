@@ -124,10 +124,11 @@ fn a_file_changed_after_the_review_started_joins_it() {
     );
 }
 
-/// Git lists the files of a store no ignore rule covers as untracked.
-/// Recorded, each record would change the files the next one reads.
+/// Unignored review store directories inside the workspace are excluded from
+/// comparison change sets so recording a version does not dirty the next
+/// snapshot.
 #[test]
-fn a_store_inside_the_workspace_is_no_part_of_the_change_set() {
+fn store_inside_workspace_is_excluded_from_change_set() {
     let root = branch();
     let dir = root.path();
     let ran = run_compared(dir, &["--dir", ".jp/reviews", "start", "--compare"]);

@@ -240,8 +240,8 @@ const HEADER_KEYS: &[&str] = &[
 ];
 
 impl Header {
-    /// Return `true` if `lines[index]` follows the header: it opens a hunk or
-    /// the next file section.
+    /// Return `true` if `lines[index]` ends the current header by starting a
+    /// hunk or the next file section.
     fn ends_before(&self, lines: &[&[u8]], index: usize) -> bool {
         let line = lines[index];
         let named = self.old.is_some() && self.new.is_some();
@@ -251,9 +251,8 @@ impl Header {
             || (named && starts_section(lines, index))
     }
 
-    /// Return `true` if the header is a `Binary files` line outside a git
-    /// section, which is a whole file section: `diff -r` prints one such line
-    /// per binary file, with nothing before or after it.
+    /// Return `true` for a standalone `Binary files` line outside a git diff
+    /// section (as emitted by `diff -r`, one line per binary file).
     fn is_standalone_binary(&self) -> bool {
         self.git.is_none() && self.binary.is_some()
     }

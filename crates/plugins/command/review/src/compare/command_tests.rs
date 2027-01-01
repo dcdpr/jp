@@ -207,10 +207,8 @@ fn a_symbolic_link_is_read_as_git_prints_it() {
     )]);
 }
 
-/// `git ls-files --others` lists a symbolic link git doesn't track, which can
-/// point outside the workspace.
-/// The link is recorded as the path it points to, as git records a tracked one,
-/// and the file or directory there is not read.
+/// Untracked symbolic links from `git ls-files --others` record their target
+/// path without reading targets outside the workspace.
 #[cfg(unix)]
 #[test]
 fn an_untracked_symbolic_link_is_recorded_as_the_path_it_points_to() {
@@ -473,9 +471,8 @@ fn a_diff_command_that_exits_with_one_found_differences() {
     );
 }
 
-/// A program can exit with 1 because it failed: `jj` does for a revision it
-/// can't find.
-/// Read as "differences found", its empty output would be an empty change set.
+/// Exit code 1 with no diff output (such as `jj` on an unknown revision) must
+/// fail rather than report an empty change set.
 #[cfg(unix)]
 #[test]
 fn exit_status_one_without_a_diff_is_a_failure() {

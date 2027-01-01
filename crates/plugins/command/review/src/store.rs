@@ -89,7 +89,7 @@ impl Store {
         Self { dir }
     }
 
-    /// The directory holding the reviews.
+    /// Return the root directory of the review store.
     pub fn dir(&self) -> &Utf8Path {
         &self.dir
     }

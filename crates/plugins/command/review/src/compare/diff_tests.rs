@@ -560,8 +560,8 @@ fn parses_unified_recursive_diff() {
     );
 }
 
-/// `diff -r` prints one line for each binary file that differs, with no `diff`
-/// line before it, so two such files follow each other directly.
+/// `diff -r` emits one `Binary files` line per changed binary file with no
+/// `diff` header between them.
 #[test]
 fn consecutive_binary_lines_are_separate_files() {
     let diff = concat!(

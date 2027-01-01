@@ -42,7 +42,7 @@ impl<'a> VersionFiles<'a> {
         (!self.is_rename_source(path)).then_some(entry)
     }
 
-    /// Return `true` if a file of this version was renamed from `path`.
+    /// Return `true` if any entry in this version was renamed from `path`.
     fn is_rename_source(&self, path: &str) -> bool {
         self.files
             .values()
@@ -54,8 +54,8 @@ impl<'a> VersionFiles<'a> {
     ///
     /// Returns `None` if the version has no base or the file does not exist in
     /// the base.
-    /// A file at a path another file was renamed from is a new file, which the
-    /// base does not hold: the base's file at that path is the renamed one.
+    /// A new file at a path that another file was renamed from has no base
+    /// entry; the base entry at that path belongs to the renamed file.
     pub(crate) fn base_path(&self, path: &str) -> Option<&'a str> {
         let base = self.base?;
         if let Some(from) = self.files.get(path).and_then(|entry| entry.from.as_deref()) {
@@ -91,8 +91,9 @@ impl<'a> VersionFiles<'a> {
     /// `None` if `next` does not contain the file.
     ///
     /// Matches by identical path first, then by shared base path.
-    /// For files absent from the base, falls back to matching an added file in
-    /// `next` with identical content ([`VersionFiles::moved_to`]).
+    /// For files absent from the base, falls back to matching a unique added
+    /// file in `next` with identical content
+    /// ([`VersionFiles::match_unique_added_move`]).
     pub(crate) fn resolve_path_in(&self, path: &str, next: &VersionFiles<'_>) -> Option<String> {
         let next_entry = next.entry(path);
         if next_entry.is_some_and(FileEntry::exists) {
@@ -106,28 +107,33 @@ impl<'a> VersionFiles<'a> {
         }
 
         let own = self.files.get(path).filter(|entry| entry.exists());
-        let moved = own.and_then(|own| self.moved_to(&own.content, next));
+        let moved = own.and_then(|own| self.match_unique_added_move(&own.content, next));
 
         moved.or_else(|| next_entry.map(|_| path.to_owned()))
     }
 
-    /// Return the path in `next` that the one file holding `content` in this
-    /// version moved to.
+    /// Find the unique path in `next` that an added file with `content` moved
+    /// to.
     ///
-    /// Returns `None` unless exactly one file holding `content` left this
-    /// version and exactly one joined `next`: with more on either side, content
-    /// alone does not say which file moved where.
-    fn moved_to(&self, content: &FileContent, next: &VersionFiles<'_>) -> Option<String> {
-        let mut joined = next.added_only_here(content, self);
+    /// Returns `None` unless exactly one file with `content` disappeared from
+    /// this version and exactly one appeared in `next`; otherwise content alone
+    /// is ambiguous.
+    fn match_unique_added_move(
+        &self,
+        content: &FileContent,
+        next: &VersionFiles<'_>,
+    ) -> Option<String> {
+        let mut joined = next.unmatched_added_files(content, self);
         let target = joined.next()?;
-        let unique = joined.next().is_none() && self.added_only_here(content, next).count() == 1;
+        let unique =
+            joined.next().is_none() && self.unmatched_added_files(content, next).count() == 1;
 
         unique.then(|| target.to_owned())
     }
 
-    /// Iterate over the paths of files in this version that hold `content`, are
-    /// absent from the base, and have no file at the same path in `other`.
-    fn added_only_here(
+    /// Yield paths in this version that match `content`, have no base entry,
+    /// and do not exist at the same path in `other`.
+    fn unmatched_added_files(
         &self,
         content: &FileContent,
         other: &VersionFiles<'_>,

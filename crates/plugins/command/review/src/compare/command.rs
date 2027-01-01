@@ -9,8 +9,8 @@
 //! case a file changed while the diff ran.
 //! The optional `new_files` command adds paths omitted from the diff, such as
 //! untracked files.
-//! A symbolic link in the working tree is read as the path it points to
-//! ([`super::read_file`]).
+//! Working-tree symbolic links are read as their target path rather than
+//! dereferenced ([`super::read_file`]).
 
 use std::{
     collections::BTreeMap,
@@ -92,8 +92,8 @@ impl Commands {
 
         let files = diff::parse(&output.stdout)
             .map_err(|error| DiffMatchError::Failed(self.format_parse_error(error)))?;
-        // A program that exits with 1 for a failure prints no diff: `jj` does
-        // for a revision it can't find.
+        // Exit code 1 with empty diff output indicates a command error (for
+        // example, `jj` on an unknown revision) rather than differences found.
         if files.is_empty() && !output.status.success() {
             return Err(DiffMatchError::Failed(
                 self.format_command_error("diff", &self.diff, &output),

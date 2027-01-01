@@ -15,11 +15,12 @@
 //! - When the base content of a tracked file changes (for example after merging
 //!   `main`), a new base version is recorded and the new working-tree version
 //!   compares against it.
-//!   The new base version keeps the files that left the change set earlier.
+//!   The new base version retains entries for files that already left the
+//!   change set.
 //!
-//! A comparison never tracks the files of a review store inside the workspace:
-//! recording a version writes to the store, which would change the next
-//! comparison.
+//! Comparisons ignore files inside the review store when the store lives in the
+//! workspace, because recording a version writes to the store and would alter
+//! the next comparison.
 //!
 //! Non-UTF-8 (binary) files are recorded by hash without storing their content.
 
@@ -51,7 +52,8 @@ pub(crate) struct Tree<'a> {
     pub root: &'a Utf8Path,
     pub options: &'a Options,
 
-    /// Directory of the review store, whose files a comparison never tracks.
+    /// Review store directory, excluded from comparison change sets when inside
+    /// `root`.
     pub store: &'a Utf8Path,
 }
 
@@ -150,13 +152,13 @@ impl<'a> Tree<'a> {
         let mut capture = Capture::default();
         let mut base_files = Files::new();
         for change in source.changes(self.root)? {
-            if self.in_store(&change.path) {
+            if self.is_in_store(&change.path) {
                 continue;
             }
             let base_path = change.renamed_from.as_ref().unwrap_or(&change.path);
             let before = capture.entry(change.before, generated.matches(base_path));
-            // The base's file at a path a file was renamed from is the renamed
-            // file, even when a new file now sits at that path.
+            // When a file is renamed away from a path and a new file is added
+            // at that same path, the base entry belongs to the renamed file.
             if change.renamed_from.is_some() {
                 base_files.insert(base_path.clone(), before);
             } else {
@@ -188,17 +190,17 @@ impl<'a> Tree<'a> {
     }
 
     /// Return `true` if workspace-relative `path` is inside the review store.
-    fn in_store(&self, path: &str) -> bool {
+    fn is_in_store(&self, path: &str) -> bool {
         self.store
             .strip_prefix(self.root)
             .is_ok_and(|store| !store.as_str().is_empty() && Utf8Path::new(path).starts_with(store))
     }
 
-    /// Add each file of the current base version of `review` that `base_files`
-    /// lacks to `base_files`, the files of the base version replacing it.
+    /// Copy entries from the current base version into `base_files` for files
+    /// absent from `base_files` because they already left the change set.
     ///
-    /// Such a file left the change set, so the working tree holds what the base
-    /// holds of it.
+    /// Because those files match the base, their current working-tree content
+    /// supplies their entry in the new base version.
     fn keep_base_files(
         &self,
         review: &Review,
@@ -219,7 +221,7 @@ impl<'a> Tree<'a> {
                 continue;
             }
             let side = read_compared_file(self.root, path)?;
-            let entry = known_binary(Some(known), &side)
+            let entry = reuse_binary_base_entry(Some(known), &side)
                 .unwrap_or_else(|| capture.entry(side, generated.matches(path)));
             base_files.insert(path.clone(), entry);
         }
@@ -262,7 +264,7 @@ impl<'a> Tree<'a> {
             let target = resolved.unwrap_or_else(|| path.clone());
             let side = read_compared_file(self.root, &target)?;
             let known = latest_files.base.and_then(|base| base.get(&target));
-            let base = known_binary(known, &side);
+            let base = reuse_binary_base_entry(known, &side);
             reverted.push(RevertedFile {
                 has_open_comment: commented.contains(path),
                 path: target,
@@ -289,18 +291,17 @@ struct RevertedFile {
     has_open_comment: bool,
 }
 
-/// Read the file at workspace-relative `path` under `root` for a comparison
-/// review, with a symbolic link read as the path it points to.
+/// Read workspace-relative `path` under `root` for a comparison review,
+/// returning symbolic links as their target path.
 fn read_compared_file(root: &Utf8Path, path: &str) -> Result<Side, String> {
     Ok(compare::read_file(root, path)?.map_or(Side::Absent, side_from_bytes))
 }
 
-/// Return the base version's entry `known` for a file when both it and the
-/// working-tree file `side` are binary.
+/// Reuse the base binary [`FileEntry`] when both `known` and `side` are binary.
 ///
-/// A comparison identifies a binary base file by its VCS object hash, which
-/// cannot be compared with or rebuilt from a working-tree SHA-256.
-fn known_binary(known: Option<&FileEntry>, side: &Side) -> Option<FileEntry> {
+/// Comparison diffs identify binary base files by VCS object hash, which cannot
+/// be compared with or reconstructed from a working-tree SHA-256.
+fn reuse_binary_base_entry(known: Option<&FileEntry>, side: &Side) -> Option<FileEntry> {
     known
         .filter(|known| known.is_binary() && matches!(side, Side::Binary(_)))
         .cloned()

@@ -132,8 +132,7 @@ impl ComparisonFixture {
         comment.anchor.projected
     }
 
-    /// What changed from version `from` to version `to`, as `jp review diff`
-    /// prints it.
+    /// Render the unified diff between versions `from` and `to`.
     fn diff(&self, from: u32, to: u32) -> String {
         let span = [from, to];
         let texts = load(&self.blobs, view::change_blobs(&self.review, span)).unwrap();
@@ -630,9 +629,8 @@ fn an_added_file_renamed_and_edited_is_a_deleted_file_and_an_added_one() {
     assert_eq!(compared.placed(comment, 3), None);
 }
 
-/// Two added files holding the same content that move at once can't be told
-/// apart by their content, so neither is followed: each old path is a deleted
-/// file, and each new one an added file.
+/// When multiple added files with identical content move simultaneously,
+/// content matching is ambiguous, so each becomes a deletion and an addition.
 #[test]
 fn identical_added_files_moved_together_are_not_followed() {
     let mut compared = ComparisonFixture::new();
@@ -666,11 +664,10 @@ fn identical_added_files_moved_together_are_not_followed() {
     );
 }
 
-/// The path a file was renamed from can hold a new file.
-/// The base keeps what it holds at that path, which the renamed file is
-/// compared with, and the new file is an added one.
+/// When a new file occupies a rename source path, the base version keeps the
+/// content of the renamed file and the new file diffs as added.
 #[test]
-fn a_new_file_at_the_path_a_file_was_renamed_from_is_an_added_file() {
+fn new_file_at_rename_source_path_is_recorded_as_added() {
     let mut compared = ComparisonFixture::new();
 
     compared.record(vec![
@@ -691,10 +688,10 @@ fn a_new_file_at_the_path_a_file_was_renamed_from_is_an_added_file() {
     );
 }
 
-/// The comparison lists its changes by path, so the new file can come before
-/// the renamed one as well as after it.
+/// Comparison changes are sorted by path, so a new file at a rename source path
+/// can appear before the rename entry.
 #[test]
-fn a_new_file_listed_before_the_file_renamed_from_its_path_is_an_added_file() {
+fn new_file_before_rename_entry_is_recorded_as_added() {
     let mut compared = ComparisonFixture::new();
 
     compared.record(vec![change("a.md", Side::Absent, text("new\n")), Change {
@@ -712,9 +709,8 @@ fn a_new_file_listed_before_the_file_renamed_from_its_path_is_an_added_file() {
     );
 }
 
-/// A file that left the change set holds what the base does, so a base version
-/// recorded after it left holds the file too, and a comment on a base line of
-/// it stays placed.
+/// A new base version retains files that already left the change set so
+/// comments anchored on their base lines stay placed.
 #[test]
 fn a_replaced_base_keeps_the_files_that_left_the_change_set() {
     let mut compared = ComparisonFixture::new();
@@ -749,8 +745,8 @@ fn a_replaced_base_keeps_the_files_that_left_the_change_set() {
     );
 }
 
-/// The comparison names what the base holds of a binary file by a hash of its
-/// own, and the working tree's by the hash of what the file holds.
+/// Binary files store the diff-reported hash in the base version and the
+/// on-disk SHA-256 in working-tree versions.
 #[test]
 fn a_binary_file_of_a_comparison_is_recorded_by_its_hashes() {
     let mut compared = ComparisonFixture::new();

@@ -57,10 +57,10 @@ pub(crate) enum Side {
 
 /// Read the working-tree file at workspace-relative `path` under `root`.
 ///
-/// A symbolic link is read as the path it points to, as git records one, and
-/// the file or directory at that path is not read.
-/// Returns `Ok(None)` when no file is at `path`: nothing is there, a directory
-/// is, or a parent of `path` is a file.
+/// Symbolic links return their link target path (matching git) without reading
+/// the target file or directory.
+/// Returns `Ok(None)` if `path` is missing, is a directory, or has a
+/// non-directory parent component.
 pub(crate) fn read_file(root: &Utf8Path, path: &str) -> Result<Option<Vec<u8>>, String> {
     let full = root.join(path);
     let failed = |error: io::Error| format!("{path}: {error}");
