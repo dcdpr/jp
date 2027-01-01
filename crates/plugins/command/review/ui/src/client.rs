@@ -198,6 +198,12 @@ pub fn versions_url(id: &str) -> String {
     format!("/api/reviews/{}/versions", encode(id))
 }
 
+/// `POST /api/reviews/{id}/renames`.
+#[must_use]
+pub fn renames_url(id: &str) -> String {
+    format!("/api/reviews/{}/renames", encode(id))
+}
+
 /// How a request reaches its URL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {

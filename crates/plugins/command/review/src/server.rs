@@ -24,6 +24,7 @@
 
 mod answers;
 mod progress;
+mod renames;
 
 use std::{
     fs::{self, File},
@@ -311,6 +312,7 @@ fn router(server: Arc<Server>) -> Router {
         .route("/api/reviews", get(list).post(create))
         .route("/api/reviews/{id}", get(detail))
         .route("/api/reviews/{id}/versions", post(record))
+        .route("/api/reviews/{id}/renames", post(renames::rename))
         .route("/api/reviews/{id}/versions/{number}/file", get(file))
         .route("/api/reviews/{id}/diff", get(diff))
         .route("/api/reviews/{id}/comments", post(comment))

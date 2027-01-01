@@ -88,6 +88,7 @@ fn the_configurations_enable_the_shipped_tools_for_their_side() {
         "review_comment",
         "review_diff",
         "review_move",
+        "review_rename",
         "review_reply",
         "review_show",
         "review_start",
@@ -113,13 +114,15 @@ fn tools_init_writes_one_file_per_tool() {
     assert_eq!(
         output.text,
         format!(
-            "Wrote {}\nWrote {}\nWrote {}\nWrote {}\nWrote {}\nWrote {}\nWrote {}\nWrote {}\nLoad \
-             the directory from the workspace configuration to offer the tools.\n",
+            "Wrote {}\nWrote {}\nWrote {}\nWrote {}\nWrote {}\nWrote {}\nWrote {}\nWrote \
+             {}\nWrote {}\nLoad the directory from the workspace configuration to offer the \
+             tools.\n",
             target.join("apply.toml"),
             target.join("comment.toml"),
             target.join("diff.toml"),
             target.join("move.toml"),
             target.join("propose.toml"),
+            target.join("rename.toml"),
             target.join("reply.toml"),
             target.join("show.toml"),
             target.join("start.toml")

@@ -75,6 +75,7 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
                 stoppable: true,
             }),
             working_tree_changed: false,
+            missing: vec![],
             profiles: vec![Profile {
                 name: "rfd".to_owned(),
                 label: "RFD review".to_owned(),
@@ -96,10 +97,14 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
             revision: 4,
             running: None,
             working_tree_changed: true,
+            missing: vec!["docs/gone.md".to_owned()],
             profiles: vec![],
             review: None,
         },
-        r#"{"workspace":"jp","revision":4,"running":null,"working_tree_changed":true}"#,
+        concat!(
+            r#"{"workspace":"jp","revision":4,"running":null,"working_tree_changed":true,"#,
+            r#""missing":["docs/gone.md"]}"#,
+        ),
     );
 }
 
@@ -311,6 +316,40 @@ fn completed_pass() -> Pass {
 }
 
 #[test]
+fn detail_includes_recorded_renames() {
+    pinned(
+        &Detail {
+            head: head(),
+            revision: 2,
+            version: 2,
+            versions: vec![],
+            renames: vec![Rename {
+                from: "docs/draft.md".to_owned(),
+                to: "docs/notes.md".to_owned(),
+                version: 2,
+                role: Role::Assistant,
+                author: "jp".to_owned(),
+                created_at: at("2026-11-17T10:04:00Z"),
+            }],
+            conversation: None,
+            passes: vec![],
+            delegations: vec![],
+            comments: vec![],
+            approvals: vec![],
+            read_until: vec![],
+        },
+        concat!(
+            r#"{"id":"R-1h4k2m9","title":"Notes","status":"open","#,
+            r#""author":"Jane Doe <jane@example.com>","created_at":"2026-11-17T10:00:00Z","#,
+            r#""files":["docs/notes.md"],"revision":2,"version":2,"versions":[],"#,
+            r#""renames":[{"from":"docs/draft.md","to":"docs/notes.md","version":2,"#,
+            r#""role":"assistant","author":"jp","created_at":"2026-11-17T10:04:00Z"}],"#,
+            r#""comments":[]}"#,
+        ),
+    );
+}
+
+#[test]
 fn a_detail_carries_versions_passes_and_placed_comments() {
     pinned(
         &Detail {
@@ -326,6 +365,7 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                     ("docs/gone.md".to_owned(), None),
                 ]),
             }],
+            renames: vec![],
             conversation: Some("jp-c17629384710".to_owned()),
             passes: vec![completed_pass()],
             delegations: vec![],

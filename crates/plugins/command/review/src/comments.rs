@@ -18,7 +18,7 @@ use crate::{
     id::{CommentRef, ReviewId},
     model::{Content, Draft, Edit, NewComment, Refusal, Replied, Resolution, Review, Role},
     moves::Moved,
-    paths, snapshot,
+    snapshot,
     store::{Blobs, Store, now},
     text::{Range, Text},
     view,
@@ -89,7 +89,7 @@ pub(crate) fn anchor_at(
     let version = snapshot::record(&ctx.root, review, blobs, now)?;
     let (root, cwd) = ctx.bases();
     let (path, range) = anchor::place(at, &review.paths, |typed| {
-        paths::tracked(&root, &cwd, &review.paths, typed)
+        review.resolve_tracked_path(&root, &cwd, typed)
     })?;
     let target = target(review, blobs, version, path, range)?;
 

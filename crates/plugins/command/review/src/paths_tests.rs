@@ -77,15 +77,28 @@ fn a_missing_or_outside_file_is_refused() {
 fn a_tracked_path_is_found_from_either_directory() {
     let root = Utf8Path::new("/work");
     let docs = Utf8Path::new("/work/docs");
-    let files = ["docs/a.md".to_owned()];
+    let files = |path: &str| (path == "docs/a.md").then(|| path.to_owned());
 
     assert_eq!(
-        tracked(root, docs, &files, "a.md").as_deref(),
+        tracked(root, docs, "a.md", files).as_deref(),
         Some("docs/a.md")
     );
     assert_eq!(
-        tracked(root, docs, &files, "docs/a.md").as_deref(),
+        tracked(root, docs, "docs/a.md", files).as_deref(),
         Some("docs/a.md")
     );
-    assert_eq!(tracked(root, docs, &files, "b.md"), None);
+    assert_eq!(tracked(root, docs, "b.md", files), None);
+}
+
+#[test]
+fn tracked_returns_resolved_path_for_former_name() {
+    let root = Utf8Path::new("/work");
+    let docs = Utf8Path::new("/work/docs");
+    let renamed = |path: &str| (path == "docs/old.md").then(|| "docs/new.md".to_owned());
+
+    assert_eq!(
+        tracked(root, docs, "old.md", renamed).as_deref(),
+        Some("docs/new.md")
+    );
+    assert_eq!(tracked(root, docs, "new.md", renamed), None);
 }

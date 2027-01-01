@@ -1,8 +1,8 @@
 //! Core review data model and state transitions (`review.json`).
 //!
-//! [`Review`] represents the serialized state of a review: tracked file paths,
-//! file versions, comments, replies, passes, and what the reviewer approved and
-//! read ([`crate::progress`]).
+//! [`Review`] represents the serialized state of a review: tracked file paths
+//! and their renames ([`crate::renames`]), file versions, comments, replies,
+//! passes, and what the reviewer approved and read ([`crate::progress`]).
 //! All mutations validate invariants and return a [`Refusal`] on invalid state
 //! transitions; disk I/O is handled by [`crate::store`] and
 //! [`crate::snapshot`].
@@ -21,6 +21,7 @@ use crate::{
     moves::Move,
     pass::Passes,
     progress::Progress,
+    renames::{Rename, RenameRefusal},
     suggestion::{Suggestion, SuggestionRefusal},
 };
 
@@ -55,6 +56,10 @@ pub struct Review {
 
     /// Tracked file paths, relative to the workspace root.
     pub paths: Vec<String>,
+
+    /// Recorded renames of tracked files in chronological order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renames: Vec<Rename>,
 
     pub versions: Vec<Version>,
 
@@ -289,6 +294,9 @@ pub enum Refusal {
     /// The assistant's suggestion on this comment cannot be applied or
     /// rejected.
     Suggestion(u32, SuggestionRefusal),
+
+    /// A tracked file cannot be renamed as requested.
+    Rename(RenameRefusal),
 }
 
 /// What about a comment stands in the way of a change.
@@ -389,6 +397,7 @@ impl Refusal {
                 review: id,
                 number: *number,
             }),
+            Self::Rename(why) => why.message(id),
         }
     }
 }
@@ -407,11 +416,16 @@ fn pending_proposals_message(id: ReviewId, count: usize) -> String {
     )
 }
 
-/// Why a change to a review didn't happen: the review refused it, or something
-/// else went wrong, such as reading its files.
+/// Reason a review mutation failed: a model refusal, invalid input, or an I/O
+/// or internal error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
     Refused(ReviewId, Refusal),
+
+    /// Request input is invalid against the workspace (for example, a path
+    /// outside the workspace, a missing file, or a non-UTF-8 file).
+    Invalid(String),
+
     Other(String),
 }
 
@@ -425,7 +439,7 @@ impl From<Failure> for String {
     fn from(failure: Failure) -> Self {
         match failure {
             Failure::Refused(id, refusal) => refusal.message(id),
-            Failure::Other(message) => message,
+            Failure::Invalid(message) | Failure::Other(message) => message,
         }
     }
 }
@@ -493,6 +507,7 @@ impl Review {
             created_at,
             closed_at: None,
             paths,
+            renames: vec![],
             versions: vec![],
             comments: vec![],
             last_comment: 0,
