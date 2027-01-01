@@ -11,6 +11,8 @@ test('a file is highlighted by its extension, or by its name', () => {
     assert.equal(languageOf('justfile'), 'just')
     assert.equal(languageOf('LICENSE'), 'txt')
     assert.equal(languageOf('notes.unknown'), 'txt')
+    assert.equal(languageOf('src/constructor'), 'txt')
+    assert.equal(languageOf('src/a.constructor'), 'txt')
 })
 
 const KEYWORD = { '--shiki-light': '#c00', '--shiki-dark': '#f00' }

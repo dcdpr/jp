@@ -47,16 +47,25 @@ const target = (href, settings = SETTINGS) => sourceTarget(href, 'docs/rfd', set
 test('a link out of the site to a workspace file is a source link', () => {
     assert.deepEqual(target('../../crates/x/src/lib.rs'), {
         path: 'crates/x/src/lib.rs',
+        query: '',
         range: null,
         fragment: '',
     })
+    assert.deepEqual(target('../../crates/x/src/lib.rs?plain=1#L2'), {
+        path: 'crates/x/src/lib.rs',
+        query: '?plain=1',
+        range: [2, 2],
+        fragment: 'L2',
+    })
     assert.deepEqual(target('../../crates/x/src/lib.rs#L2-3'), {
         path: 'crates/x/src/lib.rs',
+        query: '',
         range: [2, 3],
         fragment: 'L2-3',
     })
     assert.deepEqual(target('../../crates/x/src/lib.rs#by_rfd'), {
         path: 'crates/x/src/lib.rs',
+        query: '',
         range: null,
         fragment: 'by_rfd',
     })
@@ -170,6 +179,7 @@ test('a source link the explorer has leads to the explorer', () => {
     assert.equal(link('../../crates/x/src/lib.rs#L2-L3'), '/source/crates/x/src/lib.rs#L2-L3')
     assert.equal(link('../../crates/x/src/lib.rs#L2-3'), '/source/crates/x/src/lib.rs#L2-L3')
     assert.equal(link('../../crates/x/src/lib.rs#2-3'), '/source/crates/x/src/lib.rs#L2-L3')
+    assert.equal(link('../../crates/x/src/lib.rs?plain=1#L2'), '/source/crates/x/src/lib.rs#L2')
     assert.equal(link('../../crates/x/'), '/source/crates/x/')
     assert.equal(link('../../crates/x'), '/source/crates/x/')
     assert.equal(link('../..'), '/source/')
@@ -201,6 +211,8 @@ test('without the explorer, every source link leads to the repository', () => {
     assert.equal(link('../../crates/x/src/lib.rs#L2-3'), `${base}#L2-L3`)
     assert.equal(link('../../crates/x/src/lib.rs#2-3'), `${base}#L2-L3`)
     assert.equal(link('../../crates/x/src/lib.rs#by_rfd'), `${base}#by_rfd`)
+    assert.equal(link('../../crates/x/src/lib.rs?raw=true'), `${base}?raw=true`)
+    assert.equal(link('../../crates/x/src/lib.rs?plain=1#L2-3'), `${base}?plain=1#L2-L3`)
     assert.equal(link('../../crates/x'), 'https://github.com/dcdpr/jp/tree/HEAD/crates/x')
     assert.equal(
         link('../../crates/x/src/my%20file.rs'),

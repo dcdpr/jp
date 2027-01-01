@@ -47,12 +47,12 @@ function crumbsHtml(path, directory, site) {
 // Collect unique documents referencing `path` or any ancestor directory, sorted
 // by label. `lines` includes only line ranges cited directly on `path`.
 //
-// `references` maps workspace paths to referencing documents; see
+// `references` is a `Map` from workspace path to referencing documents; see
 // `sourceReferences` in `./source.mjs`.
 export function referencesTo(references, path) {
     const documents = new Map()
     const add = (target, withLines) => {
-        for (const { lines, ...reference } of references[target] ?? []) {
+        for (const { lines, ...reference } of references.get(target) ?? []) {
             const document = documents.get(reference.path) ?? { ...reference, lines: [] }
             if (withLines && lines && !document.lines.includes(lines)) document.lines.push(lines)
             documents.set(reference.path, document)

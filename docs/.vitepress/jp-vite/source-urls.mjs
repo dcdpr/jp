@@ -77,8 +77,6 @@ export function copyPath(path, directory) {
 }
 
 // Build the forge URL for `path` on the repository's default branch (`HEAD`).
-export function repositoryUrl(repository, path, directory, range = null) {
-    const lines = range ? `#${lineFragment(range[0], range[1])}` : ''
-
-    return `${repository}/${directory ? 'tree' : 'blob'}/HEAD/${encodePath(path)}${lines}`
+export function repositoryUrl(repository, path, directory) {
+    return `${repository}/${directory ? 'tree' : 'blob'}/HEAD/${encodePath(path)}`
 }

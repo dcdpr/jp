@@ -106,15 +106,15 @@ const TICKET = { label: 'T-005zd00', title: 'T-005zd00: Board', status: 'Todo', 
 const PAGE = { label: 'W-0a1b2c3', title: 'W-0a1b2c3: Page', status: 'Reference', path: '/wiki/0a1b2c3-page' }
 const ROOT = { label: 'RFD 001', title: 'RFD 001: Process', status: 'Implemented', path: '/rfd/001-process' }
 
-const REFERENCES = {
-    'crates/a/src/lib.rs': [
+const REFERENCES = new Map([
+    ['crates/a/src/lib.rs', [
         { ...PAGE, lines: 'L88-L125' },
         { ...RFD, lines: null },
         { ...PAGE, lines: 'L3' },
-    ],
-    'crates/a': [{ ...RFD, lines: null }, { ...TICKET, lines: null }],
-    '': [{ ...ROOT, lines: null }],
-}
+    ]],
+    ['crates/a', [{ ...RFD, lines: null }, { ...TICKET, lines: null }]],
+    ['', [{ ...ROOT, lines: null }]],
+])
 
 // A document linking to the file and to its directory is one reference.
 test('a file is referenced by the documents linking to it or to a directory above it', () => {
@@ -130,7 +130,7 @@ test('a file is referenced by the documents linking to it or to a directory abov
         { ...TICKET, lines: [] },
     ])
     assert.deepEqual(referencesTo(REFERENCES, ''), [{ ...ROOT, lines: [] }])
-    assert.deepEqual(referencesTo({}, 'justfile'), [])
+    assert.deepEqual(referencesTo(new Map(), 'justfile'), [])
 })
 
 // Replacement callbacks avoid interpreting `$&` in titles or file contents as a

@@ -7,8 +7,9 @@ import { posix } from 'node:path'
 // table instead of Shiki's inline-styled HTML, avoiding roughly 8x size bloat
 // in published pages.
 
-// File extension to Shiki language ID map.
-const LANGUAGES = {
+// File extension to Shiki language ID map. A `Map` because file names such as
+// `constructor` would match properties every plain object inherits.
+const LANGUAGES = new Map(Object.entries({
     bash: 'bash',
     c: 'c',
     cjs: 'javascript',
@@ -52,15 +53,15 @@ const LANGUAGES = {
     yml: 'yaml',
     zig: 'zig',
     zsh: 'bash',
-}
+}))
 
 // Exact filenames mapped to Shiki language IDs.
-const NAMED = {
+const NAMED = new Map(Object.entries({
     'Cargo.lock': 'toml',
     Dockerfile: 'docker',
     Makefile: 'make',
     justfile: 'just',
-}
+}))
 
 // Language ID used when syntax highlighting is skipped.
 export const PLAIN = 'txt'
@@ -97,7 +98,7 @@ export function languageOf(path) {
     const name = posix.basename(path)
     const extension = posix.extname(name).slice(1).toLowerCase()
 
-    return NAMED[name] ?? LANGUAGES[extension] ?? PLAIN
+    return NAMED.get(name) ?? LANGUAGES.get(extension) ?? PLAIN
 }
 
 // Build Shiki `codeToTokens` options matching the site's VitePress `markdown`

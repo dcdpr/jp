@@ -113,8 +113,8 @@ test('a page is written where a host looks for its address', () => {
 
 test('a repository address keeps the `/` of a path and encodes the rest', () => {
     assert.equal(
-        repositoryUrl('https://example.com/r', 'a b/c.rs', false, [1, 2]),
-        'https://example.com/r/blob/HEAD/a%20b/c.rs#L1-L2',
+        repositoryUrl('https://example.com/r', 'a b/c.rs', false),
+        'https://example.com/r/blob/HEAD/a%20b/c.rs',
     )
     assert.equal(repositoryUrl('https://example.com/r', '', true), 'https://example.com/r/tree/HEAD/')
 })

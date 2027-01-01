@@ -76,6 +76,8 @@ function workspace() {
             srcDir: join(root, 'docs'),
             outDir: join(root, 'out'),
             site: { base: '/', title: 'Site' },
+            pages: ['rfd/116-tooling.md', 'source/index.md', 'wiki/0a1b2c3-page.md'],
+            rewrites: { map: {} },
         },
     }
 }
@@ -107,10 +109,10 @@ test('each eligible path lists the documents that link to it', () => {
         ['**/fixtures/**'],
     )
 
-    assert.deepEqual(sourceReferences(SETTINGS, eligible, srcDir), {
-        'crates/x/src/lib.rs': [{ ...RFD, lines: 'L1-L2' }, { ...PAGE, lines: null }],
-        'crates/x': [{ ...RFD, lines: null }],
-    })
+    assert.deepEqual(sourceReferences(SETTINGS, eligible, srcDir), new Map([
+        ['crates/x/src/lib.rs', [{ ...RFD, lines: 'L1-L2' }, { ...PAGE, lines: null }]],
+        ['crates/x', [{ ...RFD, lines: null }]],
+    ]))
 })
 
 test('the source holds the files git tracks, and the directories they are in', () => {
@@ -220,6 +222,45 @@ test('of two paths with one page, the directory or the first file keeps it', asy
     assert.ok(built(root, 'source/web/a.html').includes('data-path="web/a"'))
     assert.ok(built(root, 'source/web/b.html').includes('data-path="web/b.html"'))
     assert.ok(built(root, 'source-copies/web/index.html.html').includes('</a>index</ol>'))
+})
+
+// Every object inherits a `constructor`, so these names must not be looked up as
+// plain object keys. The cache hashes the language, which must be a string.
+test('a directory and a file named `constructor` are published', async () => {
+    const { root, siteConfig } = workspace()
+    write(root, {
+        'constructor/a.txt': 'a\n',
+        'web/constructor': 'b\n',
+        'docs/node_modules/vitepress/package.json': '{"version":"2.0.0"}',
+    })
+    git(root, ['add', 'constructor', 'web'])
+    siteConfig.cacheDir = join(root, 'cache')
+
+    await writeSource(siteConfig, EXPLORER, SETTINGS)
+
+    assert.ok(built(root, 'source/constructor/index.html').includes('<a href="/source/constructor/a.txt">a.txt</a>'))
+    assert.ok(built(root, 'source/web/constructor.html').includes('</a>b</ol>'))
+})
+
+// The explorer's router claims every route under `/source/`, so such a page is
+// unreachable even when no source page has the same output file.
+test('a site with its own page under /source/ can\'t publish its source', async () => {
+    for (const [page, map] of [
+        ['source/crates/x/src/lib.rs.md', {}],
+        ['source/guide.md', {}],
+        ['guides/a.md', { 'guides/a.md': 'source/a.md' }],
+    ]) {
+        const { root, siteConfig } = workspace()
+        siteConfig.pages.push(page)
+        siteConfig.rewrites = { map }
+
+        await assert.rejects(writeSource(siteConfig, EXPLORER, SETTINGS), {
+            message: `The site has its own page \`${page}\` under \`/source/\`, where the source ` +
+                'explorer serves workspace files. Move the page, or disable the explorer with ' +
+                '`plugins.command.vite.options.source.enable = false`.',
+        })
+        assert.deepEqual(output(root), ['source/index.html'])
+    }
 })
 
 // Second build reuses cached highlights and only re-highlights modified files.

@@ -63,6 +63,9 @@ struct Target {
     /// Path relative to the workspace root, without a trailing `/`.
     path: String,
 
+    /// Query as written, including its `?`; empty if absent.
+    query: String,
+
     /// Decoded fragment without its `#`; empty if absent.
     fragment: String,
 }
@@ -105,16 +108,14 @@ fn parse_target(href: &str, site: &Site<'_>) -> Option<Target> {
     }
 
     let path_end = href.find(['?', '#']).unwrap_or(href.len());
-    let fragment = href.split_once('#').map_or("", |(_, fragment)| fragment);
+    let (link_path, suffix) = href.split_at(path_end);
+    let (query, fragment) = suffix.split_once('#').unwrap_or((suffix, ""));
 
     let page = normalize_path(&format!("{}/{}", site.root, site.page));
     let directory = page
         .rsplit_once('/')
         .map_or(".", |(directory, _)| directory);
-    let resolved = normalize_path(&format!(
-        "{directory}/{}",
-        percent_decode(&href[..path_end])
-    ));
+    let resolved = normalize_path(&format!("{directory}/{}", percent_decode(link_path)));
     let path = resolved.trim_end_matches('/');
     if path == ".." || path.starts_with("../") {
         return None;
@@ -127,6 +128,7 @@ fn parse_target(href: &str, site: &Site<'_>) -> Option<Target> {
 
     Some(Target {
         path: path.to_owned(),
+        query: query.to_owned(),
         fragment: percent_decode(fragment),
     })
 }
@@ -229,8 +231,8 @@ fn explorer_url(
 
 /// Return the forge URL for `target` on the default branch of `repository`.
 ///
-/// Non-line-range fragments are preserved because the forge may define anchors
-/// for them.
+/// The query and non-line-range fragments are preserved because the forge may
+/// define a meaning for them, such as `?plain=1`.
 fn repository_url(
     repository: &str,
     target: &Target,
@@ -245,8 +247,9 @@ fn repository_url(
     };
 
     format!(
-        "{repository}/{kind}/HEAD/{}{fragment}",
-        encode_path(&target.path)
+        "{repository}/{kind}/HEAD/{}{}{fragment}",
+        encode_path(&target.path),
+        target.query
     )
 }
 

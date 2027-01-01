@@ -41,14 +41,14 @@ async function sourceFile(path, explorer, root, cache) {
     return { size: read.size, styles, lines }
 }
 
-// Scan all RFD, ticket, and wiki documents under `srcDir` and map each eligible
-// workspace path to the documents linking to it.
+// Scan all RFD, ticket, and wiki documents under `srcDir` and return a `Map` from
+// each linked eligible workspace path to the documents linking to it.
 export function sourceReferences(settings, eligible, srcDir = SRC_DIR) {
     const root = workspaceRoot(settings, srcDir)
     const documents = [...knownDocuments(settings, srcDir)]
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 
-    const references = {}
+    const references = new Map()
     for (const [name, file] of documents) {
         let content
         try {
@@ -74,8 +74,8 @@ export function sourceReferences(settings, eligible, srcDir = SRC_DIR) {
             path: `/${file.replace(/\.md$/, '')}`,
         }
         for (const { path, lines } of linked) {
-            references[path] ??= []
-            references[path].push({ ...document, lines })
+            if (!references.has(path)) references.set(path, [])
+            references.get(path).push({ ...document, lines })
         }
     }
 
@@ -119,6 +119,20 @@ export function openSource(
     }
 }
 
+// Throw if the site has a page of its own under `/source/`. The explorer's router
+// claims every route there, and a source page could overwrite the built page.
+function rejectSitePages({ pages, rewrites }) {
+    const page = pages.find((file) => {
+        const served = rewrites.map[file] ?? file
+        return served.startsWith('source/') && served !== 'source/index.md'
+    })
+    if (!page) return
+
+    throw new Error(`The site has its own page \`${page}\` under \`/source/\`, where the source ` +
+        'explorer serves workspace files. Move the page, or disable the explorer with ' +
+        '`plugins.command.vite.options.source.enable = false`.')
+}
+
 // Emit static source explorer pages and `source-index.json` during `buildEnd`
 // when `source.enable` and `source.publish` are both true.
 //
@@ -133,6 +147,7 @@ export async function writeSource(siteConfig, explorer, settings = readSettings(
             'published source pages are copied from `source/index.html` and asset links must ' +
             'resolve from every directory.')
     }
+    rejectSitePages(siteConfig)
 
     const stamp = cacheStamp(srcDir, explorer, settings)
     const cache = stamp ? openCache(siteConfig.cacheDir, stamp) : null

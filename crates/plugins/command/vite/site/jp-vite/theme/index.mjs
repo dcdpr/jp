@@ -45,8 +45,15 @@ import './style.css'
 //   page's header shows.
 //
 // Each component except `<DocLabels />` is loaded lazily on first use. Also
-// registers client routing for `/source/` paths. Custom themes with their own
-// `enhanceApp` should forward VitePress's context object to this function.
+// registers client routing for `/source/` paths, which needs `router` and
+// `siteData`. A theme with an `enhanceApp` of its own forwards the whole context:
+//
+//     import { enhanceApp as jpEnhanceApp } from '../jp-vite/theme/index.mjs'
+//
+//     enhanceApp(ctx) {
+//         jpEnhanceApp(ctx)
+//         ctx.app.component('MyComponent', MyComponent)
+//     }
 export function enhanceApp({ app, router, siteData }) {
     app.component('DocLabels', DocLabels)
     app.component('RfdIndex', defineAsyncComponent(() => import('./RfdIndex.vue')))

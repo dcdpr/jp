@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { posix, resolve } from 'node:path'
 
-import { lineRange } from './lines.mjs'
+import { lineFragment, lineRange } from './lines.mjs'
 import { splitLines, workspaceRoot } from './source-files.mjs'
 import { explorerUrl, repositoryUrl, SOURCE_ROUTE } from './source-urls.mjs'
 
@@ -15,17 +15,17 @@ import { explorerUrl, repositoryUrl, SOURCE_ROUTE } from './source-urls.mjs'
 // source explorer (when served) or to the forge repository URL. Links to site
 // Markdown pages or `public/` assets are left to VitePress.
 
-// Parse a relative `href` from `pageDir` into `{ path, range, fragment }` if
-// it targets a non-page workspace path, or return `null` for external URLs,
+// Parse a relative `href` from `pageDir` into `{ path, query, range, fragment }`
+// if it targets a non-page workspace path, or return `null` for external URLs,
 // site-absolute or fragment-only links, site pages, `public/` files, or paths
-// escaping the workspace root. `pageDir` is relative to the workspace root.
+// escaping the workspace root. `query` keeps its `?` and is empty if absent.
+// `pageDir` is relative to the workspace root.
 export function sourceTarget(href, pageDir, settings, root = workspaceRoot(settings)) {
     if (!href || /^(?:[a-z][a-z0-9+.-]*:|\/\/|[#/?])/i.test(href)) return null
 
-    const cut = href.search(/[?#]/)
-    const linkPath = decode(cut < 0 ? href : href.slice(0, cut))
-    const hash = href.indexOf('#')
-    const fragment = hash < 0 ? '' : decode(href.slice(hash + 1))
+    const [, rawPath, query, rawFragment] = href.match(/^([^?#]*)(\?[^#]*)?(?:#(.*))?$/s)
+    const linkPath = decode(rawPath)
+    const fragment = decode(rawFragment ?? '')
 
     const resolved = posix.normalize(posix.join(pageDir, linkPath)).replace(/\/+$/, '')
     if (resolved === '..' || resolved.startsWith('../')) return null
@@ -33,7 +33,7 @@ export function sourceTarget(href, pageDir, settings, root = workspaceRoot(setti
     const path = resolved === '.' ? '' : resolved
     if (belongsToSite(path, settings.site, root)) return null
 
-    return { path, range: fragment ? lineRange(fragment) : null, fragment }
+    return { path, query: query ?? '', range: fragment ? lineRange(fragment) : null, fragment }
 }
 
 // Return `true` if workspace-relative `path` is a site page (`.md`/`.html`,
@@ -142,11 +142,12 @@ export function sourceLink(href, context) {
     }
     if (!settings.repository) return null
 
-    // Preserve non-line-range fragments because the forge may define anchors
-    // for them.
-    const anchor = !target.range && target.fragment ? `#${encodeURIComponent(target.fragment)}` : ''
+    // Preserve the query and non-line-range fragments because the forge may
+    // define a meaning for them, such as `?plain=1`.
+    const fragment = target.range ? lineFragment(...target.range) : encodeURIComponent(target.fragment)
+    const url = repositoryUrl(settings.repository, target.path, found.directory)
 
-    return repositoryUrl(settings.repository, target.path, found.directory, target.range) + anchor
+    return `${url}${target.query}${fragment ? `#${fragment}` : ''}`
 }
 
 // Set `href` on a markdown-it `link_open` token and tag explorer URLs for

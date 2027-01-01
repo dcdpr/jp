@@ -75,6 +75,10 @@ fn links_served_targets_to_the_explorer() {
             "/source/crates/x/src/lib.rs#L2-L3",
         ),
         (
+            "../../crates/x/src/lib.rs?plain=1#L2",
+            "/source/crates/x/src/lib.rs#L2",
+        ),
+        (
             "../../crates/x/src/my%20file.rs",
             "/source/crates/x/src/my%20file.rs",
         ),
@@ -118,6 +122,14 @@ fn links_unserved_targets_to_the_repository() {
         (
             "../../crates/x/src/lib.rs#by_rfd",
             "blob/HEAD/crates/x/src/lib.rs#by_rfd",
+        ),
+        (
+            "../../crates/x/src/lib.rs?raw=true",
+            "blob/HEAD/crates/x/src/lib.rs?raw=true",
+        ),
+        (
+            "../../crates/x/src/lib.rs?plain=1#L2-3",
+            "blob/HEAD/crates/x/src/lib.rs?plain=1#L2-L3",
         ),
         (
             "../../crates/x/src/my%20file.rs",
