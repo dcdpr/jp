@@ -113,8 +113,8 @@ pub(crate) fn format_node(
         return Ok(ChildRendering::Skip);
     }
     if entering && let Some(index) = leading_omission(document, node) {
-        // The placeholder goes before the list's opening tag, so the items
-        // that follow the omitted ones are a whole list after it.
+        // Emit the placeholder before the opening list tag so the remaining
+        // items form a complete list after the placeholder.
         mark_omission(context, index)?;
         retighten(document, node);
     }
@@ -273,12 +273,12 @@ fn leading_omission(document: &Document<'_>, node: Node<'_>) -> Option<usize> {
     omitted(document, node.first_child()?)
 }
 
-/// Set whether `list` is tight from the items [`Options::omit`] leaves in it.
+/// Recompute whether `list` is tight based only on its non-omitted items.
 ///
-/// A blank line between an omitted item and the next one makes the parsed list
-/// loose.
-/// The remaining items are loose only if a blank line separates two of them, or
-/// two blocks inside one of them.
+/// A blank line between an omitted item and the following item makes comrak
+/// parse the list as loose.
+/// The remaining list is loose only if a blank line separates two remaining
+/// items or two blocks inside a remaining item.
 fn retighten(document: &Document<'_>, list: Node<'_>) {
     let lines = &document.lines;
     let follows_blank_line = |node: Node<'_>| {

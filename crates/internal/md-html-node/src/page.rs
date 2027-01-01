@@ -139,9 +139,9 @@ pub fn render(source: &str, request: &Request) -> Page {
     let (title, mut parts) = render_parts(&source, request, request.omit_ranges);
     let mut links = rewrite_part_links(&mut parts, &site, &source);
 
-    // A link's line is read from the byte range of its text, which HTML
-    // rendered without ranges does not carry. Both renderings hold the same
-    // links in the same order.
+    // Link line numbers come from source-mapped `data-s` attributes, which are
+    // absent when `omit_ranges` is true. Re-render with ranges enabled and copy
+    // line numbers across the matching link lists.
     if request.omit_ranges && !links.is_empty() {
         let (_, mut mapped) = render_parts(&source, request, false);
         let mapped = rewrite_part_links(&mut mapped, &site, &source);

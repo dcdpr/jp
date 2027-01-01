@@ -23,10 +23,10 @@ use wasm_bindgen_test::wasm_bindgen_test;
 /// Fenced Rust block that exercises embedded `two-face` syntax definitions.
 const CODE: &str = "```rust\nlet x = 1; // one\n```\n";
 
-/// An RFD with a metadata block, a named document, a link out of the site, a
-/// table with a wrapped row, an alert, a task list, and an HTML comment.
+/// Sample RFD exercising a metadata block, document mention, repository link,
+/// wrapped table row, alert, task list, and HTML comment.
 ///
-/// Kept inline so its line endings are LF on every platform.
+/// This fixture is kept inline so its line endings are LF on every platform.
 /// The byte ranges in the expected HTML count each line ending as one byte, and
 /// a file read from a Windows checkout has CRLF line endings.
 const RFD: &str = indoc! {"

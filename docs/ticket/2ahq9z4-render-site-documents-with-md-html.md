@@ -153,7 +153,7 @@ Rendering whole source files with `md-html` is tracked in T-2aj3p8g.
       rules
 - [ ] Have the docs CI job build the Wasm module and the site through `md-html`,
       so the hook runs through Vue compilation and local search on every build
-- [ ] Remove what only the comparison needs once markdown-it is gone: the
+- [ ] Remove comparison-only spike files once markdown-it is removed: the
       `spike-md-html-*` recipes in the `justfile`,
       `docs/.vitepress/spike/diff.mjs`, `md-html-node`'s `tests/parity.rs`, and
       the entries for `md-html-node` in `lint-ci` and `affected-crates` that let
