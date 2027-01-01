@@ -49,8 +49,20 @@ pub(crate) fn code_span(
         .strip_suffix(fence.as_str())?;
     let start = range.start + fence.len();
 
-    let mut segments = code_lines(text, start..start + content.len());
-    let joined = join(text, &segments, cell.is_some());
+    let segments = code_lines(text, start..start + content.len());
+
+    verified(text, segments, cell.is_some(), code)
+}
+
+/// Verify that `segments` match `code.literal`, trimming CommonMark space
+/// padding if needed, or return `None` on mismatch.
+fn verified(
+    text: &str,
+    mut segments: Vec<Range<usize>>,
+    in_cell: bool,
+    code: &NodeCode,
+) -> Option<Vec<Range<usize>>> {
+    let joined = join(text, &segments, in_cell);
     // On `\r\n` inputs, comrak retains the `\r` in `code.literal` before the
     // space that replaces the `\n`. Strip `\r` before comparing against the
     // joined source lines.
@@ -63,6 +75,60 @@ pub(crate) fn code_span(
         .iter()
         .all(|segment| verbatim(&text[segment.clone()]))
         .then_some(segments)
+}
+
+/// Resolve and verify per-line source byte ranges for a code span using each
+/// line's indexed range independently.
+///
+/// Used for non-contiguous source slices (such as wrapped table rows), where
+/// taking a single contiguous slice between start and end offsets would include
+/// intervening table columns.
+///
+/// When `in_cell` is `true`, column offsets account for escaped pipes (`\|`)
+/// counted as a single column by comrak.
+pub(crate) fn code_span_by_line(
+    lines: &Lines<'_>,
+    pos: Sourcepos,
+    code: &NodeCode,
+    in_cell: bool,
+) -> Option<Vec<Range<usize>>> {
+    let text = lines.text();
+    let ticks = code.num_backticks;
+    let at = |position: LineColumn, last: bool| {
+        let cell = LineColumn {
+            line: position.line,
+            column: 1,
+        };
+        if in_cell {
+            cell_offset(lines, cell, position, last)
+        } else {
+            offset(lines, position)
+        }
+    };
+
+    let mut segments = vec![];
+    for line in pos.start.line..=pos.end.line {
+        let range = lines.line_range(line)?;
+        let content = text.get(range.clone())?;
+        // The first line starts after the opening backticks; continuation lines
+        // skip leading indentation and blockquote markers.
+        let start = if line == pos.start.line {
+            at(pos.start, false)? + ticks
+        } else {
+            range.start + (content.len() - content.trim_start_matches([' ', '\t', '>']).len())
+        };
+        // `pos.end` points to the final closing backtick, so subtract `ticks`
+        // from `end + 1` to stop before the closing fence.
+        let end = if line == pos.end.line {
+            (at(pos.end, true)? + 1).checked_sub(ticks)?
+        } else {
+            range.end
+        };
+        text.get(start..end)?;
+        segments.push(start..end);
+    }
+
+    verified(text, segments, in_cell, code)
 }
 
 /// Resolve the byte range of a single `content` line from a code or HTML block
@@ -113,7 +179,11 @@ pub(crate) fn alert_title(
 
 /// Convert a comrak [`Sourcepos`] to a half-open byte range, adjusting for
 /// escaped pipes when inside a table cell starting at `cell`.
-fn node(lines: &Lines<'_>, pos: Sourcepos, cell: Option<LineColumn>) -> Option<Range<usize>> {
+pub(crate) fn node(
+    lines: &Lines<'_>,
+    pos: Sourcepos,
+    cell: Option<LineColumn>,
+) -> Option<Range<usize>> {
     let (start, last) = match cell {
         Some(cell) => (
             cell_offset(lines, cell, pos.start, false)?,

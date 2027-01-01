@@ -3461,6 +3461,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "md-html-node"
+version = "0.1.0"
+dependencies = [
+ "camino",
+ "doc",
+ "indoc",
+ "jp_md",
+ "md-html",
+ "pretty_assertions",
+ "regex",
+ "serde",
+ "serde_json",
+ "ticket",
+ "wasm-bindgen",
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

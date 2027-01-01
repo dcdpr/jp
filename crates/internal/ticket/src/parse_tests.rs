@@ -343,6 +343,20 @@ fn comments_heading_alone_creates_no_comments() {
     assert!(ticket.description.contains("Still the description."));
 }
 
+// The opening comment separator (`-----`) is at 0-based line 8.
+#[test]
+fn description_ends_at_first_comment_separator() {
+    let source = "# T\n\n- **Status**: Todo\n\nText.\n\n## Comments\n\n-----\n\n- **From**: jp\n- \
+                  **Date**: 2026-01-01T00:00:00Z\n\nBody.\n";
+
+    assert_eq!(description_end(source), 8);
+}
+
+#[test]
+fn description_end_returns_line_count_without_comments() {
+    assert_eq!(description_end("# T\n\nText.\n"), 3);
+}
+
 #[test]
 fn counts_comments_without_validating_the_header() {
     assert_eq!(comment_count(PLAIN), 0);

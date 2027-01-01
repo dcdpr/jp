@@ -2244,6 +2244,76 @@ build-docs: (_docs "build")
 [group('docs')]
 preview-docs: (_docs "preview")
 
+# Spike (T-25sh4wz): build `md-html-node` for Node and print the Wasm size.
+#
+# Compiles `md-html-node` to `wasm32-unknown-unknown` and runs
+# `wasm-bindgen --target nodejs` into `docs/.vitepress/spike/pkg/`.
+[group('docs')]
+spike-md-html-build PROFILE="wasm-release": (_rustup_target "wasm32-unknown-unknown")
+    #!/usr/bin/env sh
+    set -eu
+
+    just _install-wasm-bindgen
+    target=$(cargo metadata --no-deps --format-version=1 | jq -r .target_directory)
+    cargo build {{quiet_flag}} --locked --package md-html-node --lib \
+        --target wasm32-unknown-unknown --profile "{{PROFILE}}"
+
+    out=docs/.vitepress/spike/pkg
+    rm -rf "$out"
+    wasm-bindgen --target nodejs --no-typescript --out-dir "$out" \
+        "${target}/wasm32-unknown-unknown/{{PROFILE}}/md_html_node.wasm"
+    # Generated bindings are CommonJS, while `docs/package.json` sets `"type": "module"`.
+    echo '{"type":"commonjs"}' > "$out/package.json"
+
+    module="$out/md_html_node_bg.wasm"
+    echo "md_html_node_bg.wasm ({{PROFILE}}): $(wc -c < "$module" | tr -d ' ') bytes," \
+        "$(gzip -9 -c "$module" | wc -c | tr -d ' ') gzipped"
+
+# Spike (T-25sh4wz): diff markdown-it and `md-html` HTML across all site pages.
+#
+# Writes reduced HTML snapshots and a summary to `tmp/spike-md-html/diff/`.
+# Requires `spike-md-html-build` first. Runs via `yarn node` so Yarn Plug'n'Play
+# resolves site dependencies.
+[group('docs')]
+[working-directory: 'docs']
+spike-md-html-diff: _docs-install
+    yarn node .vitepress/spike/diff.mjs
+
+# Spike (T-25sh4wz): serve markdown-it (port 5173) and `md-html` (port 5174)
+# side by side for visual comparison.
+#
+# Requires `spike-md-html-build` first (re-run it and restart this recipe after
+# Rust changes). Ctrl-C stops both servers.
+[group('docs')]
+[working-directory: 'docs']
+spike-md-html-compare: _docs-install
+    #!/usr/bin/env sh
+    set -eu
+
+    yarn vitepress dev --port 5173 --strictPort &
+    site=$!
+    trap 'kill "$site" 2>/dev/null || true' EXIT TERM
+
+    JP_MD_HTML=all yarn vitepress dev --port 5174 --strictPort
+
+# Spike (T-25sh4wz): benchmark full `vitepress build` with markdown-it vs. `md-html`.
+#
+# Clears `.vitepress/cache` and `.vitepress/dist` before each run. Requires
+# `spike-md-html-build` first.
+[group('docs')]
+[working-directory: 'docs']
+spike-md-html-time: _docs-install
+    #!/usr/bin/env sh
+    set -eu
+
+    for mode in "" all; do
+        rm -rf .vitepress/cache .vitepress/dist
+        start=$(date +%s)
+        JP_MD_HTML="$mode" yarn vitepress build > /dev/null
+        echo "vitepress build, JP_MD_HTML='${mode}': $(( $(date +%s) - start )) s," \
+            "$(du -sk .vitepress/dist | cut -f 1) KiB in dist"
+    done
+
 # Live-check the code, using Clippy and Bacon.
 [group('check')]
 check *FLAGS:
@@ -2704,21 +2774,22 @@ lint-ci: (_rustup_component "clippy") _install_ci_matchers
         exit 1
     fi
 
-    # `affected-crates` assumes that only crates under `crates/plugins/command/`
-    # and `.config/jp/tools` read files outside their own crate directory, and
-    # selects them whenever `docs/` or `.jp/` changes.
+    # `affected-crates` assumes that only crates under `crates/plugins/command/`,
+    # `crates/internal/md-html-node`, and `.config/jp/tools` read files outside
+    # their own crate directory, and selects them whenever `docs/` or `.jp/`
+    # changes.
     # Any other crate that resolves paths above `CARGO_MANIFEST_DIR` would be
     # skipped on Windows PRs that only modify those external files. This check
     # matches `.rs` files that combine `CARGO_MANIFEST_DIR` with a `"../../`
     # string literal.
     escaping=$(grep -rlE --include='*.rs' '"(\.\./){2,}' crates .config/jp/tools \
-        | grep -vE '^(crates/plugins/command/|\.config/jp/tools/)' \
+        | grep -vE '^(crates/plugins/command/|crates/internal/md-html-node/|\.config/jp/tools/)' \
         | while IFS= read -r file; do grep -l 'CARGO_MANIFEST_DIR' "$file" || true; done)
     if [ -n "$escaping" ]; then
         echo "$escaping" | sed 's/^/error: reads outside its crate: /' >&2
         echo "error: \`just affected-crates\` only tracks external file reads for command" >&2
-        echo "error: plugins and \`.config/jp/tools\`. Move the test into one of those, or" >&2
-        echo "error: update \`affected-crates\` and this check." >&2
+        echo "error: plugins, \`md-html-node\`, and \`.config/jp/tools\`. Move the test into" >&2
+        echo "error: one of those, or update \`affected-crates\` and this check." >&2
         exit 1
     fi
 
@@ -2848,10 +2919,11 @@ test-affected-ci BASE *ARGS:
 # `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.gitattributes`,
 # `.config/insta.yaml`, `justfile`, or `.github/workflows/rust.yml`.
 #
-# Crates under `crates/plugins/command/` and `.config/jp/tools` read repository
-# files outside their own directory (enforced by `lint-ci`). Changes under
-# `docs/`, `.jp/`, or `crates/plugins/command/vite/site/` select all of them
-# (plus their dependents).
+# Crates under `crates/plugins/command/`, `crates/internal/md-html-node`, and
+# `.config/jp/tools` read repository files outside their own directory (enforced
+# by `lint-ci`). Changes under `docs/`, `.jp/`, or
+# `crates/plugins/command/vite/site/` select all of them (plus their
+# dependents).
 #
 # Known non-crate paths that do not affect Rust tests (`.config/rustqual/`,
 # `.config/supply-chain/`, other `.github/` files, `apps/`, `deny.toml`,
@@ -2891,7 +2963,7 @@ affected-crates BASE="origin/main":
           def grow: . as $s
                     | ([$s[], ($s[] | $rdeps[.] // [] | .[])] | unique) as $n
                     | if ($n | length) == ($s | length) then $s else ($n | grow) end;
-          [$pkgs[] | select(.dir | test("^crates/plugins/command/|^\\.config/jp/tools$")) | .id] as $readers
+          [$pkgs[] | select(.dir | test("^crates/plugins/command/|^crates/internal/md-html-node$|^\\.config/jp/tools$")) | .id] as $readers
         | "(^|/)Cargo\\.(toml|lock)$|^(rust-toolchain\\.toml|\\.gitattributes|\\.config/insta\\.yaml|justfile|\\.github/workflows/rust\\.yml)$" as $global
         | "^(docs|\\.jp)/|^crates/plugins/command/vite/site/" as $read
         | "^(\\.config/(rustqual|supply-chain)/|\\.github/|apps/|deny\\.toml$|\\.clippy\\.toml$)" as $inert

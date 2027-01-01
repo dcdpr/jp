@@ -21,6 +21,16 @@ const PREFIX: &str = "hl-";
 /// `\n`.
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
 
+/// Fence language aliases mapped to tokens recognized by `SYNTAXES`.
+const ALIASES: [(&str, &str); 6] = [
+    ("shell", "sh"),
+    ("jsonc", "json"),
+    ("jsonl", "json"),
+    ("scheme", "scm"),
+    ("mjs", "js"),
+    ("cjs", "js"),
+];
+
 /// A contiguous run of a code line sharing a single `TextMate` scope stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Token {
@@ -46,7 +56,11 @@ impl Highlighter {
     /// `rust`, or `toml`).
     /// Returns `None` if no syntax definition matches.
     pub(crate) fn new(language: &str) -> Option<Self> {
-        let syntax = SYNTAXES.find_syntax_by_token(language)?;
+        let alias = ALIASES
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(language))
+            .map_or(language, |(_, known)| known);
+        let syntax = SYNTAXES.find_syntax_by_token(alias)?;
 
         Some(Self {
             parse: ParseState::new(syntax),
@@ -117,6 +131,27 @@ pub fn css(light: &Theme, dark: &Theme, use_theme_background: bool) -> String {
     format!(
         "@media not (prefers-color-scheme: dark) {{\n{}}}\n\n@media (prefers-color-scheme: dark) \
          {{\n{}}}\n",
+        theme_rules(light, use_theme_background),
+        theme_rules(dark, use_theme_background)
+    )
+}
+
+/// Generate CSS rules for highlighted code blocks, applying `dark` when
+/// `<html>` has `dark_class` and `light` otherwise.
+///
+/// Each theme's rules are nested inside `html:not(.{dark_class})` or
+/// `html.{dark_class}` (requiring browser support for CSS nesting).
+/// When `use_theme_background` is `true`, each `<pre>` containing `code.hl`
+/// also takes the theme's background color.
+#[must_use]
+pub fn css_by_class(
+    light: &Theme,
+    dark: &Theme,
+    use_theme_background: bool,
+    dark_class: &str,
+) -> String {
+    format!(
+        "html:not(.{dark_class}) {{\n{}}}\n\nhtml.{dark_class} {{\n{}}}\n",
         theme_rules(light, use_theme_background),
         theme_rules(dark, use_theme_background)
     )

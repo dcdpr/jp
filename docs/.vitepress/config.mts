@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path'
 import { defineConfig } from 'vitepress'
 import abnfGrammar from './grammars/abnf.tmLanguage.json' with { type: 'json' }
 import { withJpVite } from './jp-vite/config.mjs'
+import { comparisonConfig, routeDocuments, searchOptions } from './spike/md-html.mjs'
 
 // Serve raw `.md` files with an explicit UTF-8 charset on the dev server. The
 // production build bakes a BOM into the copied mirrors (see `buildEnd`), but
@@ -42,8 +43,13 @@ const serveMarkdownAsUtf8 = {
 // site. Those files are synced from `crates/plugins/command/vite/site/`; change
 // them there.
 export default defineConfig(withJpVite({
+    // Spike (T-25sh4wz): empty unless `JP_MD_HTML` is set.
+    ...comparisonConfig(),
     markdown: {
         languages: [abnfGrammar],
+        // Spike (T-25sh4wz): route documents matching `JP_MD_HTML` to
+        // `md-html`. No-op when unset.
+        config: routeDocuments,
     },
     async buildEnd(siteConfig) {
         // Copy raw .md source files into the output directory so every page
@@ -80,7 +86,9 @@ export default defineConfig(withJpVite({
         },
         externalLinkIcon: true,
         search: {
-            provider: 'local'
+            provider: 'local',
+            // Spike (T-25sh4wz): empty unless `JP_MD_HTML` is set.
+            options: searchOptions(),
         },
         // https://vitepress.dev/reference/default-theme-config
         nav: [
