@@ -17,6 +17,11 @@ pub struct NewReview {
     /// What to call the review; its files when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+
+    /// Opaque checkout key from `GET /api/checkouts`.
+    /// Defaults to the checkout the server runs in when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<String>,
 }
 
 /// What a comment is on, in a request.

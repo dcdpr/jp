@@ -17,6 +17,7 @@ use serde_json::Value;
 use crate::{
     Output,
     browser::Browser,
+    checkout::{self, Checkout, Checkouts, LiveCheckout, RemovedPolicy},
     id::ReviewId,
     model::{BASE_LABEL, ComparisonRef, Review, Status},
     options::Options,
@@ -30,12 +31,9 @@ use crate::{
 
 /// Execution context for `jp review` CLI commands.
 pub(crate) struct Context<'a> {
-    /// Workspace root directory; tracked file paths are stored relative to this
-    /// path.
+    /// Root directory of the checkout the command runs in; reviews started here
+    /// store tracked file paths relative to this directory.
     pub root: Utf8PathBuf,
-
-    /// Root key identifying `root` in host requests.
-    pub root_key: String,
 
     /// Working directory where `jp` was invoked; user-supplied paths are
     /// resolved relative to `cwd` before `root`.
@@ -44,36 +42,48 @@ pub(crate) struct Context<'a> {
     pub config: &'a Value,
     pub options: &'a Options,
     pub store: Store,
+
+    /// Workspace checkout registry used to resolve review file paths.
+    pub checkouts: &'a Checkouts<'a>,
     pub format: OutputFormat,
 }
 
 impl<'a> Context<'a> {
-    pub(crate) fn new(init: &'a InitMessage, options: &'a Options) -> Result<Self, String> {
+    pub(crate) fn new(
+        init: &'a InitMessage,
+        options: &'a Options,
+        store: Store,
+        checkouts: &'a Checkouts<'a>,
+    ) -> Self {
         let root = init.workspace.root.clone();
         let cwd = env::current_dir()
             .ok()
             .and_then(|cwd| Utf8PathBuf::from_path_buf(cwd).ok())
             .unwrap_or_else(|| root.clone());
-        let store = Store::new(options.store_dir(&root, init.paths.user_workspace.as_deref())?);
 
-        Ok(Self {
+        Self {
             root,
-            root_key: init.workspace.root_key.clone(),
             cwd,
             config: &init.config,
             options,
             store,
+            checkouts,
             format: init.output_format,
-        })
+        }
     }
 
     /// Construct a [`Context`] that resolves all paths relative to the
     /// workspace root, matching tool call arguments.
-    pub(crate) fn at_root(init: &'a InitMessage, options: &'a Options) -> Result<Self, String> {
-        let mut ctx = Self::new(init, options)?;
+    pub(crate) fn at_root(
+        init: &'a InitMessage,
+        options: &'a Options,
+        store: Store,
+        checkouts: &'a Checkouts<'a>,
+    ) -> Self {
+        let mut ctx = Self::new(init, options, store, checkouts);
         ctx.cwd = ctx.root.clone();
 
-        Ok(ctx)
+        ctx
     }
 
     /// Return `root` and `cwd` with symlinks resolved so relative paths between
@@ -82,9 +92,34 @@ impl<'a> Context<'a> {
         (canonical(&self.root), canonical(&self.cwd))
     }
 
-    /// Return a [`Tree`] handle for snapshotting working-tree files.
+    /// Return the root directory for reading and writing files of review `id`
+    /// ([`Checkouts::checkout_root`]).
+    pub(crate) fn checkout_root(&self, id: ReviewId) -> Result<Utf8PathBuf, checkout::Error> {
+        self.checkouts.checkout_root(&self.store, id)
+    }
+
+    /// Check that a pass or delegated review of review `id` can run in the
+    /// current checkout, returning the checkout to record when the run adopts
+    /// the review ([`Checkouts::claim`]).
+    pub(crate) fn claim(
+        &self,
+        id: ReviewId,
+        removed: RemovedPolicy,
+    ) -> Result<Option<Checkout>, checkout::Error> {
+        self.checkouts.claim(&self.store, id, removed)
+    }
+
+    /// Return a [`Tree`] for snapshotting the working tree of the checkout the
+    /// command runs in.
     pub(crate) fn tree(&self) -> Tree<'_> {
-        Tree::new(&self.root, self.options, self.store.dir())
+        self.tree_in(&self.root)
+    }
+
+    /// Return a [`Tree`] for snapshotting the working tree under `root`, the
+    /// root directory of the checkout a review belongs to
+    /// ([`Context::checkout_root`]).
+    pub(crate) fn tree_in<'t>(&'t self, root: &'t Utf8Path) -> Tree<'t> {
+        Tree::new(root, self.options, self.store.dir())
     }
 }
 
@@ -139,7 +174,8 @@ pub(crate) fn start(
     title: Option<&str>,
     conversation: Option<&str>,
 ) -> Result<(ReviewId, Output), String> {
-    let (id, review) = create(ctx, subject, title, conversation)?;
+    let here = ctx.checkouts.here();
+    let (id, review) = create(ctx, here, subject, title, conversation)?;
 
     if ctx.format.is_json() {
         return Ok((id, json(&view::summary(id, &review))?));
@@ -202,11 +238,11 @@ pub(crate) fn open(
     Ok(url)
 }
 
-/// Create and persist a new review for `subject`, recording its initial
-/// version(s).
+/// Create and persist a new review for `subject` in the checkout `target`,
+/// recording its initial version(s).
 ///
-/// For named files, records the working tree (and the `base` command output as
-/// version 1 when configured).
+/// For named files, records the working tree of `target` (and the `base`
+/// command output as version 1 when configured).
 /// For a comparison, records the comparison base as version 1 and the working
 /// tree as version 2.
 ///
@@ -214,8 +250,11 @@ pub(crate) fn open(
 /// creation so every pass runs there and tool calls from it are accepted before
 /// the first pass.
 /// When `None`, the first pass binds the conversation.
+///
+/// In a shared store, records `target` as the review's checkout.
 pub(crate) fn create(
     ctx: &Context<'_>,
+    target: &LiveCheckout,
     subject: Subject<'_>,
     title: Option<&str>,
     conversation: Option<&str>,
@@ -224,27 +263,29 @@ pub(crate) fn create(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
+    let tree = ctx.tree_in(&target.root);
     let (mut review, texts) = match subject {
         Subject::Files { paths, base } => {
             let title = title.map_or_else(|| default_title(paths), ToOwned::to_owned);
             let review = Review::new(title, author, at, paths.to_vec());
-            init_file_review(ctx, review, base, at)?
+            init_file_review(tree, review, base, at)?
         }
         Subject::Comparison { name, args } => {
-            init_comparison_review(ctx, (name, args), title, author, at)?
+            init_comparison_review(tree, (name, args), title, author, at)?
         }
     };
     review.passes.conversation = conversation.map(ToOwned::to_owned);
+    review.checkout = ctx.checkouts.stored_checkout(target);
     let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
     let id = ctx.store.create(&review, &texts)?;
 
     Ok((id, review))
 }
 
-/// Record the initial version(s) of a named-file review, returning the review
-/// and text blobs to persist.
+/// Record the initial version(s) of a named-file review from `tree`, returning
+/// the review and text blobs to persist.
 fn init_file_review(
-    ctx: &Context<'_>,
+    tree: Tree<'_>,
     mut review: Review,
     base: Option<&[String]>,
     at: DateTime<Utc>,
@@ -253,29 +294,29 @@ fn init_file_review(
     // With `base` set, version 1 is always the base: a file the command
     // printed nothing for is absent from it, and reads as added.
     if let Some(command) = base {
-        let contents = snapshot::base(&ctx.root, command, &review.paths)?;
-        let (files, base_texts) = snapshot::manifest(contents, &ctx.options.generated());
+        let contents = snapshot::base(tree.root, command, &review.paths)?;
+        let (files, base_texts) = snapshot::manifest(contents, &tree.options.generated());
         review.record(files, Some(BASE_LABEL), at);
         texts.extend(base_texts);
     }
-    texts.extend(ctx.tree().start(&mut review, at)?);
+    texts.extend(tree.start(&mut review, at)?);
 
     Ok((review, texts))
 }
 
 /// Create a comparison review for `name` with `args`, recording its base and
-/// initial working-tree versions and returning the review and text blobs to
-/// persist.
+/// initial working-tree versions from `tree` and returning the review and text
+/// blobs to persist.
 ///
 /// Returns an error if the comparison reports no changed files.
 fn init_comparison_review(
-    ctx: &Context<'_>,
+    tree: Tree<'_>,
     (name, args): (Option<&str>, &BTreeMap<String, String>),
     title: Option<&str>,
     author: String,
     at: DateTime<Utc>,
 ) -> Result<(Review, Vec<String>), String> {
-    let (name, comparison) = ctx.options.comparison(name)?;
+    let (name, comparison) = tree.options.comparison(name)?;
     let args = comparison
         .arguments(args)
         .map_err(|error| format!("Comparison `{name}` cannot start: {error}."))?;
@@ -287,7 +328,7 @@ fn init_comparison_review(
         name: name.clone(),
         args,
     });
-    let texts = ctx.tree().start(&mut review, at)?;
+    let texts = tree.start(&mut review, at)?;
     if review.latest_files().is_empty() {
         return Err(format!(
             "Comparison `{name}` found no changed files to review."
@@ -301,9 +342,20 @@ fn init_comparison_review(
 /// the order given.
 pub(crate) fn resolve_files(ctx: &Context<'_>, files: &[String]) -> Result<Vec<String>, String> {
     let (root, cwd) = ctx.bases();
+
+    resolve_files_in(&root, &cwd, files)
+}
+
+/// Resolve `files` (given relative to `cwd`) to deduplicated existing file
+/// paths relative to `root`, preserving input order.
+pub(crate) fn resolve_files_in(
+    root: &Utf8Path,
+    cwd: &Utf8Path,
+    files: &[String],
+) -> Result<Vec<String>, String> {
     let mut resolved: Vec<String> = vec![];
     for file in files {
-        let path = paths::existing(&root, &cwd, file)?;
+        let path = paths::existing(root, cwd, file)?;
         if !resolved.contains(&path) {
             resolved.push(path);
         }
@@ -390,7 +442,8 @@ pub(crate) fn profiles(ctx: &Context<'_>) -> Result<Output, String> {
 
 /// Show a review, with its comments placed in version `asked`, or the latest.
 ///
-/// Warns about any tracked files missing from the working tree.
+/// Warns about any tracked files missing from the working tree of the review's
+/// checkout.
 pub(crate) fn show(ctx: &Context<'_>, id: ReviewId, asked: Option<u32>) -> Result<Output, String> {
     let review = ctx.store.read(id)?;
     let shown = version(id, &review, asked)?;
@@ -402,7 +455,11 @@ pub(crate) fn show(ctx: &Context<'_>, id: ReviewId, asked: Option<u32>) -> Resul
     } else {
         Output::from(render::detail(&detail))
     };
-    output.warnings = renaming::missing_file_warnings(&ctx.root, id, &review);
+    let owner = ctx.checkouts.owner(review.checkout.as_ref())?;
+    // A removed checkout has no files to report missing.
+    if let Ok(root) = ctx.checkouts.root_of(&owner) {
+        output.warnings = renaming::missing_file_warnings(root, id, &review);
+    }
 
     Ok(output)
 }

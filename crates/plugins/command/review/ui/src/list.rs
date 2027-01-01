@@ -1,14 +1,14 @@
-//! `/`: every review, with its files, latest version, comments by status, and
-//! the pass running on it, and a form to start a new one.
+//! `/`: review list (showing files, latest version, comment counts, checkout,
+//! and active pass) and form to start a new review in any workspace checkout.
 
-use jp_review_api::{Listing, NewReview, State, Summary};
+use jp_review_api::{CheckoutListing, ListedCheckout, Listing, NewReview, State, Summary};
 use leptos_dom::helpers::event_target_value;
 use reactive_graph::{prelude::*, signal::RwSignal, spawn_local};
 use tachys::{
     html::{
         element::{
-            button, div, form, h1, h2, header, input, label, li, main, p, section, span, textarea,
-            ul,
+            button, div, form, h1, h2, header, input, label, li, main, option, p, section, select,
+            span, textarea, ul,
         },
         event as ev,
     },
@@ -30,7 +30,8 @@ const META: &str = "mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted w
 /// The review list, which notes the workspace each answer names in `seen`.
 pub(crate) fn page(nav: Nav, seen: RwSignal<Option<String>>) -> impl RenderHtml {
     let listing = RwSignal::new(None::<Result<Listing, String>>);
-    follow(listing, seen);
+    let checkouts = RwSignal::new(Vec::<ListedCheckout>::new());
+    follow(listing, checkouts, seen);
 
     main().child((
         header().class(widget::BAR).child((
@@ -41,7 +42,7 @@ pub(crate) fn page(nav: Nav, seen: RwSignal<Option<String>>) -> impl RenderHtml 
             }),
         )),
         div().class(widget::COLUMN).child((
-            start(nav),
+            start(nav, checkouts),
             section()
                 .class("mt-6")
                 .child(move || listing.with(|listing| reviews(nav, listing.as_ref()))),
@@ -49,9 +50,16 @@ pub(crate) fn page(nav: Nav, seen: RwSignal<Option<String>>) -> impl RenderHtml 
     ))
 }
 
-/// Poll the list into `listing` for as long as the page shows it, more often
-/// while a pass runs on one of the reviews.
-fn follow(listing: RwSignal<Option<Result<Listing, String>>>, seen: RwSignal<Option<String>>) {
+/// Poll the review list into `listing` and available checkouts into `checkouts`
+/// while the page is mounted, polling faster when any review has a running
+/// pass.
+///
+/// Leaves `checkouts` unchanged if the server fails to list checkouts.
+fn follow(
+    listing: RwSignal<Option<Result<Listing, String>>>,
+    checkouts: RwSignal<Vec<ListedCheckout>>,
+    seen: RwSignal<Option<String>>,
+) {
     keep_polling(
         move || {
             listing.with_untracked(|listing| {
@@ -66,6 +74,16 @@ fn follow(listing: RwSignal<Option<Result<Listing, String>>>, seen: RwSignal<Opt
                 seen.set(Some(listing.workspace.clone()));
             }
             listing.set(Some(answer));
+
+            let listed = client::get::<CheckoutListing>(&client::checkouts_url()).await;
+            // Update only when the list changed so re-rendering the `<select>`
+            // does not close an open dropdown. The page may have unmounted
+            // while the request was in flight.
+            if let Ok(CheckoutListing { checkouts: now }) = listed
+                && checkouts.try_with_untracked(|known| *known != now) == Some(true)
+            {
+                checkouts.set(now);
+            }
         },
     );
 }
@@ -129,6 +147,10 @@ fn item(nav: Nav, summary: &Summary) -> impl RenderHtml {
             span().class("font-mono").child(head.id.clone()),
             span().child(format!("version {}", summary.latest)),
             span().child(text::counts(&summary.comments)),
+            summary
+                .checkout
+                .clone()
+                .map(|checkout| span().child(format!("in {checkout}"))),
             summary.running.map(|pass| {
                 span()
                     .class("font-medium text-accent")
@@ -140,10 +162,14 @@ fn item(nav: Nav, summary: &Summary) -> impl RenderHtml {
     ))
 }
 
-/// The form that starts a review of workspace files, and opens it.
-fn start(nav: Nav) -> impl RenderHtml {
+/// Render the form for starting a new review and navigating to it.
+///
+/// When the workspace has multiple checkouts, targets the selected checkout;
+/// otherwise defaults to the server's checkout.
+fn start(nav: Nav, checkouts: RwSignal<Vec<ListedCheckout>>) -> impl RenderHtml {
     let files = RwSignal::new(String::new());
     let title = RwSignal::new(String::new());
+    let checkout = RwSignal::new(None::<String>);
     let refused = RwSignal::new(None::<String>);
     let sending = RwSignal::new(false);
 
@@ -152,6 +178,9 @@ fn start(nav: Nav) -> impl RenderHtml {
         let request = NewReview {
             files: paths(&files.get_untracked()),
             title: Some(title.get_untracked()).filter(|title| !title.trim().is_empty()),
+            checkout: checkouts.with_untracked(|listed| {
+                selected_checkout(listed, checkout.get_untracked().as_deref())
+            }),
         };
         if request.files.is_empty() {
             refused.set(Some("Name a file to review.".to_owned()));
@@ -167,6 +196,7 @@ fn start(nav: Nav) -> impl RenderHtml {
             .on(ev::submit, submit)
             .child((
                 h2().class("text-sm font-semibold").child("Start a review"),
+                move || checkout_field(&checkouts.get(), checkout),
                 files_field(files),
                 title_field(title),
                 div().child(
@@ -185,10 +215,57 @@ fn start(nav: Nav) -> impl RenderHtml {
     )
 }
 
+/// Return `chosen` if it is still present in `checkouts`, or `None` to fall
+/// back to the server's checkout.
+fn selected_checkout(checkouts: &[ListedCheckout], chosen: Option<&str>) -> Option<String> {
+    let chosen = chosen?;
+
+    checkouts
+        .iter()
+        .any(|listed| listed.key == chosen)
+        .then(|| chosen.to_owned())
+}
+
+/// Render the checkout `<select>` field when multiple checkouts are available.
+fn checkout_field(
+    checkouts: &[ListedCheckout],
+    checkout: RwSignal<Option<String>>,
+) -> Option<impl RenderHtml + use<>> {
+    if checkouts.len() < 2 {
+        return None;
+    }
+    let current = selected_checkout(checkouts, checkout.get_untracked().as_deref());
+    let options = checkouts
+        .iter()
+        .map(|listed| {
+            let selected = match &current {
+                Some(key) => *key == listed.key,
+                None => listed.here,
+            };
+            option()
+                .attr("value", listed.key.clone())
+                .attr("selected", selected)
+                .child(text::checkout_choice(listed))
+        })
+        .collect::<Vec<_>>();
+
+    Some(
+        label().class(widget::FIELD).child((
+            span().child("Checkout"),
+            select()
+                .class(widget::INPUT)
+                .on(ev::change, move |event| {
+                    checkout.set(Some(event_target_value(&event)));
+                })
+                .child(options),
+        )),
+    )
+}
+
 /// The field the files to review are named in, which writes `files`.
 fn files_field(files: RwSignal<String>) -> impl RenderHtml {
     label().class(widget::FIELD).child((
-        span().child("Files, one per line, relative to the workspace root"),
+        span().child("Files, one per line, relative to the checkout root"),
         textarea()
             .class(format!("{} font-mono", widget::INPUT))
             .attr("rows", "2")

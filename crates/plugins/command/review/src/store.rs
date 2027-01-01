@@ -17,6 +17,10 @@
 //! file contents are stored in `blobs/` named by their lowercase hex SHA-256
 //! digest.
 //!
+//! Errors omit the store's filesystem path because failed passes persist their
+//! error message in `review.json` and the HTTP API returns store errors
+//! directly.
+//!
 //! [`Store::update`] serializes mutations with an exclusive lock on `.lock`,
 //! writing blobs before atomically replacing `review.json` via a temporary file
 //! so lockless readers always observe a complete file.
@@ -33,6 +37,7 @@
 //! A store has at most one server, and [`Store::server`] finds it.
 
 use std::{
+    fmt,
     fs::{self, File},
     io::{self, Write as _},
 };
@@ -46,6 +51,7 @@ use sha2::{Digest as _, Sha256};
 use crate::{
     id::{ReviewId, ReviewKind},
     model::{FORMAT, Review},
+    paths,
 };
 
 /// The file holding a review, inside its directory.
@@ -94,13 +100,23 @@ impl Store {
         &self.dir
     }
 
+    /// Return whether the store directory is `root` or lies inside it,
+    /// normalizing `.` and `..` components without following symlinks.
+    pub fn within(&self, root: &Utf8Path) -> bool {
+        paths::within(root, &self.dir)
+    }
+
     /// Store `review` under a new id, with the file `contents` its versions
     /// name, returning the id.
     pub fn create(&self, review: &Review, contents: &[&str]) -> Result<ReviewId, String> {
-        let (id, dir) = files::create_dir::<ReviewKind>(&self.dir)
-            .map_err(|error| format!("{}: {error}", self.dir))?;
+        let (id, dir) = files::create_dir::<ReviewKind>(&self.dir).map_err(|error| {
+            format!(
+                "Cannot create review in the review store: {}",
+                self.redact_store_dir(&error)
+            )
+        })?;
 
-        if let Err(error) = fill(&dir, review, contents) {
+        if let Err(error) = fill(&dir, id, review, contents) {
             // A directory without its `review.json` is no review, so the id is
             // given up rather than left to a directory nothing can read.
             drop(fs::remove_dir_all(&dir));
@@ -113,7 +129,7 @@ impl Store {
     /// Every review in the store, in the order they were created.
     pub fn list(&self) -> Result<Vec<Entry>, String> {
         let dirs = files::list_dirs::<ReviewKind>(&self.dir)
-            .map_err(|error| format!("{}: {error}", self.dir))?;
+            .map_err(|error| format!("Cannot read the review store: {error}"))?;
 
         Ok(dirs
             .into_iter()
@@ -156,7 +172,7 @@ impl Store {
         let dir = self.dir.join(id.as_str());
         self.peek(id)?;
 
-        lock::try_exclusive(&dir.join(PASS_FILE)).map_err(|error| format!("{dir}: {error}"))
+        lock::try_exclusive(&dir.join(PASS_FILE)).map_err(|error| lock_error(id, &error))
     }
 
     /// Record a pass or delegated review of the review `id` left without an
@@ -165,7 +181,7 @@ impl Store {
     fn settle(&self, id: ReviewId) -> Result<bool, String> {
         let dir = self.dir.join(id.as_str());
         let Some(_held) =
-            lock::try_exclusive(&dir.join(PASS_FILE)).map_err(|error| format!("{dir}: {error}"))?
+            lock::try_exclusive(&dir.join(PASS_FILE)).map_err(|error| lock_error(id, &error))?
         else {
             return Ok(false);
         };
@@ -212,7 +228,7 @@ impl Store {
     ) -> Result<T, E> {
         let dir = self.dir.join(id.as_str());
         let Some(_lock) =
-            lock::exclusive(&dir.join(LOCK_FILE)).map_err(|error| format!("{dir}: {error}"))?
+            lock::exclusive(&dir.join(LOCK_FILE)).map_err(|error| lock_error(id, &error))?
         else {
             return Err(format!("No review {id}.").into());
         };
@@ -222,10 +238,17 @@ impl Store {
         let value = change(&mut review, &self.blobs(id))?;
         if review != before {
             review.revision += 1;
-            write(&dir, &review)?;
+            write(&dir, id, &review)?;
         }
 
         Ok(value)
+    }
+
+    /// Replace the store directory path in `error` with `"the review store"`.
+    fn redact_store_dir(&self, error: &dyn fmt::Display) -> String {
+        error
+            .to_string()
+            .replace(self.dir.as_str(), "the review store")
     }
 }
 
@@ -246,9 +269,10 @@ impl Store {
     /// when there is none yet; [`Serving::Running`] when another process holds
     /// it.
     pub fn claim_server(&self) -> Result<Serving, String> {
-        fs::create_dir_all(&self.dir).map_err(|error| format!("{}: {error}", self.dir))?;
+        fs::create_dir_all(&self.dir)
+            .map_err(|error| format!("Cannot create the review store: {error}"))?;
         let held = lock::try_exclusive(&self.dir.join(SERVER_LOCK))
-            .map_err(|error| format!("{}: {error}", self.dir))?;
+            .map_err(|error| server_lock_error(&error))?;
 
         Ok(match held {
             Some(lock) => Serving::Claimed(lock),
@@ -265,6 +289,7 @@ impl Store {
             &self.dir.join(SERVER_FILE),
             format!("{url}\n").as_bytes(),
         )
+        .map_err(|error| format!("Cannot write the server address to the review store: {error}"))
     }
 
     /// The address of the `jp review serve` serving the store; `None` when none
@@ -276,7 +301,7 @@ impl Store {
             return Ok(None);
         }
         let free = lock::try_exclusive(&self.dir.join(SERVER_LOCK))
-            .map_err(|error| format!("{}: {error}", self.dir))?;
+            .map_err(|error| server_lock_error(&error))?;
 
         Ok(free.is_none().then(|| self.server_address()))
     }
@@ -312,12 +337,14 @@ impl Blobs {
             return Ok(name);
         }
 
-        fs::create_dir_all(&self.dir).map_err(|error| format!("{}: {error}", self.dir))?;
+        let write_err = |error: io::Error| format!("Cannot write blob {name}: {error}");
+        fs::create_dir_all(&self.dir).map_err(write_err)?;
         replace(
             &self.dir.join(format!(".{name}.tmp")),
             &path,
             text.as_bytes(),
-        )?;
+        )
+        .map_err(write_err)?;
 
         Ok(name)
     }
@@ -331,11 +358,11 @@ impl Blobs {
             return Err(format!("`{name}` is not the name of a blob."));
         }
 
-        let path = self.dir.join(name);
-        let text = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+        let text = fs::read_to_string(self.dir.join(name))
+            .map_err(|error| format!("Cannot read blob {name}: {error}"))?;
         if hash(&text) != name {
             return Err(format!(
-                "{path} doesn't hold what its name says; the review is damaged."
+                "Blob {name} failed checksum verification; the review is corrupted."
             ));
         }
 
@@ -358,9 +385,9 @@ pub fn hash_bytes(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-/// Write a new review's blobs into its directory `dir`, then its `review.json`.
-fn fill(dir: &Utf8Path, review: &Review, contents: &[&str]) -> Result<(), String> {
-    let _lock = lock::exclusive(&dir.join(LOCK_FILE)).map_err(|error| format!("{dir}: {error}"))?;
+/// Write the blobs for a new review `id` into `dir`, then write `review.json`.
+fn fill(dir: &Utf8Path, id: ReviewId, review: &Review, contents: &[&str]) -> Result<(), String> {
+    let _lock = lock::exclusive(&dir.join(LOCK_FILE)).map_err(|error| lock_error(id, &error))?;
     let blobs = Blobs {
         dir: dir.join(BLOB_DIR),
     };
@@ -368,7 +395,15 @@ fn fill(dir: &Utf8Path, review: &Review, contents: &[&str]) -> Result<(), String
         blobs.put(text)?;
     }
 
-    write(dir, review)
+    write(dir, id, review)
+}
+
+fn lock_error(id: ReviewId, error: &io::Error) -> String {
+    format!("Cannot lock {id}: {error}")
+}
+
+fn server_lock_error(error: &io::Error) -> String {
+    format!("Cannot lock the review store: {error}")
 }
 
 /// The part of `review.json` read before the rest: the format, which decides
@@ -380,32 +415,31 @@ struct Header {
 
 /// Read the review `id` from its directory `dir`.
 fn read(dir: &Utf8Path, id: ReviewId) -> Result<Review, String> {
-    let path = dir.join(REVIEW_FILE);
-    let source = match fs::read_to_string(&path) {
+    let source = match fs::read_to_string(dir.join(REVIEW_FILE)) {
         Ok(source) => source,
         Err(error) if error.kind() == io::ErrorKind::NotFound && dir.is_dir() => {
-            return Err(format!("{id} has no {REVIEW_FILE}, in {dir}."));
+            return Err(format!("{id} has no {REVIEW_FILE}."));
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Err(format!("No review {id}."));
         }
-        Err(error) => return Err(format!("{path}: {error}")),
+        Err(error) => return Err(format!("Cannot read {REVIEW_FILE} for {id}: {error}")),
     };
 
-    let header: Header =
-        serde_json::from_str(&source).map_err(|error| format!("{path}: {error}"))?;
+    let parse_err = |error: serde_json::Error| format!("Invalid {REVIEW_FILE} for {id}: {error}");
+    let header: Header = serde_json::from_str(&source).map_err(parse_err)?;
     if header.format > FORMAT {
         return Err(format!(
-            "{path} is in format {}, and this jp-review reads format {FORMAT}; update jp-review.",
+            "{id} uses format {}, which is newer than supported format {FORMAT}. Update jp-review.",
             header.format
         ));
     }
 
-    serde_json::from_str(&source).map_err(|error| format!("{path}: {error}"))
+    serde_json::from_str(&source).map_err(parse_err)
 }
 
-/// Write `review` into its directory `dir`.
-fn write(dir: &Utf8Path, review: &Review) -> Result<(), String> {
+/// Write `review` for `id` into its directory `dir`.
+fn write(dir: &Utf8Path, id: ReviewId, review: &Review) -> Result<(), String> {
     let mut json = serde_json::to_string_pretty(review)
         .map_err(|error| format!("failed to serialize the review: {error}"))?;
     json.push('\n');
@@ -415,18 +449,18 @@ fn write(dir: &Utf8Path, review: &Review) -> Result<(), String> {
         &dir.join(REVIEW_FILE),
         json.as_bytes(),
     )
+    .map_err(|error| format!("Cannot write {REVIEW_FILE} for {id}: {error}"))
 }
 
 /// Write `bytes` to `temp`, flushed to disk, then rename it over `path`, so
 /// `path` holds either all of its old contents or all of the new ones.
-fn replace(temp: &Utf8Path, path: &Utf8Path, bytes: &[u8]) -> Result<(), String> {
+fn replace(temp: &Utf8Path, path: &Utf8Path, bytes: &[u8]) -> io::Result<()> {
     File::create(temp)
         .and_then(|mut file| {
             file.write_all(bytes)?;
             file.sync_all()
         })
         .and_then(|()| fs::rename(temp, path))
-        .map_err(|error| format!("{path}: {error}"))
 }
 
 #[cfg(test)]

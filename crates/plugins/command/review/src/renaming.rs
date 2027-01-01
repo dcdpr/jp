@@ -7,6 +7,8 @@
 //! [`record`] verifies that no file remains at the old path and that a file
 //! exists at the new path, snapshots the working tree, and updates the review
 //! via [`crate::renames`].
+//! It reads the files in the review's checkout ([`Context::checkout_root`]),
+//! whichever checkout the command or server runs in.
 //!
 //! [`missing_file_warnings`] formats warnings for tracked files missing from
 //! the working tree.
@@ -38,6 +40,9 @@ pub(crate) struct RenameParams<'a> {
     /// New path, relative to `cwd` or the workspace root.
     pub to: &'a str,
 
+    /// Root directory of the review's checkout, where the moved file is read.
+    pub checkout_root: &'a Utf8Path,
+
     pub role: Role,
     pub author: String,
     pub at: DateTime<Utc>,
@@ -52,11 +57,13 @@ pub(crate) fn rename(
 ) -> Result<Output, String> {
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
+    let checkout_root = ctx.checkout_root(id)?;
 
     let renamed = ctx.store.update(id, |review, blobs| {
         record(ctx, id, review, blobs, RenameParams {
             from,
             to,
+            checkout_root: &checkout_root,
             role: Role::Reviewer,
             author,
             at,
@@ -80,6 +87,9 @@ pub(crate) fn rename(
 /// Fails unless `params.from` is currently tracked with no file left at that
 /// path in the working tree, and `params.to` is an untracked file inside the
 /// workspace.
+/// Working-tree checks read from `params.checkout_root`; user-supplied paths
+/// resolve against the invoking checkout because tracked paths are identical
+/// relative to every checkout root.
 /// The caller must hold the review lock (for example, inside
 /// [`crate::store::Store::update`]).
 pub(crate) fn record(
@@ -97,15 +107,16 @@ pub(crate) fn record(
     let tracked = |path: &str| review.paths.iter().find(|found| *found == path).cloned();
     let from =
         paths::tracked(&root, &cwd, params.from, tracked).unwrap_or_else(|| params.from.to_owned());
-    let to = paths::existing(&root, &cwd, params.to).map_err(Failure::Invalid)?;
+    let tree = params.checkout_root;
+    let to = paths::existing_in(tree, &root, &cwd, params.to).map_err(Failure::Invalid)?;
     let paths = review.paths_after_rename(&from, &to).map_err(refused)?;
     // A directory at `from` does not block the rename (for example, moving
     // `notes` to `notes/README.md`).
-    if ctx.root.join(&from).is_file() {
+    if tree.join(&from).is_file() {
         return Err(refused(RenameRefusal::StillPresent(from).into()));
     }
 
-    let contents = snapshot::working_tree(&ctx.root, &paths).map_err(Failure::Invalid)?;
+    let contents = snapshot::working_tree(tree, &paths).map_err(Failure::Invalid)?;
     let (files, texts) = snapshot::manifest(contents, &ctx.options.generated());
     for text in &texts {
         blobs.put(text)?;
@@ -135,9 +146,11 @@ pub(crate) fn record(
 /// `root`, with the `jp review rename` command to record a move.
 ///
 /// The path in the command is quoted for a POSIX shell when it needs quoting.
-/// Returns an empty list for closed reviews, which cannot record renames.
+/// Returns an empty list for closed reviews (which cannot record renames) and
+/// when `root` does not exist on disk (so removed checkouts do not report
+/// missing files).
 pub(crate) fn missing_file_warnings(root: &Utf8Path, id: ReviewId, review: &Review) -> Vec<String> {
-    if review.state() == State::Closed {
+    if review.state() == State::Closed || !root.is_dir() {
         return vec![];
     }
 

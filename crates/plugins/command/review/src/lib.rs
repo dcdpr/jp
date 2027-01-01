@@ -46,6 +46,9 @@
 //!   a comparison (`compare`); `rewrite` writes a suggestion's replacement into
 //!   a tracked file; `paths` resolves user-supplied paths relative to the
 //!   working directory and workspace root.
+//! - `checkout` tracks checkout ownership for each review and resolves file
+//!   paths across workspace checkouts; `wire` manages the CLI command's stdio
+//!   connection to the host.
 //! - `cmd`, `comments`, `renaming`, and `submit` implement the CLI commands,
 //!   rendered via `view` and `render`; `tool` handles the `review_*` tool
 //!   calls, and `definitions` writes `review.toml` and the tool definitions.
@@ -61,6 +64,7 @@ mod anchor;
 mod api;
 mod apply;
 mod browser;
+mod checkout;
 mod cmd;
 mod comments;
 mod compare;
@@ -92,6 +96,7 @@ mod tool;
 mod ui;
 mod versions;
 mod view;
+mod wire;
 
 use std::{
     collections::BTreeMap,
@@ -113,12 +118,15 @@ use serde_json::json;
 
 use crate::{
     browser::{Browser, SystemBrowser},
+    checkout::{Checkouts, LiveCheckout, StoreScope},
     cmd::{Context, Subject},
     delegation::Answer,
     id::{CommentRef, Conversation, ReviewId},
     options::{Options, Overrides},
     pass::PassRef,
+    store::Store,
     submit::Request,
+    wire::Wire,
 };
 
 pub(crate) const BINARY: &str = "jp-review";
@@ -159,6 +167,12 @@ enum Commands {
     /// Ctrl-C stops the turn, and what it left unanswered goes in the next
     /// pass.
     /// Refused while proposals wait to be endorsed, referred, or dismissed.
+    ///
+    /// The turn reads and edits files in the current checkout, so submitting a
+    /// review that belongs to another checkout (such as another git worktree)
+    /// is refused; run `jp review submit` from that checkout instead.
+    /// If the review's original checkout no longer exists, submitting adopts
+    /// the review into the current checkout.
     Submit(SubmitArgs),
 
     /// Run a delegated review: a model reviews the files on your behalf and
@@ -169,6 +183,8 @@ enum Commands {
     /// conversation reused by later runs of that profile.
     /// Each proposal is printed as it is stored; Ctrl-C stops the turn while
     /// keeping proposals already recorded.
+    /// Runs in the current checkout; refused if the review belongs to another
+    /// existing checkout, and adopts the review if its checkout was removed.
     Delegate(DelegateArgs),
 
     /// Serve the reviews over a JSON HTTP API, for a browser to review files
@@ -178,6 +194,13 @@ enum Commands {
     /// the configurations `plugins.command.review.options.cfg` names.
     /// Stopping the server stops the passes it runs, and waits for each to
     /// record how it ended.
+    ///
+    /// A single server handles reviews across all checkouts of the workspace
+    /// (such as git worktrees) and reads each review's files from its own
+    /// checkout.
+    /// Passes and delegated reviews start only for reviews belonging to the
+    /// server's checkout; for reviews in other checkouts, run `jp review
+    /// submit` from that checkout.
     /// The server has no authentication: anyone who can reach its port can read
     /// and change every review, and start passes that edit workspace files.
     Serve(ServeArgs),
@@ -945,8 +968,9 @@ impl From<String> for Output {
 ///
 /// Protocol 15 added `outcome` on `query_complete` to distinguish aborted
 /// passes from finished ones.
-/// Protocol 17 added `root_key` to `init` and required it on `query` and
-/// `read_config` requests.
+/// Protocol 17 added `root_key` to `init`, required it on `query` and
+/// `read_config` requests, and added `list_roots` for discovering other
+/// workspace checkouts.
 const REQUIRED_PROTOCOL: u32 = 17;
 
 /// Where this plugin attaches to `jp`, readable from the binary without running
@@ -1047,17 +1071,25 @@ fn handle_command(
     };
     let result = match args.command {
         Commands::Setup(setup) => setup.run(&init.workspace.root),
-        Commands::Review(command) => read_options(init, &overrides)
-            .and_then(|options| execute(&Context::new(init, &options)?, command, browser)),
-        Commands::Submit(submit) => read_options(init, &overrides).and_then(|options| {
-            let ctx = Context::new(init, &options)?;
-            submit::submit(&ctx, &submit.request(), &mut stdin, &mut stdout)
-        }),
-        Commands::Delegate(delegate) => read_options(init, &overrides).and_then(|options| {
-            let ctx = Context::new(init, &options)?;
-            let request = delegate::Request::new(delegate.profile, delegate.message);
-            delegate::delegate(&ctx, delegate.id, &request, &mut stdin, &mut stdout)
-        }),
+        Commands::Review(command) => {
+            let wire = Wire::new(&mut stdin, &mut stdout);
+            in_context(init, &overrides, &wire, |ctx| {
+                execute(ctx, command, browser)
+            })
+        }
+        Commands::Submit(submit) => {
+            let wire = Wire::new(&mut stdin, &mut stdout);
+            in_context(init, &overrides, &wire, |ctx| {
+                submit::submit(ctx, &submit.request(), &wire)
+            })
+        }
+        Commands::Delegate(delegate) => {
+            let wire = Wire::new(&mut stdin, &mut stdout);
+            in_context(init, &overrides, &wire, |ctx| {
+                let request = delegate::Request::new(delegate.profile, delegate.message);
+                delegate::delegate(ctx, delegate.id, &request, &wire)
+            })
+        }
         Commands::Serve(serve) => {
             let open = serve.open.then_some(browser);
             overrides.ui = serve
@@ -1075,10 +1107,21 @@ fn handle_command(
     }
 }
 
-/// The options the host passed in `init`, with what the command line sets in
-/// their place.
-fn read_options(init: &InitMessage, overrides: &Overrides) -> Result<Options, String> {
-    Options::read(&init.options).map(|options| options.with(overrides))
+/// Build a command [`Context`] from `init`, `overrides`, and `wire`, then
+/// invoke `command`.
+fn in_context(
+    init: &InitMessage,
+    overrides: &Overrides,
+    wire: &Wire<'_>,
+    command: impl FnOnce(&Context<'_>) -> Result<Output, String>,
+) -> Result<Output, String> {
+    let options = Options::read(&init.options)?.with(overrides);
+    let dir = options.store_dir(&init.workspace.root, init.paths.user_workspace.as_deref())?;
+    let store = Store::new(dir);
+    let scope = StoreScope::of(options.dir.as_deref(), &init.workspace.root, &store);
+    let checkouts = Checkouts::new(LiveCheckout::from_init(init), scope, Box::new(wire));
+
+    command(&Context::new(init, &options, store, &checkouts))
 }
 
 fn execute(ctx: &Context<'_>, command: Command, browser: &dyn Browser) -> Result<Output, String> {

@@ -28,6 +28,9 @@ use crate::{
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
+#[path = "checkout_tests.rs"]
+mod checkout_tests;
+
 #[path = "compare_tests.rs"]
 mod compare_tests;
 
@@ -1485,11 +1488,10 @@ fn a_pass_whose_files_cant_be_read_after_the_turn_still_records_its_outcome() {
     ]);
 
     let ran = ran(&messages);
-    // OS error suffix varies by platform.
-    let unread = format!(
-        "The files couldn't be recorded after the turn: {}: ",
-        root.path().join("docs/a.md")
-    );
+    // Persisted errors name the tracked path, not the checkout path. The OS
+    // error suffix varies by platform.
+    let unread =
+        "The files couldn't be recorded after the turn: Cannot read docs/a.md: ".to_owned();
     assert_eq!((ran.code, ran.reason), (0, None));
     assert!(
         ran.chrome.contains(&format!("Warning: {unread}")),

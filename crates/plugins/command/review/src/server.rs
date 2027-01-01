@@ -21,6 +21,11 @@
 //! A review store has at most one server: the server holds the store's server
 //! lock while it runs, and writes the address it serves at into the store for
 //! `jp review open` to find.
+//! The user-local store holds reviews across all checkouts of the workspace,
+//! and a single server serves all of them.
+//! When file access is needed for a review in another checkout, the server
+//! queries the host for checkout roots ([`HostRoots`]).
+//! Passes and delegated reviews start only for the server's own checkout.
 
 mod answers;
 mod progress;
@@ -47,7 +52,9 @@ use camino::Utf8Path;
 use jp_plugin::{
     client::Client,
     log::{Level, Log, fields},
-    message::{ExitMessage, HostToPlugin, InitMessage, PluginToHost, ReadConfigRequest},
+    message::{
+        ExitMessage, HostToPlugin, InitMessage, OptionalId, PluginToHost, ReadConfigRequest,
+    },
     origin, server,
     stdio::{print_to, send_exit},
 };
@@ -57,11 +64,12 @@ use jp_review_api::{
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
-use tokio::{sync::watch, time};
+use tokio::{runtime::Handle, sync::watch, time};
 
 use crate::{
     api::{self, ApiError, Reply, Workspace},
     browser::Browser,
+    checkout::{Checkouts, LiveCheckout, Roots, StoreScope},
     id::{CommentRef, ReviewId},
     options::{Options, Overrides},
     running::{self, Passes, Stop},
@@ -81,6 +89,9 @@ const RELOAD_EVERY: Duration = Duration::from_secs(2);
 
 /// How long the server waits for the host to read the configuration again.
 const RELOAD_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Timeout for querying workspace checkouts from the host.
+const ROOTS_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What the server's handlers share.
 struct Server {
@@ -115,9 +126,9 @@ pub(crate) fn run(
     stdin: impl BufRead + Send + 'static,
     mut stdout: impl Write + Send + 'static,
 ) -> Result<(), String> {
-    // Held until the plugin exits, which is what tells another `jp review
-    // serve` and `jp review open` that this one runs.
-    let (workspace, listener, _serving) = match prepare(init, overrides) {
+    // The lock is held until the plugin exits, which is what tells another `jp
+    // review serve` and `jp review open` that this one runs.
+    let (options, store, listener, _serving) = match prepare(init, overrides) {
         Ok(prepared) => prepared,
         Err(message) => return send_exit(&mut stdout, 1, Some(&message)),
     };
@@ -136,18 +147,23 @@ pub(crate) fn run(
         .listen(stdin)
         .map_err(|error| error.to_string())
         .and_then(|shutdown| {
-            tokio::runtime::Builder::new_multi_thread()
+            let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .thread_name("jp-review-serve")
                 .build()
-                .map_err(|error| format!("Failed to start the async runtime: {error}"))?
-                .block_on(serve(
-                    workspace,
-                    overrides.clone(),
-                    client.clone(),
-                    listener,
-                    shutdown,
-                ))
+                .map_err(|error| format!("Failed to start the async runtime: {error}"))?;
+            let roots = HostRoots {
+                client: client.clone(),
+                runtime: runtime.handle().clone(),
+            };
+
+            runtime.block_on(serve(
+                workspace(init, options, store, roots),
+                overrides.clone(),
+                client.clone(),
+                listener,
+                shutdown,
+            ))
         });
 
     let (code, reason) = match served {
@@ -172,10 +188,10 @@ pub(crate) fn run(
 fn prepare(
     init: &InitMessage,
     overrides: &Overrides,
-) -> Result<(Workspace, TcpListener, File), String> {
+) -> Result<(Options, Store, TcpListener, File), String> {
     let options = Options::read(&init.options)?.with(overrides);
-    let root = init.workspace.root.clone();
-    let store = Store::new(options.store_dir(&root, init.paths.user_workspace.as_deref())?);
+    let root = &init.workspace.root;
+    let store = Store::new(options.store_dir(root, init.paths.user_workspace.as_deref())?);
     let serving = match store.claim_server()? {
         Serving::Claimed(lock) => lock,
         Serving::Running(address) if address.is_empty() => {
@@ -194,15 +210,54 @@ fn prepare(
         .map_err(|error| format!("Failed to read the address listened on: {error}"))?;
     store.serving_at(&server::url(address))?;
 
-    let workspace = Workspace {
-        root,
-        root_key: init.workspace.root_key.clone(),
+    Ok((options, store, listener, serving))
+}
+
+/// Construct the initial [`Workspace`] for the server's checkout and store.
+fn workspace(init: &InitMessage, options: Options, store: Store, roots: HostRoots) -> Workspace {
+    let scope = StoreScope::of(options.dir.as_deref(), &init.workspace.root, &store);
+
+    Workspace {
         config: init.config.clone(),
         options,
+        checkouts: Arc::new(Checkouts::new(
+            LiveCheckout::from_init(init),
+            scope,
+            Box::new(roots),
+        )),
         store,
-    };
+    }
+}
 
-    Ok((workspace, listener, serving))
+/// [`Roots`] implementation that queries the host over the server's protocol
+/// client.
+///
+/// [`Roots::list`] blocks on the host response and must be called from a
+/// blocking thread pool ([`running::blocking`]), never directly on a runtime
+/// worker task.
+struct HostRoots {
+    client: Client,
+    runtime: Handle,
+}
+
+impl Roots for HostRoots {
+    fn list(&self) -> Result<Vec<LiveCheckout>, String> {
+        let request = PluginToHost::ListRoots(OptionalId {
+            id: Some(self.client.next_id()),
+        });
+        let answer = self
+            .runtime
+            .block_on(self.client.request(&request, Some(ROOTS_TIMEOUT)));
+
+        match answer {
+            Ok(HostToPlugin::Roots(roots)) => {
+                Ok(roots.data.into_iter().map(LiveCheckout::from).collect())
+            }
+            Ok(HostToPlugin::Error(error)) => Err(error.message),
+            Ok(other) => Err(format!("Unexpected host response: {other:?}")),
+            Err(error) => Err(error.to_string()),
+        }
+    }
 }
 
 /// Serve until `shutdown` turns, reading the configuration again as it goes;
@@ -276,7 +331,7 @@ async fn follow_config(client: Client, server: Arc<Server>) {
 async fn reload(client: &Client, server: &Server) -> Result<(), String> {
     let request = PluginToHost::ReadConfig(ReadConfigRequest {
         id: Some(client.next_id()),
-        root_key: server.workspace().root_key.clone(),
+        root_key: server.workspace().checkouts.here().checkout.key.clone(),
         path: None,
         reload: true,
     });
@@ -309,6 +364,7 @@ fn router(server: Arc<Server>) -> Router {
         .route("/reviews/{id}", get(page))
         .route("/ui/theme.css", get(theme))
         .route("/ui/{name}", get(asset))
+        .route("/api/checkouts", get(checkouts))
         .route("/api/reviews", get(list).post(create))
         .route("/api/reviews/{id}", get(detail))
         .route("/api/reviews/{id}/versions", post(record))
@@ -382,11 +438,10 @@ impl Server {
             .unwrap_or_else(PoisonError::into_inner);
         options.dir.clone_from(&current.options.dir);
         *current = Arc::new(Workspace {
-            root: current.root.clone(),
-            root_key: current.root_key.clone(),
             config,
             options,
             store: current.store.clone(),
+            checkouts: Arc::clone(&current.checkouts),
         });
     }
 
@@ -699,6 +754,10 @@ fn fresh(content_type: &'static str, body: impl IntoResponse) -> Response {
 
 async fn list(State(server): State<Arc<Server>>) -> Response {
     server.respond(server.work(api::list).await)
+}
+
+async fn checkouts(State(server): State<Arc<Server>>) -> Response {
+    server.respond(server.work(api::checkouts::list).await)
 }
 
 async fn create(State(server): State<Arc<Server>>, body: Bytes) -> Response {

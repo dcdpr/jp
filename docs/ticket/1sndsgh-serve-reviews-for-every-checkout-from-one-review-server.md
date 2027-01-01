@@ -1,6 +1,6 @@
 # Serve reviews for every checkout from one review server
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-11-27
 - **Label**: domain=plugins
@@ -104,17 +104,17 @@ Errors from the blob store include the store path in the same way.
 
 ## Tasks
 
-- [ ] Record the root key and directory name from every code path that creates a
+- [x] Record the root key and directory name from every code path that creates a
       review
-- [ ] Read, record, and write files through the recorded root, with a test per
+- [x] Read, record, and write files through the recorded root, with a test per
       call
-- [ ] Reject turns and tool calls from another checkout
-- [ ] Handle reviews whose checkout was removed, and reviews without a key
-- [ ] Name the checkout for each review in the API, the review list, and the
+- [x] Reject turns and tool calls from another checkout
+- [x] Handle reviews whose checkout was removed, and reviews without a key
+- [x] Name the checkout for each review in the API, the review list, and the
       review page, and disable **Send** and **Review with** for other checkouts
-- [ ] Name files relative to the workspace root in snapshot errors, and keep
+- [x] Name files relative to the workspace root in snapshot errors, and keep
       store paths out of `review.json` and API responses
-- [ ] Describe the record in the Store section of RFD 136
+- [x] Describe the record in the Store section of RFD 136
 
 ## Comments
 
@@ -170,3 +170,78 @@ does not ask the user to stop the other server.
 The reproduction in T-1sndsgh#1 is still valid.
 
 Running passes in the checkout that owns the review is tracked in T-2agkffj.
+
+-----
+
+- **From**: jp
+- **Date**: 2027-01-01T19:55:39Z
+
+Implemented.
+Where the implementation differs from the proposal:
+
+- **Names.** The record is stored in a `.checkout` file (`{"checkout_key":
+  "...", "name": "..."}`), and `jp-review` types use `checkout` so RFD 113 Phase
+  6 has no persisted format to rename.
+  Host requests still use `root_key` and `list_roots` until that phase.
+- **Delegated reviews adopt too.** `jp review delegate` adopts reviews with no
+  recorded checkout or a removed checkout, matching `jp review submit` because
+  both run a turn in the current checkout.
+- **The server adopts only reviews without a record.** `POST
+  /api/reviews/{id}/passes` and `/delegations` refuse reviews belonging to a
+  removed checkout, matching the disabled browser buttons.
+  Use `jp review submit` from another checkout to adopt a review whose checkout
+  was removed.
+- **Every tool except `review_start` checks the checkout**, including
+  `review_show` and `review_diff`, because the turn operates on a different
+  checkout's files.
+- **The `base` command** runs only when a review is started, in the review's
+  checkout.
+- **User-supplied paths resolve against the invoking checkout** (`--at
+  docs/a.md:5` from a subdirectory of another checkout still resolves to
+  `docs/a.md`), while file contents are read from the review's checkout.
+- **Store errors omit filesystem paths** in terminal output as well (`R-1h4k2m9
+  has no review.json.`, `Cannot read blob <sha>: ...`).
+
+`jp review apply` and `jp review move --at` from another checkout have no
+dedicated tests; they obtain the checkout root from the same
+`Context::checkout_root` helper as `comment --at`, `edit --at`, `approve`, and
+`read-until`, which are tested.
+The browser UI changes (checkout name in the list and header, disabled **Send**
+and **Review with** buttons) are covered by unit tests on their formatted text
+only.
+
+-----
+
+- **From**: jp
+- **Date**: 2027-01-01T20:30:29Z
+- **Re**: #3
+
+Two follow-ups to T-1sndsgh#3:
+
+- **Reviews can be started in any checkout over HTTP.** `GET /api/checkouts`
+  lists live checkouts by opaque `key` and directory name, and `POST
+  /api/reviews` accepts that key as `checkout`.
+  The browser start form shows a checkout selector when the workspace has
+  multiple checkouts.
+  The `base` command runs in the selected checkout (correcting the note in
+  T-1sndsgh#3 that it only runs in the invoking checkout).
+- **Added dedicated tests** for `jp review apply` and `jp review move --at` from
+  another checkout.
+
+-----
+
+- **From**: jp
+- **Date**: 2027-01-01T20:42:24Z
+- **Re**: #3
+
+Moved the checkout record into `review.json` as the optional `checkout` field
+(`{ "key": "...", "name": "..." }`) and removed the separate `.checkout` file.
+
+The description's note to keep it out of `review.json` applied to the earlier
+proposal that stored an absolute path.
+A key and directory name contain no machine paths, and checkout-local stores
+omit the field.
+Adopting a review now goes through `Store::update`, so it increments the review
+revision.
+
+The list page poll also refreshes the start form's checkout list.

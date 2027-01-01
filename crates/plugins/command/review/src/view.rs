@@ -71,6 +71,10 @@ pub(crate) fn summary(id: ReviewId, review: &Review) -> wire::Summary {
         base: review.base(),
         comments,
         running: review.passes.running().map(|pass| pass.number),
+        checkout: review
+            .checkout
+            .as_ref()
+            .map(|checkout| checkout.name.clone()),
     }
 }
 

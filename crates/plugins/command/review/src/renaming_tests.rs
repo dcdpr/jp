@@ -8,19 +8,23 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::{
+    checkout::{Checkouts, NoHostRoots, StoreScope},
     cmd::{self, Subject},
     model::{FileContent, FileEntry},
     options::Options,
     store::{Store, hash_bytes},
+    tests::test_support::{ROOT_KEY, live_checkout},
 };
 
 const BEFORE: &str = "# Title\n\nFirst line.\n";
 const AFTER: &str = "# A new title\n\nFirst line.\n";
 
+/// A workspace of one checkout, its reviews stored inside the checkout.
 struct Workspace {
     tmp: Utf8TempDir,
     config: Value,
     options: Options,
+    checkouts: Checkouts<'static>,
 }
 
 impl Workspace {
@@ -31,6 +35,11 @@ impl Workspace {
         fs::write(tmp.path().join("docs/other.md"), "Other.\n").unwrap();
 
         Self {
+            checkouts: Checkouts::new(
+                live_checkout(ROOT_KEY, tmp.path()),
+                StoreScope::CheckoutLocal,
+                Box::new(NoHostRoots),
+            ),
             tmp,
             config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
             options: Options::default(),
@@ -44,11 +53,11 @@ impl Workspace {
     fn ctx_in(&self, cwd: &str) -> Context<'_> {
         Context {
             root: self.root(),
-            root_key: "3fa9c1d27b604e18".to_owned(),
             cwd: self.root().join(cwd),
             config: &self.config,
             options: &self.options,
             store: Store::new(self.root().join(".user/review")),
+            checkouts: &self.checkouts,
             format: OutputFormat::Text,
         }
     }
@@ -72,7 +81,9 @@ impl Workspace {
 fn start_review(ctx: &Context<'_>, paths: &[String]) -> ReviewId {
     let subject = Subject::Files { paths, base: None };
 
-    cmd::create(ctx, subject, None, None).unwrap().0
+    cmd::create(ctx, ctx.checkouts.here(), subject, None, None)
+        .unwrap()
+        .0
 }
 
 #[test]

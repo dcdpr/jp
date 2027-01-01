@@ -34,7 +34,8 @@ use crate::{
 
 /// Apply the pending suggestion on `comment` and format the command output.
 pub(crate) fn apply_command(ctx: &Context<'_>, comment: CommentRef) -> Result<Output, String> {
-    let change = apply(&ctx.store, &ctx.tree(), comment)?;
+    let root = ctx.checkout_root(comment.review)?;
+    let change = apply(&ctx.store, &ctx.tree_in(&root), comment)?;
     if ctx.format.is_json() {
         return comments::show(ctx, comment);
     }

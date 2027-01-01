@@ -1,8 +1,9 @@
 //! CLI commands recording what the reviewer approved and read: `approve`,
 //! `unapprove`, and `read-until`.
 //!
-//! Like the comment commands, `--at` is read against the working tree, which is
-//! recorded as a new version first when it changed since the latest.
+//! Like the comment commands, `--at` snapshots the working tree of the review's
+//! checkout as a new version when tracked files have changed since the latest
+//! version.
 
 use doc::author;
 use jp_review_api::{self as wire, Unapproved, Unread};
@@ -23,10 +24,11 @@ use crate::{
 pub(crate) fn approve(ctx: &Context<'_>, id: ReviewId, at: &str) -> Result<Output, String> {
     let author = author::resolve(&ctx.root, ctx.config)?;
     let made = now();
+    let tree = ctx.checkout_root(id)?;
 
     let number = ctx.store.update(id, |review, blobs| {
         review.writable().map_err(|refusal| refusal.message(id))?;
-        let anchor = comments::anchor_at(ctx, review, blobs, Some(at), made)?;
+        let anchor = comments::anchor_at(ctx, review, blobs, Some((at, &tree)), made)?;
         review
             .progress
             .approve(anchor, author, made)
@@ -69,10 +71,11 @@ pub(crate) fn unapprove(ctx: &Context<'_>, id: ReviewId, number: u32) -> Result<
 pub(crate) fn read_until(ctx: &Context<'_>, id: ReviewId, at: &str) -> Result<Output, String> {
     let author = author::resolve(&ctx.root, ctx.config)?;
     let made = now();
+    let tree = ctx.checkout_root(id)?;
 
     let path = ctx.store.update(id, |review, blobs| {
         review.writable().map_err(|refusal| refusal.message(id))?;
-        let anchor = comments::anchor_at(ctx, review, blobs, Some(at), made)?;
+        let anchor = comments::anchor_at(ctx, review, blobs, Some((at, &tree)), made)?;
         let Target::Range(path, range) = anchor.target else {
             return Err(format!(
                 "`{at}` names no line; name the last line read, as in `docs/a.md:120`."

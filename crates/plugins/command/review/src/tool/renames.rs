@@ -1,16 +1,15 @@
 //! The `review_rename` tool handler for recording tracked-file moves.
 
 use camino::Utf8Path;
-use jp_plugin::message::{InitMessage, ToolCall};
+use jp_plugin::message::ToolCall;
 use jp_tool::Context as ToolContext;
 use serde::Deserialize;
 
-use super::admit;
+use super::{admit, ensure_same_checkout};
 use crate::{
     cmd::Context,
     id::ReviewId,
     model::Role,
-    options::Options,
     paths,
     renaming::{self, RenameParams},
     store::now,
@@ -34,15 +33,14 @@ pub(super) struct RenameArguments {
 ///
 /// Checks read access to `args.to` against `policy` before adding its text to
 /// the review.
+/// Refuses reviews belonging to a checkout other than `ctx`'s current checkout.
 pub(super) fn rename(
-    init: &InitMessage,
+    ctx: &Context<'_>,
     call: &ToolCall,
-    options: &Options,
     policy: &ToolContext,
     args: &RenameArguments,
 ) -> Result<String, String> {
     let id: ReviewId = args.review.parse().map_err(|error| format!("{error}"))?;
-    let ctx = Context::at_root(init, options)?;
     let (root, cwd) = ctx.bases();
     let to = paths::existing(&root, &cwd, &args.to)?;
     policy
@@ -51,12 +49,14 @@ pub(super) fn rename(
     let at = now();
 
     let renamed = ctx.store.update(id, |review, blobs| {
+        ensure_same_checkout(ctx.checkouts, review, id)?;
         admit(review, id, &call.conversation)?;
-        renaming::record(&ctx, id, review, blobs, RenameParams {
+        renaming::record(ctx, id, review, blobs, RenameParams {
             from: &args.from,
             to: &to,
+            checkout_root: &ctx.root,
             role: Role::Assistant,
-            author: options.assistant.clone(),
+            author: ctx.options.assistant.clone(),
             at,
         })
         .map_err(String::from)

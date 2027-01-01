@@ -7,6 +7,9 @@
 //! [`Passes::delegate`] does the same for a delegated review, which records no
 //! snapshot after its turn.
 //!
+//! Turns run in the server's checkout, so both methods refuse reviews belonging
+//! to another checkout and adopt reviews without a recorded checkout.
+//!
 //! [`Passes::stop`] sends a `stop` interrupt for a running pass or delegated
 //! review, when it is the one the request named.
 //! On server shutdown, [`Passes::stop_all`] stops all active passes and rejects
@@ -35,6 +38,7 @@ use tokio::{
 
 use crate::{
     api::{self, ApiError, Reply, Workspace},
+    checkout::RemovedPolicy,
     delegate,
     id::ReviewId,
     submit::{self, Ending, Request, Run},
@@ -521,6 +525,8 @@ async fn started(workspace: &Arc<Workspace>, id: ReviewId, run: Run) -> Result<R
 /// its turn.
 ///
 /// A pass recorded and refused a message records its failure and fails.
+/// Refuses reviews belonging to another checkout, including removed checkouts
+/// (the reviewer chooses the adopting checkout with `jp review submit`).
 fn open(workspace: &Workspace, request: &Request, query: String) -> Result<Opened, ApiError> {
     let ctx = workspace.context();
     let id = request.id;
@@ -529,7 +535,8 @@ fn open(workspace: &Workspace, request: &Request, query: String) -> Result<Opene
         .store
         .lock_pass(id)?
         .ok_or_else(|| ApiError::conflict(submit::held(id)))?;
-    let (number, review) = submit::start(&ctx, request)?;
+    let adopt = ctx.claim(id, RemovedPolicy::Refuse)?;
+    let (number, review) = submit::start(&ctx, request, adopt)?;
     let conversation = review
         .passes
         .get(number)
@@ -580,7 +587,8 @@ fn open_delegation(
         .store
         .lock_pass(id)?
         .ok_or_else(|| ApiError::conflict(submit::held(id)))?;
-    let (number, review) = delegate::start(&ctx, id, &name, request.message.clone())?;
+    let adopt = ctx.claim(id, RemovedPolicy::Refuse)?;
+    let (number, review) = delegate::start(&ctx, id, &name, request.message.clone(), adopt)?;
     let content = match delegate::message(&ctx, id, &review, number) {
         Ok(content) => content,
         Err(error) => {

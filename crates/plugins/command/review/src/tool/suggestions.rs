@@ -65,6 +65,7 @@ impl Writer<'_> {
         let at = now();
 
         let outcomes = self.store.update(id, |review, blobs| {
+            self.ensure_same_checkout(review, id)?;
             admit(review, id, self.conversation)?;
             review.writable().map_err(|refusal| refusal.message(id))?;
             let numbers: Vec<u32> = named.iter().map(|comment| comment.number).collect();

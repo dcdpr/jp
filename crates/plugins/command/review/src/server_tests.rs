@@ -6,19 +6,27 @@ use std::{
 };
 
 use camino_tempfile::Utf8TempDir;
-use jp_plugin::message::{ConfigResponse, ErrorResponse, InterruptAction, QueryOutcome};
+use jp_plugin::message::{
+    ConfigResponse, ErrorResponse, InterruptAction, QueryOutcome, RootsResponse,
+};
+use jp_review_api::NewReview;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use super::*;
 use crate::{
     anchor::{Anchor, Target},
+    checkout::NoHostRoots,
     delegation::NewDelegation,
     model::{self, Content, NewComment, Refusal, Role, Verdict},
+    options::Profile,
     pass::NewPass,
     store::now,
     suggestion::Suggestion,
-    tests::test_support::{CONVERSATION, Host, ROOT_KEY, Written, eventually, http, http_text},
+    tests::test_support::{
+        CONVERSATION, Host, OTHER_KEY, ROOT_KEY, Written, eventually, http, http_text,
+        live_checkout, root_info,
+    },
 };
 
 /// What a page of the server's own sends.
@@ -53,21 +61,47 @@ async fn served_from_ui_dir() -> Served {
 }
 
 async fn serve_in(tmp: Utf8TempDir, overrides: Overrides) -> Served {
+    serve_with_store(tmp, overrides, "notes/.user").await
+}
+
+/// Server running in `notes` alongside a second checkout `feature`, sharing a
+/// user-local review store.
+async fn served_shared() -> Served {
+    let tmp = Utf8TempDir::new().unwrap();
+    fs::create_dir_all(tmp.path().join("feature/docs")).unwrap();
+    fs::write(
+        tmp.path().join("feature/docs/a.md"),
+        "# Title\n\nFirst line.\n",
+    )
+    .unwrap();
+
+    serve_with_store(tmp, Overrides::default(), "user").await
+}
+
+async fn serve_with_store(tmp: Utf8TempDir, overrides: Overrides, user: &str) -> Served {
     let root = tmp.path().join("notes");
     fs::create_dir_all(root.join("docs")).unwrap();
     fs::write(root.join("docs/a.md"), "# Title\n\nFirst line.\n").unwrap();
-    let workspace = Workspace {
-        store: Store::new(root.join(".user/review")),
-        root,
-        root_key: ROOT_KEY.to_owned(),
-        config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
-        options: Options::default(),
-    };
-
     let written = Written::default();
     let (reader, host) = io::pipe().unwrap();
     let client = Client::new(Arc::new(Mutex::new(Box::new(written.clone()))));
     let shutdown = client.listen(BufReader::new(reader)).unwrap();
+
+    let store = Store::new(tmp.path().join(user).join("review"));
+    let roots = HostRoots {
+        client: client.clone(),
+        runtime: Handle::current(),
+    };
+    let workspace = Workspace {
+        checkouts: Arc::new(Checkouts::new(
+            live_checkout(ROOT_KEY, &root),
+            StoreScope::of(None, &root, &store),
+            Box::new(roots),
+        )),
+        store,
+        config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
+        options: Options::default(),
+    };
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -109,6 +143,212 @@ impl Served {
 
         review["id"].as_str().unwrap().to_owned()
     }
+
+    fn start_in_feature(&self) -> String {
+        let feature = self.tmp.path().join("feature");
+        let store = self.server.workspace().store.clone();
+        let command = Workspace {
+            checkouts: Arc::new(Checkouts::new(
+                live_checkout(OTHER_KEY, &feature),
+                StoreScope::Shared,
+                Box::new(NoHostRoots),
+            )),
+            store,
+            config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
+            options: Options::default(),
+        };
+        let request = NewReview {
+            files: vec!["docs/a.md".to_owned()],
+            title: None,
+            checkout: None,
+        };
+        let reply = api::create(&command.context(), &request).unwrap();
+        let review: Value = serde_json::from_str(&reply.json).unwrap();
+
+        review["id"].as_str().unwrap().to_owned()
+    }
+
+    fn list_roots_requests(&self) -> Vec<OptionalId> {
+        self.written
+            .messages()
+            .into_iter()
+            .filter_map(|message| match message {
+                PluginToHost::ListRoots(request) => Some(request),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Send an HTTP request while the mock host responds to the resulting
+    /// `list_roots` request with both `notes` and `feature`.
+    async fn send_with_roots_reply(
+        &mut self,
+        method: &'static str,
+        path: &str,
+        body: &'static str,
+    ) -> (u16, Value) {
+        let address = self.address;
+        let asked = self.list_roots_requests().len();
+        let path = path.to_owned();
+        let sending = thread::spawn(move || http(address, method, &path, &SAME_ORIGIN, body));
+        let written = self.written.clone();
+        let requests = move || {
+            written
+                .messages()
+                .into_iter()
+                .filter(|message| matches!(message, PluginToHost::ListRoots(_)))
+                .count()
+        };
+        eventually(move || requests() > asked).await;
+
+        let request = self.list_roots_requests().remove(asked);
+        self.host.answer(&HostToPlugin::Roots(RootsResponse {
+            id: request.id,
+            data: vec![
+                root_info(ROOT_KEY, &self.tmp.path().join("notes")),
+                root_info(OTHER_KEY, &self.tmp.path().join("feature")),
+            ],
+        }));
+
+        sending.join().unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_files_of_a_review_of_another_checkout_are_read_and_written_there() {
+    let mut served = served_shared().await;
+    let id = served.start_in_feature();
+    let notes = served.tmp.path().join("notes/docs/a.md");
+    let feature = served.tmp.path().join("feature/docs/a.md");
+
+    let (_, listing) = served.get("/api/reviews");
+    let (status, first) = served
+        .send_with_roots_reply("GET", &format!("/api/reviews/{id}"), "")
+        .await;
+    served.add_suggested_replies(&id, &[("3:1-3:6", "Opening")]);
+    let applied = served.send("POST", &format!("/api/reviews/{id}/comments/1/apply"), "");
+    let after_apply = fs::read_to_string(&feature).unwrap();
+    fs::write(&notes, "# Title\n\nEdited in notes.\n").unwrap();
+    let (_, unchanged) = served.get(&format!("/api/reviews/{id}?revision=0"));
+    fs::write(&feature, "# Title\n\nEdited in feature.\n").unwrap();
+    let (_, changed) = served.get(&format!("/api/reviews/{id}?revision=0"));
+    let recorded = served.send("POST", &format!("/api/reviews/{id}/versions"), "");
+    let (_, held) = served.get(&format!(
+        "/api/reviews/{id}/versions/3/file?path=docs/a.md&format=text"
+    ));
+
+    assert_eq!(listing["reviews"][0]["checkout"], "feature");
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(
+        first["checkout"],
+        json!({ "name": "feature", "here": false })
+    );
+    assert_eq!(
+        (applied.0, applied.1["status"].clone()),
+        (200, json!("resolved")),
+        "{}",
+        applied.1
+    );
+    assert_eq!(after_apply, "# Title\n\nOpening line.\n");
+    assert_eq!(
+        (
+            unchanged["working_tree_changed"].clone(),
+            changed["working_tree_changed"].clone()
+        ),
+        (json!(false), json!(true))
+    );
+    assert_eq!(
+        recorded,
+        (201, json!({ "review": id, "version": 3, "recorded": true }))
+    );
+    assert_eq!(held["source"], "# Title\n\nEdited in feature.\n");
+    assert_eq!(
+        served.list_roots_requests().len(),
+        1,
+        "the host should be queried once for `feature`"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_is_started_in_the_checkout_picked_from_the_list() {
+    let mut served = served_shared().await;
+    fs::write(
+        served.tmp.path().join("feature/docs/only.md"),
+        "Only in feature.\n",
+    )
+    .unwrap();
+
+    let listed = served
+        .send_with_roots_reply("GET", "/api/checkouts", "")
+        .await;
+    let started = served.send(
+        "POST",
+        "/api/reviews",
+        r#"{"files":["docs/only.md"],"checkout":"b81e07c45a92df36"}"#,
+    );
+
+    assert_eq!(
+        listed,
+        (
+            200,
+            json!({
+                "checkouts": [
+                    { "key": ROOT_KEY, "name": "notes", "here": true },
+                    { "key": OTHER_KEY, "name": "feature" }
+                ]
+            })
+        )
+    );
+    assert_eq!(
+        (
+            started.0,
+            started.1["checkout"].clone(),
+            started.1["files"].clone()
+        ),
+        (201, json!("feature"), json!(["docs/only.md"])),
+        "{}",
+        started.1
+    );
+    assert_eq!(
+        served.list_roots_requests().len(),
+        1,
+        "the selected checkout should be cached from the listing"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_or_delegated_review_of_another_checkout_is_not_started() {
+    let mut served = served_shared().await;
+    let id = served.start_in_feature();
+    served.send(
+        "POST",
+        &format!("/api/reviews/{id}/comments"),
+        r#"{"body":"Too long."}"#,
+    );
+    let mut options = Options::default();
+    options
+        .delegate
+        .profiles
+        .insert("rfd".to_owned(), Profile::default());
+    served.server.reconfigure(json!({}), options);
+
+    let pass = served
+        .send_with_roots_reply("POST", &format!("/api/reviews/{id}/passes"), "")
+        .await;
+    let delegation = served.send("POST", &format!("/api/reviews/{id}/delegations"), "");
+
+    let refused = (
+        409,
+        json!({
+            "error": format!(
+                "{id} belongs to checkout `feature`. Run its passes and delegated reviews from \
+                 that checkout."
+            )
+        }),
+    );
+    assert_eq!(pass, refused);
+    assert_eq!(delegation, refused);
+    assert_eq!(served.written.queries().len(), 0);
 }
 
 /// A page on a domain re-pointed at this machine still names that domain, which

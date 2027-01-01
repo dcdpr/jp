@@ -1,7 +1,5 @@
-//! The review page's top bar: the review's title and the conversation its
-//! passes run in, the file and the version or changes shown, the pass or
-//! delegated review running, starting a delegated review, and sending to the
-//! assistant.
+//! Review page top bar: title, bound conversation, checkout badge, file and
+//! version pickers, active run indicator, comment toggle, and action controls.
 //!
 //! Everything here is one row, on a phone too, where the title gives way and
 //! the labels shorten.
@@ -16,7 +14,7 @@ use tachys::{
     prelude::*,
 };
 
-use super::{Page, panel, with_shown, write};
+use super::{Page, controls, panel, with_shown, write};
 use crate::{
     compose,
     dom::link,
@@ -40,6 +38,7 @@ pub(super) fn top(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
                 .unwrap_or_default()
         }),
         move || bound(page),
+        move || checkout(page),
         move || closed(page),
         move || files(page),
         move || showing(page),
@@ -50,7 +49,7 @@ pub(super) fn top(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
         div()
             .class("relative flex min-w-0 items-center gap-2 max-sm:gap-1")
             .child((
-                write::controls(page),
+                controls::top_bar(page),
                 compose::at(page.compose(), site, Site::Send),
             )),
     ))
@@ -67,6 +66,20 @@ fn bound(page: Page) -> Option<impl RenderHtml> {
         span()
             .class("shrink-0 text-xs text-muted max-lg:hidden")
             .child(text::conversation(&conversation)),
+    )
+}
+
+/// Render the checkout badge in the header when the review records a checkout;
+/// hidden on narrow viewports.
+fn checkout(page: Page) -> Option<impl RenderHtml> {
+    let checkout = page
+        .status
+        .with(|status| status.as_ref()?.checkout.clone())?;
+
+    Some(
+        span()
+            .class("shrink-0 text-xs text-muted max-lg:hidden")
+            .child(text::checkout(&checkout)),
     )
 }
 

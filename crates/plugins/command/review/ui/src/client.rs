@@ -32,6 +32,12 @@ pub fn list_url() -> String {
     "/api/reviews".to_owned()
 }
 
+/// `GET /api/checkouts`.
+#[must_use]
+pub fn checkouts_url() -> String {
+    "/api/checkouts".to_owned()
+}
+
 /// `GET /api/reviews/{id}`, leaving the review out of the answer unless it
 /// changed since `revision`, with its comments placed in `version`, or the
 /// latest.

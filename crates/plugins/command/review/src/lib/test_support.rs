@@ -10,7 +10,10 @@ use std::{
     io::{self, PipeWriter, Read, Write},
     net::{SocketAddr, TcpStream},
     process::Command,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -18,12 +21,15 @@ use camino::Utf8Path;
 use camino_tempfile::Utf8TempDir;
 use jp_plugin::message::{
     CreatedResponse, HostToPlugin, InterruptRequest, PluginToHost, QueryCompleteResponse,
-    QueryOutcome, QueryRequest,
+    QueryOutcome, QueryRequest, RootInfo,
 };
 use serde_json::{Map, Value};
 use tokio::time;
 
-use crate::definitions::GIT_COMPARISONS;
+use crate::{
+    checkout::{LiveCheckout, Roots},
+    definitions::GIT_COMPARISONS,
+};
 
 /// Run `git` in `dir` isolated from global and system git config so host
 /// settings such as commit signing and hooks do not affect the test, returning
@@ -83,6 +89,60 @@ pub(crate) const CONVERSATION: &str = "jp-c17629384710";
 
 /// Root key sent by the host in `init` for the plugin's workspace root.
 pub(crate) const ROOT_KEY: &str = "3fa9c1d27b604e18";
+
+/// Root key for a second checkout alongside the primary checkout in tests.
+pub(crate) const OTHER_KEY: &str = "b81e07c45a92df36";
+
+pub(crate) fn root_info(key: &str, root: &Utf8Path) -> RootInfo {
+    RootInfo {
+        root_key: key.to_owned(),
+        name: root.file_name().unwrap().to_owned(),
+        path: root.to_owned(),
+    }
+}
+
+pub(crate) fn live_checkout(key: &str, root: &Utf8Path) -> LiveCheckout {
+    root_info(key, root).into()
+}
+
+/// Test [`Roots`] implementation that returns a configurable checkout list and
+/// counts queries.
+#[derive(Default)]
+pub(crate) struct MockRoots {
+    live: Mutex<Vec<LiveCheckout>>,
+    requests: AtomicUsize,
+}
+
+impl MockRoots {
+    pub(crate) fn of(live: Vec<LiveCheckout>) -> Arc<Self> {
+        Arc::new(Self {
+            live: Mutex::new(live),
+            requests: AtomicUsize::new(0),
+        })
+    }
+
+    pub(crate) fn set(&self, live: Vec<LiveCheckout>) {
+        *self.live.lock().unwrap() = live;
+    }
+
+    pub(crate) fn request_count(&self) -> usize {
+        self.requests.load(Ordering::SeqCst)
+    }
+}
+
+impl Roots for MockRoots {
+    fn list(&self) -> Result<Vec<LiveCheckout>, String> {
+        self.requests.fetch_add(1, Ordering::SeqCst);
+
+        Ok(self.live.lock().unwrap().clone())
+    }
+}
+
+impl<T: Roots + ?Sized> Roots for Arc<T> {
+    fn list(&self) -> Result<Vec<LiveCheckout>, String> {
+        (**self).list()
+    }
+}
 
 /// What the plugin wrote to the host.
 #[derive(Clone, Default)]
