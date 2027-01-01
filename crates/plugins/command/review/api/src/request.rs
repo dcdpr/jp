@@ -113,6 +113,20 @@ pub struct ReplyRequest {
     pub body: String,
 }
 
+/// Request body for `POST /api/reviews/{id}/renames`.
+///
+/// Records a file move already performed in the working tree without moving
+/// files on disk.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenameRequest {
+    /// Currently tracked path of the moved file, missing from the working tree.
+    pub from: String,
+
+    /// New path of the file, relative to the workspace root.
+    pub to: String,
+}
+
 /// The body of `POST /api/reviews/{id}/passes`, which may be left out.
 ///
 /// A pass runs under the configurations `plugins.command.review.options.cfg`

@@ -14,16 +14,18 @@
 //! [`model::FORMAT`] stays at `1` while the plugin is in beta.
 //!
 //! Provides `jp review` and its subcommands, plus the `review_reply`,
-//! `review_apply`, `review_comment`, `review_move`, `review_start`,
-//! `review_propose`, `review_show`, and `review_diff` tools.
+//! `review_apply`, `review_comment`, `review_move`, `review_rename`,
+//! `review_start`, `review_propose`, `review_show`, and `review_diff` tools.
 //! A review tracks versions of its files; each comment is anchored to the
 //! review, a file, or a line/column range in a specific version, and projects
 //! forward across unchanged lines in later versions until edited lines mark it
 //! outdated.
+//! A tracked file that moves keeps its versions and comments once the move is
+//! recorded with `jp review rename` or `review_rename` (`renames`, `renaming`).
 //!
 //! `jp review submit` sends pending comments and replies to the assistant in a
 //! pass and runs a delegated turn; the assistant responds via `review_reply`,
-//! `review_apply`, `review_comment`, and `review_move`.
+//! `review_apply`, `review_comment`, `review_move`, and `review_rename`.
 //! A reply can suggest a change instead of making it, which the reviewer
 //! applies or rejects with `jp review apply` and `reject` (`suggestion`,
 //! `suggested`).
@@ -42,9 +44,9 @@
 //!   command; `rewrite` writes a suggestion's replacement into a tracked file;
 //!   `paths` resolves user-supplied paths relative to the working directory and
 //!   workspace root.
-//! - `cmd`, `comments`, and `submit` implement the CLI commands, rendered via
-//!   `view` and `render`; `tool` handles the `review_*` tool calls, and
-//!   `definitions` writes `review.toml` and the tool definitions.
+//! - `cmd`, `comments`, `renaming`, and `submit` implement the CLI commands,
+//!   rendered via `view` and `render`; `tool` handles the `review_*` tool
+//!   calls, and `definitions` writes `review.toml` and the tool definitions.
 //! - `server`, `api`, and `running` implement `jp review serve`, exposing the
 //!   JSON HTTP API, whose types live in the `jp-review-api` crate, and managing
 //!   background pass turns; `ui` holds the pages and files the browser UI is
@@ -71,6 +73,8 @@ mod paths;
 mod progress;
 mod prompt;
 mod reading;
+mod renames;
+mod renaming;
 mod render;
 mod rewrite;
 mod running;
@@ -314,6 +318,30 @@ enum Command {
         /// Target file and range, in the same format as `comment --at`.
         #[arg(long, value_name = "PATH:RANGE")]
         at: String,
+    },
+
+    /// Record that a tracked file moved to a new path.
+    ///
+    /// This command does not move files on disk.
+    /// Move the file first, then run this command to update the review; it
+    /// fails if a file still exists at `FROM`.
+    /// The review then tracks the file under `TO` across all versions,
+    /// preserving existing comments and anchors, and snapshots the working tree
+    /// as a new version.
+    /// The next pass informs the assistant about the rename.
+    Rename {
+        /// Review ID (e.g. `R-1h4k2m9`).
+        id: ReviewId,
+
+        /// Currently tracked path of the moved file, missing from the working
+        /// tree.
+        #[arg(value_name = "FROM")]
+        from: String,
+
+        /// New path of the file, relative to the current directory or workspace
+        /// root.
+        #[arg(value_name = "TO")]
+        to: String,
     },
 
     /// Withdraw a draft comment, or the draft reply on a comment.
@@ -1001,6 +1029,7 @@ fn execute(ctx: &Context<'_>, command: Command, browser: &dyn Browser) -> Result
             body,
         } => comments::edit(ctx, comment, at.as_deref(), replace, question, body),
         Command::Move { comment, at } => comments::move_comment(ctx, comment, &at),
+        Command::Rename { id, from, to } => renaming::rename(ctx, id, &from, &to),
         Command::Withdraw { comment } => comments::withdraw(ctx, comment),
         Command::Answer(answer) => answer.run(ctx),
         Command::Resolve { comments, accepted } => comments::resolve(ctx, &comments, accepted),

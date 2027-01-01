@@ -4,12 +4,12 @@
 //! "plugin.command.review.<name>"`).
 //! `review_start` starts a review bound to the conversation the call comes
 //! from.
-//! `review_reply`, `review_apply`, `review_comment`, and `review_move` are
-//! accepted only from the conversation bound to the review (or its currently
-//! running pass), and `review_propose` only from the conversation of the
-//! delegated review running on it.
-//! `review_apply` writes workspace files, each checked against the call's
-//! access policy.
+//! `review_reply`, `review_apply`, `review_comment`, `review_move`, and
+//! `review_rename` are accepted only from the conversation bound to the review
+//! (or its currently running pass), and `review_propose` only from the
+//! conversation of the delegated review running on it.
+//! `review_apply` writes workspace files and `review_rename` reads the
+//! destination file; both check paths against the call's access policy.
 //! Each persists what it writes immediately under the review's lock, so partial
 //! progress survives if the turn is stopped.
 //! `review_show` and `review_diff` read a review, from its conversation or one
@@ -37,18 +37,19 @@ use crate::{
     moves::Moved,
     options::Options,
     pass::PassRef,
-    paths, render, snapshot,
+    render, snapshot,
     store::{Blobs, Store, now},
     suggestion::Suggestion,
     text::{Range, Text},
     view,
 };
 
+mod renames;
 mod suggestions;
 
 /// The tools this plugin serves, by the name a `source` gives them.
 pub(crate) const TOOLS: &[&str] = &[
-    "apply", "comment", "diff", "move", "propose", "reply", "show", "start",
+    "apply", "comment", "diff", "move", "propose", "rename", "reply", "show", "start",
 ];
 
 /// Answer one tool call.
@@ -103,6 +104,10 @@ fn answer(init: &InitMessage, call: &ToolCall, options: &Options) -> Result<Stri
     check_access(&policy, call, root, &dir)?;
     if call.name == "start" {
         return start(init, call, options, &policy, &arguments(&call.arguments)?);
+    }
+    if call.name == "rename" {
+        let args = arguments(&call.arguments)?;
+        return renames::rename(init, call, options, &policy, &args);
     }
 
     let writer = Writer {
@@ -796,7 +801,8 @@ impl Writer<'_> {
         let paths = match &args.path {
             None => review.paths.clone(),
             Some(typed) => vec![
-                paths::tracked(self.root, self.root, &review.paths, typed)
+                review
+                    .resolve_tracked_path(self.root, self.root, typed)
                     .ok_or_else(|| format!("`{typed}` is not a file in {id}."))?,
             ],
         };
@@ -922,12 +928,14 @@ impl Place {
         let Some(typed) = self.path else {
             return Ok(Target::Review);
         };
-        let path = paths::tracked(root, root, &review.paths, &typed).ok_or_else(|| {
-            format!(
-                "`{typed}` is not a file in the review, which tracks {}.",
-                review.paths.join(", ")
-            )
-        })?;
+        let path = review
+            .resolve_tracked_path(root, root, &typed)
+            .ok_or_else(|| {
+                format!(
+                    "`{typed}` is not a file in the review, which tracks {}.",
+                    review.paths.join(", ")
+                )
+            })?;
 
         match (
             comments::target(review, blobs, version, path, self.lines)?,

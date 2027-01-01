@@ -1,0 +1,52 @@
+# Disabled outside a review pass; enabled by `review.toml`.
+[conversation.tools.review_rename]
+source = "plugin.command.review.rename"
+enable = false
+summary = "Record that a tracked file moved to a new path."
+description = """
+Record the new path of a tracked file after you move or rename it. Call this
+tool immediately after the move, before calling any other review tool. Until
+the rename is recorded, the review treats the file as missing, and the reviewer
+cannot see its text or comments.
+
+This tool does not move files on disk. Move the file first (including via
+commands that rename files as a side effect, such as retitling a document whose
+filename matches its title). Pass the previously tracked path as `from` and the
+new path as `to`, both relative to the workspace root. The call is rejected if
+a file still exists at `from`, if `to` does not exist, or if the review already
+tracks `to`.
+
+Afterward, the review tracks the file under `to` across all versions,
+preserving existing comments and anchors. Refer to the file by its new path in
+subsequent calls.
+"""
+
+examples = """
+Record a moved document after retitling it:
+```json
+{"review": "R-1h4k2m9", "from": "docs/rfd/drafts/D12-attachment-limits.md", "to": "docs/rfd/drafts/D12-large-attachment-size-policy.md"}
+```
+"""
+
+# Serialize renames within a single call so each sees the updated tracked paths.
+fan_out = { concurrency = 1 }
+
+[conversation.tools.review_rename.style]
+parameters = "function_call"
+inline_results = "full"
+results_file_link = "off"
+
+[conversation.tools.review_rename.parameters.review]
+type = "string"
+required = true
+summary = "Review ID (e.g. `R-1h4k2m9`)."
+
+[conversation.tools.review_rename.parameters.from]
+type = "string"
+required = true
+summary = "Currently tracked path of the moved file, relative to the workspace root."
+
+[conversation.tools.review_rename.parameters.to]
+type = "string"
+required = true
+summary = "New path of the file, relative to the workspace root."

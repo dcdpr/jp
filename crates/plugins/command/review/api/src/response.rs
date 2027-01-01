@@ -9,6 +9,8 @@ use std::{collections::BTreeMap, fmt};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::rename::Rename;
+
 /// What `GET /api/reviews` answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Listing {
@@ -111,6 +113,13 @@ pub struct DetailReply {
     /// A tracked file that cannot be read counts as differing.
     pub working_tree_changed: bool,
 
+    /// Tracked file paths missing from the working tree (deleted or moved).
+    /// Always empty while a pass is running.
+    ///
+    /// Use `POST /api/reviews/{id}/renames` to record a moved file's new path.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
+
     /// Configured delegated review profiles on the server; empty when none are
     /// configured.
     ///
@@ -168,6 +177,13 @@ pub struct Detail {
     pub version: u32,
 
     pub versions: Vec<Version>,
+
+    /// Recorded tracked-file renames in chronological order.
+    ///
+    /// `files` and all other paths in the review already reflect each file's
+    /// current tracked path.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renames: Vec<Rename>,
 
     /// The conversation the review's passes run in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
