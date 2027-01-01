@@ -1,7 +1,6 @@
 //! Workspace scaffolding for `jp review`: tool definitions (`jp review tools
-//! init`), the configurations passes and delegated reviews run under (`jp
-//! review init`), and the comparisons for a version control system (`jp review
-//! init --vcs`).
+//! init`), pass and delegation configs (`jp review init`), and version control
+//! comparisons (`jp review init --vcs`).
 //!
 //! Existing files with different contents are overwritten only when git can
 //! restore them or when `--force` is passed (see [`overwrite`]).
@@ -40,10 +39,10 @@ pub(crate) const DELEGATE_FILE: &str = "delegate.toml";
 /// What `jp review init` writes into [`DELEGATE_FILE`].
 pub(crate) const DELEGATE: &str = include_str!("../config/delegate.toml");
 
-/// The file `jp review init --vcs` writes the comparisons into.
+/// Filename written by `jp review init --vcs`.
 pub(crate) const COMPARISONS_FILE: &str = "comparisons.toml";
 
-/// What `jp review init --vcs git` writes into [`COMPARISONS_FILE`].
+/// Template written to [`COMPARISONS_FILE`] by `jp review init --vcs git`.
 pub(crate) const GIT_COMPARISONS: &str = include_str!("../config/comparisons-git.toml");
 
 /// Write the tool definitions into `dir`, creating it if needed.
@@ -51,9 +50,9 @@ pub(crate) fn tools_init(dir: &Utf8Path, force: bool) -> Result<Output, String> 
     DEFINITIONS.init(dir, force).map(Output::from)
 }
 
-/// Write [`CONFIG_FILE`] and [`DELEGATE_FILE`] into `dir`, creating it if
-/// needed, and [`COMPARISONS_FILE`] with the comparisons for `vcs` when one is
-/// named.
+/// Write [`CONFIG_FILE`] and [`DELEGATE_FILE`] into `dir`, creating `dir` if
+/// needed.
+/// When `vcs` is set, also write [`COMPARISONS_FILE`].
 pub(crate) fn init(dir: &Utf8Path, force: bool, vcs: Option<Vcs>) -> Result<Output, String> {
     let mut command = format!("jp review init {dir}");
     let mut files = vec![(CONFIG_FILE, CONFIG), (DELEGATE_FILE, DELEGATE)];
@@ -74,8 +73,8 @@ pub(crate) fn init(dir: &Utf8Path, force: bool, vcs: Option<Vcs>) -> Result<Outp
     );
     if vcs.is_some() {
         text.push_str(
-            "Extend `comparisons.toml` from the workspace configuration for `jp review start \
-             --compare` to review its comparisons.\n",
+            "Extend `comparisons.toml` from your workspace configuration to use its comparisons \
+             with `jp review start --compare`.\n",
         );
     }
 

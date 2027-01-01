@@ -740,8 +740,8 @@ fn versions_count_up_and_the_base_is_found_by_its_label() {
     assert_eq!(review.blob(3, "a.md"), None);
 }
 
-/// A `review.json` written before a version could say more of a file than its
-/// blob names each file by its blob alone, and knows no comparison.
+/// Legacy `review.json` files with bare blob hashes and no comparison field
+/// round-trip unchanged.
 #[test]
 fn a_review_written_by_an_earlier_build_reads_and_is_written_back_the_same() {
     let stored = json!({

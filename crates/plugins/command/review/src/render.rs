@@ -553,13 +553,12 @@ pub(crate) fn pass_end(report: &PassReport<'_>) -> String {
     out
 }
 
-/// What changed from one version to another, as a unified diff per file: each
-/// path under `vN/`, the version it is read in, and `/dev/null` for a file
-/// absent from a version.
+/// Format a [`DiffView`] as a unified diff per file, prefixing paths with `vN/`
+/// (or `/dev/null` for added and deleted files).
 ///
-/// A renamed file has its earlier path on the `---` line, and no hunks when
-/// nothing else changed.
-/// A file that isn't text is named on one line, as `diff` names it.
+/// Renamed files show the old path on the `---` line (with no hunks for a pure
+/// rename).
+/// Binary files render as a single `Binary files ... differ` line.
 pub(crate) fn diff(view: &DiffView) -> String {
     let mut out = String::new();
     for file in &view.files {

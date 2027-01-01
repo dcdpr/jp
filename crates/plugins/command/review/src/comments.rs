@@ -87,7 +87,7 @@ pub(crate) fn anchor_at(
 
     let version = ctx.tree().record(review, blobs, now)?;
     let (root, cwd) = ctx.bases();
-    let files = listed(review, version);
+    let files = paths_in_version(review, version);
     let (path, range) = anchor::place(at, &files, |typed| {
         review.resolve_tracked_path(&root, &cwd, &files, typed)
     })?;
@@ -96,9 +96,8 @@ pub(crate) fn anchor_at(
     Ok(Anchor { version, target })
 }
 
-/// The paths version `version` of `review` lists, which a comment written
-/// against it can name.
-pub(crate) fn listed(review: &Review, version: u32) -> Vec<String> {
+/// Return the file paths listed in `version` of `review`.
+pub(crate) fn paths_in_version(review: &Review, version: u32) -> Vec<String> {
     review
         .files(version)
         .into_iter()
@@ -109,7 +108,7 @@ pub(crate) fn listed(review: &Review, version: u32) -> Vec<String> {
 /// Validate that `path` (and optional `range`) exists in `version` of `review`,
 /// returning the corresponding [`Target`].
 ///
-/// A file that isn't UTF-8 text has no lines for a range to name.
+/// Binary (non-UTF-8) files do not support line ranges.
 pub(crate) fn target(
     review: &Review,
     blobs: &Blobs,
@@ -125,7 +124,10 @@ pub(crate) fn target(
         return Ok(Target::File(path));
     };
     let name = entry.blob().ok_or_else(|| {
-        format!("{path} is not UTF-8 text in version {version}; comment on the file as a whole.")
+        format!(
+            "{path} is binary (not UTF-8 text) in version {version}; comment on the file as a \
+             whole."
+        )
     })?;
 
     let contents = blobs.get(name)?;

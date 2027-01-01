@@ -1,34 +1,34 @@
-# The comparisons `jp review start --compare` reviews, in a git repository.
+# Comparisons for `jp review start --compare` in a git repository.
 #
-# A review of a comparison follows the files that differ between an earlier
-# state of the workspace and the working tree. Each comparison runs commands in
-# the workspace root, without a shell:
+# A comparison review tracks files that differ between an earlier workspace
+# state and the working tree. Each comparison runs commands in the workspace
+# root without a shell:
 #
-# - `diff` prints the differing files as a diff. It has to print every line of
-#   a changed file as context (`--unified=1000000`), so the diff holds each
-#   file whole, before and after.
-# - `new_files` prints the paths of files the diff leaves out, one per line:
-#   git's diff doesn't show files it doesn't track yet.
-# - `log` prints the descriptions of the changes compared.
-# - `args` gives the default of each `{name}` in the commands, which
-#   `jp review start --compare NAME --arg name=value` replaces.
+# - `diff` prints changed files as a diff with every line as context
+#   (`--unified=1000000`), so each hunk contains the full before and after
+#   content of the file.
+# - `new_files` prints paths omitted from the diff, one per line (for git,
+#   untracked files).
+# - `log` prints descriptions of the compared changes, such as commit messages.
+# - `args` defines default values for `{name}` placeholders, overridable via
+#   `jp review start --compare NAME --arg name=value`.
 #
-# The commands need git 2.41 or later, for `--default-prefix`. Each puts
-# `--end-of-options` before a `{name}` it fills in, so git reads the value as a
-# revision whatever it holds.
+# These commands require git 2.41 or later (for `--default-prefix`). Each
+# command places `--end-of-options` before `{name}` placeholders so git treats
+# substituted values as revisions rather than flags.
 #
-# Extend this file from the workspace configuration. Add the files to mark as
-# generated there too, as glob patterns relative to the workspace root:
+# Extend this file from your workspace configuration. You can also mark
+# generated files there using glob patterns relative to the workspace root:
 #
 #     [plugins.command.review.options]
 #     generated = ["**/Cargo.lock", "**/*.snap"]
 
 [plugins.command.review.options]
-# The comparison used when none is named.
+# Default comparison used when no name is given.
 compare = "branch"
 
-# Everything that changed on the current branch since it left `base`, whether
-# committed or not.
+# All changes on the current branch since diverging from `base`, committed or
+# uncommitted.
 [plugins.command.review.options.comparisons.branch]
 label = "Changes on this branch"
 diff = [
@@ -50,7 +50,7 @@ new_files = ["git", "ls-files", "--others", "--exclude-standard"]
 log = ["git", "log", "--format=%B", "--end-of-options", "{base}..HEAD"]
 args = { base = "main" }
 
-# Everything that isn't committed yet.
+# All uncommitted changes in the working tree.
 [plugins.command.review.options.comparisons.uncommitted]
 label = "Uncommitted changes"
 diff = [

@@ -473,7 +473,7 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    /// The working tree the review's files are read from.
+    /// Return a [`Tree`] handle for snapshotting working-tree files.
     fn tree(&self) -> Tree<'_> {
         Tree::new(self.root, self.options)
     }
@@ -532,8 +532,8 @@ impl Writer<'_> {
     /// [`Anchor`] for the passage referenced or changed by a reply to
     /// `comment`.
     ///
-    /// Defaults `place.path` to `comment`'s file when omitted, at the path the
-    /// file has now when it was renamed since the comment was written.
+    /// Defaults `place.path` to `comment`'s file when omitted, following
+    /// renames to the current version.
     fn place_at(
         &self,
         review: &mut Review,
@@ -558,8 +558,8 @@ impl Writer<'_> {
             .map_err(|refusal| refusal.message(comment.review))?;
         let version = self.tree().record(review, blobs, at)?;
         if let (None, Target::File(path) | Target::Range(path, _)) = (&place.path, &on.target) {
-            let there = review.path_in(on.version, path, version);
-            place.path = Some(there.unwrap_or_else(|| path.clone()));
+            let target_path = review.path_in(on.version, path, version);
+            place.path = Some(target_path.unwrap_or_else(|| path.clone()));
         }
 
         Ok(Anchor {
@@ -807,7 +807,7 @@ impl Writer<'_> {
                 .1
         } else {
             let to = cmd::version(id, &review, args.to)?;
-            let before = cmd::before(&review, to);
+            let before = cmd::previous_version(&review, to);
             let from = cmd::version(id, &review, Some(args.from.unwrap_or(before)))?;
             [from, to]
         };
@@ -816,7 +816,7 @@ impl Writer<'_> {
             Some(typed) => {
                 let files: Vec<String> = span
                     .into_iter()
-                    .flat_map(|version| comments::listed(&review, version))
+                    .flat_map(|version| comments::paths_in_version(&review, version))
                     .collect();
                 let path = review
                     .resolve_tracked_path(self.root, self.root, &files, typed)
@@ -946,7 +946,7 @@ impl Place {
         let Some(typed) = self.path else {
             return Ok(Target::Review);
         };
-        let files = comments::listed(review, version);
+        let files = comments::paths_in_version(review, version);
         let path = review
             .resolve_tracked_path(root, root, &files, &typed)
             .ok_or_else(|| {

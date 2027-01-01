@@ -10,12 +10,10 @@ use crate::{
     tests::test_support::{commit, git, git_options, repository},
 };
 
-/// The options `jp review init --vcs git` writes.
 fn shipped() -> Options {
     Options::read(&git_options()).unwrap()
 }
 
-/// The commands of the shipped comparison `name`, with its default arguments.
 fn shipped_commands(name: &str) -> Commands {
     let options = shipped();
     let (name, comparison) = options.comparison(Some(name)).unwrap();
@@ -23,7 +21,6 @@ fn shipped_commands(name: &str) -> Commands {
     Commands::new(&name, comparison, &BTreeMap::new()).unwrap()
 }
 
-/// The commands of a comparison `name` whose `diff` command is `diff`.
 fn commands(name: &str, diff: &[&str]) -> Commands {
     let comparison = Comparison {
         diff: diff.iter().map(|word| (*word).to_owned()).collect(),
@@ -48,10 +45,9 @@ fn change(path: &str, before: Side, after: Side) -> Change {
 
 const LETTERS: &str = "a\nb\nc\nd\ne\nf\ng\nh\n";
 
-/// The shipped `branch` comparison, run by git on a branch with every kind of
-/// change it has to read: edited, added, deleted, renamed with and without
-/// edits, empty, binary, named with a byte git quotes, uncommitted, and
-/// untracked.
+/// Exercise the shipped `branch` comparison against all change kinds: edited,
+/// added, deleted, renamed (with and without edits), empty, binary, git-quoted
+/// non-ASCII paths, uncommitted edits, and untracked files.
 #[test]
 fn the_branch_comparison_reads_every_kind_of_change_git_prints() {
     let root = repository();
@@ -115,9 +111,8 @@ fn the_branch_comparison_reads_every_kind_of_change_git_prints() {
     ]);
 }
 
-/// The shipped `uncommitted` comparison: what the working tree holds that the
-/// last commit doesn't, a deleted empty file and an untracked file whose name
-/// git quotes included.
+/// Exercise the shipped `uncommitted` comparison, including a deleted empty
+/// file and an untracked file with a git-quoted non-ASCII path.
 #[test]
 fn the_uncommitted_comparison_reads_what_is_not_committed() {
     let root = repository();
@@ -151,9 +146,9 @@ fn a_comparison_that_finds_nothing_changes_no_file() {
     );
 }
 
-/// With `core.autocrlf`, git prints `\n` for a file that holds `\r\n` on disk.
-/// The base side is given the file's line endings, so only the edited line
-/// differs.
+/// With `core.autocrlf`, git emits `\n` for a CRLF working-tree file.
+/// Converting the base side to match disk line endings keeps only edited lines
+/// changed.
 #[test]
 fn the_base_side_takes_the_line_endings_the_file_has_on_disk() {
     let root = repository();
@@ -190,8 +185,8 @@ fn a_change_of_mode_alone_holds_the_file_on_both_sides() {
     )]);
 }
 
-/// A symbolic link holds its target's path, which is what git prints of it, and
-/// no file of its own to read.
+/// A symbolic link stores its target path in the diff rather than reading
+/// through to the target file.
 #[cfg(unix)]
 #[test]
 fn a_symbolic_link_is_read_as_git_prints_it() {
@@ -244,10 +239,10 @@ fn each_placeholder_takes_its_argument_and_a_default_fills_the_rest() {
     );
 }
 
-/// An assistant can name an argument's value, and git reads one starting with
-/// `-` as an option: `--output=FILE` writes a file.
+/// Reject empty, unknown, and flag-like argument values so callers (including
+/// an assistant) cannot inject flags such as `--output=FILE` into git.
 #[test]
-fn an_argument_a_program_would_read_as_an_option_is_refused() {
+fn rejects_empty_unknown_and_flag_like_arguments() {
     let comparison = Comparison {
         diff: vec!["git".to_owned(), "diff".to_owned(), "{base}".to_owned()],
         args: BTreeMap::from([("base".to_owned(), "main".to_owned())]),
@@ -260,25 +255,23 @@ fn an_argument_a_program_would_read_as_an_option_is_refused() {
 
     assert_eq!(
         new("base", "--output=stolen"),
-        "The comparison `branch` can't run: The argument `base` starts with `-`, which the \
-         command would read as an option: `--output=stolen`."
+        "Comparison `branch` cannot run: argument `base` cannot start with `-` \
+         (`--output=stolen`), as the command would parse it as a flag."
     );
     assert_eq!(
         new("base", ""),
-        "The comparison `branch` can't run: The argument `base` is empty."
+        "Comparison `branch` cannot run: argument `base` cannot be empty."
     );
     assert_eq!(
         new("head", "HEAD"),
-        "The comparison `branch` can't run: The comparison takes no argument `head`; its \
-         arguments are `base`."
+        "Comparison `branch` cannot run: unknown argument `head` (valid arguments: `base`)."
     );
 }
 
-/// The shipped commands put `--end-of-options` before the argument they fill
-/// in, so git reads a value that got past the check on arguments as a revision
-/// and not as `--output`, which writes a file.
+/// The shipped commands place `--end-of-options` before substituted arguments
+/// so git treats values as revisions rather than flags such as `--output`.
 #[test]
-fn git_reads_a_filled_in_argument_as_a_revision_whatever_it_holds() {
+fn end_of_options_prevents_flag_injection_in_git_commands() {
     let root = repository();
     let dir = root.path();
     fs::write(dir.join("a.txt"), "one\n").unwrap();
@@ -312,8 +305,8 @@ fn a_diff_that_prints_a_file_in_part_names_the_flag_that_prints_it_whole() {
 
     assert_eq!(
         short.changes(dir).unwrap_err(),
-        "The `diff` command of the comparison `short` printed only part of long.txt. It has to \
-         print every line of a changed file as context: pass it `--unified=1000000`."
+        "The `diff` command for comparison `short` produced a partial diff for `long.txt`. It \
+         must include full file context: pass `--unified=1000000`."
     );
 }
 
@@ -326,11 +319,10 @@ fn a_diff_command_that_fails_says_what_it_printed() {
 
     let error = bad.changes(root.path()).unwrap_err();
 
-    // The exit status reads differently on each platform, and git's message in
-    // each version.
+    // Exit status formatting and git stderr vary by platform and git version.
     assert!(
         error.starts_with(
-            "The `diff` command of the comparison `bad`, `git diff no-such-revision --`, failed ("
+            "The `diff` command `git diff no-such-revision --` for comparison `bad` failed ("
         ),
         "{error}"
     );
@@ -346,30 +338,29 @@ fn a_program_that_cannot_run_is_an_error() {
 
     assert!(
         error.starts_with(
-            "The `diff` command of the comparison `missing`, `jp-review-test-no-such-program`, \
-             couldn't run: "
+            "Failed to run `diff` command `jp-review-test-no-such-program` for comparison \
+             `missing`: "
         ),
         "{error}"
     );
 }
 
-/// A diff naming one file, `a.txt`, whose working-tree side is `after`.
 #[cfg(unix)]
 fn diff_of_a(after: &str) -> String {
     format!("--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+{after}\n")
 }
 
-/// A file edited while the diff ran holds something else than the diff printed,
-/// so the diff is read once more.
+/// Retry the diff command once if a file changed on disk while the first diff
+/// was running.
 #[cfg(unix)]
 #[test]
-fn a_diff_the_working_tree_no_longer_matches_is_read_again() {
+fn retries_diff_once_on_working_tree_mismatch() {
     let root = Utf8TempDir::new().unwrap();
     let dir = root.path();
     fs::write(dir.join("a.txt"), "ONE\n").unwrap();
     fs::write(dir.join("stale.diff"), diff_of_a("OLD")).unwrap();
     fs::write(dir.join("fresh.diff"), diff_of_a("ONE")).unwrap();
-    // The first run prints the stale diff, and every later one the fresh one.
+    // Emit the stale diff on the first run and the matching diff afterward.
     let script =
         "echo run >> runs; if [ -e ran ]; then cat fresh.diff; else touch ran; cat stale.diff; fi";
     let twice = commands("twice", &["sh", "-c", script]);
@@ -382,7 +373,7 @@ fn a_diff_the_working_tree_no_longer_matches_is_read_again() {
 
 #[cfg(unix)]
 #[test]
-fn a_diff_that_never_matches_the_working_tree_is_refused_after_two_runs() {
+fn fails_after_two_consecutive_working_tree_mismatches() {
     let root = Utf8TempDir::new().unwrap();
     let dir = root.path();
     fs::write(dir.join("a.txt"), "ONE\n").unwrap();
@@ -391,15 +382,15 @@ fn a_diff_that_never_matches_the_working_tree_is_refused_after_two_runs() {
 
     assert_eq!(
         stale.changes(dir).unwrap_err(),
-        "The `diff` command of the comparison `stale` printed something other than a.txt holds in \
-         the working tree, twice. A filter that rewrites the file when it is checked out causes \
-         that, as does a file that keeps changing."
+        "The `diff` command for comparison `stale` did not match the working tree content of \
+         `a.txt` on two consecutive attempts. This can happen if a clean/smudge filter rewrites \
+         the file on checkout or if the file is actively being modified."
     );
     assert_eq!(fs::read_to_string(dir.join("runs")).unwrap(), "run\nrun\n");
 }
 
-/// `diff` exits with 1 when the files differ, which is its answer and no
-/// failure.
+/// `diff` exits with 1 when files differ, which indicates differences rather
+/// than an error.
 #[cfg(unix)]
 #[test]
 fn a_diff_command_that_exits_with_one_found_differences() {
@@ -415,22 +406,23 @@ fn a_diff_command_that_exits_with_one_found_differences() {
     );
 }
 
-/// The file is read from the working tree next, so a path leading out of it is
-/// no path of the comparison's.
 #[test]
 fn a_path_outside_the_workspace_is_refused() {
-    assert_eq!(relative("./src/lib.rs"), Ok("src/lib.rs".to_owned()));
     assert_eq!(
-        relative("../secrets.txt"),
-        Err("The comparison names a path outside the workspace: ../secrets.txt".to_owned())
+        normalize_relative_path("./src/lib.rs"),
+        Ok("src/lib.rs".to_owned())
     );
     assert_eq!(
-        relative("/etc/passwd"),
-        Err("The comparison names a path outside the workspace: /etc/passwd".to_owned())
+        normalize_relative_path("../secrets.txt"),
+        Err("Comparison path is outside the workspace: `../secrets.txt`".to_owned())
     );
     assert_eq!(
-        relative("."),
-        Err("The comparison names a path that is no file: `.`".to_owned())
+        normalize_relative_path("/etc/passwd"),
+        Err("Comparison path is outside the workspace: `/etc/passwd`".to_owned())
+    );
+    assert_eq!(
+        normalize_relative_path("."),
+        Err("Comparison path is not a file: `.`".to_owned())
     );
 }
 
@@ -440,15 +432,15 @@ fn lines_compare_without_their_line_endings() {
     assert!(!same_lines(b"one\ntwo\n", b"one\r\ntwo"));
     assert!(!same_lines(b"one\n", b"one\r"));
     assert_eq!(
-        with_endings_of(b"a\nb".to_vec(), b"x\n", b"x\r\n"),
+        match_line_endings(b"a\nb".to_vec(), b"x\n", b"x\r\n"),
         b"a\r\nb"
     );
     assert_eq!(
-        with_endings_of(b"a\r\nb\r\n".to_vec(), b"x\r\n", b"x\n"),
+        match_line_endings(b"a\r\nb\r\n".to_vec(), b"x\r\n", b"x\n"),
         b"a\nb\n"
     );
     assert_eq!(
-        with_endings_of(b"a\r\nb\n".to_vec(), b"x\n", b"x\n"),
+        match_line_endings(b"a\r\nb\n".to_vec(), b"x\n", b"x\n"),
         b"a\r\nb\n"
     );
 }

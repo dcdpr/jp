@@ -292,9 +292,9 @@ fn version(id: ReviewId, review: &Review, asked: Option<u32>) -> Result<u32, Api
     cmd::version(id, review, asked).map_err(ApiError::not_found)
 }
 
-/// Resolve `path` to a file of `review`, or return 404: a named file by its
-/// current or a former path, or a file a version of the review lists by that
-/// exact path.
+/// Resolve `path` to a tracked file in `review`: a named file by its current or
+/// a former path, or the exact path of a file listed in any version.
+/// Returns `404` if not found.
 fn tracked<'a>(id: ReviewId, review: &'a Review, path: &str) -> Result<&'a str, ApiError> {
     let listed = || {
         review
@@ -438,7 +438,9 @@ pub(crate) fn file(
     let name = entry.blob().ok_or_else(|| {
         ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            format!("{path} is not UTF-8 text in version {number}, which records its hash alone."),
+            format!(
+                "{path} is binary (not UTF-8 text) in version {number}; only its hash is recorded."
+            ),
         )
     })?;
     let source = store.blobs(id).get(name)?;
@@ -516,7 +518,11 @@ fn span(id: ReviewId, review: &Review, query: &DiffQuery) -> Result<[u32; 2], Ap
         let from = version(
             id,
             review,
-            Some(query.from.unwrap_or_else(|| cmd::before(review, to))),
+            Some(
+                query
+                    .from
+                    .unwrap_or_else(|| cmd::previous_version(review, to)),
+            ),
         )?;
         return Ok([from, to]);
     };
@@ -959,7 +965,8 @@ fn anchor(
     }
     let name = entry.blob().ok_or_else(|| {
         ApiError::invalid(format!(
-            "{path} is not UTF-8 text in version {version}; comment on the file as a whole."
+            "{path} is binary (not UTF-8 text) in version {version}; comment on the file as a \
+             whole."
         ))
     })?;
 

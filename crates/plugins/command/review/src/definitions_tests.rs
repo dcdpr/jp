@@ -174,8 +174,8 @@ fn init_with_a_version_control_system_writes_its_comparisons_too() {
              `plugins.command.review.options.cfg`, the way `--cfg` takes it, for passes to run \
              under it, and `delegate.toml` to the `cfg` of each profile under \
              `plugins.command.review.options.delegate.profiles`.\nExtend `comparisons.toml` from \
-             the workspace configuration for `jp review start --compare` to review its \
-             comparisons.\n",
+             your workspace configuration to use its comparisons with `jp review start \
+             --compare`.\n",
             dir.path().join(CONFIG_FILE),
             dir.path().join(DELEGATE_FILE),
             dir.path().join(COMPARISONS_FILE)
@@ -187,10 +187,10 @@ fn init_with_a_version_control_system_writes_its_comparisons_too() {
     );
 }
 
-/// This repository's own configuration holds a copy of the comparisons `jp
-/// review init --vcs git` writes, which has to follow them.
+/// Keep the workspace review config in sync with the git comparisons shipped by
+/// `jp review init --vcs git`.
 #[test]
-fn this_repositorys_comparisons_are_the_shipped_ones() {
+fn workspace_comparisons_match_shipped_git_comparisons() {
     let path = Utf8Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../../.jp/config/plugins/review.toml");
     let own = Options::read(&options_in(&fs::read_to_string(path).unwrap())).unwrap();
@@ -200,10 +200,10 @@ fn this_repositorys_comparisons_are_the_shipped_ones() {
     assert_eq!(own.comparisons, shipped.comparisons);
 }
 
-/// The patterns are the ones `.gitattributes` marks `linguist-generated`, read
-/// as this plugin matches them.
+/// Verify that the workspace `generated` globs match the paths marked
+/// `linguist-generated` in `.gitattributes`.
 #[test]
-fn this_repositorys_generated_patterns_match_what_git_calls_generated() {
+fn workspace_generated_patterns_match_gitattributes() {
     let path = Utf8Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../../.jp/config/plugins/review.toml");
     let own = Options::read(&options_in(&fs::read_to_string(path).unwrap())).unwrap();

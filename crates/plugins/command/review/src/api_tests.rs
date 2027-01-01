@@ -155,8 +155,8 @@ fn a_review_needs_files_inside_the_workspace() {
     );
 }
 
-/// A file that isn't text has no lines to name or render: a version records its
-/// hash, and a comment is on the file as a whole.
+/// Binary files store only a hash and accept whole-file comments but not line
+/// ranges.
 #[test]
 fn a_binary_file_is_recorded_by_its_hash_and_commented_on_as_a_whole() {
     let (_tmp, workspace) = workspace();
@@ -182,7 +182,8 @@ fn a_binary_file_is_recorded_by_its_hash_and_commented_on_as_a_whole() {
     assert_eq!(
         comment(&ctx, id, lines).unwrap_err(),
         ApiError::invalid(
-            "docs/logo.png is not UTF-8 text in version 1; comment on the file as a whole."
+            "docs/logo.png is binary (not UTF-8 text) in version 1; comment on the file as a \
+             whole."
         )
     );
     let query: FileQuery = serde_json::from_value(json!({ "path": "docs/logo.png" })).unwrap();
@@ -190,7 +191,7 @@ fn a_binary_file_is_recorded_by_its_hash_and_commented_on_as_a_whole() {
         file(&workspace.store, id, 1, &query).unwrap_err(),
         ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "docs/logo.png is not UTF-8 text in version 1, which records its hash alone."
+            "docs/logo.png is binary (not UTF-8 text) in version 1; only its hash is recorded."
         )
     );
 

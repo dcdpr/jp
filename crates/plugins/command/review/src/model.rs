@@ -1,11 +1,11 @@
 //! Core review data model and state transitions (`review.json`).
 //!
-//! [`Review`] represents the serialized state of a review: the files it names
-//! and their renames ([`crate::renames`]) or the comparison it follows, file
-//! versions, comments, replies, passes, and what the reviewer approved and read
+//! [`Review`] holds the serialized state of a review: tracked file paths and
+//! their renames ([`crate::renames`]) or comparison configuration, file
+//! versions, comments, replies, passes, and reviewer progress
 //! ([`crate::progress`]).
-//! Which files a version holds, and how a file is followed from one version to
-//! another, is in [`crate::versions`].
+//! Version file lookups and rename tracking for comparison reviews live in
+//! [`crate::versions`].
 //! All mutations validate invariants and return a [`Refusal`] on invalid state
 //! transitions; disk I/O is handled by [`crate::store`] and
 //! [`crate::snapshot`].
@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 // `review.json` stores these as the HTTP API writes them.
 pub use jp_review_api::{
-    Compared, Draft, FileContent, FileEntry, Resolution, Role, State, Status, Verdict,
+    ComparisonRef, Draft, FileContent, FileEntry, Resolution, Role, State, Status, Verdict,
 };
 use serde::{Deserialize, Serialize};
 
@@ -36,12 +36,11 @@ use crate::{
 /// read files written by newer builds (see the crate docs).
 pub const FORMAT: u32 = 1;
 
-/// Label of a version holding what the files are compared with: what the `base`
-/// command printed, or the base side of a comparison.
+/// Label for a base version, produced by a `base` command or the base side of a
+/// comparison.
 pub const BASE_LABEL: &str = "base";
 
-/// Map from a file's path, relative to the workspace root, to what a version
-/// holds of it.
+/// Map from workspace-relative file path to its recorded [`FileEntry`].
 pub type Files = BTreeMap<String, FileEntry>;
 
 /// Serialized state of a review in `review.json`.
@@ -59,8 +58,8 @@ pub struct Review {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_at: Option<DateTime<Utc>>,
 
-    /// The files a review of named files follows, relative to the workspace
-    /// root, in the order they were named; empty for a review of a comparison.
+    /// Workspace-relative file paths for a named-file review, in the order
+    /// provided; empty for a comparison review.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<String>,
 
@@ -68,10 +67,10 @@ pub struct Review {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renames: Vec<Rename>,
 
-    /// The comparison whose differing files the review follows; `None` for a
-    /// review of named files.
+    /// Configured comparison for a comparison review, or `None` for a review of
+    /// named files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub comparison: Option<Compared>,
+    pub comparison: Option<ComparisonRef>,
 
     pub versions: Vec<Version>,
 
@@ -93,7 +92,7 @@ pub struct Review {
     pub progress: Progress,
 }
 
-/// Snapshot of the review's files at a point in time.
+/// Snapshot of review files at a point in time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Version {
     pub number: u32,
@@ -103,8 +102,8 @@ pub struct Version {
 
     pub created_at: DateTime<Utc>,
 
-    /// For a version of a comparison's working tree, the number of the version
-    /// holding the base it compares against.
+    /// Base version number that a comparison working-tree version compares
+    /// against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<u32>,
 
@@ -553,8 +552,8 @@ impl Review {
             .find(|version| version.number == number)
     }
 
-    /// The base version the latest version compares against, or else the first
-    /// version labelled [`BASE_LABEL`], if the review has one.
+    /// Return the base version that the latest version compares against, or the
+    /// first version labelled [`BASE_LABEL`] in a named-file review.
     pub fn base(&self) -> Option<u32> {
         let labelled = || {
             self.versions

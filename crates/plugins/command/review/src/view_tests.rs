@@ -15,7 +15,6 @@ fn id() -> ReviewId {
     "R-1h4k2m9".parse().unwrap()
 }
 
-/// The entry of a text file held in the blob `hash`.
 fn blob(hash: &str) -> FileEntry {
     Some(hash.to_owned()).into()
 }
@@ -38,8 +37,8 @@ fn files<const N: usize>(entries: [(&str, FileEntry); N]) -> Files {
         .collect()
 }
 
-/// A review of a comparison whose third version renamed two files, one of them
-/// edited, and changed a binary one.
+/// Build a comparison review whose version 3 renames two files (one with edits)
+/// and updates a binary file.
 fn renaming() -> (Review, Texts) {
     let mut review = Review::new("Branch".to_owned(), "Jane".to_owned(), at(), vec![]);
     let base = review.record(
@@ -51,12 +50,12 @@ fn renaming() -> (Review, Texts) {
         Some(BASE_LABEL),
         at(),
     );
-    review.record_against(
+    review.record_with_base(
         files([("logo.png", binary("aaaa")), ("old.rs", blob("o1"))]),
         base,
         at(),
     );
-    review.record_against(
+    review.record_with_base(
         files([
             ("kept.rs", renamed("m0", "moved.rs")),
             ("logo.png", binary("bbbb")),
@@ -133,10 +132,8 @@ fn one_file_of_a_diff_is_named_by_its_path_in_either_version() {
     assert_eq!(paths("other.rs"), [] as [&str; 0]);
 }
 
-/// The base version holds what each file is compared with, at the path it has
-/// there.
 #[test]
-fn a_version_is_compared_with_its_base_by_each_files_path_there() {
+fn diff_against_base_maps_renamed_files_to_base_paths() {
     let (review, texts) = renaming();
 
     let diff = changes(id(), &review, [1, 3], None, &texts);

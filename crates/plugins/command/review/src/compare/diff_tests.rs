@@ -385,11 +385,11 @@ fn a_file_printed_in_part_is_refused() {
 
     assert_eq!(
         parse(two_hunks.as_bytes()),
-        Err(Unread::Partial("long.txt".to_owned()))
+        Err(ParseError::Partial("long.txt".to_owned()))
     );
     assert_eq!(
         parse(from_line_five.as_bytes()),
-        Err(Unread::Partial("long.txt".to_owned()))
+        Err(ParseError::Partial("long.txt".to_owned()))
     );
 }
 
@@ -405,8 +405,8 @@ fn a_hunk_shorter_than_it_counts_is_refused() {
 
     assert_eq!(
         parse(diff.as_bytes()),
-        Err(Unread::Malformed(
-            "a hunk of a.txt doesn't hold the lines it counts".to_owned()
+        Err(ParseError::Malformed(
+            "hunk for `a.txt` does not match its declared line counts".to_owned()
         ))
     );
 }
@@ -441,14 +441,13 @@ fn a_file_that_became_a_symbolic_link_is_one_file() {
     );
 }
 
-/// What `jj diff --git --context=1000000` printed, with jj 0.45.1, for a change
-/// that edits, adds, deletes, and renames a file, adds an empty one, and
-/// changes a binary one.
+/// Output from `jj diff --git --context=1000000` (jj 0.45.1) covering edited,
+/// added, deleted, renamed, empty, and binary files.
 ///
-/// It is git's format, with shorter hashes on the `index` line and no
-/// `similarity index` line for a rename.
+/// Matches git diff format with shorter index hashes and no `similarity index`
+/// line on renames.
 #[test]
-fn the_diff_jj_prints_in_git_format_is_read() {
+fn parses_jj_git_format_diff() {
     let diff = concat!(
         "diff --git a/empty b/empty\n",
         "new file mode 100644\n",
@@ -503,15 +502,14 @@ fn the_diff_jj_prints_in_git_format_is_read() {
     );
 }
 
-/// What Apple's `diff -ruN -U 1000000` printed for two directories, with each
-/// directory's path shortened to its last component.
+/// Output from macOS `diff -ruN -U 1000000` comparing two directories.
 ///
-/// A path is followed by a tab and a timestamp, and sits under the directory
-/// compared, which is stripped like git's `a/` and `b/`.
-/// A file only one directory holds is printed as empty in the other, the same
-/// as a file that was emptied, and a binary file has no `diff` line of its own.
+/// Paths are followed by a tab and timestamp and prefixed with the compared
+/// directory name (stripped like git's `a/` and `b/`).
+/// Files present in only one directory appear empty on the other side, and
+/// binary files appear without a `diff` command header.
 #[test]
-fn the_unified_format_of_diff_is_read() {
+fn parses_unified_recursive_diff() {
     let diff = concat!(
         "Binary files base/logo.bin and work/logo.bin differ\n",
         "diff -ruN -U 1000000 base/my notes.md work/my notes.md\n",
@@ -587,17 +585,15 @@ fn a_diff_of_two_files_opens_at_its_first_header() {
     );
 }
 
-/// Without `-N`, `diff -r` names a file only one directory holds and prints
-/// nothing of it.
+/// Without `-N`, `diff -r` emits `Only in ...` lines without file content.
 #[test]
 fn a_file_listed_without_its_content_is_refused() {
     let diff = "Only in work/src: new.rs\n";
 
     assert_eq!(
         parse(diff.as_bytes()),
-        Err(Unread::Malformed(
-            "it lists a file without its content, `Only in work/src: new.rs`; `diff` prints it \
-             with `-N`"
+        Err(ParseError::Malformed(
+            "file listed without content (`Only in work/src: new.rs`); pass `-N` to `diff`"
                 .to_owned()
         ))
     );

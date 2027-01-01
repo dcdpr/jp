@@ -20,8 +20,9 @@
 //! cfg = ["review/delegate", "personas/rfd-reviewer"]
 //! ```
 //!
-//! A review of a comparison follows the files one of the `comparisons` finds
-//! changed ([`Comparison`]), which `jp review init DIR --vcs git` writes:
+//! Comparison reviews track files that a configured comparison under
+//! `comparisons` ([`Comparison`]) reports as changed.
+//! Run `jp review init DIR --vcs git` to generate default git comparisons:
 //!
 //! ```toml
 //! [plugins.command.review.options]
@@ -98,43 +99,43 @@ pub(crate) struct Options {
     /// The `delegate` section: the profiles delegated reviews run under.
     pub delegate: Delegate,
 
-    /// The comparison a review follows when none is named.
+    /// Default comparison name used when `--compare` is passed without a name.
     pub compare: Option<String>,
 
-    /// Glob patterns, matched against paths relative to the workspace root, of
-    /// the files each version marks as generated.
+    /// Glob patterns (relative to the workspace root) marking files as
+    /// generated in each version.
     pub generated: Vec<String>,
 
-    /// The comparisons a review can follow, by name.
+    /// Named comparisons available for comparison reviews.
     pub comparisons: BTreeMap<String, Comparison>,
 }
 
-/// A comparison between an earlier workspace state and the working tree, as
-/// commands that print it.
+/// Configured comparison between an earlier base state and the working tree.
 ///
-/// Each command is a program and its arguments, run in the workspace root
-/// without a shell.
-/// A `{name}` in an argument is replaced with the value of the argument `name`,
-/// which `args` gives a default for.
+/// Each command is an argv array executed in the workspace root without a
+/// shell.
+/// `{name}` placeholders in arguments are substituted from `args` or
+/// caller-provided overrides.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub(crate) struct Comparison {
-    /// What a person reads; the comparison's name when unset.
+    /// Human-readable display label; falls back to the comparison name when
+    /// unset.
     pub label: Option<String>,
 
-    /// Prints the differing files as a diff in git's format, with every line of
-    /// each file as context.
+    /// Command that outputs changed files as a git or unified diff with full
+    /// file context.
     pub diff: Vec<String>,
 
-    /// Prints the paths of files the diff leaves out, one per line, such as
-    /// files the version control system doesn't track yet.
+    /// Optional command that outputs paths omitted from `diff`, one per line
+    /// (for example, untracked files).
     pub new_files: Option<Vec<String>>,
 
-    /// Prints the descriptions of the changes compared, such as commit
+    /// Optional command that outputs change descriptions, such as commit
     /// messages.
     pub log: Option<Vec<String>>,
 
-    /// The default value of each `{name}` placeholder.
+    /// Default values for `{name}` placeholders in the comparison commands.
     pub args: BTreeMap<String, String>,
 }
 
@@ -378,16 +379,14 @@ impl Options {
             .join(", ")
     }
 
-    /// The comparison `named` names, or the default one when unnamed: the
-    /// `compare` option, or the only comparison.
-    ///
-    /// The error says which comparisons there are, or how to add one.
+    /// Resolve `named` to a configured comparison, falling back to `compare` or
+    /// the sole configured comparison when `named` is `None`.
     pub(crate) fn comparison(&self, named: Option<&str>) -> Result<(String, &Comparison), String> {
         let comparisons = &self.comparisons;
         if comparisons.is_empty() {
             return Err(format!(
-                "No comparison is configured; `jp review init DIR --vcs git` writes the ones for \
-                 git, under `{OPTIONS_KEY}.comparisons`."
+                "No comparisons are configured under `{OPTIONS_KEY}.comparisons`. Run `jp review \
+                 init DIR --vcs git` to generate default git comparisons."
             ));
         }
 
@@ -399,7 +398,7 @@ impl Options {
             }
             (None, None) => {
                 return Err(format!(
-                    "Name a comparison: {}. Or set `{OPTIONS_KEY}.compare`.",
+                    "Specify a comparison ({}), or set `{OPTIONS_KEY}.compare`.",
                     self.comparison_names()
                 ));
             }
@@ -410,14 +409,14 @@ impl Options {
             .map(|comparison| (name.clone(), comparison))
             .ok_or_else(|| {
                 format!(
-                    "No comparison `{name}`; the comparisons are {}.",
+                    "Unknown comparison `{name}`. Configured comparisons: {}.",
                     self.comparison_names()
                 )
             })
     }
 
-    /// Every comparison's name, quoted and joined: `` `branch`, `uncommitted`
-    /// ``.
+    /// Format configured comparison names as backtick-quoted, comma-separated
+    /// text.
     fn comparison_names(&self) -> String {
         self.comparisons
             .keys()
@@ -426,9 +425,9 @@ impl Options {
             .join(", ")
     }
 
-    /// The `generated` patterns, to match paths against.
+    /// Compile configured `generated` glob patterns for path matching.
     pub(crate) fn generated(&self) -> Generated {
-        // `read` refused a pattern that doesn't parse.
+        // `Options::read` already validated every pattern.
         Generated(
             self.generated
                 .iter()
@@ -489,14 +488,16 @@ impl Options {
     }
 }
 
-/// The files the `generated` option marks.
+/// Compiled glob patterns for identifying generated files.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Generated(Vec<Pattern>);
 
 impl Generated {
-    /// Whether `path`, relative to the workspace root, matches a pattern.
+    /// Return `true` if workspace-relative `path` matches any configured
+    /// generated-file pattern.
     ///
-    /// A `*` matches within one directory, and `**/` any number of them.
+    /// `*` matches within a single directory segment; `**/` matches zero or
+    /// more directory segments.
     pub(crate) fn matches(&self, path: &str) -> bool {
         let options = MatchOptions {
             case_sensitive: true,
@@ -511,12 +512,10 @@ impl Generated {
 }
 
 impl Comparison {
-    /// The value of every argument of the comparison: `given`, and the default
-    /// of each argument it leaves out.
+    /// Merge caller-supplied `given` arguments over the comparison defaults.
     ///
-    /// Refused when `given` names an argument the comparison has no default
-    /// for, or a value that is empty or starts with `-`, which the program run
-    /// would read as an option.
+    /// Rejects unknown argument names, empty values, and values starting with
+    /// `-` (which the invoked command could parse as flags).
     pub(crate) fn arguments(
         &self,
         given: &BTreeMap<String, String>,
@@ -526,15 +525,15 @@ impl Comparison {
             if !self.args.contains_key(name) {
                 let known: Vec<String> = self.args.keys().map(|key| format!("`{key}`")).collect();
                 return Err(if known.is_empty() {
-                    format!("The comparison takes no arguments, and `{name}` is given.")
+                    format!("unknown argument `{name}` (this comparison takes no arguments)")
                 } else {
                     format!(
-                        "The comparison takes no argument `{name}`; its arguments are {}.",
+                        "unknown argument `{name}` (valid arguments: {})",
                         known.join(", ")
                     )
                 });
             }
-            argument_value(name, value)?;
+            validate_argument_value(name, value)?;
             arguments.insert(name.clone(), value.clone());
         }
 
@@ -542,22 +541,22 @@ impl Comparison {
     }
 }
 
-/// Refuse a value for the argument `name` that is empty or starts with `-`.
-fn argument_value(name: &str, value: &str) -> Result<(), String> {
+/// Reject empty argument values and values starting with `-`.
+fn validate_argument_value(name: &str, value: &str) -> Result<(), String> {
     if value.is_empty() {
-        return Err(format!("The argument `{name}` is empty."));
+        return Err(format!("argument `{name}` cannot be empty"));
     }
     if value.starts_with('-') {
         return Err(format!(
-            "The argument `{name}` starts with `-`, which the command would read as an option: \
-             `{value}`."
+            "argument `{name}` cannot start with `-` (`{value}`), as the command would parse it \
+             as a flag"
         ));
     }
 
     Ok(())
 }
 
-/// The `compare` option, naming a configured comparison.
+/// Validate `compare` against configured `comparisons`.
 fn compare(
     raw: Option<String>,
     comparisons: &BTreeMap<String, Comparison>,
@@ -566,7 +565,7 @@ fn compare(
         && !comparisons.contains_key(name)
     {
         return Err(format!(
-            "`{OPTIONS_KEY}.compare` names unknown comparison `{name}`; configure it under \
+            "`{OPTIONS_KEY}.compare` references unknown comparison `{name}`; configure it under \
              `{OPTIONS_KEY}.comparisons`."
         ));
     }
@@ -574,21 +573,19 @@ fn compare(
     Ok(raw)
 }
 
-/// The `generated` option: glob patterns that parse.
+/// Validate `generated` glob patterns.
 fn generated(raw: Vec<String>) -> Result<Vec<String>, String> {
     for pattern in &raw {
         Pattern::new(pattern).map_err(|error| {
-            format!(
-                "`{OPTIONS_KEY}.generated` holds `{pattern}`, which is no glob pattern: {error}."
-            )
+            format!("`{OPTIONS_KEY}.generated` contains invalid glob pattern `{pattern}`: {error}.")
         })?;
     }
 
     Ok(raw)
 }
 
-/// The `comparisons` option: each with a `diff` command, commands that name a
-/// program, and default arguments a command can take.
+/// Validate configured `comparisons`, requiring non-empty command programs and
+/// valid default argument values.
 fn comparisons(raw: BTreeMap<String, Comparison>) -> Result<BTreeMap<String, Comparison>, String> {
     for (name, comparison) in &raw {
         let key = format!("{OPTIONS_KEY}.comparisons.{name}");
@@ -604,12 +601,14 @@ fn comparisons(raw: BTreeMap<String, Comparison>) -> Result<BTreeMap<String, Com
                 .is_none_or(|program| program.trim().is_empty())
             {
                 return Err(format!(
-                    "`{key}.{option}` needs a program to run, as in `[\"git\", \"diff\"]`."
+                    "`{key}.{option}` must specify a program to run, such as `[\"git\", \
+                     \"diff\"]`."
                 ));
             }
         }
         for (argument, value) in &comparison.args {
-            argument_value(argument, value).map_err(|error| format!("`{key}.args`: {error}"))?;
+            validate_argument_value(argument, value)
+                .map_err(|error| format!("`{key}.args`: {error}."))?;
         }
     }
 

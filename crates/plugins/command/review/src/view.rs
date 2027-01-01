@@ -10,9 +10,9 @@
 //! [`approval`] places an approved passage the same way, and [`read_until`] the
 //! last line read of a file.
 //!
-//! A file is followed through a rename ([`Review::path_in`]), and an anchor
-//! written against the base of a comparison is placed in the base version the
-//! shown version compares against ([`placed_in`]).
+//! File lookups follow renames via [`Review::path_in`].
+//! Anchors created on a comparison base version project onto the base version
+//! that the displayed version compares against ([`target_version`]).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -285,10 +285,10 @@ fn replaced(
     let Target::Range(path, range) = &anchor.target else {
         return None;
     };
-    let target = placed_in(review, anchor.version, shown);
+    let target = target_version(review, anchor.version, shown);
     let old = Text::new(text_at(review, anchor.version, path, texts)?);
-    let new = Text::new(carried_text(review, anchor.version, path, target, texts)?.1);
-    let version = passed(review, anchor.version, target)
+    let new = Text::new(resolved_text(review, anchor.version, path, target, texts)?.1);
+    let version = versions_between(review, anchor.version, target)
         .into_iter()
         .find(|number| *number > stood)?;
 
@@ -387,7 +387,7 @@ fn read_line(
     texts: &Texts,
 ) -> Option<wire::Placed> {
     let old = Text::new(text_at(review, found.version, path, texts)?);
-    let (there, new) = carried_text(review, found.version, path, shown, texts)?;
+    let (resolved_path, new) = resolved_text(review, found.version, path, shown, texts)?;
     let new = Text::new(new);
     let line = LineMap::new(&old, &new).through(found.line);
     let bytes = new.bytes(Range::Lines {
@@ -397,7 +397,7 @@ fn read_line(
 
     Some(wire::Placed {
         version: shown,
-        path: Some(there).filter(|there| there != path),
+        path: Some(resolved_path).filter(|resolved| resolved != path),
         range: Some(line.to_string()),
         bytes: Some([bytes.start, bytes.end]),
     })
@@ -494,8 +494,8 @@ pub(crate) fn progress_blobs(review: &Review, shown: u32) -> Vec<&str> {
         .iter()
         .flat_map(|found| anchor_blobs(review, &found.anchor, shown));
     let read = progress.read_until.iter().flat_map(|(path, found)| {
-        let there = review.path_in(found.version, path, shown);
-        let placed = there.and_then(|there| review.blob(shown, &there));
+        let resolved = review.path_in(found.version, path, shown);
+        let placed = resolved.and_then(|resolved| review.blob(shown, &resolved));
 
         review.blob(found.version, path).into_iter().chain(placed)
     });
@@ -503,14 +503,13 @@ pub(crate) fn progress_blobs(review: &Review, shown: u32) -> Vec<&str> {
     approved.chain(read).collect()
 }
 
-/// The version an anchor written against version `written` is placed in when
-/// version `shown` is shown.
+/// Return the version in which an anchor created on `written` should be placed
+/// when displaying `shown`.
 ///
-/// `shown` itself, except for an anchor written against the base of a
-/// comparison while a working-tree version is shown: that anchor is placed in
-/// the base version `shown` compares against, so a comment on the base carries
-/// from one base version to the next.
-fn placed_in(review: &Review, written: u32, shown: u32) -> u32 {
+/// Returns `shown` unless `written` is a comparison base version and `shown` is
+/// a working-tree version, in which case returns the base version that `shown`
+/// compares against so base comments project across base updates.
+fn target_version(review: &Review, written: u32, shown: u32) -> u32 {
     if !review.is_base(written) || review.is_base(shown) {
         return shown;
     }
@@ -521,10 +520,10 @@ fn placed_in(review: &Review, written: u32, shown: u32) -> u32 {
         .unwrap_or(shown)
 }
 
-/// The versions an anchor written against version `written` passes on its way
-/// to version `target`, in the order they were recorded: `written`, and each
-/// version between the two on the side of a comparison `target` is on.
-fn passed(review: &Review, written: u32, target: u32) -> Vec<u32> {
+/// Return version numbers between `written` and `target` in recording order,
+/// including `written` and every version on the same side (working-tree or
+/// base) as `target`.
+fn versions_between(review: &Review, written: u32, target: u32) -> Vec<u32> {
     let side = review.is_base(target);
     let (low, high) = (written.min(target), written.max(target));
 
@@ -537,69 +536,66 @@ fn passed(review: &Review, written: u32, target: u32) -> Vec<u32> {
         .collect()
 }
 
-/// The text version `number` holds of the file version `written` holds at
-/// `path`, with the file's path in version `number`.
-fn carried_text<'a>(
+/// Resolve the path and text in `number` for the file at `path` in `written`.
+fn resolved_text<'a>(
     review: &Review,
     written: u32,
     path: &str,
     number: u32,
     texts: &'a Texts,
 ) -> Option<(String, &'a str)> {
-    let there = review.path_in(written, path, number)?;
-    let text = text_at(review, number, &there, texts)?;
+    let resolved = review.path_in(written, path, number)?;
+    let text = text_at(review, number, &resolved, texts)?;
 
-    Some((there, text))
+    Some((resolved, text))
 }
 
-/// The blobs read to place `anchor` in version `shown`: the file its range is
-/// in, as each version the anchor passes on its way there holds it.
+/// Return blob hashes needed to project `anchor` to `shown`, covering every
+/// version along [`versions_between`].
 fn anchor_blobs<'a>(review: &'a Review, anchor: &Anchor, shown: u32) -> Vec<&'a str> {
     let Target::Range(path, _) = &anchor.target else {
         return vec![];
     };
-    let target = placed_in(review, anchor.version, shown);
+    let target = target_version(review, anchor.version, shown);
 
-    passed(review, anchor.version, target)
+    versions_between(review, anchor.version, target)
         .into_iter()
         .filter_map(|version| {
-            let there = review.path_in(anchor.version, path, version)?;
-            review.blob(version, &there)
+            let resolved = review.path_in(anchor.version, path, version)?;
+            review.blob(version, &resolved)
         })
         .collect()
 }
 
-/// The latest version after the anchor's and before the one `anchor` is placed
-/// in when `shown` is shown where `anchor` still stands, or the anchor's own;
-/// `None` when that version comes before the anchor's.
+/// Return the latest placement of `anchor` strictly before its target version
+/// for `shown`, or `None` if the target version precedes `anchor.version`.
 fn last_resolved(
     review: &Review,
     anchor: &Anchor,
     shown: u32,
     texts: &Texts,
 ) -> Option<wire::Placed> {
-    let target = placed_in(review, anchor.version, shown);
+    let target = target_version(review, anchor.version, shown);
 
-    passed(review, anchor.version, target)
+    versions_between(review, anchor.version, target)
         .into_iter()
         .rev()
         .filter(|version| (anchor.version..target).contains(version))
         .find_map(|version| place_at(review, anchor, version, texts))
 }
 
-/// Where `anchor` falls when version `shown` is shown, or `None` when it is
-/// outdated there: its file is absent, or a line its range covers changed.
+/// Project `anchor` onto the target version for `shown`, or return `None` if
+/// the file is absent or the anchored lines changed.
 fn place(review: &Review, anchor: &Anchor, shown: u32, texts: &Texts) -> Option<wire::Placed> {
     place_at(
         review,
         anchor,
-        placed_in(review, anchor.version, shown),
+        target_version(review, anchor.version, shown),
         texts,
     )
 }
 
-/// Where `anchor` falls in version `version`, following its file through a
-/// rename.
+/// Project `anchor` into `version`, following renames.
 fn place_at(review: &Review, anchor: &Anchor, version: u32, texts: &Texts) -> Option<wire::Placed> {
     let (written, range, bytes) = match &anchor.target {
         Target::Review => {
@@ -611,30 +607,30 @@ fn place_at(review: &Review, anchor: &Anchor, version: u32, texts: &Texts) -> Op
             });
         }
         Target::File(path) => {
-            let there = review.path_in(anchor.version, path, version)?;
+            let resolved = review.path_in(anchor.version, path, version)?;
             review
-                .entry(version, &there)
+                .entry(version, &resolved)
                 .filter(|entry| entry.exists())?;
-            ((path, there), None, None)
+            ((path, resolved), None, None)
         }
         Target::Range(path, range) => {
             let old = Text::new(text_at(review, anchor.version, path, texts)?);
-            let (there, new) = carried_text(review, anchor.version, path, version, texts)?;
+            let (resolved, new) = resolved_text(review, anchor.version, path, version, texts)?;
             let new = Text::new(new);
             let projected = LineMap::new(&old, &new).project(*range)?;
             let bytes = new.bytes(projected)?;
             (
-                (path, there),
+                (path, resolved),
                 Some(projected.to_string()),
                 Some([bytes.start, bytes.end]),
             )
         }
     };
-    let (path, there) = written;
+    let (path, resolved) = written;
 
     Some(wire::Placed {
         version,
-        path: Some(there).filter(|there| there != path),
+        path: Some(resolved).filter(|resolved| resolved != path),
         range,
         bytes,
     })
@@ -676,8 +672,8 @@ pub(crate) struct PassReport<'a> {
     /// The comments the pass sent that still wait on the assistant.
     pub unanswered: Vec<CommentRef>,
 
-    /// The files that differ between the version the pass was sent against and
-    /// the one it ended with, each by its path in the later one.
+    /// Files that changed between the pass start version and end version, using
+    /// their path in the end version (or start version if deleted).
     pub changed: Vec<String>,
 }
 
@@ -729,12 +725,13 @@ pub(crate) fn pass_report(id: ReviewId, review: &Review, number: u32) -> Option<
         .and_then(|ended| ended.version)
         .unwrap_or(pass.version);
     let changed = review
-        .pairs(pass.version, end)
+        .file_pairs(pass.version, end)
         .into_iter()
         .filter(|(old, new)| {
             let renamed = old.is_some() && new.is_some() && old != new;
             renamed
-                || held(review, pass.version, old.as_deref()) != held(review, end, new.as_deref())
+                || existing_entry(review, pass.version, old.as_deref())
+                    != existing_entry(review, end, new.as_deref())
         })
         .filter_map(|(old, new)| new.or(old))
         .collect();
@@ -749,16 +746,19 @@ pub(crate) fn pass_report(id: ReviewId, review: &Review, number: u32) -> Option<
     })
 }
 
-/// What version `number` of `review` holds of the file at `path`; `None` when
-/// it holds no file there.
-fn held<'a>(review: &'a Review, number: u32, path: Option<&str>) -> Option<&'a FileEntry> {
+/// Return the [`FileEntry`] at `path` in `number` if the file exists there.
+fn existing_entry<'a>(
+    review: &'a Review,
+    number: u32,
+    path: Option<&str>,
+) -> Option<&'a FileEntry> {
     review.entry(number, path?).filter(|entry| entry.exists())
 }
 
-/// What changed in the files of `review` from version `from` to version `to`:
-/// in every file either lists, or in the one at `only` in either.
+/// Build a [`wire::DiffView`] between versions `from` and `to`, optionally
+/// filtered to `only` (matching its path in either version).
 ///
-/// `texts` holds every blob [`change_blobs`] names.
+/// `texts` must contain every blob returned by [`change_blobs`].
 pub(crate) fn changes(
     id: ReviewId,
     review: &Review,
@@ -767,7 +767,7 @@ pub(crate) fn changes(
     texts: &Texts,
 ) -> wire::DiffView {
     let files = review
-        .pairs(from, to)
+        .file_pairs(from, to)
         .into_iter()
         .filter(|(old, new)| {
             only.is_none_or(|only| old.as_deref() == Some(only) || new.as_deref() == Some(only))
@@ -783,10 +783,11 @@ pub(crate) fn changes(
     }
 }
 
-/// The blobs [`changes`] reads to compare versions `from` and `to` of `review`.
+/// Return the text blob hashes required by [`changes`] for versions `from` and
+/// `to`.
 pub(crate) fn change_blobs(review: &Review, [from, to]: [u32; 2]) -> BTreeSet<&str> {
     review
-        .pairs(from, to)
+        .file_pairs(from, to)
         .into_iter()
         .flat_map(|(old, new)| {
             let old = old.and_then(|path| review.blob(from, &path));
@@ -797,18 +798,18 @@ pub(crate) fn change_blobs(review: &Review, [from, to]: [u32; 2]) -> BTreeSet<&s
         .collect()
 }
 
-/// How the file version `from` holds at `old` changed into the one version `to`
-/// holds at `new`; `None` when neither its content nor its path changed.
+/// Compute the [`wire::FileDiff`] for a file paired across versions `from` and
+/// `to`, or `None` if neither its content nor its path changed.
 ///
-/// A file that isn't text in one of the versions has no lines to compare.
+/// Binary files emit an entry without diff hunks or line ranges.
 fn pair_diff(
     review: &Review,
     [from, to]: [u32; 2],
     (old, new): (Option<String>, Option<String>),
     texts: &Texts,
 ) -> Option<wire::FileDiff> {
-    let before = held(review, from, old.as_deref());
-    let after = held(review, to, new.as_deref());
+    let before = existing_entry(review, from, old.as_deref());
+    let after = existing_entry(review, to, new.as_deref());
     let renamed = before.is_some() && after.is_some() && old != new;
     let same = before.map(|entry| &entry.content) == after.map(|entry| &entry.content);
     let binary = [before, after]

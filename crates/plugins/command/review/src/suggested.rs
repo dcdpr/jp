@@ -113,8 +113,7 @@ pub(crate) fn reject(store: &Store, comment: CommentRef) -> Result<(), Failure> 
 /// before and after the write, and return the anchor of the written replacement
 /// in the post-write version.
 ///
-/// The file is written at the path it has now, when it was renamed since the
-/// suggestion was created.
+/// Follows renames to write to the current file path.
 /// Refuses the write if the target text in the working tree has changed since
 /// the suggestion was created.
 fn write_suggestion(

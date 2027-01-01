@@ -28,7 +28,6 @@ fn text(content: &str) -> Side {
     Side::Text(content.to_owned())
 }
 
-/// The entry of a text file holding `content`.
 fn entry(content: &str) -> FileEntry {
     Some(hash(content)).into()
 }
@@ -40,7 +39,6 @@ fn files<const N: usize>(entries: [(&str, FileEntry); N]) -> Files {
         .collect()
 }
 
-/// A file at `path` that differs from the base: `before` there, `after` now.
 fn change(path: &str, before: Side, after: Side) -> Change {
     Change {
         path: path.to_owned(),
@@ -50,7 +48,6 @@ fn change(path: &str, before: Side, after: Side) -> Change {
     }
 }
 
-/// A comparison that finds the changes a test gives it.
 struct Fixed(Vec<Change>);
 
 impl Compare for Fixed {
@@ -59,14 +56,13 @@ impl Compare for Fixed {
     }
 }
 
-/// A review of a comparison, with the workspace and the blobs it records.
-struct Compared {
+struct ComparisonFixture {
     root: Utf8TempDir,
     blobs: Blobs,
     review: Review,
 }
 
-impl Compared {
+impl ComparisonFixture {
     fn new() -> Self {
         let root = Utf8TempDir::new().unwrap();
         let blobs = Store::new(root.path().join(".store")).blobs(id());
@@ -85,7 +81,7 @@ impl Compared {
         let options = Options::default();
         let tree = Tree::new(self.root.path(), &options);
 
-        tree.compared(&self.review, &Fixed(changes))
+        tree.capture_comparison(&self.review, &Fixed(changes))
             .unwrap()
             .store(&mut self.review, &self.blobs, at())
             .unwrap()
@@ -97,7 +93,7 @@ impl Compared {
         let options = Options::default();
         let tree = Tree::new(self.root.path(), &options);
 
-        tree.compared(&self.review, &Fixed(changes))
+        tree.capture_comparison(&self.review, &Fixed(changes))
             .unwrap()
             .differs(&self.review)
     }
@@ -174,8 +170,8 @@ fn the_working_tree_records_a_missing_file_as_absent() {
     );
 }
 
-/// A file that isn't text is followed by its hash: a version says when it
-/// changed, and stores nothing of it.
+/// Binary files record only a hash so snapshots detect changes without storing
+/// file bytes.
 #[test]
 fn a_file_that_is_not_utf8_is_recorded_by_its_hash() {
     let root = Utf8TempDir::new().unwrap();
@@ -278,7 +274,7 @@ fn the_base_is_what_the_command_prints_for_each_path() {
 
 #[test]
 fn a_comparison_is_recorded_as_its_base_and_a_version_comparing_against_it() {
-    let mut compared = Compared::new();
+    let mut compared = ComparisonFixture::new();
 
     let version = compared.record(vec![
         change("a.rs", text("one\n"), text("ONE\n")),
@@ -318,7 +314,7 @@ fn a_comparison_is_recorded_as_its_base_and_a_version_comparing_against_it() {
 
 #[test]
 fn a_comparison_that_finds_the_same_changes_records_nothing() {
-    let mut compared = Compared::new();
+    let mut compared = ComparisonFixture::new();
     compared.record(vec![change("a.rs", text("one\n"), text("ONE\n"))]);
 
     assert!(!compared.differs(vec![change("a.rs", text("one\n"), text("ONE\n"))]));
@@ -329,11 +325,11 @@ fn a_comparison_that_finds_the_same_changes_records_nothing() {
     assert!(compared.differs(vec![change("a.rs", text("one\n"), text("Won\n"))]));
 }
 
-/// The base version gains the file, so a version recorded before the file
-/// differed reads what the base holds of it.
+/// Extending the base version with a newly differing file lets earlier
+/// working-tree versions resolve its base content.
 #[test]
 fn a_file_that_starts_to_differ_joins_with_what_the_base_holds_of_it() {
-    let mut compared = Compared::new();
+    let mut compared = ComparisonFixture::new();
     compared.record(vec![change("a.rs", text("one\n"), text("ONE\n"))]);
 
     let version = compared.record(vec![
@@ -363,7 +359,7 @@ fn a_file_that_starts_to_differ_joins_with_what_the_base_holds_of_it() {
 
 #[test]
 fn a_file_that_stops_differing_leaves() {
-    let mut compared = Compared::new();
+    let mut compared = ComparisonFixture::new();
     compared.record(vec![
         change("a.rs", text("one\n"), text("ONE\n")),
         change("b.rs", text("two\n"), text("TWO\n")),
@@ -386,7 +382,7 @@ fn a_file_that_stops_differing_leaves() {
 
 #[test]
 fn a_file_that_stops_differing_stays_while_a_comment_on_it_is_open() {
-    let mut compared = Compared::new();
+    let mut compared = ComparisonFixture::new();
     compared.record(vec![
         change("a.rs", text("one\n"), text("ONE\n")),
         change("b.rs", text("two\n"), text("TWO\n")),
@@ -415,7 +411,7 @@ fn a_file_that_stops_differing_stays_while_a_comment_on_it_is_open() {
 /// compared with.
 #[test]
 fn a_base_that_moved_is_recorded_as_a_new_base_version() {
-    let mut compared = Compared::new();
+    let mut compared = ComparisonFixture::new();
     compared.record(vec![change("a.rs", text("one\ntwo\n"), text("one\nTWO\n"))]);
 
     let version = compared.record(vec![change(
@@ -445,16 +441,16 @@ fn a_base_that_moved_is_recorded_as_a_new_base_version() {
     assert_eq!(compared.review.versions[1].base, Some(1));
 }
 
-/// A file that left the comparison holds what the base does, so a base version
-/// that recorded something else for it is out of date.
+/// A file that stopped differing matches the base, so a changed working-tree
+/// copy means the base moved and must be recorded as a new base version.
 #[test]
-fn a_base_that_moved_under_a_file_that_left_is_recorded_too() {
-    let mut compared = Compared::new();
+fn moving_base_is_recorded_even_for_file_that_left_comparison() {
+    let mut compared = ComparisonFixture::new();
     compared.record(vec![
         change("a.rs", text("one\n"), text("ONE\n")),
         change("b.rs", text("two\n"), text("TWO\n")),
     ]);
-    // The base took the branch's change to `b.rs`, which no longer differs.
+    // Base absorbed the branch edit to `b.rs`, so `b.rs` no longer differs.
     fs::write(compared.root.path().join("b.rs"), "TWO\n").unwrap();
 
     let version = compared.record(vec![change("a.rs", text("one\n"), text("ONE\n"))]);
@@ -474,12 +470,11 @@ fn a_base_that_moved_under_a_file_that_left_is_recorded_too() {
     );
 }
 
-/// A comment on a line of the base is placed in the base version the shown
-/// version compares against, and carries there as a comment carries between
-/// versions.
+/// Comments anchored on a base version project across base updates onto the
+/// base version that the displayed version compares against.
 #[test]
-fn a_comment_on_the_base_carries_to_the_base_that_replaces_it() {
-    let mut compared = Compared::new();
+fn base_comment_projects_across_replaced_base_versions() {
+    let mut compared = ComparisonFixture::new();
     compared.record(vec![change("a.rs", text("one\ntwo\n"), text("one\nTWO\n"))]);
     let comment = compared.comment(1, lines("a.rs", "2"));
 
@@ -512,7 +507,7 @@ fn a_comment_on_the_base_carries_to_the_base_that_replaces_it() {
 
 #[test]
 fn a_renamed_file_keeps_its_comment_under_its_new_path() {
-    let mut compared = Compared::new();
+    let mut compared = ComparisonFixture::new();
     compared.record(vec![change(
         "old.rs",
         text("one\ntwo\n"),
@@ -551,8 +546,8 @@ fn a_renamed_file_keeps_its_comment_under_its_new_path() {
 }
 
 #[test]
-fn a_file_renamed_and_edited_keeps_its_comment_on_the_lines_left_alone() {
-    let mut compared = Compared::new();
+fn renamed_and_edited_file_keeps_comment_on_unchanged_lines() {
+    let mut compared = ComparisonFixture::new();
     compared.record(vec![change(
         "old.rs",
         text("one\ntwo\n"),
@@ -578,11 +573,11 @@ fn a_file_renamed_and_edited_keeps_its_comment_on_the_lines_left_alone() {
     assert_eq!(compared.placed(edited, 3), None);
 }
 
-/// A file the branch added has no path in the base to know it by, so a pass
-/// that moves it is followed by its content.
+/// Added files have no base path, so a rename during a pass is matched by
+/// identical content.
 #[test]
-fn an_added_file_a_pass_renames_keeps_its_comment_when_its_content_is_unchanged() {
-    let mut compared = Compared::new();
+fn added_file_renamed_without_edits_keeps_comment() {
+    let mut compared = ComparisonFixture::new();
     compared.record(vec![change("added.rs", Side::Absent, text("one\ntwo\n"))]);
     let comment = compared.comment(2, lines("added.rs", "1"));
 
@@ -603,11 +598,11 @@ fn an_added_file_a_pass_renames_keeps_its_comment_when_its_content_is_unchanged(
     );
 }
 
-/// With other content at another path, nothing says the two are one file: the
-/// first was deleted, and stays listed while its comment is open.
+/// When an added file is moved and edited, it cannot be matched to the old path
+/// and is recorded as a deletion (kept while commented) plus a new addition.
 #[test]
 fn an_added_file_renamed_and_edited_is_a_deleted_file_and_an_added_one() {
-    let mut compared = Compared::new();
+    let mut compared = ComparisonFixture::new();
     compared.record(vec![change("added.rs", Side::Absent, text("one\ntwo\n"))]);
     let comment = compared.comment(2, lines("added.rs", "1"));
 
@@ -624,7 +619,7 @@ fn an_added_file_renamed_and_edited_is_a_deleted_file_and_an_added_one() {
 /// own, and the working tree's by the hash of what the file holds.
 #[test]
 fn a_binary_file_of_a_comparison_is_recorded_by_its_hashes() {
-    let mut compared = Compared::new();
+    let mut compared = ComparisonFixture::new();
     let logo = |after: &str| {
         change(
             "logo.png",

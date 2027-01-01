@@ -39,14 +39,13 @@
 //!   line/column indexing and line-diff projection (`text`), anchor types and
 //!   `--at` parsing (`anchor`), review state and validation (`model`, `pass`),
 //!   and pass prompt rendering (`prompt`).
-//! - `versions` says which files each version holds, and follows a file from
-//!   one version to another through a rename.
+//! - `versions` resolves file lookups per version and follows files across
+//!   renames.
 //! - `store` manages on-disk review directories, locks, and content-addressed
-//!   blobs; `snapshot` records the working tree as versions, reading a review's
-//!   named files or, for a review of a comparison, the files `compare` finds
-//!   changed since a base; `rewrite` writes a suggestion's replacement into a
-//!   tracked file; `paths` resolves user-supplied paths relative to the working
-//!   directory and workspace root.
+//!   blobs; `snapshot` records working-tree versions from either named files or
+//!   a comparison (`compare`); `rewrite` writes a suggestion's replacement into
+//!   a tracked file; `paths` resolves user-supplied paths relative to the
+//!   working directory and workspace root.
 //! - `cmd`, `comments`, `renaming`, and `submit` implement the CLI commands,
 //!   rendered via `view` and `render`; `tool` handles the `review_*` tool
 //!   calls, and `definitions` writes `review.toml` and the tool definitions.
@@ -189,19 +188,17 @@ enum Commands {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Start a review of workspace files, or of the files a comparison finds
-    /// changed.
+    /// Start a review of workspace files or a configured comparison.
     ///
-    /// What the files hold is recorded as the review's first version, or as its
-    /// second when there is a base command (`--base`, or
-    /// `plugins.command.review.options.base`): what that command prints for
-    /// each file is recorded first, as version 1.
+    /// Records the current file contents as version 1, or as version 2 when a
+    /// base command is set (`--base` or `plugins.command.review.options.base`),
+    /// with the base command output recorded as version 1.
     ///
-    /// With `--compare`, the review follows the files that differ between an
-    /// earlier state of the workspace and the working tree, as a comparison
-    /// under `plugins.command.review.options.comparisons` finds them.
-    /// The earlier state is recorded as version 1, and files join and leave the
-    /// review as the working tree changes.
+    /// With `--compare`, tracks files that differ between a base state and the
+    /// working tree using a comparison under
+    /// `plugins.command.review.options.comparisons`.
+    /// Records the base state as version 1; files join and leave the review as
+    /// the working tree changes.
     Start(StartArgs),
 
     /// List the reviews, oldest first.
@@ -563,9 +560,9 @@ struct StartArgs {
     )]
     files: Vec<String>,
 
-    /// Review the files a comparison finds changed: NAME under
-    /// `plugins.command.review.options.comparisons`, or the default comparison
-    /// when no NAME is given.
+    /// Review files changed in a configured comparison
+    /// (`plugins.command.review.options.comparisons`).
+    /// Uses the default comparison when NAME is omitted.
     #[arg(
         long,
         value_name = "NAME",
@@ -575,8 +572,9 @@ struct StartArgs {
     )]
     compare: Option<String>,
 
-    /// A value for one of the comparison's arguments, in place of its default:
-    /// `--arg base=develop`; repeat for more than one.
+    /// Override a comparison argument default (for example, `--arg
+    /// base=develop`).
+    /// Repeat for multiple arguments.
     #[arg(
         long = "arg",
         value_name = "NAME=VALUE",
@@ -657,18 +655,17 @@ impl StartArgs {
     }
 }
 
-/// A value for an argument of a comparison: its name, and the value.
+/// Key-value argument override for a comparison (`NAME=VALUE`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Argument(String, String);
 
 impl FromStr for Argument {
     type Err = String;
 
-    /// Read `NAME=VALUE`.
     fn from_str(text: &str) -> Result<Self, String> {
         match text.split_once('=') {
             Some((name, value)) if !name.is_empty() => Ok(Self(name.to_owned(), value.to_owned())),
-            _ => Err("it names no argument, as in `base=develop`".to_owned()),
+            _ => Err("expected `NAME=VALUE`, such as `base=develop`".to_owned()),
         }
     }
 }
@@ -860,8 +857,8 @@ enum Setup {
         #[arg(long)]
         force: bool,
 
-        /// Also write `comparisons.toml`, the comparisons `jp review start
-        /// --compare` reviews, for this version control system.
+        /// Also write `comparisons.toml` with default comparisons for this
+        /// version control system.
         #[arg(long, value_enum, value_name = "VCS")]
         vcs: Option<Vcs>,
     },
@@ -886,10 +883,10 @@ impl Setup {
     }
 }
 
-/// A version control system `jp review init --vcs` writes comparisons for.
+/// Version control system for `jp review init --vcs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum Vcs {
-    /// Changes on the current branch, and changes not committed yet.
+    /// Generate `branch` and `uncommitted` comparisons for git.
     Git,
 }
 

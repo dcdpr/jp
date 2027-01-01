@@ -1476,7 +1476,7 @@ fn a_pass_whose_files_cant_be_read_after_the_turn_still_records_its_outcome() {
     let messages = session(vec![
         init_step(root.path(), &["submit", &id]),
         created(),
-        // A directory where the file was can't be read as a file.
+        // Replacing the file with a directory forces a read error.
         Step::Act(Box::new(move || {
             fs::remove_file(path.join("docs/a.md")).unwrap();
             fs::create_dir(path.join("docs/a.md")).unwrap();
@@ -1485,8 +1485,7 @@ fn a_pass_whose_files_cant_be_read_after_the_turn_still_records_its_outcome() {
     ]);
 
     let ran = ran(&messages);
-    // What follows is the system's error, which reads differently on each
-    // platform.
+    // OS error suffix varies by platform.
     let unread = format!(
         "The files couldn't be recorded after the turn: {}: ",
         root.path().join("docs/a.md")

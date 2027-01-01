@@ -819,10 +819,10 @@ fn a_detail_carries_delegated_reviews_profiles_and_proposals() {
     );
 }
 
-/// A version written before entries said more than a file's blob reads as it
-/// always did, and is written back the same.
+/// Plain blob-hash and null file entries round-trip without wrapping in an
+/// object.
 #[test]
-fn a_file_entry_is_its_blob_alone_until_it_says_more() {
+fn file_entry_serializes_as_plain_value_unless_extra_fields_are_set() {
     pinned(
         &FileEntry::new(FileContent::Text("ab12".to_owned())),
         r#""ab12""#,
@@ -851,10 +851,10 @@ fn a_file_entry_is_its_blob_alone_until_it_says_more() {
 }
 
 #[test]
-fn a_review_of_a_comparison_names_it_and_its_versions_their_base() {
+fn comparison_review_serializes_comparison_and_version_base() {
     pinned(
         &Head {
-            comparison: Some(Compared {
+            comparison: Some(ComparisonRef {
                 name: "branch".to_owned(),
                 args: BTreeMap::from([("base".to_owned(), "main".to_owned())]),
             }),
@@ -879,7 +879,7 @@ fn a_review_of_a_comparison_names_it_and_its_versions_their_base() {
 }
 
 #[test]
-fn a_renamed_file_and_a_binary_one_say_so_in_a_diff() {
+fn file_diff_and_placed_serialize_rename_and_binary_fields() {
     pinned(
         &FileDiff {
             path: "src/new.rs".to_owned(),

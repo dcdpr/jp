@@ -45,26 +45,23 @@ pub struct Head {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_at: Option<DateTime<Utc>>,
 
-    /// The files of the review's latest version, relative to the workspace
+    /// Files in the latest version of the review, relative to the workspace
     /// root.
     pub files: Vec<String>,
 
-    /// The comparison the review's files come from; absent for a review of
+    /// Comparison that produces the review files, or `None` for a review of
     /// named files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub comparison: Option<Compared>,
+    pub comparison: Option<ComparisonRef>,
 }
 
-/// What a review of a comparison compares: a configured comparison between an
-/// earlier workspace state and the working tree, and the arguments it runs
-/// with.
+/// Configured comparison and arguments used by a comparison review.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Compared {
-    /// The comparison's name under
-    /// `plugins.command.review.options.comparisons`.
+pub struct ComparisonRef {
+    /// Comparison name under `plugins.command.review.options.comparisons`.
     pub name: String,
 
-    /// The value of each `{name}` placeholder in the comparison's commands.
+    /// Argument values for `{name}` placeholders in the comparison commands.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub args: BTreeMap<String, String>,
 }
@@ -78,8 +75,8 @@ pub struct Summary {
     /// The number of the latest version.
     pub latest: u32,
 
-    /// The base version the latest version compares against, or the version
-    /// labelled `base` in a review of named files, if there is one.
+    /// Base version that the latest version compares against, or the version
+    /// labelled `base` in a named-file review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<u32>,
 
@@ -233,29 +230,30 @@ pub struct Detail {
 pub struct Version {
     pub number: u32,
 
-    /// `base` for a version holding what the files are compared with: what a
-    /// base command printed, or the base side of a comparison.
+    /// Set to `base` for a base version (either `base`-command output or the
+    /// base side of a comparison).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
 
     pub created_at: DateTime<Utc>,
 
-    /// For a version of a comparison's working tree, the version holding the
-    /// base it compares against.
+    /// Base version number that a comparison working-tree version compares
+    /// against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<u32>,
 
-    /// Each file the version lists, and what it held.
+    /// Files listed in this version and their content metadata.
     ///
-    /// A version with a `base` lists the files that differ from it; a file it
-    /// leaves out that the base version lists held the base's content.
+    /// A version with a `base` lists only files that differ from that base; any
+    /// file omitted here but present in the base version inherits the base
+    /// content.
     pub files: BTreeMap<String, FileEntry>,
 }
 
-/// What a version holds of one file.
+/// Recorded state of a single file in a version.
 ///
-/// Written as the content alone, `"ab12…"` or `null`, for a text or absent
-/// file with nothing else to say, and as an object otherwise:
+/// Serializes as a bare blob hash (`"ab12…"`) or `null` for a plain text or
+/// absent file without extra metadata, and as a JSON object otherwise:
 ///
 /// ```json
 /// { "blob": "ab12…", "from": "src/old.rs", "generated": true }
@@ -265,34 +263,35 @@ pub struct Version {
 pub struct FileEntry {
     pub content: FileContent,
 
-    /// The path the file has in the base version, when the comparison found it
-    /// renamed.
+    /// Path of the file in the base version when detected as a rename.
     pub from: Option<String>,
 
-    /// Whether the file matches a `generated` pattern of the plugin options.
+    /// Whether the file path matches a `generated` glob pattern in the plugin
+    /// options.
     pub generated: bool,
 }
 
-/// What a file held when a version was recorded.
+/// Content state of a file when a version was recorded.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum FileContent {
-    /// No file at the path.
+    /// No file exists at this path.
     #[default]
     Absent,
 
-    /// UTF-8 text, stored in the blob named by this SHA-256.
+    /// UTF-8 text stored in the blob identified by this SHA-256 hash.
     Text(String),
 
-    /// Content that is not UTF-8 text, identified by this hash and not stored.
+    /// Non-UTF-8 (binary) content identified by hash and not stored as a blob.
     ///
-    /// The hash is the content's SHA-256 where the content was read, and
-    /// otherwise whatever the comparison identifies the content by, which is
-    /// empty when it identifies none.
+    /// Contains the SHA-256 hash when the file was read from disk, the
+    /// comparison-provided hash when reported by a diff, or an empty string if
+    /// neither is available.
     Binary(String),
 }
 
 impl FileEntry {
-    /// An entry holding `content`, neither renamed nor generated.
+    /// Create a plain entry with `content` that is neither renamed nor
+    /// generated.
     #[must_use]
     pub fn new(content: FileContent) -> Self {
         Self {
@@ -302,8 +301,8 @@ impl FileEntry {
         }
     }
 
-    /// The name of the blob holding the file's text; `None` for an absent or
-    /// binary file.
+    /// Return the blob hash for a text file, or `None` for an absent or binary
+    /// file.
     #[must_use]
     pub fn blob(&self) -> Option<&str> {
         match &self.content {
@@ -312,24 +311,24 @@ impl FileEntry {
         }
     }
 
-    /// Whether the version held a file at the path, text or not.
+    /// Return `true` if a file exists at this path (text or binary).
     #[must_use]
     pub fn exists(&self) -> bool {
         self.content != FileContent::Absent
     }
 
-    /// Whether the file is not UTF-8 text.
+    /// Return `true` if the file contains non-UTF-8 (binary) content.
     #[must_use]
     pub fn is_binary(&self) -> bool {
         matches!(self.content, FileContent::Binary(_))
     }
 }
 
-/// [`FileEntry`] as it is written.
+/// Serialized form of [`FileEntry`].
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum StoredEntry {
-    /// A text file's blob, or `null` for an absent file.
+    /// Blob hash for a text file, or `null` for an absent file.
     Plain(Option<String>),
 
     Full {
@@ -348,7 +347,6 @@ enum StoredEntry {
 }
 
 impl From<Option<String>> for FileEntry {
-    /// The entry of a text file held in the blob named, or of an absent file.
     fn from(blob: Option<String>) -> Self {
         Self::new(blob.map_or(FileContent::Absent, FileContent::Text))
     }
@@ -754,14 +752,14 @@ pub struct Replaced {
 /// Where an anchor falls in a version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Placed {
-    /// The version the anchor is placed in.
+    /// Target version in which the anchor is placed.
     ///
-    /// An anchor written against the base of a comparison is placed in the base
-    /// version the shown version compares against.
+    /// An anchor created on a comparison base version is placed in the base
+    /// version that the displayed version compares against.
     pub version: u32,
 
-    /// The path the anchor's file has in `version`, when the file was renamed
-    /// since the anchor was written.
+    /// File path in `version` when the file was renamed after the anchor was
+    /// created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 
@@ -880,19 +878,18 @@ pub struct DiffView {
 /// How one file changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileDiff {
-    /// The file's path in the `to` version, or in the `from` version for a
-    /// deleted file.
+    /// File path in the `to` version, or in the `from` version if the file was
+    /// deleted.
     pub path: String,
 
-    /// The file's path in the `from` version, when it was renamed between the
-    /// two.
+    /// File path in the `from` version when the file was renamed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
 
     pub change: Change,
 
-    /// Whether the file is not UTF-8 text in one of the versions, so `diff`,
-    /// `added`, and `removed` are empty.
+    /// Whether either version is binary (non-UTF-8), leaving `diff`, `added`,
+    /// and `removed` empty.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub binary: bool,
 
@@ -1108,7 +1105,7 @@ pub enum Change {
     Deleted,
     Modified,
 
-    /// Moved to another path with its content unchanged.
+    /// Moved to another path without content changes.
     Renamed,
 }
 

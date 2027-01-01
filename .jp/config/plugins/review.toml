@@ -3,28 +3,28 @@
 # approval is pinned to a binary checksum, allow it by name.
 #
 # Kept in a separate file because three configurations extend it:
-# `.jp/config.toml` (for conversations started in this workspace), and
-# `skill/review.toml` and `review/delegate.toml` (which carry it into
+# `.jp/config.toml` (for conversations started in this workspace),
+# `skill/review.toml`, and `review/delegate.toml` (which carry it into
 # conversations that lack an entry for the plugin). Delegated pass turns started
 # by the review server run non-interactively and cannot prompt for approval, so
 # a conversation without this setting would run its passes without the review
 # tools.
 #
-# The options a pass forwards to its turn (`assistant`, `max_chars`, and `dir`)
-# live in `.jp/config.toml`, because set here they would override the forwarded
-# values in every conversation that loads the skill. A pass does not forward the
-# comparisons below, and the `review_*` tools run them with the options of the
-# conversation they are called from, so loading the skill is what brings them to
-# a conversation created before they were configured.
+# Options that a pass forwards to its turn (`assistant`, `max_chars`, and `dir`)
+# live in `.jp/config.toml`; setting them here would override the forwarded
+# values in every conversation that loads the skill. Passes do not forward the
+# comparisons below; the `review_*` tools read them from the config of the
+# calling conversation, so loading the skill brings them into conversations
+# created before these comparisons were configured.
 [plugins.command.review]
 run = "allow"
 
 [plugins.command.review.options]
-# The comparison `jp review start --compare` uses when none is named.
+# Default comparison used by `jp review start --compare` when no name is given.
 compare = "branch"
 
-# The files a version marks as generated: the ones `.gitattributes` marks
-# `linguist-generated`.
+# Glob patterns for files marked as generated in each version, matching the
+# `linguist-generated` entries in `.gitattributes`.
 generated = [
     "**/*.snap",
     "**/fixtures/**/*.yml",
@@ -32,22 +32,21 @@ generated = [
     "docs/.vitepress/jp-vite/**",
 ]
 
-# The comparisons below are the ones `jp review init DIR --vcs git` writes. A
-# comparison finds the files that differ between an earlier state of the
-# workspace and the working tree:
+# These comparisons match what `jp review init DIR --vcs git` writes. Each
+# comparison finds files that differ between an earlier workspace state and the
+# working tree:
 #
-# - `diff` prints them as a diff holding every line of each file
+# - `diff` prints changed files as a unified diff with every line as context
 #   (`--unified=1000000`).
-# - `new_files` prints the paths the diff leaves out, which for git are the
-#   files it doesn't track yet.
-# - `log` prints the descriptions of the changes compared.
-# - `args` gives the default of each `{name}` in the commands, which
-#   `jp review start --compare NAME --arg name=value` replaces.
+# - `new_files` prints paths omitted from the diff, such as untracked files.
+# - `log` prints commit messages or descriptions for the compared changes.
+# - `args` defines default values for `{name}` placeholders, overridable via
+#   `jp review start --compare NAME --arg name=value`.
 #
-# The commands need git 2.41 or later, for `--default-prefix`.
+# Requires git 2.41 or later (for `--default-prefix`).
 
-# Everything that changed on the current branch since it left `base`, whether
-# committed or not.
+# All changes on the current branch since diverging from `base`, committed or
+# uncommitted.
 [plugins.command.review.options.comparisons.branch]
 label = "Changes on this branch"
 diff = [
@@ -69,7 +68,7 @@ new_files = ["git", "ls-files", "--others", "--exclude-standard"]
 log = ["git", "log", "--format=%B", "--end-of-options", "{base}..HEAD"]
 args = { base = "main" }
 
-# Everything that isn't committed yet.
+# All uncommitted changes in the working tree.
 [plugins.command.review.options.comparisons.uncommitted]
 label = "Uncommitted changes"
 diff = [

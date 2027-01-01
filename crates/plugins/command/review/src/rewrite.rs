@@ -20,9 +20,9 @@ use crate::{
     text::{LineMap, Range, Text},
 };
 
-/// Return the UTF-8 byte range in `target_version` corresponding to `range` in
-/// `source_version` of `path`, with the path the file has in `target_version`,
-/// or `None` if the target text has changed.
+/// Return the resolved path and UTF-8 byte range in `target_version`
+/// corresponding to `range` in `source_version` of `path`, or `None` if the
+/// target text has changed.
 pub(crate) fn unchanged_byte_range(
     review: &Review,
     blobs: &Blobs,
@@ -39,11 +39,11 @@ pub(crate) fn unchanged_byte_range(
         return Ok(None);
     };
     let missing = || format!("{path} is missing from the working tree.");
-    let there = review
+    let target_path = review
         .path_in(source_version, path, target_version)
         .ok_or_else(missing)?;
     let new = review
-        .blob(target_version, &there)
+        .blob(target_version, &target_path)
         .map(|name| blobs.get(name))
         .transpose()?
         .ok_or_else(missing)?;
@@ -57,7 +57,7 @@ pub(crate) fn unchanged_byte_range(
         return Ok(None);
     }
 
-    Ok(new.bytes(projected).map(|bytes| (there, bytes)))
+    Ok(new.bytes(projected).map(|bytes| (target_path, bytes)))
 }
 
 /// Atomically replace `path` under `root` with `text` if its current contents

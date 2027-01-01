@@ -309,17 +309,17 @@ fn an_unnamed_comparison_is_the_default_or_the_only_one() {
     assert_eq!(only.comparison(None).unwrap().0, "branch");
     assert_eq!(
         without.comparison(None).unwrap_err(),
-        "Name a comparison: `branch`, `uncommitted`. Or set \
+        "Specify a comparison (`branch`, `uncommitted`), or set \
          `plugins.command.review.options.compare`."
     );
     assert_eq!(
         without.comparison(Some("staged")).unwrap_err(),
-        "No comparison `staged`; the comparisons are `branch`, `uncommitted`."
+        "Unknown comparison `staged`. Configured comparisons: `branch`, `uncommitted`."
     );
     assert_eq!(
         Options::default().comparison(None).unwrap_err(),
-        "No comparison is configured; `jp review init DIR --vcs git` writes the ones for git, \
-         under `plugins.command.review.options.comparisons`."
+        "No comparisons are configured under `plugins.command.review.options.comparisons`. Run \
+         `jp review init DIR --vcs git` to generate default git comparisons."
     );
 }
 
@@ -331,28 +331,28 @@ fn a_comparison_that_cannot_run_is_refused() {
 
     assert_eq!(
         read(json!({ "branch": { "label": "Branch" } })),
-        "`plugins.command.review.options.comparisons.branch.diff` needs a program to run, as in \
-         `[\"git\", \"diff\"]`."
+        "`plugins.command.review.options.comparisons.branch.diff` must specify a program to run, \
+         such as `[\"git\", \"diff\"]`."
     );
     assert_eq!(
         read(json!({ "branch": { "diff": ["git"], "new_files": [" "] } })),
-        "`plugins.command.review.options.comparisons.branch.new_files` needs a program to run, as \
-         in `[\"git\", \"diff\"]`."
+        "`plugins.command.review.options.comparisons.branch.new_files` must specify a program to \
+         run, such as `[\"git\", \"diff\"]`."
     );
     assert_eq!(
         read(json!({ "branch": { "diff": ["git"], "args": { "base": "-x" } } })),
-        "`plugins.command.review.options.comparisons.branch.args`: The argument `base` starts \
-         with `-`, which the command would read as an option: `-x`."
+        "`plugins.command.review.options.comparisons.branch.args`: argument `base` cannot start \
+         with `-` (`-x`), as the command would parse it as a flag."
     );
     assert_eq!(
         Options::read(&options(json!({ "compare": "branch" }))).unwrap_err(),
-        "`plugins.command.review.options.compare` names unknown comparison `branch`; configure it \
-         under `plugins.command.review.options.comparisons`."
+        "`plugins.command.review.options.compare` references unknown comparison `branch`; \
+         configure it under `plugins.command.review.options.comparisons`."
     );
 }
 
-/// A pattern is matched against the whole path from the workspace root, and
-/// `**/` against any directories, none included.
+/// Match patterns against full workspace-relative paths, with `**/` matching
+/// zero or more directory segments.
 #[test]
 fn a_generated_pattern_matches_a_path_from_the_workspace_root() {
     let read = Options::read(&options(json!({
@@ -372,7 +372,7 @@ fn a_generated_pattern_matches_a_path_from_the_workspace_root() {
         Options::read(&options(json!({ "generated": ["a["] })))
             .unwrap_err()
             .starts_with(
-                "`plugins.command.review.options.generated` holds `a[`, which is no glob pattern: "
+                "`plugins.command.review.options.generated` contains invalid glob pattern `a[`: "
             )
     );
 }

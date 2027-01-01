@@ -1,102 +1,99 @@
-//! Reading a diff in git's format into the files it changes, each with the
-//! content it had before and has after.
+//! Parser for git and unified diffs into per-file before/after content.
 //!
-//! [`parse`] reads what `git diff`, `jj diff --git`, and `hg diff --git` print,
-//! and the unified format of `diff -u`, whose sections open at `---` with no
-//! `diff --git` line before it.
-//! The diff has to carry every line of a changed file as context, so a file's
-//! one hunk holds both sides of it whole; a file in several hunks, or in one
-//! that starts below line 1, is refused as [`Unread::Partial`].
+//! [`parse`] handles output from `git diff`, `jj diff --git`, `hg diff --git`,
+//! and unified `diff -u` (whose sections open at `---` without a `diff --git`
+//! header).
+//! Each changed file must be emitted with full file context in a single hunk
+//! starting at line 1; multi-hunk or mid-file diffs return
+//! [`ParseError::Partial`].
 //!
-//! Each path in a `---`, `+++`, or `diff --git` line sits under one directory,
-//! which is stripped, as `patch -p1` strips it: git's `a/` and `b/`, or the two
-//! directories `diff -r` compared.
-//! A `rename from` or `rename to` line names its path without one.
+//! Paths on `---`, `+++`, and `diff --git` lines have their leading directory
+//! component stripped (matching `patch -p1`, such as `a/` and `b/`).
+//! Paths on `rename from` and `rename to` lines have no prefix directory.
 //!
-//! Content is read as bytes, because a diff can carry text in any encoding, and
-//! a line ends at `\n` alone, so a `\r` before it stays part of the line.
+//! File content is kept as raw bytes to support non-UTF-8 files, and lines
+//! split on `\n` alone so `\r` bytes in CRLF files are preserved.
 
 use std::str;
 
-/// A file a diff changes.
+/// File entry parsed from a diff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct File {
-    /// The file's path after the change, or before it for a deleted file,
-    /// without the `a/` or `b/` the diff puts before it.
+    /// Post-change path (or pre-change path for a deleted file), with any
+    /// leading diff prefix directory stripped.
     pub path: String,
 
-    /// The path the file had before the change, when the diff says it was
-    /// renamed.
+    /// Pre-change path when the diff reports a rename.
     pub renamed_from: Option<String>,
 
     pub before: Content,
     pub after: Content,
 
-    /// Whether the file is a symbolic link or a submodule after the change, so
-    /// the working tree holds no regular file to read in its place.
+    /// Whether the entry is a symlink or submodule after the change (mode
+    /// `120000` or `160000`), so no regular file is read from the working tree.
     pub special: bool,
 }
 
-/// One side of a file in a diff.
+/// Content state for one side of a file in a diff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Content {
-    /// No file on this side.
+    /// File does not exist on this side.
     Absent,
 
-    /// The file's content, as the diff prints it.
+    /// Raw file bytes reconstructed from the diff hunk.
     Bytes(Vec<u8>),
 
-    /// The diff prints no content, because the change leaves it as it is: a
-    /// rename without edits, or a change of mode.
+    /// Diff omitted file content because the change left bytes untouched (pure
+    /// rename or mode change).
     Unchanged,
 
-    /// A file the diff calls binary, with the hash the diff identifies its
-    /// content by, which is empty when the diff names none.
+    /// Binary file, carrying the diff-reported hash or an empty string if none
+    /// was reported.
     Binary(String),
 }
 
-/// Why a diff couldn't be read.
+/// Reason a diff could not be parsed into full-file changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Unread {
-    /// The diff shows only part of the file at this path.
+pub(super) enum ParseError {
+    /// Diff only emitted partial context for the file at this path.
     Partial(String),
 
-    /// The diff isn't in a format [`parse`] reads, for the reason given.
+    /// Diff output violated the expected format.
     Malformed(String),
 }
 
-/// The name a `---` or `+++` line gives one side of a file.
+/// File path parsed from a `---` or `+++` header line.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Named {
-    /// `/dev/null`: no file on this side.
+enum HeaderPath {
+    /// `/dev/null` (absent file).
     Null,
     Path(String),
 }
 
-/// What the lines of a file's section say before its hunks.
+/// Metadata lines parsed from a file section before its hunks.
 #[derive(Debug, Default)]
 struct Header {
-    /// What follows `diff --git ` on the section's first line.
+    /// Remainder of the `diff --git ` header line, if present.
     git: Option<Vec<u8>>,
-    old: Option<Named>,
-    new: Option<Named>,
+    old: Option<HeaderPath>,
+    new: Option<HeaderPath>,
     rename_from: Option<String>,
     rename_to: Option<String>,
     copied: bool,
     new_file: bool,
     deleted: bool,
 
-    /// What follows `Binary files ` on the line calling the file binary.
+    /// Remainder of the `Binary files ` line, if present.
     binary: Option<Vec<u8>>,
 
-    /// The hash before `..` on the `index` line.
+    /// Pre-change object hash from the `index <old>..<new>` line.
     old_id: String,
 
-    /// The file's mode after the change.
+    /// Post-change file mode bytes.
     mode: Vec<u8>,
 }
 
-/// One hunk: the line each side starts at, and the lines of each side.
+/// Parsed unified diff hunk with declared ranges and reconstructed side bytes.
 #[derive(Debug, Default)]
 struct Hunk {
     old_start: usize,
@@ -107,11 +104,11 @@ struct Hunk {
     new: Vec<u8>,
 }
 
-/// The files `diff` changes, in the order it lists them.
+/// Parse `diff` into changed files in output order.
 ///
-/// A path the diff lists as deleted and then as added, as git does when a file
-/// becomes a symbolic link, is one file.
-pub(super) fn parse(diff: &[u8]) -> Result<Vec<File>, Unread> {
+/// Merges consecutive delete-then-add sections for the same path (which git
+/// emits for type changes, such as regular file to symlink) into one [`File`].
+pub(super) fn parse(diff: &[u8]) -> Result<Vec<File>, ParseError> {
     let mut lines: Vec<&[u8]> = diff.split(|byte| *byte == b'\n').collect();
     if lines.last().is_some_and(|line| line.is_empty()) {
         lines.pop();
@@ -121,17 +118,17 @@ pub(super) fn parse(diff: &[u8]) -> Result<Vec<File>, Unread> {
     let mut index = 0;
     while let Some(line) = lines.get(index) {
         if line.starts_with(b"Only in ") {
-            return Err(Unread::Malformed(format!(
-                "it lists a file without its content, `{}`; `diff` prints it with `-N`",
+            return Err(ParseError::Malformed(format!(
+                "file listed without content (`{}`); pass `-N` to `diff`",
                 String::from_utf8_lossy(line)
             )));
         }
-        if !opens_section(&lines, index) {
+        if !starts_section(&lines, index) {
             index += 1;
             continue;
         }
 
-        let (file, next) = section(&lines, index)?;
+        let (file, next) = parse_section(&lines, index)?;
         match files.last_mut() {
             Some(last)
                 if last.path == file.path
@@ -149,9 +146,9 @@ pub(super) fn parse(diff: &[u8]) -> Result<Vec<File>, Unread> {
     Ok(files)
 }
 
-/// Whether the line at `index` opens a file's section: a `diff` command line, a
-/// `---` line with its `+++` line after it, or a line calling a file binary.
-fn opens_section(lines: &[&[u8]], index: usize) -> bool {
+/// Return `true` if `lines[index]` opens a new file section (`diff `, `Binary
+/// files `, or a `--- ` line followed by `+++ `).
+fn starts_section(lines: &[&[u8]], index: usize) -> bool {
     let line = lines[index];
     let paired = || {
         lines
@@ -164,23 +161,23 @@ fn opens_section(lines: &[&[u8]], index: usize) -> bool {
         || (line.starts_with(b"--- ") && paired())
 }
 
-/// Read the section opening at `start`, returning its file and the index of the
-/// line after it.
-fn section(lines: &[&[u8]], start: usize) -> Result<(File, usize), Unread> {
-    let (header, mut index) = header(lines, start)?;
-    let path = header.path()?;
+/// Parse one file section starting at `start`, returning the [`File`] and the
+/// next line index.
+fn parse_section(lines: &[&[u8]], start: usize) -> Result<(File, usize), ParseError> {
+    let (header, mut index) = parse_header(lines, start)?;
+    let path = header.resolve_path()?;
 
     let mut hunks = vec![];
     while lines
         .get(index)
         .is_some_and(|line| line.starts_with(b"@@ "))
     {
-        let (hunk, next) = hunk(lines, index, &path)?;
+        let (hunk, next) = parse_hunk(lines, index, &path)?;
         hunks.push(hunk);
         index = next;
     }
 
-    let (before, after) = header.sides(&path, hunks)?;
+    let (before, after) = header.resolve_sides(&path, hunks)?;
     let renamed_from = header.rename_from.filter(|from| *from != path);
     let special = header.mode.starts_with(b"12") || header.mode.starts_with(b"16");
 
@@ -196,9 +193,9 @@ fn section(lines: &[&[u8]], start: usize) -> Result<(File, usize), Unread> {
     ))
 }
 
-/// Read the lines of the section opening at `start` up to its first hunk,
-/// returning what they say and the index of the line after them.
-fn header(lines: &[&[u8]], start: usize) -> Result<(Header, usize), Unread> {
+/// Parse header lines starting at `start` up to the first hunk or next section,
+/// returning the [`Header`] and the next line index.
+fn parse_header(lines: &[&[u8]], start: usize) -> Result<(Header, usize), ParseError> {
     let mut header = Header::default();
     let mut index = start;
     if let Some(command) = lines[start].strip_prefix(b"diff ") {
@@ -210,13 +207,12 @@ fn header(lines: &[&[u8]], start: usize) -> Result<(Header, usize), Unread> {
         let named = header.old.is_some() && header.new.is_some();
         if line.starts_with(b"@@ ")
             || line.starts_with(b"diff ")
-            || (named && opens_section(lines, index))
+            || (named && starts_section(lines, index))
         {
             break;
         }
-        // A section git opens may hold lines this doesn't know, before its
-        // `---` line.
-        if !header.read(line)? && header.git.is_none() {
+        // Git diff headers may include unrecognized extended header lines before `---`.
+        if !header.parse_line(line)? && header.git.is_none() {
             break;
         }
         index += 1;
@@ -225,7 +221,7 @@ fn header(lines: &[&[u8]], start: usize) -> Result<(Header, usize), Unread> {
     Ok((header, index))
 }
 
-/// What a line of a header can open with, each up to where its value starts.
+/// Recognized prefixes for diff header lines.
 const HEADER_KEYS: &[&str] = &[
     "--- ",
     "+++ ",
@@ -245,42 +241,40 @@ const HEADER_KEYS: &[&str] = &[
 ];
 
 impl Header {
-    /// Read one line of the header, returning `false` for a line that isn't
-    /// part of one.
-    fn read(&mut self, line: &[u8]) -> Result<bool, Unread> {
+    /// Parse a single header line, returning `false` if the line does not match
+    /// any recognized header prefix.
+    fn parse_line(&mut self, line: &[u8]) -> Result<bool, ParseError> {
         let keyed = HEADER_KEYS
             .iter()
             .find_map(|key| Some((*key, line.strip_prefix(key.as_bytes())?)));
         let Some((key, rest)) = keyed else {
             return Ok(false);
         };
-        if !self.read_path(key, rest)? {
-            self.read_change(key, rest);
+        if !self.parse_path_line(key, rest)? {
+            self.parse_metadata_line(key, rest);
         }
 
         Ok(true)
     }
 
-    /// Read the value `rest` of a line opening with `key` that names a path,
-    /// returning `false` for a line that names none.
-    fn read_path(&mut self, key: &str, rest: &[u8]) -> Result<bool, Unread> {
+    /// Parse a path-bearing header line, returning `false` for non-path keys.
+    fn parse_path_line(&mut self, key: &str, rest: &[u8]) -> Result<bool, ParseError> {
         match key {
-            "--- " => self.old = Some(side_name(rest)?),
-            "+++ " => self.new = Some(side_name(rest)?),
-            "rename from " => self.rename_from = Some(name(rest)?),
-            "rename to " | "copy to " => self.rename_to = Some(name(rest)?),
+            "--- " => self.old = Some(parse_header_path(rest)?),
+            "+++ " => self.new = Some(parse_header_path(rest)?),
+            "rename from " => self.rename_from = Some(parse_path(rest)?),
+            "rename to " | "copy to " => self.rename_to = Some(parse_path(rest)?),
             _ => return Ok(false),
         }
 
         Ok(true)
     }
 
-    /// Read the value `rest` of a line opening with `key` that says how the
-    /// file changed.
+    /// Record non-path metadata from a header line.
     ///
-    /// The file's mode before the change and how similar its two sides are say
-    /// nothing of its content.
-    fn read_change(&mut self, key: &str, rest: &[u8]) {
+    /// Ignores `old mode` and similarity percentages because they do not affect
+    /// content reconstruction.
+    fn parse_metadata_line(&mut self, key: &str, rest: &[u8]) {
         match key {
             "copy from " => self.copied = true,
             "new file mode " => {
@@ -289,16 +283,16 @@ impl Header {
             }
             "deleted file mode " => self.deleted = true,
             "new mode " => self.mode = rest.to_vec(),
-            "index " => self.index(rest),
+            "index " => self.parse_index(rest),
             "Binary files " => self.binary = Some(rest.to_vec()),
             "GIT binary patch" => self.binary = Some(vec![]),
             _ => {}
         }
     }
 
-    /// Read what follows `index `: `<old>..<new>`, and the file's mode when it
-    /// didn't change.
-    fn index(&mut self, rest: &[u8]) {
+    /// Parse an `index <old>..<new> [mode]` line, recording the pre-change hash
+    /// and optional file mode.
+    fn parse_index(&mut self, rest: &[u8]) {
         let mut words = rest.split(|byte| *byte == b' ');
         let ids = words.next().unwrap_or_default();
         let old = ids.split(|byte| *byte == b'.').next().unwrap_or_default();
@@ -308,15 +302,15 @@ impl Header {
         }
     }
 
-    /// The file's path after the change, or before it for a deleted file.
-    fn path(&self) -> Result<String, Unread> {
-        let side = |named: &Option<Named>| match named {
-            Some(Named::Path(path)) => Some(path.clone()),
-            Some(Named::Null) | None => None,
+    /// Resolve the post-change path (or pre-change path for a deleted file).
+    fn resolve_path(&self) -> Result<String, ParseError> {
+        let side = |named: &Option<HeaderPath>| match named {
+            Some(HeaderPath::Path(path)) => Some(path.clone()),
+            Some(HeaderPath::Null) | None => None,
         };
         let listed = || match (&self.git, &self.binary) {
-            (Some(names), _) => git_path(names),
-            (None, Some(names)) => binary_path(names),
+            (Some(names), _) => parse_git_diff_path(names),
+            (None, Some(names)) => parse_binary_diff_path(names),
             (None, None) => None,
         };
 
@@ -325,27 +319,31 @@ impl Header {
             .or_else(|| side(&self.new))
             .or_else(|| side(&self.old))
             .or_else(listed)
-            .ok_or_else(|| Unread::Malformed("it names no path for one of its files".to_owned()))
+            .ok_or_else(|| ParseError::Malformed("missing file path in diff header".to_owned()))
     }
 
-    /// The two sides of the file at `path`, from `hunks` or, without any, from
-    /// what the header says of the change.
-    fn sides(&self, path: &str, mut hunks: Vec<Hunk>) -> Result<(Content, Content), Unread> {
+    /// Reconstruct before/after [`Content`] for `path` from parsed `hunks` or
+    /// header metadata.
+    fn resolve_sides(
+        &self,
+        path: &str,
+        mut hunks: Vec<Hunk>,
+    ) -> Result<(Content, Content), ParseError> {
         if self.binary.is_some() {
             let before = Content::Binary(self.old_id.clone());
-            return Ok(self.existing(before, Content::Binary(String::new())));
+            return Ok(self.mask_absent_sides(before, Content::Binary(String::new())));
         }
         if hunks.len() > 1 {
-            return Err(Unread::Partial(path.to_owned()));
+            return Err(ParseError::Partial(path.to_owned()));
         }
         let Some(hunk) = hunks.pop() else {
-            return Ok(self.unprinted());
+            return Ok(self.sides_without_hunks());
         };
-        if !hunk.whole() {
-            return Err(Unread::Partial(path.to_owned()));
+        if !hunk.starts_at_beginning() {
+            return Err(ParseError::Partial(path.to_owned()));
         }
 
-        // `diff -N` prints an absent file as an empty one, without saying so.
+        // Plain `diff -N` formats absent files as 0-line ranges without `/dev/null`.
         let plain = self.git.is_none();
         let side = |count: usize, lines: Vec<u8>| {
             if plain && count == 0 {
@@ -355,38 +353,42 @@ impl Header {
             }
         };
 
-        Ok(self.existing(
+        Ok(self.mask_absent_sides(
             side(hunk.old_count, hunk.old),
             side(hunk.new_count, hunk.new),
         ))
     }
 
-    /// Whether the file is new after the change: added, or copied from another.
-    fn added(&self) -> bool {
-        self.new_file || self.copied || self.old == Some(Named::Null)
+    /// Return `true` if the file was newly created or copied.
+    fn is_added(&self) -> bool {
+        self.new_file || self.copied || self.old == Some(HeaderPath::Null)
     }
 
-    /// Whether the change deletes the file.
-    fn gone(&self) -> bool {
-        self.deleted || self.new == Some(Named::Null)
+    /// Return `true` if the file was deleted.
+    fn is_deleted(&self) -> bool {
+        self.deleted || self.new == Some(HeaderPath::Null)
     }
 
-    /// `before` and `after`, each absent on the side the header says the file
-    /// isn't on.
-    fn existing(&self, before: Content, after: Content) -> (Content, Content) {
+    /// Replace `before` or `after` with [`Content::Absent`] when header
+    /// metadata indicates the file does not exist on that side.
+    fn mask_absent_sides(&self, before: Content, after: Content) -> (Content, Content) {
         (
-            if self.added() {
+            if self.is_added() {
                 Content::Absent
             } else {
                 before
             },
-            if self.gone() { Content::Absent } else { after },
+            if self.is_deleted() {
+                Content::Absent
+            } else {
+                after
+            },
         )
     }
 
-    /// The two sides of a file the diff prints no lines of: an added or deleted
-    /// file is empty, and any other holds what it held.
-    fn unprinted(&self) -> (Content, Content) {
+    /// Infer before/after content for a section with no hunks: empty bytes for
+    /// added or deleted empty files, or [`Content::Unchanged`] otherwise.
+    fn sides_without_hunks(&self) -> (Content, Content) {
         let empty = |is: bool| {
             if is {
                 Content::Bytes(vec![])
@@ -395,26 +397,31 @@ impl Header {
             }
         };
 
-        self.existing(empty(self.gone()), empty(self.added() && !self.copied))
+        self.mask_absent_sides(
+            empty(self.is_deleted()),
+            empty(self.is_added() && !self.copied),
+        )
     }
 }
 
 impl Hunk {
-    /// Whether the hunk starts at the first line of each side, as the one hunk
-    /// of a file printed whole does.
-    fn whole(&self) -> bool {
+    /// Return `true` if both sides start at line 1 (or line 0 with 0 lines).
+    fn starts_at_beginning(&self) -> bool {
         let starts = |start: usize, count: usize| start == 1 || (start == 0 && count == 0);
 
         starts(self.old_start, self.old_count) && starts(self.new_start, self.new_count)
     }
 }
 
-/// Read the hunk whose `@@` line is at `start`, in the diff of the file at
-/// `path`, returning it and the index of the line after it.
-fn hunk(lines: &[&[u8]], start: usize, path: &str) -> Result<(Hunk, usize), Unread> {
-    let malformed =
-        || Unread::Malformed(format!("a hunk of {path} doesn't hold the lines it counts"));
-    let mut hunk = ranges(lines[start]).ok_or_else(malformed)?;
+/// Parse the hunk starting at the `@@` header at `lines[start]`, returning the
+/// [`Hunk`] and the next line index.
+fn parse_hunk(lines: &[&[u8]], start: usize, path: &str) -> Result<(Hunk, usize), ParseError> {
+    let malformed = || {
+        ParseError::Malformed(format!(
+            "hunk for `{path}` does not match its declared line counts"
+        ))
+    };
+    let mut hunk = parse_hunk_header(lines[start]).ok_or_else(malformed)?;
     let (mut old_left, mut new_left) = (hunk.old_count, hunk.new_count);
     let mut last = b' ';
     let mut index = start + 1;
@@ -422,7 +429,7 @@ fn hunk(lines: &[&[u8]], start: usize, path: &str) -> Result<(Hunk, usize), Unre
     while old_left > 0 || new_left > 0 {
         let line = lines.get(index).ok_or_else(malformed)?;
         index += 1;
-        // A context line that is empty may come without the space before it.
+        // Empty context lines may omit their leading space prefix.
         let (kind, text) = line
             .split_first()
             .map_or((b' ', &b""[..]), |(kind, text)| (*kind, text));
@@ -441,7 +448,7 @@ fn hunk(lines: &[&[u8]], start: usize, path: &str) -> Result<(Hunk, usize), Unre
                 push_line(&mut hunk.new, text);
                 new_left -= 1;
             }
-            b'\\' => hunk.unterminate(last),
+            b'\\' => hunk.strip_trailing_newline(last),
             _ => return Err(malformed()),
         }
         if kind != b'\\' {
@@ -449,7 +456,7 @@ fn hunk(lines: &[&[u8]], start: usize, path: &str) -> Result<(Hunk, usize), Unre
         }
     }
     if lines.get(index).is_some_and(|line| line.starts_with(b"\\")) {
-        hunk.unterminate(last);
+        hunk.strip_trailing_newline(last);
         index += 1;
     }
 
@@ -457,9 +464,9 @@ fn hunk(lines: &[&[u8]], start: usize, path: &str) -> Result<(Hunk, usize), Unre
 }
 
 impl Hunk {
-    /// Take the line ending off the last line of the side a line of kind `last`
-    /// is on, which a `\ No newline at end of file` line follows.
-    fn unterminate(&mut self, last: u8) {
+    /// Remove the trailing `\n` from the side(s) matching `last` when followed
+    /// by a `\ No newline at end of file` marker.
+    fn strip_trailing_newline(&mut self, last: u8) {
         if last != b'+' {
             self.old.pop();
         }
@@ -474,12 +481,12 @@ fn push_line(side: &mut Vec<u8>, text: &[u8]) {
     side.push(b'\n');
 }
 
-/// The ranges a hunk's `@@ -1,3 +1,4 @@` line names, with no lines read yet.
-fn ranges(line: &[u8]) -> Option<Hunk> {
+/// Parse an `@@ -old_start,old_count +new_start,new_count @@` header line.
+fn parse_hunk_header(line: &[u8]) -> Option<Hunk> {
     let text = str::from_utf8(line).ok()?;
     let mut words = text.strip_prefix("@@ ")?.split(' ');
-    let (old_start, old_count) = range(words.next()?.strip_prefix('-')?)?;
-    let (new_start, new_count) = range(words.next()?.strip_prefix('+')?)?;
+    let (old_start, old_count) = parse_hunk_range(words.next()?.strip_prefix('-')?)?;
+    let (new_start, new_count) = parse_hunk_range(words.next()?.strip_prefix('+')?)?;
 
     Some(Hunk {
         old_start,
@@ -490,68 +497,72 @@ fn ranges(line: &[u8]) -> Option<Hunk> {
     })
 }
 
-/// A hunk range, `12,3`, or `12` for one line: its first line and line count.
-fn range(text: &str) -> Option<(usize, usize)> {
+/// Parse a hunk range (`start,count` or `start` for a 1-line range).
+fn parse_hunk_range(text: &str) -> Option<(usize, usize)> {
     match text.split_once(',') {
         Some((start, count)) => Some((start.parse().ok()?, count.parse().ok()?)),
         None => Some((text.parse().ok()?, 1)),
     }
 }
 
-/// The name after `--- ` or `+++ `: quoted, or up to the tab that a timestamp
-/// or nothing follows, without the directory the diff puts before the path.
-fn side_name(rest: &[u8]) -> Result<Named, Unread> {
+/// Parse the path after `--- ` or `+++ `, stripping any trailing tab/timestamp
+/// and leading prefix directory.
+fn parse_header_path(rest: &[u8]) -> Result<HeaderPath, ParseError> {
     let path = if rest.starts_with(b"\"") {
-        unquoted(rest)?.0
+        unquote_path(rest)?.0
     } else {
         let end = rest
             .iter()
             .position(|byte| *byte == b'\t')
             .unwrap_or(rest.len());
-        utf8(&rest[..end])?
+        decode_utf8_path(&rest[..end])?
     };
     if path == "/dev/null" {
-        return Ok(Named::Null);
+        return Ok(HeaderPath::Null);
     }
 
-    Ok(Named::Path(stripped(&path).to_owned()))
+    Ok(HeaderPath::Path(strip_prefix_dir(&path).to_owned()))
 }
 
-/// A path that takes up the rest of a line, as `rename from` gives it: quoted
-/// or as it is.
-fn name(rest: &[u8]) -> Result<String, Unread> {
+/// Parse a whole-line path (quoted or raw), as used on `rename from` / `rename
+/// to` lines.
+fn parse_path(rest: &[u8]) -> Result<String, ParseError> {
     if rest.starts_with(b"\"") {
-        return Ok(unquoted(rest)?.0);
+        return Ok(unquote_path(rest)?.0);
     }
 
-    utf8(rest)
+    decode_utf8_path(rest)
 }
 
-/// `path` without its first directory: the `a/` or `b/` git puts before a path,
-/// or the directory `diff -r` compared.
-fn stripped(path: &str) -> &str {
+/// Strip the leading prefix directory component (`a/`, `b/`, or a `diff -r`
+/// directory name), matching `patch -p1`.
+fn strip_prefix_dir(path: &str) -> &str {
     path.split_once('/').map_or(path, |(_, rest)| rest)
 }
 
-/// The path of a file whose section names it only on its `diff --git a/P b/P`
-/// line, which `names` is the rest of: the same path twice.
-fn git_path(names: &[u8]) -> Option<String> {
+/// Extract the path from a `diff --git a/P b/P` line where both sides refer to
+/// the same path.
+fn parse_git_diff_path(names: &[u8]) -> Option<String> {
     if names.contains(&b'"') {
-        let (first, rest) = token(names)?;
-        let (second, _) = token(rest.strip_prefix(b" ")?)?;
-        return (stripped(&first) == stripped(&second)).then(|| stripped(&second).to_owned());
+        let (first, rest) = parse_path_token(names)?;
+        let (second, _) = parse_path_token(rest.strip_prefix(b" ")?)?;
+        return (strip_prefix_dir(&first) == strip_prefix_dir(&second))
+            .then(|| strip_prefix_dir(&second).to_owned());
     }
 
     let text = str::from_utf8(names).ok()?;
     text.match_indices(' ').find_map(|(index, _)| {
-        let (old, new) = (stripped(&text[..index]), stripped(&text[index + 1..]));
+        let (old, new) = (
+            strip_prefix_dir(&text[..index]),
+            strip_prefix_dir(&text[index + 1..]),
+        );
         (old == new).then(|| new.to_owned())
     })
 }
 
-/// The path of a file named only on its `Binary files A and B differ` line,
-/// which `names` is the rest of: `B`, unless it is `/dev/null`.
-fn binary_path(names: &[u8]) -> Option<String> {
+/// Extract the path from a `Binary files A and B differ` line (`B`, or `A` when
+/// `B` is `/dev/null`).
+fn parse_binary_diff_path(names: &[u8]) -> Option<String> {
     const AND: &str = " and ";
 
     let text = str::from_utf8(names).ok()?.strip_suffix(" differ")?;
@@ -559,18 +570,18 @@ fn binary_path(names: &[u8]) -> Option<String> {
     let same = text
         .match_indices(AND)
         .map(split)
-        .find(|(old, new)| stripped(old) == stripped(new));
+        .find(|(old, new)| strip_prefix_dir(old) == strip_prefix_dir(new));
     let (old, new) = same.or_else(|| text.rmatch_indices(AND).next().map(split))?;
     let path = if new == "/dev/null" { old } else { new };
 
-    Some(stripped(path).to_owned())
+    Some(strip_prefix_dir(path).to_owned())
 }
 
-/// The first path in `text`, quoted or up to the next space, and what follows
-/// it.
-fn token(text: &[u8]) -> Option<(String, &[u8])> {
+/// Parse the leading path token (quoted or space-delimited) and return it with
+/// the remaining bytes.
+fn parse_path_token(text: &[u8]) -> Option<(String, &[u8])> {
     if text.starts_with(b"\"") {
-        let (path, end) = unquoted(text).ok()?;
+        let (path, end) = unquote_path(text).ok()?;
         return Some((path, &text[end..]));
     }
 
@@ -578,18 +589,18 @@ fn token(text: &[u8]) -> Option<(String, &[u8])> {
         .iter()
         .position(|byte| *byte == b' ')
         .unwrap_or(text.len());
-    Some((utf8(&text[..end]).ok()?, &text[end..]))
+    Some((decode_utf8_path(&text[..end]).ok()?, &text[end..]))
 }
 
-/// The path `text` opens with in quotes, as git quotes a path holding special
-/// characters, and the index of the byte after the closing quote.
+/// Unquote a C-quoted path as emitted by git, returning the decoded path and
+/// the byte offset immediately after the closing quote.
 ///
-/// Inside the quotes, `\` escapes a quote, a backslash, a control character by
-/// its letter, or a byte by three octal digits.
-pub(super) fn unquoted(text: &[u8]) -> Result<(String, usize), Unread> {
+/// Supports `\"`, `\\`, standard single-letter control escapes, and 3-digit
+/// octal byte escapes.
+pub(super) fn unquote_path(text: &[u8]) -> Result<(String, usize), ParseError> {
     let malformed = || {
-        Unread::Malformed(format!(
-            "it quotes a path it doesn't close or escapes wrongly, `{}`",
+        ParseError::Malformed(format!(
+            "malformed quoted path `{}`",
             String::from_utf8_lossy(text)
         ))
     };
@@ -599,9 +610,9 @@ pub(super) fn unquoted(text: &[u8]) -> Result<(String, usize), Unread> {
         match *text.get(index).ok_or_else(malformed)? {
             b'"' => break,
             b'\\' => {
-                let (byte, length) = escaped(&text[index + 1..]).ok_or_else(malformed)?;
+                let (byte, consumed) = parse_escape(&text[index + 1..]).ok_or_else(malformed)?;
                 bytes.push(byte);
-                index += 1 + length;
+                index += 1 + consumed;
             }
             byte => {
                 bytes.push(byte);
@@ -610,18 +621,15 @@ pub(super) fn unquoted(text: &[u8]) -> Result<(String, usize), Unread> {
         }
     }
 
-    Ok((utf8(&bytes)?, index + 1))
+    Ok((decode_utf8_path(&bytes)?, index + 1))
 }
 
-/// How many octal digits an escape names a byte by: `\303`.
 const OCTAL_DIGITS: usize = 3;
+const OCTAL_RADIX: u32 = 8;
 
-/// The base of the digits an escape names a byte by.
-const OCTAL: u32 = 8;
-
-/// The byte the escape opening `text`, after its backslash, stands for, and how
-/// many bytes the escape takes.
-fn escaped(text: &[u8]) -> Option<(u8, usize)> {
+/// Decode a single escape sequence following `\`, returning the decoded byte
+/// and the number of input bytes consumed.
+fn parse_escape(text: &[u8]) -> Option<(u8, usize)> {
     let byte = match *text.first()? {
         b'a' => b'\x07',
         b'b' => b'\x08',
@@ -633,7 +641,7 @@ fn escaped(text: &[u8]) -> Option<(u8, usize)> {
         quoted @ (b'"' | b'\\') => quoted,
         b'0'..=b'3' => {
             let digits = str::from_utf8(text.get(..OCTAL_DIGITS)?).ok()?;
-            return Some((u8::from_str_radix(digits, OCTAL).ok()?, OCTAL_DIGITS));
+            return Some((u8::from_str_radix(digits, OCTAL_RADIX).ok()?, OCTAL_DIGITS));
         }
         _ => return None,
     };
@@ -641,11 +649,11 @@ fn escaped(text: &[u8]) -> Option<(u8, usize)> {
     Some((byte, 1))
 }
 
-/// `bytes` as the UTF-8 path they are.
-fn utf8(bytes: &[u8]) -> Result<String, Unread> {
+/// Decode `bytes` as a UTF-8 path string.
+fn decode_utf8_path(bytes: &[u8]) -> Result<String, ParseError> {
     String::from_utf8(bytes.to_vec()).map_err(|_| {
-        Unread::Malformed(format!(
-            "it names a path that isn't UTF-8, `{}`",
+        ParseError::Malformed(format!(
+            "non-UTF-8 path `{}`",
             String::from_utf8_lossy(bytes)
         ))
     })

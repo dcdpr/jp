@@ -1,58 +1,54 @@
-//! Comparisons: the files that differ between an earlier workspace state and
-//! the working tree, with what each held before and holds now.
+//! Workspace comparisons between an earlier base state and the working tree.
 //!
-//! [`Compare`] is the one interface the rest of the crate asks for a
-//! difference.
-//! `snapshot` records what it answers as versions, and nothing outside this
-//! module knows where the answer comes from.
-//! [`command::Commands`] is the only source: it runs the commands of a
-//! configured comparison (`plugins.command.review.options.comparisons`) and
-//! reads the diff they print, which git, jj, and Mercurial can all write in
-//! git's format.
-//! A source that asks a version control system directly would be a second
-//! implementation of [`Compare`].
+//! [`Compare`] is the single boundary between comparison backends and the rest
+//! of the crate.
+//! [`crate::snapshot`] records the returned changes as review versions without
+//! depending on any version control system.
+//! [`command::Commands`] is the command-based implementation: it runs the
+//! commands under `plugins.command.review.options.comparisons` and parses git
+//! or unified diff output (supported by git, jj, Mercurial, and `diff -u`).
 
 pub(crate) mod command;
 mod diff;
 
 use camino::Utf8Path;
 
-/// A source of the difference between an earlier workspace state, the base, and
-/// the working tree.
+/// Source of file changes between an earlier base state and the working tree.
 pub(crate) trait Compare {
-    /// Every file that differs between the base and the working tree in `root`,
-    /// each path once.
+    /// Return every file that differs between the base and the working tree in
+    /// `root`, with each path listed at most once.
     fn changes(&self, root: &Utf8Path) -> Result<Vec<Change>, String>;
 }
 
-/// A file that differs between the base and the working tree.
+/// File that differs between the base state and the working tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Change {
-    /// The file's path in the working tree, relative to the workspace root and
-    /// separated by `/`; for a deleted file, the path it had in the base.
+    /// Working-tree path relative to the workspace root using `/` separators,
+    /// or the base path for a deleted file.
     pub path: String,
 
-    /// The path the file has in the base, when it was renamed since.
+    /// Path in the base state if the file was renamed.
     pub renamed_from: Option<String>,
 
-    /// What the base holds of the file.
+    /// Content state in the base.
     pub before: Side,
 
-    /// What the working tree holds of the file.
+    /// Content state in the working tree.
     pub after: Side,
 }
 
-/// What one side of a comparison holds of a file.
+/// Content state of a file on one side of a comparison.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Side {
-    /// No file.
+    /// File does not exist on this side.
     Absent,
 
-    /// UTF-8 text.
+    /// UTF-8 text content.
     Text(String),
 
-    /// Content that is not UTF-8 text, as a hash identifying it: its SHA-256
-    /// when the content was read, and otherwise what the source identifies it
-    /// by, which is empty when it identifies none.
+    /// Non-UTF-8 (binary) content identified by hash.
+    ///
+    /// Uses the SHA-256 hash when read from disk, the diff-reported hash when
+    /// parsed from diff output, or an empty string if neither is available.
     Binary(String),
 }

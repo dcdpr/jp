@@ -278,8 +278,8 @@ fn write_files(
     written
 }
 
-/// The edit applying the suggestion of `comment` to the text its file holds in
-/// version `before`, with the file's path in that version.
+/// Build the edit applying the suggestion on `comment` to version `before`,
+/// returning the file path in `before` alongside the edit.
 ///
 /// Refused when the comment is not a suggestion waiting on the assistant, the
 /// proposal cannot be applied yet ([`check_apply_allowed`]), the call may not

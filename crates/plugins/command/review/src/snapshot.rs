@@ -1,22 +1,22 @@
-//! Recording the working tree as versions of a review.
+//! Working-tree snapshots and version recording for reviews.
 //!
-//! [`Tree::record`] records what the working tree holds of a review's files as
-//! a new version when it differs from the latest one, and [`Tree::changed`]
-//! says whether it would.
-//! A review of named files reads each named path.
-//! A review of a comparison asks the comparison which files differ from the
-//! base ([`crate::compare`]), so files join and leave the review as the working
-//! tree changes:
+//! [`Tree::record`] appends a new review version when the working tree differs
+//! from the latest version, and [`Tree::changed`] reports whether recording
+//! would produce a new version.
 //!
-//! - A file that starts to differ joins: the version lists it, and the base
-//!   version gains what the base holds of it.
-//! - A file that stops differing leaves, unless a comment that isn't resolved
-//!   is on it.
-//! - When the base holds something other than the base version recorded for a
-//!   file, the base moved: it is recorded as a new base version, which the new
-//!   version compares against.
+//! Named-file reviews read each configured path directly.
+//! Comparison reviews query a [`Compare`] backend ([`crate::compare`]) so files
+//! join and leave the review dynamically as the working tree changes:
 //!
-//! A file that isn't UTF-8 text is recorded by its hash alone.
+//! - A newly differing file joins the working-tree version, and its base
+//!   content is added to the base version.
+//! - A file that no longer differs leaves the review unless it has an
+//!   unresolved, undismissed comment.
+//! - When the base content of a tracked file changes (for example after merging
+//!   `main`), a new base version is recorded and the new working-tree version
+//!   compares against it.
+//!
+//! Non-UTF-8 (binary) files are recorded by hash without storing their content.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -33,45 +33,36 @@ use crate::{
     model::{BASE_LABEL, FileContent, FileEntry, Files, Review, Status, Version},
     options::{Generated, Options},
     store::{self, Blobs},
-    versions::Held,
+    versions::VersionFiles,
 };
 
-/// Map from a file's path to what it holds in the working tree or the base.
+/// Map from workspace-relative file path to its working-tree or base content
+/// state.
 pub type Contents = BTreeMap<String, Side>;
 
-/// The working tree of a workspace, and the options saying how to read it.
+/// Workspace root and plugin options used to snapshot working-tree files.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Tree<'a> {
-    /// The workspace root, which a review's paths are relative to.
     pub root: &'a Utf8Path,
-
-    /// The options holding the comparisons a review can follow, and the
-    /// patterns of generated files.
     pub options: &'a Options,
 }
 
-/// What recording the working tree adds to a review.
+/// Staged snapshot ready to apply to a [`Review`].
 #[derive(Debug, Default)]
 pub(crate) struct Capture {
-    /// The files of the version to record.
     files: Files,
-
-    /// The base version the version compares against; `None` for a review of
-    /// named files.
     base: Option<Base>,
-
-    /// The text of each file the versions name a blob for.
     texts: Vec<String>,
 }
 
-/// The base version a captured version compares against.
+/// Base version associated with a captured comparison snapshot.
 #[derive(Debug)]
 enum Base {
-    /// The base version with this number, which gains these entries: the base
-    /// of each file that joined.
+    /// Reuse existing base version `number`, adding entries for newly joined
+    /// files.
     Current { number: u32, joined: Files },
 
-    /// A base version to record, holding these entries.
+    /// Record a new base version because the base content changed.
     Moved(Files),
 }
 
@@ -80,10 +71,10 @@ impl<'a> Tree<'a> {
         Self { root, options }
     }
 
-    /// Record the working tree as a new version of `review` when it differs
-    /// from the latest one, writing the blobs the version names.
+    /// Snapshot the working tree and append a new version to `review` if it
+    /// differs from the latest version, writing any new text blobs.
     ///
-    /// Returns the number of the version matching the working tree.
+    /// Returns the version number matching the current working tree.
     pub(crate) fn record(
         &self,
         review: &mut Review,
@@ -93,9 +84,8 @@ impl<'a> Tree<'a> {
         self.capture(review)?.store(review, blobs, at)
     }
 
-    /// Record the working tree as the next version of `review`, which isn't
-    /// stored yet, returning the text of each file the version names a blob
-    /// for.
+    /// Record the initial working-tree version on an unpersisted `review`,
+    /// returning the text contents to write as blobs.
     pub(crate) fn start(
         &self,
         review: &mut Review,
@@ -108,26 +98,25 @@ impl<'a> Tree<'a> {
         Ok(texts)
     }
 
-    /// Whether the working tree holds anything other than the latest version of
-    /// `review`, a file gone missing included; `true` for a review with no
-    /// versions.
+    /// Return `true` if the working tree differs from the latest version of
+    /// `review` (including missing files), or if `review` has no versions.
     pub(crate) fn changed(&self, review: &Review) -> Result<bool, String> {
         Ok(self.capture(review)?.differs(review))
     }
 
-    /// What recording the working tree would add to `review`.
+    /// Capture the current working tree without mutating `review`.
     fn capture(&self, review: &Review) -> Result<Capture, String> {
         let Some(compared) = &review.comparison else {
-            return self.named(review);
+            return self.capture_named_files(review);
         };
         let (name, comparison) = self.options.comparison(Some(&compared.name))?;
         let commands = Commands::new(&name, comparison, &compared.args)?;
 
-        self.compared(review, &commands)
+        self.capture_comparison(review, &commands)
     }
 
-    /// [`Tree::capture`] for a review of named files.
-    fn named(&self, review: &Review) -> Result<Capture, String> {
+    /// Capture a working-tree snapshot for a named-file review.
+    fn capture_named_files(&self, review: &Review) -> Result<Capture, String> {
         let generated = self.options.generated();
         let mut capture = Capture::default();
         for (path, side) in working_tree(self.root, &review.paths)? {
@@ -138,20 +127,20 @@ impl<'a> Tree<'a> {
         Ok(capture)
     }
 
-    /// [`Tree::capture`] for a review of the comparison `source` reads.
-    pub(crate) fn compared(
+    /// Capture a working-tree and base snapshot from `source` for a comparison
+    /// review.
+    pub(crate) fn capture_comparison(
         &self,
         review: &Review,
         source: &dyn Compare,
     ) -> Result<Capture, String> {
         let generated = self.options.generated();
         let mut capture = Capture::default();
-        // What the base holds of each file, by its path in the base.
-        let mut expected = Files::new();
+        let mut base_files = Files::new();
         for change in source.changes(self.root)? {
             let base_path = change.renamed_from.as_ref().unwrap_or(&change.path);
             let before = capture.entry(change.before, generated.matches(base_path));
-            expected.insert(base_path.clone(), before);
+            base_files.insert(base_path.clone(), before);
 
             let mut after = capture.entry(change.after, generated.matches(&change.path));
             after.from = change.renamed_from;
@@ -159,85 +148,88 @@ impl<'a> Tree<'a> {
         }
 
         if let Some(latest) = review.latest() {
-            for left in self.left(review, latest, &capture.files)? {
-                let entry = capture.entry(left.held, generated.matches(&left.path));
-                let before = left.base.unwrap_or_else(|| entry.clone());
-                expected.entry(left.path.clone()).or_insert(before);
-                if left.commented {
-                    capture.files.insert(left.path, entry);
+            for reverted in self.reverted_files(review, latest, &capture.files)? {
+                let entry = capture.entry(reverted.content, generated.matches(&reverted.path));
+                let before = reverted.base.unwrap_or_else(|| entry.clone());
+                base_files.entry(reverted.path.clone()).or_insert(before);
+                if reverted.has_open_comment {
+                    capture.files.insert(reverted.path, entry);
                 }
             }
         }
-        capture.base = Some(Base::of(review, expected));
+        capture.base = Some(Base::resolve(review, base_files));
 
         Ok(capture)
     }
 
-    /// The files `latest` lists that `files`, the comparison's, no longer
-    /// holds: each stopped differing from the base.
+    /// Collect files listed in `latest` that are absent from `files` because
+    /// they no longer differ from the base.
     ///
-    /// A file renamed to one `files` holds didn't leave.
-    fn left(&self, review: &Review, latest: &Version, files: &Files) -> Result<Vec<Left>, String> {
-        let Some(held) = review.held(latest.number) else {
+    /// Files renamed to another path present in `files` are excluded.
+    fn reverted_files(
+        &self,
+        review: &Review,
+        latest: &Version,
+        files: &Files,
+    ) -> Result<Vec<RevertedFile>, String> {
+        let Some(latest_files) = review.version_files(latest.number) else {
             return Ok(vec![]);
         };
-        let next = Held {
+        let next = VersionFiles {
             files,
-            base: held.base,
+            base: latest_files.base,
         };
         let commented = commented_files(review, latest.number);
 
-        let mut left = vec![];
+        let mut reverted = vec![];
         for path in latest
             .files
             .keys()
             .filter(|path| !files.contains_key(*path))
         {
-            let carried = held.carried(path, &next);
-            if carried
+            let resolved = latest_files.resolve_path_in(path, &next);
+            if resolved
                 .as_ref()
                 .is_some_and(|path| files.contains_key(path))
             {
                 continue;
             }
-            let target = carried.unwrap_or_else(|| path.clone());
-            let side = read(&self.root.join(&target))?;
-            // A binary file's base is identified by the comparison, in a hash
-            // the file's own can't be compared with.
-            let known = held.base.and_then(|base| base.get(&target));
+            let target = resolved.unwrap_or_else(|| path.clone());
+            let side = read_optional_file(&self.root.join(&target))?;
+            // A comparison identifies a binary base file by its VCS object hash,
+            // which cannot be compared directly against a working-tree SHA-256.
+            let known = latest_files.base.and_then(|base| base.get(&target));
             let base = known
                 .filter(|known| known.is_binary() && matches!(side, Side::Binary(_)))
                 .cloned();
-            left.push(Left {
-                commented: commented.contains(path),
+            reverted.push(RevertedFile {
+                has_open_comment: commented.contains(path),
                 path: target,
-                held: side,
+                content: side,
                 base,
             });
         }
 
-        Ok(left)
+        Ok(reverted)
     }
 }
 
-/// A file that stopped differing from the base.
-struct Left {
-    /// The file's path now.
+/// File that no longer differs from the base in the latest comparison.
+struct RevertedFile {
     path: String,
+    content: Side,
 
-    /// What the working tree holds of it, which the base holds too.
-    held: Side,
-
-    /// The base version's entry for the file, when it says more than `held`.
+    /// Existing base entry preserved when a comparison-supplied binary hash
+    /// cannot be reconstructed from disk.
     base: Option<FileEntry>,
 
-    /// Whether a comment that isn't resolved is on the file, which keeps it in
-    /// the review.
-    commented: bool,
+    /// Whether an unresolved, undismissed comment keeps this file in the
+    /// review.
+    has_open_comment: bool,
 }
 
-/// The paths, in version `number` of `review`, of the files a comment that is
-/// neither resolved nor dismissed is on.
+/// Return the paths in version `number` that have at least one unresolved,
+/// undismissed comment.
 fn commented_files(review: &Review, number: u32) -> BTreeSet<String> {
     review
         .comments
@@ -253,31 +245,31 @@ fn commented_files(review: &Review, number: u32) -> BTreeSet<String> {
 }
 
 impl Base {
-    /// The base version a version of `review` compares against when the base
-    /// holds `expected`: the latest version's, unless it recorded something
-    /// else for one of the files.
-    fn of(review: &Review, expected: Files) -> Self {
+    /// Decide whether `base_files` can extend the latest base version or
+    /// requires recording a new base version because an existing base entry
+    /// changed.
+    fn resolve(review: &Review, base_files: Files) -> Self {
         let current = review
             .latest()
             .and_then(|latest| latest.base)
             .and_then(|base| review.version(base));
         let Some(current) = current else {
-            return Self::Moved(expected);
+            return Self::Moved(base_files);
         };
 
-        let moved = expected.iter().any(|(path, entry)| {
+        let moved = base_files.iter().any(|(path, entry)| {
             current
                 .files
                 .get(path)
                 .is_some_and(|known| known.content != entry.content)
         });
         if moved {
-            return Self::Moved(expected);
+            return Self::Moved(base_files);
         }
 
         Self::Current {
             number: current.number,
-            joined: expected
+            joined: base_files
                 .into_iter()
                 .filter(|(path, _)| !current.files.contains_key(path))
                 .collect(),
@@ -286,8 +278,7 @@ impl Base {
 }
 
 impl Capture {
-    /// The entry a version holds for a file holding `side`, whose text is kept
-    /// for its blob.
+    /// Build a [`FileEntry`] for `side`, staging text content for blob storage.
     fn entry(&mut self, side: Side, generated: bool) -> FileEntry {
         let content = match side {
             Side::Absent => FileContent::Absent,
@@ -306,8 +297,8 @@ impl Capture {
         }
     }
 
-    /// Whether the capture holds anything the latest version of `review` and
-    /// its base version don't.
+    /// Return `true` if applying this capture would record a new version or
+    /// extend the base version of `review`.
     fn differs(&self, review: &Review) -> bool {
         let Some(latest) = review.latest() else {
             return true;
@@ -320,9 +311,8 @@ impl Capture {
         }
     }
 
-    /// Record the capture in `review` when it differs from the latest version,
-    /// writing its blobs first, and return the number of the version holding
-    /// what was captured.
+    /// Write staged blobs and apply this capture to `review` if it differs from
+    /// the latest version, returning the resulting version number.
     pub(crate) fn store(
         self,
         review: &mut Review,
@@ -339,11 +329,8 @@ impl Capture {
         Ok(self.apply(review, at))
     }
 
-    /// Record the capture in `review`: its base version when the base moved,
-    /// then its files as the next version, returning that version's number.
-    ///
-    /// A capture whose files the latest version already holds against the same
-    /// base records no version, and returns the latest.
+    /// Apply this capture to `review`, recording or extending the base version
+    /// before appending the working-tree version when files changed.
     fn apply(self, review: &mut Review, at: DateTime<Utc>) -> u32 {
         let base = match self.base {
             None => return review.record(self.files, None, at),
@@ -364,7 +351,7 @@ impl Capture {
             Some(latest) if latest.base == Some(base) && latest.files == self.files => {
                 latest.number
             }
-            _ => review.record_against(self.files, base, at),
+            _ => review.record_with_base(self.files, base, at),
         }
     }
 }
@@ -383,33 +370,30 @@ pub fn missing(root: &Utf8Path, paths: &[String]) -> Vec<String> {
 pub fn working_tree(root: &Utf8Path, paths: &[String]) -> Result<Contents, String> {
     paths
         .iter()
-        .map(|path| Ok((path.clone(), read(&root.join(path))?)))
+        .map(|path| Ok((path.clone(), read_optional_file(&root.join(path))?)))
         .collect()
 }
 
-/// What the file at `path` holds: text, the hash of content that isn't UTF-8,
-/// or nothing when there is no file.
-fn read(path: &Utf8Path) -> Result<Side, String> {
+/// Read `path` as UTF-8 text, a SHA-256-hashed binary entry, or
+/// [`Side::Absent`] if missing.
+fn read_optional_file(path: &Utf8Path) -> Result<Side, String> {
     match fs::read(path) {
-        Ok(bytes) => Ok(side(bytes)),
+        Ok(bytes) => Ok(side_from_bytes(bytes)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Side::Absent),
         Err(error) => Err(format!("{path}: {error}")),
     }
 }
 
-/// `bytes` as what a file holds: text when they are UTF-8, and their hash
-/// otherwise.
-fn side(bytes: Vec<u8>) -> Side {
+/// Classify raw bytes as UTF-8 text or a SHA-256-hashed binary entry.
+fn side_from_bytes(bytes: Vec<u8>) -> Side {
     match String::from_utf8(bytes) {
         Ok(text) => Side::Text(text),
         Err(error) => Side::Binary(store::hash_bytes(error.as_bytes())),
     }
 }
 
-/// What each file in `contents` is recorded as, and the text of each file
-/// recorded by its blob.
-///
-/// A file whose path matches `generated` is marked as generated.
+/// Convert `contents` into a version manifest and text blobs to persist,
+/// flagging paths that match `generated`.
 pub(crate) fn manifest(contents: Contents, generated: &Generated) -> (Files, Vec<String>) {
     let mut capture = Capture::default();
     for (path, side) in contents {
@@ -421,7 +405,7 @@ pub(crate) fn manifest(contents: Contents, generated: &Generated) -> (Files, Vec
 }
 
 /// Run `command` in `root` for each path in `paths` (substituting `{path}` in
-/// arguments) and return what it prints per file.
+/// arguments) and return its output per file.
 ///
 /// Files for which the command exits non-zero map to [`Side::Absent`]; returns
 /// an error if the program itself cannot be spawned.
@@ -448,7 +432,7 @@ fn base_of(root: &Utf8Path, program: &str, args: &[String], path: &str) -> Resul
         return Ok(Side::Absent);
     }
 
-    Ok(side(output.stdout))
+    Ok(side_from_bytes(output.stdout))
 }
 
 #[cfg(test)]

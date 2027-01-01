@@ -110,8 +110,7 @@ pub(crate) fn blobs<'a>(review: &'a Review, pass: &Pass, carry: Carry) -> BTreeS
         .collect()
 }
 
-/// The blobs [`files`] reads: the text of each file version `version` of
-/// `review` lists.
+/// Return the text blob hashes for all files listed in `version`.
 fn file_blobs(review: &Review, version: u32) -> BTreeSet<&str> {
     review
         .files(version)
@@ -196,8 +195,8 @@ fn suggestions(prompt: &Prompt<'_>) -> String {
     )
 }
 
-/// Each file the scope's version lists, as the version holds it: whole when it
-/// is text, and by its path alone when it is absent or isn't text.
+/// Render each file in the scope version: numbered text for text files, or a
+/// header alone for absent and binary files.
 fn files(scope: &Scope<'_>) -> String {
     let version = scope.version;
     let mut out = String::new();
@@ -212,7 +211,7 @@ fn files(scope: &Scope<'_>) -> String {
                 numbered(text)
             )),
             None if binary => {
-                out.push_str(&format!("\n## {path} (version {version}, not text)\n"));
+                out.push_str(&format!("\n## {path} (version {version}, binary)\n"));
             }
             None => out.push_str(&format!("\n## {path} (absent from version {version})\n")),
         }
