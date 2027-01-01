@@ -6,7 +6,7 @@ import { readMetadata } from './loaders/metadata.mjs'
 import { rfdTickets } from './loaders/rfd-shared.mjs'
 import { assembleBoard, COLUMNS, loadTickets } from './loaders/ticket-shared.mjs'
 import { readSettings, SRC_DIR, workflowDir } from './settings.mjs'
-import { sourceSettings } from './source-files.mjs'
+import { sourceSettings } from './source-settings.mjs'
 import { SOURCE_ENDPOINT, SOURCE_ROUTE } from './source-urls.mjs'
 import { openSource } from './source.mjs'
 import { pageId, parsePage } from './wiki.mjs'
@@ -612,11 +612,13 @@ const rfdTicketsReader = {
 // excluded, and out-of-workspace files.
 //
 // Browser HTML navigations under `/source/` are rewritten to `/source/` so Vite
-// does not try to serve paths such as `/source/src/main.ts` as site modules.
+// does not try to serve paths such as `/source/src/main.ts` as site modules. A
+// disabled explorer leaves them alone, since a project may have its own pages
+// there.
 //
 // `explorer` holds the Shiki highlighter once VitePress initializes it; see
-// `openSource` in `./source.mjs`.
-export function sourceServer(explorer) {
+// `openSource` in `./source.mjs`. `read` returns the current site settings.
+export function sourceServer(explorer, read = readSettings) {
     return {
         name: 'source-explorer',
         configureServer(server) {
@@ -626,14 +628,16 @@ export function sourceServer(explorer) {
                 // Rewrite browser HTML navigations, not script or stylesheet
                 // requests.
                 const opened = req.method === 'GET' && req.headers.accept?.includes('text/html')
-                if (opened && req.url.startsWith(page)) req.url = page
+                if (opened && req.url.startsWith(page) && sourceSettings(read()).enable) {
+                    req.url = page
+                }
                 next()
             })
 
             server.middlewares.use(SOURCE_ENDPOINT, endpoint(async (req, res, next) => {
                 if (req.method !== 'GET') return next()
 
-                const settings = readSettings()
+                const settings = read()
                 if (!sourceSettings(settings).enable) {
                     return refuse(res, 404, 'The source explorer is disabled ' +
                         '(`plugins.command.vite.options.source.enable = false`).')

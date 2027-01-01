@@ -9,9 +9,10 @@ import { redirectServer, writeRedirects } from './redirects.mjs'
 import { knownDocuments, linkMentions, relativeHref } from './references.mjs'
 import { readSettings } from './settings.mjs'
 import { slugify } from './slugify.mjs'
-import { eligibleFiles, sourceSettings, workspaceRoot } from './source-files.mjs'
+import { eligibleFiles, workspaceRoot } from './source-files.mjs'
 import { highlightOptions } from './source-highlight.mjs'
 import { keepExplorerLinks, setSourceLink, sourceLink, workspaceEntry } from './source-links.mjs'
+import { explorerActive } from './source-settings.mjs'
 import { writeSource } from './source.mjs'
 import { renderTaskLists, ticketItemText } from './tasklist.mjs'
 import { wikiSidebar } from './wiki.mjs'
@@ -325,15 +326,12 @@ const EXPLORERS = new WeakMap()
 // dev mode.
 function sourceContext(explorer) {
     const settings = readSettings()
-    const { enable, publish } = sourceSettings(settings)
     const root = workspaceRoot(settings)
 
     return {
         settings,
         root,
-        // Dev mode serves source files directly; static builds serve them only
-        // when `source.publish` is true.
-        explorer: enable && (publish || !explorer.build),
+        explorer: explorerActive(settings, explorer.build),
         cleanUrls: explorer.cleanUrls,
         eligible: () => eligibleFiles(settings, root),
     }

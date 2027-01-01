@@ -3,6 +3,7 @@ import { test } from 'node:test'
 
 import {
     editableWorkflows,
+    sourceServer,
     ticketCommands,
     wikiCommands,
     writeRefusal,
@@ -34,6 +35,31 @@ test('refuses all writes when JP_VITE_PROBLEM is set or JP_VITE_SERVE is unset',
         'This dev server is read-only. Start the site with `jp vite serve` to edit it.',
     )
     assert.deepEqual(editableWorkflows({}), [])
+})
+
+// The address Vite is asked for when a browser opens `url` on a site with these
+// explorer settings.
+function opened(url, source, base = '/') {
+    const handlers = []
+    const use = (...args) => handlers.push(args)
+    sourceServer({}, () => ({ source })).configureServer({ config: { base }, middlewares: { use } })
+
+    const [rewrite] = handlers.find(args => args.length === 1)
+    const req = { method: 'GET', url, headers: { accept: 'text/html' } }
+    rewrite(req, {}, () => {})
+
+    return req.url
+}
+
+test('every address below /source/ opens the explorer', () => {
+    assert.equal(opened('/source/src/main.ts', { enable: true }), '/source/')
+    assert.equal(opened('/docs/source/a.rs', { enable: true }, '/docs/'), '/docs/source/')
+    assert.equal(opened('/sources/guide', { enable: true }), '/sources/guide')
+})
+
+// A project can have pages of its own there.
+test('a disabled explorer leaves the addresses below /source/ alone', () => {
+    assert.equal(opened('/source/guide', { enable: false }), '/source/guide')
 })
 
 const edit = (fields) => ticketCommands({ action: 'edit', id: 'T-02wt0kx', ...fields })

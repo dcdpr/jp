@@ -9,12 +9,12 @@ import { cacheStamp, openCache } from './source-cache.mjs'
 import {
     eligibleFiles,
     readSource,
-    sourceSettings,
     splitLines,
     workspaceRoot,
 } from './source-files.mjs'
 import { highlightedLines, languageOf, PLAIN } from './source-highlight.mjs'
 import { pageHtml, referencesTo, viewHtml } from './source-html.mjs'
+import { explorerActive } from './source-settings.mjs'
 import { copyPath, INDEX_FILE, isHidden, pagePath } from './source-urls.mjs'
 import { nodeAt, treeOf } from './theme/source-view.mjs'
 
@@ -125,8 +125,7 @@ export function openSource(
 // Directories are written before files so directory index pages win collisions;
 // colliding and dotfile paths also emit fallback copies under `source-copies/`.
 export async function writeSource(siteConfig, explorer, settings = readSettings()) {
-    const { enable, publish: published } = sourceSettings(settings)
-    if (!enable || !published) return
+    if (!explorerActive(settings, true)) return
 
     const { srcDir, outDir, site } = siteConfig
     if (!site.base.startsWith('/')) {

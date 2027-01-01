@@ -1,39 +1,32 @@
 import { lineFragment } from './lines.mjs'
 
-// Where the source explorer and its pages are on the site.
+// URL and output-path mapping for the source explorer.
 //
-// Every file and directory has an address of its own, its workspace path below
-// `/source/`: `/source/crates/jp_llm/src/lib.rs`, and `/source/crates/jp_llm/`
-// with a `/` for a directory. A static build writes a page for each, and in the
-// browser one VitePress page, `/source/`, shows them all; see
-// `./theme/source-route.mjs`.
+// Each workspace file or directory maps to `/source/<path>` (with a trailing
+// `/` for directories). Static builds emit one HTML page per path, while client
+// navigation renders everything through `/source/` (`./theme/source-route.mjs`).
 //
-// A static host can't answer every such address: it may refuse a dotfile, and it
-// takes `a/index.html` for the directory `a/`. What the explorer shows there is
-// written a second time, where any host finds it (`copyPath`), and the explorer
-// reads that when the address itself has no page for the path. No Node imports,
-// so the browser can use it too.
+// Paths that static hosts may reject or collide on (dotfiles, `index.html`, or
+// `foo` vs `foo.html`) also write a bare HTML copy at `copyPath()` as a client
+// fallback. Kept free of Node imports for browser reuse.
 
-// The explorer's page, which shows the workspace root.
+// Base route for the source explorer.
 export const SOURCE_ROUTE = '/source/'
 
-// The dev server's endpoint: `?tree=1` answers the index, and `?path=` what the
-// explorer shows for one file or directory.
+// Dev-server endpoint serving `?tree=1` (file list) and `?path=` (rendered HTML).
 export const SOURCE_ENDPOINT = '/__source'
 
-// The index a static build writes: the files the explorer has.
+// Static build manifest listing all eligible source file paths.
 export const INDEX_FILE = 'source-index.json'
 
-// The workspace-relative `path` as a URL writes it: each component encoded,
-// the `/` between them kept.
+// Percent-encode each segment of a workspace-relative path, preserving `/`
+// separators.
 export function encodePath(path) {
     return path.split('/').map(encodeURIComponent).join('/')
 }
 
-// The explorer's address for the file at `path`, or for the directory when
-// `directory` is set, the workspace root when `path` is empty. `range` names the
-// lines, `[start, end]`, if any. Without `cleanUrls`, a file's address ends in
-// `.html`, as every page's does on such a site.
+// Build the source explorer URL for `path` (workspace root when empty).
+// Appends `.html` for files when `cleanUrls` is false.
 export function explorerUrl(path, { directory = false, range = null, cleanUrls = true } = {}) {
     if (path === '') return SOURCE_ROUTE
 
@@ -43,10 +36,8 @@ export function explorerUrl(path, { directory = false, range = null, cleanUrls =
     return `${SOURCE_ROUTE}${encodePath(path)}${end}${lines}`
 }
 
-// The workspace-relative path the explorer shows at the address `pathname`, `''`
-// for the workspace root, or `null` for an address that isn't the explorer's.
-// `route` is the explorer's page, with the site's base in front, and `cleanUrls`
-// is as `explorerUrl` takes it.
+// Extract the workspace-relative path from a browser `pathname` under `route`,
+// returning `''` for the root or `null` if outside `route`.
 export function sourcePath(pathname, route = SOURCE_ROUTE, cleanUrls = true) {
     if (`${pathname}/` === route) return ''
     if (!pathname.startsWith(route)) return null
@@ -62,11 +53,8 @@ export function sourcePath(pathname, route = SOURCE_ROUTE, cleanUrls = true) {
     }
 }
 
-// Where a static build writes the page of the file or directory at `path`, below
-// its output directory: where a host looks for its address.
-//
-// Two paths can have the same page, such as the file `a/index.html` and the
-// directory `a`.
+// Output file path under `outDir` for a static source explorer page. Colliding
+// paths (such as directory `a` and file `a/index.html`) map to the same path.
 export function pagePath(path, directory, cleanUrls = true) {
     if (path === '') return 'source/index.html'
     if (directory) return `source/${path}/index.html`
@@ -74,25 +62,21 @@ export function pagePath(path, directory, cleanUrls = true) {
     return `source/${path}${cleanUrls && path.endsWith('.html') ? '' : '.html'}`
 }
 
-// Whether a host may refuse the address of `path`, because a part of it starts
-// with a `.`. VitePress's preview server does, and GitHub's action for uploading
-// a site leaves `.github` out of it.
+// Return `true` if any path segment starts with a dot (often blocked or omitted
+// by static hosts and upload actions).
 export function isHidden(path) {
     return /(^|\/)\./.test(path)
 }
 
-// Where a static build writes the copy of what the explorer shows for `path`,
-// below its output directory. No name in it starts with a `.`, and no two paths
-// share one: a name that starts with a `.` or a `_` gets a `_` in front, which
-// leaves `_index` for directories.
+// Fallback HTML copy path under `outDir` with leading dots and underscores
+// escaped via a `_` prefix so no segments are hidden or collide with `_index.html`.
 export function copyPath(path, directory) {
     const safe = path.replace(/(^|\/)(?=[._])/g, '$1_')
 
     return `source-copies/${safe}${directory ? '/_index' : ''}.html`
 }
 
-// The forge's address for `path` in the repository at `repository`: a
-// directory when `directory` is set, a file otherwise, at the default branch.
+// Build the forge URL for `path` on the repository's default branch (`HEAD`).
 export function repositoryUrl(repository, path, directory, range = null) {
     const lines = range ? `#${lineFragment(range[0], range[1])}` : ''
 

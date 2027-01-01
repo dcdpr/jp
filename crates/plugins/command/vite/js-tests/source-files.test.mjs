@@ -10,18 +10,9 @@ import {
     MAX_SHOWN_SIZE,
     readSource,
     regularFiles,
-    sourceSettings,
     splitLines,
     workspaceRoot,
 } from '../site/jp-vite/source-files.mjs'
-
-test('a snapshot without explorer settings gets the defaults', () => {
-    assert.deepEqual(sourceSettings({}), { enable: true, publish: false, exclude: [] })
-    assert.deepEqual(
-        sourceSettings({ source: { enable: false, publish: true, exclude: ['a/**'] } }),
-        { enable: false, publish: true, exclude: ['a/**'] },
-    )
-})
 
 test('the workspace root is as far above the source directory as the site is deep', () => {
     assert.equal(workspaceRoot({ site: '.' }, resolve('/repo')), resolve('/repo'))
@@ -124,6 +115,26 @@ test('returns null for missing files, directories, symlinks, and paths outside t
     assert.equal(readSource(root, 'src'), null)
     assert.equal(readSource(root, 'link.rs'), null)
     assert.equal(readSource(root, 'vendor/secret.txt'), null)
+})
+
+// `tracked` was a directory when git listed `tracked/a.txt`. What is there now
+// is another file of the workspace, which may be untracked or excluded.
+test('returns null for a path below a symlink that stays inside the workspace', () => {
+    const root = workspace()
+    mkdirSync(join(root, 'private'))
+    writeFileSync(join(root, 'private/a.txt'), 'secret\n')
+    symlinkSync(join(root, 'private'), join(root, 'tracked'))
+
+    assert.equal(readSource(root, 'tracked/a.txt'), null)
+    assert.deepEqual(readSource(root, 'private/a.txt'), { size: 7, text: 'secret\n' })
+})
+
+// A checkout may itself be reached through a symlink, as `/tmp` is on macOS.
+test('reads files of a workspace whose root is a symlink', () => {
+    const link = join(mkdtempSync(join(tmpdir(), 'jp-vite-source-link-')), 'checkout')
+    symlinkSync(workspace(), link)
+
+    assert.deepEqual(readSource(link, 'src/lib.rs'), { size: 13, text: 'fn main() {}\n' })
 })
 
 test('a file ending in a newline has no line after it', () => {

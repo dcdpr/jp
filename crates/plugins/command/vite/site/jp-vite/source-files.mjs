@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
-import { resolve, sep } from 'node:path'
+import { resolve } from 'node:path'
 
 import { SRC_DIR } from './settings.mjs'
+import { sourceSettings } from './source-settings.mjs'
 
 // Eligibility and reading of workspace files for the source explorer.
 //
@@ -13,17 +14,6 @@ import { SRC_DIR } from './settings.mjs'
 //
 // The dev middleware, static build, and link rewriter all query `eligibleFiles`
 // so they agree on the served file set.
-
-// Extract source explorer settings with defaults applied.
-export function sourceSettings(settings) {
-    const source = settings.source ?? {}
-
-    return {
-        enable: source.enable ?? true,
-        publish: source.publish ?? false,
-        exclude: source.exclude ?? [],
-    }
-}
 
 // Resolve the workspace root from `settings.site` and `srcDir`.
 export function workspaceRoot(settings, srcDir = SRC_DIR) {
@@ -152,14 +142,15 @@ export const MAX_SHOWN_SIZE = 2 * 1024 * 1024
 // - `{ size, text }` for a UTF-8 text file
 // - `{ size, binary: true }` if a NUL byte appears in the first 8,192 bytes
 // - `{ size, large: true }` if the file exceeds `MAX_SHOWN_SIZE`
-// - `null` if the path is missing, not a regular file, or resolves outside
-//   `root` (e.g. deleted or replaced by a symlink in the working tree)
+// - `null` if the path is missing, not a regular file, or reached through a
+//   symlink below `root` (e.g. a tracked directory replaced by a link to an
+//   untracked or excluded one)
 export function readSource(root, path) {
     const file = resolve(root, path)
     try {
         const stat = lstatSync(file)
         if (!stat.isFile()) return null
-        if (!realpathSync(file).startsWith(realpathSync(root) + sep)) return null
+        if (realpathSync(file) !== resolve(realpathSync(root), path)) return null
         if (stat.size > MAX_SHOWN_SIZE) return { size: stat.size, large: true }
 
         const bytes = readFileSync(file)
