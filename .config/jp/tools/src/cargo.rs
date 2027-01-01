@@ -1,8 +1,6 @@
-use std::time::{Duration, Instant};
-
 use camino::Utf8Path;
 use jp_process::{ProcessOutput, ProcessRunner, SystemProcessRunner};
-use jp_tool::{Capability, Outcome};
+use jp_tool::Capability;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -142,7 +140,6 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
 
     let rustflags = rustflags(configured_flags.as_deref().unwrap_or_default());
 
-    let started = Instant::now();
     let outcome = match subcommand {
         "check" => {
             cargo_check(
@@ -191,8 +188,6 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         "update" => cargo_update(&root, t.req("packages")?).await,
         _ => return unknown_tool(t),
     };
-
-    let outcome = note_duration(outcome, started.elapsed());
 
     if root == ctx.root {
         return outcome;
@@ -354,50 +349,6 @@ fn ensure_workspace_root<R: ProcessRunner>(root: &Utf8Path, runner: &R) -> Resul
          `{workspace}`. Cargo would operate on that workspace instead. Name the workspace root, \
          and scope the command with the `package` argument."
     ))
-}
-
-/// Append how long the cargo invocation took.
-///
-/// Wall-clock duration is the whole signal when tuning compile times, and a
-/// caller reading only the tool's text cannot otherwise tell a warm cache from
-/// a full rebuild — the two are indistinguishable when both end in "Check
-/// succeeded".
-/// Failures are timed too: a three-second failure and a three-minute one call
-/// for different responses.
-fn note_duration(outcome: ToolResult, elapsed: Duration) -> ToolResult {
-    let note = format!("(took {})", format_duration(elapsed));
-
-    match outcome {
-        Ok(Outcome::Success { content }) => Ok(Outcome::Success {
-            content: format!("{content}\n\n{note}"),
-        }),
-        Ok(Outcome::Error {
-            message,
-            trace,
-            transient,
-        }) => Ok(Outcome::Error {
-            message: format!("{message}\n\n{note}"),
-            trace,
-            transient,
-        }),
-        Err(error) => Err(format!("{error}\n\n{note}").into()),
-        other => other,
-    }
-}
-
-/// Render a duration at a precision that matches how it will be read.
-///
-/// Sub-minute builds are compared against each other, where a tenth of a second
-/// distinguishes a warm cache from a small rebuild; past a minute nobody cares
-/// about the fraction.
-fn format_duration(elapsed: Duration) -> String {
-    let seconds = elapsed.as_secs();
-
-    if seconds >= 60 {
-        return format!("{}m {}s", seconds / 60, seconds % 60);
-    }
-
-    format!("{:.1}s", elapsed.as_secs_f64())
 }
 
 /// Warnings are reported, not fatal: these tools surface diagnostics rather
