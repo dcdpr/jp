@@ -1,8 +1,11 @@
 //! Core review data model and state transitions (`review.json`).
 //!
-//! [`Review`] represents the serialized state of a review: tracked file paths
-//! and their renames ([`crate::renames`]), file versions, comments, replies,
-//! passes, and what the reviewer approved and read ([`crate::progress`]).
+//! [`Review`] holds the serialized state of a review: tracked file paths and
+//! their renames ([`crate::renames`]) or comparison configuration, file
+//! versions, comments, replies, passes, and reviewer progress
+//! ([`crate::progress`]).
+//! Version file lookups and rename tracking for comparison reviews live in
+//! [`crate::versions`].
 //! All mutations validate invariants and return a [`Refusal`] on invalid state
 //! transitions; disk I/O is handled by [`crate::store`] and
 //! [`crate::snapshot`].
@@ -11,7 +14,9 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 // `review.json` stores these as the HTTP API writes them.
-pub use jp_review_api::{Draft, Resolution, Role, State, Status, Verdict};
+pub use jp_review_api::{
+    ComparisonRef, Draft, FileContent, FileEntry, Resolution, Role, State, Status, Verdict,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -31,13 +36,12 @@ use crate::{
 /// read files written by newer builds (see the crate docs).
 pub const FORMAT: u32 = 1;
 
-/// Label assigned to the base version when a review is started with a `base`
-/// command.
+/// Label for a base version, produced by a `base` command or the base side of a
+/// comparison.
 pub const BASE_LABEL: &str = "base";
 
-/// Map from tracked file path to its SHA-256 blob hash in a version, or `None`
-/// if the file was absent in that version.
-pub type Files = BTreeMap<String, Option<String>>;
+/// Map from workspace-relative file path to its recorded [`FileEntry`].
+pub type Files = BTreeMap<String, FileEntry>;
 
 /// Serialized state of a review in `review.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,12 +58,19 @@ pub struct Review {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_at: Option<DateTime<Utc>>,
 
-    /// Tracked file paths, relative to the workspace root.
+    /// Workspace-relative file paths for a named-file review, in the order
+    /// provided; empty for a comparison review.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<String>,
 
     /// Recorded renames of tracked files in chronological order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renames: Vec<Rename>,
+
+    /// Configured comparison for a comparison review, or `None` for a review of
+    /// named files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comparison: Option<ComparisonRef>,
 
     pub versions: Vec<Version>,
 
@@ -81,7 +92,7 @@ pub struct Review {
     pub progress: Progress,
 }
 
-/// Snapshot of the review's tracked files at a point in time.
+/// Snapshot of review files at a point in time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Version {
     pub number: u32,
@@ -90,6 +101,12 @@ pub struct Version {
     pub label: Option<String>,
 
     pub created_at: DateTime<Utc>,
+
+    /// Base version number that a comparison working-tree version compares
+    /// against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<u32>,
+
     pub files: Files,
 }
 
@@ -508,6 +525,7 @@ impl Review {
             closed_at: None,
             paths,
             renames: vec![],
+            comparison: None,
             versions: vec![],
             comments: vec![],
             last_comment: 0,
@@ -534,18 +552,19 @@ impl Review {
             .find(|version| version.number == number)
     }
 
-    /// The version labelled [`BASE_LABEL`], if the review has one.
+    /// Return the base version that the latest version compares against, or the
+    /// first version labelled [`BASE_LABEL`] in a named-file review.
     pub fn base(&self) -> Option<u32> {
-        self.versions
-            .iter()
-            .find(|version| version.label.as_deref() == Some(BASE_LABEL))
-            .map(|version| version.number)
-    }
+        let labelled = || {
+            self.versions
+                .iter()
+                .find(|version| version.label.as_deref() == Some(BASE_LABEL))
+                .map(|version| version.number)
+        };
 
-    /// The blob holding `path` in version `number`; `None` when there is no
-    /// such version, or the file was absent from it.
-    pub fn blob(&self, number: u32, path: &str) -> Option<&str> {
-        self.version(number)?.files.get(path)?.as_deref()
+        self.latest()
+            .and_then(|latest| latest.base)
+            .or_else(labelled)
     }
 
     /// Record `files` as the next version, returning its number.
@@ -555,6 +574,7 @@ impl Review {
             number,
             label: label.map(ToOwned::to_owned),
             created_at: at,
+            base: None,
             files,
         });
 

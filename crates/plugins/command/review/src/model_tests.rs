@@ -1,5 +1,6 @@
 use chrono::TimeZone as _;
 use pretty_assertions::assert_eq;
+use serde_json::json;
 
 use super::*;
 use crate::{pass::NewPass, text::Range};
@@ -21,7 +22,7 @@ fn review() -> Review {
         vec!["a.md".to_owned()],
     );
     review.record(
-        Files::from([("a.md".to_owned(), Some("aaaa".to_owned()))]),
+        Files::from([("a.md".to_owned(), Some("aaaa".to_owned()).into())]),
         None,
         at(0),
     );
@@ -716,16 +717,16 @@ fn versions_count_up_and_the_base_is_found_by_its_label() {
 
     let base = review.record(
         Files::from([
-            ("a.md".to_owned(), Some("aaaa".to_owned())),
-            ("b.md".to_owned(), None),
+            ("a.md".to_owned(), Some("aaaa".to_owned()).into()),
+            ("b.md".to_owned(), None.into()),
         ]),
         Some(BASE_LABEL),
         at(0),
     );
     let current = review.record(
         Files::from([
-            ("a.md".to_owned(), Some("bbbb".to_owned())),
-            ("b.md".to_owned(), Some("cccc".to_owned())),
+            ("a.md".to_owned(), Some("bbbb".to_owned()).into()),
+            ("b.md".to_owned(), Some("cccc".to_owned()).into()),
         ]),
         None,
         at(0),
@@ -737,6 +738,44 @@ fn versions_count_up_and_the_base_is_found_by_its_label() {
     assert_eq!(review.blob(1, "a.md"), Some("aaaa"));
     assert_eq!(review.blob(1, "b.md"), None);
     assert_eq!(review.blob(3, "a.md"), None);
+}
+
+/// Legacy `review.json` files with bare blob hashes and no comparison field
+/// round-trip unchanged.
+#[test]
+fn a_review_written_by_an_earlier_build_reads_and_is_written_back_the_same() {
+    let stored = json!({
+        "format": 1,
+        "revision": 3,
+        "title": "Notes",
+        "author": "Jane",
+        "created_at": "2026-11-17T10:00:00Z",
+        "paths": ["docs/b.md", "docs/a.md"],
+        "versions": [
+            {
+                "number": 1,
+                "label": "base",
+                "created_at": "2026-11-17T10:00:00Z",
+                "files": { "docs/a.md": "aaaa", "docs/b.md": null }
+            },
+            {
+                "number": 2,
+                "created_at": "2026-11-17T10:05:00Z",
+                "files": { "docs/a.md": "bbbb", "docs/b.md": "cccc" }
+            }
+        ],
+        "last_comment": 0
+    });
+
+    let review: Review = serde_json::from_value(stored.clone()).unwrap();
+
+    assert_eq!(review.comparison, None);
+    assert_eq!(review.files(2), ["docs/b.md", "docs/a.md"]);
+    assert_eq!(review.blob(1, "docs/a.md"), Some("aaaa"));
+    assert_eq!(review.entry(1, "docs/b.md"), Some(&FileEntry::default()));
+    assert_eq!(review.base(), Some(1));
+    assert!(!review.is_base(1));
+    assert_eq!(serde_json::to_value(&review).unwrap(), stored);
 }
 
 #[test]

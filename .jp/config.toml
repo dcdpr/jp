@@ -1,6 +1,6 @@
 extends = [
     "config/personas/default.toml",
-    "config/plugins/review.toml",
+    "config/plugins/*.toml",
     "mcp/tools/**/*.toml",
 ]
 
@@ -213,10 +213,11 @@ run = "allow"
 repository = "https://github.com/dcdpr/jp"
 branch = "main"
 
-# `jp review` is allowed by `config/plugins/review.toml`, extended above. Replies
-# and comments the assistant writes through the `review_*` tools are attributed
-# to `jp`, and every pass runs under `skill/review.toml`, which holds the
-# instructions for a review and enables its tools.
+# `jp review` is allowed by `config/plugins/review.toml` (extended above), which
+# also configures review comparisons. Replies and comments written by the
+# assistant through the `review_*` tools are attributed to `jp`, and every pass
+# runs under `skill/review.toml`, which provides review instructions and enables
+# the review tools.
 [plugins.command.review.options]
 assistant = "jp"
 cfg = ["skill/review"]

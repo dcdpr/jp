@@ -553,21 +553,33 @@ pub(crate) fn pass_end(report: &PassReport<'_>) -> String {
     out
 }
 
-/// What changed from one version to another, as a unified diff per file: each
-/// path under `vN/`, the version it is read in, and `/dev/null` for a file
-/// absent from a version.
+/// Format a [`DiffView`] as a unified diff per file, prefixing paths with `vN/`
+/// (or `/dev/null` for added and deleted files).
+///
+/// Renamed files show the old path on the `---` line (with no hunks for a pure
+/// rename).
+/// Binary files render as a single `Binary files ... differ` line.
 pub(crate) fn diff(view: &DiffView) -> String {
     let mut out = String::new();
     for file in &view.files {
+        let before = file.from.as_ref().unwrap_or(&file.path);
         let old = match file.change {
             Change::Added => "/dev/null".to_owned(),
-            Change::Deleted | Change::Modified => format!("v{}/{}", view.from, file.path),
+            Change::Deleted | Change::Modified | Change::Renamed => {
+                format!("v{}/{before}", view.from)
+            }
         };
         let new = match file.change {
             Change::Deleted => "/dev/null".to_owned(),
-            Change::Added | Change::Modified => format!("v{}/{}", view.to, file.path),
+            Change::Added | Change::Modified | Change::Renamed => {
+                format!("v{}/{}", view.to, file.path)
+            }
         };
-        out.push_str(&format!("--- {old}\n+++ {new}\n{}", file.diff));
+        if file.binary {
+            out.push_str(&format!("Binary files {old} and {new} differ\n"));
+        } else {
+            out.push_str(&format!("--- {old}\n+++ {new}\n{}", file.diff));
+        }
     }
 
     out

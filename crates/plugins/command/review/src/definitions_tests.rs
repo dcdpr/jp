@@ -1,10 +1,10 @@
-use std::fs;
+use std::{env, fs};
 
 use camino_tempfile::Utf8TempDir;
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::tool::TOOLS;
+use crate::{options::Options, tests::test_support::options_in, tool::TOOLS};
 
 /// Every shipped definition, parsed.
 fn shipped() -> Vec<toml::Value> {
@@ -138,7 +138,7 @@ fn tools_init_writes_one_file_per_tool() {
 fn init_writes_the_configuration_and_says_where_it_goes() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let output = init(dir.path(), false).unwrap();
+    let output = init(dir.path(), false, None).unwrap();
 
     assert_eq!(
         output.text,
@@ -158,6 +158,73 @@ fn init_writes_the_configuration_and_says_where_it_goes() {
         fs::read_to_string(dir.path().join(DELEGATE_FILE)).unwrap(),
         DELEGATE
     );
+    assert!(!dir.path().join(COMPARISONS_FILE).exists());
+}
+
+#[test]
+fn init_with_a_version_control_system_writes_its_comparisons_too() {
+    let dir = Utf8TempDir::new().unwrap();
+
+    let output = init(dir.path(), false, Some(Vcs::Git)).unwrap();
+
+    assert_eq!(
+        output.text,
+        format!(
+            "Wrote {}\nWrote {}\nWrote {}\nAdd `review.toml` to \
+             `plugins.command.review.options.cfg`, the way `--cfg` takes it, for passes to run \
+             under it, and `delegate.toml` to the `cfg` of each profile under \
+             `plugins.command.review.options.delegate.profiles`.\nExtend `comparisons.toml` from \
+             your workspace configuration to use its comparisons with `jp review start \
+             --compare`.\n",
+            dir.path().join(CONFIG_FILE),
+            dir.path().join(DELEGATE_FILE),
+            dir.path().join(COMPARISONS_FILE)
+        )
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join(COMPARISONS_FILE)).unwrap(),
+        GIT_COMPARISONS
+    );
+}
+
+/// Read plugin options from `.jp/config/plugins/review.toml` in the repository
+/// root.
+///
+/// Reads `CARGO_MANIFEST_DIR` at runtime so test binaries compiled in another
+/// worktree sharing `CARGO_TARGET_DIR` still read the current worktree.
+fn workspace_options() -> Options {
+    let manifest = env::var("CARGO_MANIFEST_DIR")
+        .expect("CARGO_MANIFEST_DIR: run tests via `cargo test` or `cargo nextest`");
+    let path = Utf8Path::new(&manifest).join("../../../../.jp/config/plugins/review.toml");
+
+    Options::read(&options_in(&fs::read_to_string(path).unwrap())).unwrap()
+}
+
+/// Keep the workspace review config in sync with the git comparisons shipped by
+/// `jp review init --vcs git`.
+#[test]
+fn workspace_comparisons_match_shipped_git_comparisons() {
+    let own = workspace_options();
+    let shipped = Options::read(&options_in(GIT_COMPARISONS)).unwrap();
+
+    assert_eq!(own.compare, shipped.compare);
+    assert_eq!(own.comparisons, shipped.comparisons);
+}
+
+/// Verify that the workspace `generated` globs match the paths marked
+/// `linguist-generated` in `.gitattributes`.
+#[test]
+fn workspace_generated_patterns_match_gitattributes() {
+    let generated = workspace_options().generated();
+
+    assert!(generated.matches("Cargo.lock"));
+    assert!(generated.matches("crates/jp_llm/fixtures/anthropic/turn.yml"));
+    assert!(generated.matches("crates/jp_llm/fixtures/anthropic/turn.snap"));
+    assert!(generated.matches("docs/.vitepress/jp-vite/theme/style.css"));
+    assert!(generated.matches("crates/jp_cli/src/lib/snapshots/surface.snap"));
+    assert!(!generated.matches("crates/jp_llm/src/fixtures.yml"));
+    assert!(!generated.matches("docs/.vitepress/config.mts"));
+    assert!(!generated.matches("Cargo.toml"));
 }
 
 /// The workspace owns the file once written, so an edit git can't restore is
@@ -168,7 +235,7 @@ fn init_leaves_an_edited_configuration_unless_forced() {
     let path = dir.path().join(CONFIG_FILE);
     fs::write(&path, "# mine\n").unwrap();
 
-    let refused = init(dir.path(), false).unwrap_err();
+    let refused = init(dir.path(), false, None).unwrap_err();
     assert_eq!(
         refused,
         format!(
@@ -180,7 +247,7 @@ fn init_leaves_an_edited_configuration_unless_forced() {
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), "# mine\n");
 
-    let forced = init(dir.path(), true).unwrap();
+    let forced = init(dir.path(), true, None).unwrap();
     assert!(
         forced.text.starts_with(&format!("Overwrote {path}\n")),
         "{}",

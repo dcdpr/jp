@@ -30,14 +30,15 @@ use serde_json::{Map, Value};
 
 use crate::{
     anchor::{Anchor, Target},
-    cmd::{self, Context},
+    cmd::{self, Context, Subject},
     comments,
     id::{CommentRef, ReviewId},
     model::{Content, NewComment, Reply, Review, Role, Status, Verdict},
     moves::Moved,
     options::Options,
     pass::PassRef,
-    render, snapshot,
+    render,
+    snapshot::Tree,
     store::{Blobs, Store, now},
     suggestion::Suggestion,
     text::{Range, Text},
@@ -198,18 +199,21 @@ fn start(
             .map_err(|error| format!("`start` can't read {path}: {error}"))?;
     }
 
+    let subject = Subject::Files {
+        paths: &paths,
+        base: options.base.as_deref(),
+    };
     let (id, review) = cmd::create(
         &ctx,
-        paths,
+        subject,
         args.title.as_deref(),
-        options.base.as_deref(),
         Some(&call.conversation),
     )?;
     let latest = review.latest().map_or(0, |latest| latest.number);
 
     Ok(format!(
         "Started {id} of {}, at version {latest}; its passes run in this conversation.\n{}",
-        review.paths.join(", "),
+        review.latest_files().join(", "),
         where_to_read(&ctx.store, id)
     ))
 }
@@ -469,6 +473,11 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
+    /// Return a [`Tree`] handle for snapshotting working-tree files.
+    fn tree(&self) -> Tree<'_> {
+        Tree::new(self.root, self.options, self.store.dir())
+    }
+
     /// Record the assistant's reply to a comment.
     ///
     /// When `lines` is provided, snapshots the working tree as a new version if
@@ -523,7 +532,8 @@ impl Writer<'_> {
     /// [`Anchor`] for the passage referenced or changed by a reply to
     /// `comment`.
     ///
-    /// Defaults `place.path` to `comment`'s file when omitted.
+    /// Defaults `place.path` to `comment`'s file when omitted, following
+    /// renames to the current version.
     fn place_at(
         &self,
         review: &mut Review,
@@ -532,23 +542,25 @@ impl Writer<'_> {
         mut place: Place,
         at: DateTime<Utc>,
     ) -> Result<Anchor, String> {
-        if place.path.is_none() {
-            let on = review
-                .comment(comment.number)
-                .map_err(|refusal| refusal.message(comment.review))?;
-            place.path = match &on.content.anchor.target {
-                Target::File(path) | Target::Range(path, _) => Some(path.clone()),
-                Target::Review => {
-                    return Err(format!(
-                        "{comment} is on the review as a whole; name the file with `path`."
-                    ));
-                }
-            };
+        let on = review
+            .comment(comment.number)
+            .map_err(|refusal| refusal.message(comment.review))?
+            .content
+            .anchor
+            .clone();
+        if place.path.is_none() && on.target == Target::Review {
+            return Err(format!(
+                "{comment} is on the review as a whole; name the file with `path`."
+            ));
         }
         review
             .writable()
             .map_err(|refusal| refusal.message(comment.review))?;
-        let version = snapshot::record(self.root, review, blobs, at)?;
+        let version = self.tree().record(review, blobs, at)?;
+        if let (None, Target::File(path) | Target::Range(path, _)) = (&place.path, &on.target) {
+            let target_path = review.path_in(on.version, path, version);
+            place.path = Some(target_path.unwrap_or_else(|| path.clone()));
+        }
 
         Ok(Anchor {
             version,
@@ -606,7 +618,7 @@ impl Writer<'_> {
         let (number, anchor) = self.store.update(id, |review, blobs| {
             admit(review, id, self.conversation)?;
             review.writable().map_err(|refusal| refusal.message(id))?;
-            let version = snapshot::record(self.root, review, blobs, at)?;
+            let version = self.tree().record(review, blobs, at)?;
             let anchor = Anchor {
                 version,
                 target: place.target(self.root, review, blobs, version)?,
@@ -795,19 +807,25 @@ impl Writer<'_> {
                 .1
         } else {
             let to = cmd::version(id, &review, args.to)?;
-            let from = cmd::version(id, &review, Some(args.from.unwrap_or(cmd::before(to))))?;
+            let before = cmd::previous_version(&review, to);
+            let from = cmd::version(id, &review, Some(args.from.unwrap_or(before)))?;
             [from, to]
         };
-        let paths = match &args.path {
-            None => review.paths.clone(),
-            Some(typed) => vec![
-                review
-                    .resolve_tracked_path(self.root, self.root, typed)
-                    .ok_or_else(|| format!("`{typed}` is not a file in {id}."))?,
-            ],
+        let only = match &args.path {
+            None => None,
+            Some(typed) => {
+                let files: Vec<String> = span
+                    .into_iter()
+                    .flat_map(|version| comments::paths_in_version(&review, version))
+                    .collect();
+                let path = review
+                    .resolve_tracked_path(self.root, self.root, &files, typed)
+                    .ok_or_else(|| format!("`{typed}` is not a file in {id}."))?;
+                Some(path)
+            }
         };
 
-        let changes = cmd::changes(&self.store.blobs(id), id, &review, &paths, span)?;
+        let changes = cmd::changes(&self.store.blobs(id), id, &review, only.as_deref(), span)?;
         if changes.files.is_empty() {
             return Ok(format!(
                 "Nothing changed from version {} to version {}.",
@@ -928,12 +946,13 @@ impl Place {
         let Some(typed) = self.path else {
             return Ok(Target::Review);
         };
+        let files = comments::paths_in_version(review, version);
         let path = review
-            .resolve_tracked_path(root, root, &typed)
+            .resolve_tracked_path(root, root, &files, &typed)
             .ok_or_else(|| {
                 format!(
                     "`{typed}` is not a file in the review, which tracks {}.",
-                    review.paths.join(", ")
+                    files.join(", ")
                 )
             })?;
 

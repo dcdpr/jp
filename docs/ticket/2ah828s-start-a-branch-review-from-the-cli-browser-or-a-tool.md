@@ -49,7 +49,7 @@ jp review start --compare branch --arg base=develop # with another base
 
 ## Tasks
 
-- [ ] Support `--compare [NAME]` and `--arg KEY=VALUE` in `jp review start`
+- [x] Support `--compare [NAME]` and `--arg KEY=VALUE` in `jp review start`
 - [ ] Add `compare` and `args` parameters to `review_start`
 - [ ] Support starting comparison reviews from the browser form
 - [ ] Return the existing open review when one matches the comparison and

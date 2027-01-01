@@ -2,15 +2,86 @@
 # `just install-plugin review`. Because the binary is rebuilt often and each
 # approval is pinned to a binary checksum, allow it by name.
 #
-# Kept in a separate file because two configurations extend it:
-# `.jp/config.toml` (for conversations started in this workspace) and
-# `skill/review.toml` (which carries it into conversations that lack an entry
-# for the plugin). Delegated pass turns started by the review server run
-# non-interactively and cannot prompt for approval, so a conversation without
-# this setting would run its passes without the review tools.
+# Kept in a separate file because three configurations extend it:
+# `.jp/config.toml` (for conversations started in this workspace),
+# `skill/review.toml`, and `review/delegate.toml` (which carry it into
+# conversations that lack an entry for the plugin). Delegated pass turns started
+# by the review server run non-interactively and cannot prompt for approval, so
+# a conversation without this setting would run its passes without the review
+# tools.
 #
-# This file holds only the run policy. Plugin options live in `.jp/config.toml`
-# because a pass forwards the options its server runs with, and options here
-# would override them in every conversation that loads the skill.
+# Options that a pass forwards to its turn (`assistant`, `max_chars`, and `dir`)
+# live in `.jp/config.toml`; setting them here would override the forwarded
+# values in every conversation that loads the skill. Passes do not forward the
+# comparisons below; the `review_*` tools read them from the config of the
+# calling conversation, so loading the skill brings them into conversations
+# created before these comparisons were configured.
 [plugins.command.review]
 run = "allow"
+
+[plugins.command.review.options]
+# Default comparison used by `jp review start --compare` when no name is given.
+compare = "branch"
+
+# Glob patterns for files marked as generated in each version, matching the
+# `linguist-generated` entries in `.gitattributes`.
+generated = [
+    "**/*.snap",
+    "**/fixtures/**/*.yml",
+    "**/Cargo.lock",
+    "docs/.vitepress/jp-vite/**",
+]
+
+# These comparisons match what `jp review init DIR --vcs git` writes. Each
+# comparison finds files that differ between an earlier workspace state and the
+# working tree:
+#
+# - `diff` prints changed files as a unified diff with every line as context
+#   (`--unified=1000000`).
+# - `new_files` prints paths omitted from the diff, such as untracked files.
+# - `log` prints commit messages or descriptions for the compared changes.
+# - `args` defines default values for `{name}` placeholders, overridable via
+#   `jp review start --compare NAME --arg name=value`.
+#
+# Requires git 2.41 or later (for `--default-prefix`).
+
+# All changes on the current branch since diverging from `base`, committed or
+# uncommitted.
+[plugins.command.review.options.comparisons.branch]
+label = "Changes on this branch"
+diff = [
+    "git",
+    "diff",
+    "--merge-base",
+    "--unified=1000000",
+    "--relative",
+    "--find-renames",
+    "--full-index",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--default-prefix",
+    "--end-of-options",
+    "{base}",
+]
+new_files = ["git", "ls-files", "--others", "--exclude-standard"]
+log = ["git", "log", "--format=%B", "--end-of-options", "{base}..HEAD"]
+args = { base = "main" }
+
+# All uncommitted changes in the working tree.
+[plugins.command.review.options.comparisons.uncommitted]
+label = "Uncommitted changes"
+diff = [
+    "git",
+    "diff",
+    "HEAD",
+    "--unified=1000000",
+    "--relative",
+    "--find-renames",
+    "--full-index",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--default-prefix",
+]
+new_files = ["git", "ls-files", "--others", "--exclude-standard"]

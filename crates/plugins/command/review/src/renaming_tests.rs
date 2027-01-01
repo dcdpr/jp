@@ -7,7 +7,12 @@ use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{cmd, options::Options, store::Store};
+use crate::{
+    cmd::{self, Subject},
+    model::{FileContent, FileEntry},
+    options::Options,
+    store::{Store, hash_bytes},
+};
 
 const BEFORE: &str = "# Title\n\nFirst line.\n";
 const AFTER: &str = "# A new title\n\nFirst line.\n";
@@ -53,15 +58,21 @@ impl Workspace {
     }
 
     fn review(&self) -> ReviewId {
-        let paths = vec!["docs/old.md".to_owned(), "docs/other.md".to_owned()];
+        let paths = ["docs/old.md".to_owned(), "docs/other.md".to_owned()];
 
-        cmd::create(&self.ctx(), paths, None, None, None).unwrap().0
+        start_review(&self.ctx(), &paths)
     }
 
     fn move_file(&self, text: &str) {
         fs::remove_file(self.root().join("docs/old.md")).unwrap();
         fs::write(self.root().join("docs/new.md"), text).unwrap();
     }
+}
+
+fn start_review(ctx: &Context<'_>, paths: &[String]) -> ReviewId {
+    let subject = Subject::Files { paths, base: None };
+
+    cmd::create(ctx, subject, None, None).unwrap().0
 }
 
 #[test]
@@ -205,24 +216,33 @@ fn rename_fails_for_untracked_source_or_tracked_destination() {
 }
 
 #[test]
-fn rename_fails_for_non_utf8_destination() {
+fn rename_records_non_utf8_destination_by_its_hash() {
     let workspace = Workspace::new();
     let id = workspace.review();
     fs::remove_file(workspace.root().join("docs/old.md")).unwrap();
     fs::write(workspace.root().join("docs/new.md"), [0xff, 0xfe]).unwrap();
     let ctx = workspace.ctx();
-    let before = ctx.store.read(id).unwrap();
 
-    let refused = rename(&ctx, id, "docs/old.md", "docs/new.md").unwrap_err();
+    let output = rename(&ctx, id, "docs/old.md", "docs/new.md").unwrap();
 
     assert_eq!(
-        refused,
-        format!(
-            "{} is not UTF-8 text, which a review can't comment on.",
-            workspace.root().join("docs/new.md")
-        )
+        output.text,
+        format!("Renamed docs/old.md to docs/new.md in {id} (version 2).\n")
     );
-    assert_eq!(ctx.store.read(id).unwrap(), before);
+    let review = ctx.store.read(id).unwrap();
+    assert_eq!(review.paths, ["docs/new.md", "docs/other.md"]);
+    assert_eq!(
+        review.entry(2, "docs/new.md"),
+        Some(&FileEntry::new(FileContent::Binary(hash_bytes(&[
+            0xff, 0xfe
+        ]))))
+    );
+    assert_eq!(
+        review
+            .blob(1, "docs/new.md")
+            .map(|name| ctx.store.blobs(id).get(name)),
+        Some(Ok(BEFORE.to_owned()))
+    );
 }
 
 #[test]
@@ -252,8 +272,7 @@ fn missing_file_warning_quotes_path_for_the_shell() {
     let root = workspace.root();
     fs::write(root.join("docs/Release notes.md"), BEFORE).unwrap();
     let ctx = workspace.ctx();
-    let paths = vec!["docs/Release notes.md".to_owned()];
-    let id = cmd::create(&ctx, paths, None, None, None).unwrap().0;
+    let id = start_review(&ctx, &["docs/Release notes.md".to_owned()]);
     let review = ctx.store.read(id).unwrap();
 
     fs::remove_file(root.join("docs/Release notes.md")).unwrap();
@@ -273,8 +292,7 @@ fn rename_succeeds_when_directory_replaces_source_file() {
     let root = workspace.root();
     fs::write(root.join("docs/notes"), BEFORE).unwrap();
     let ctx = workspace.ctx();
-    let paths = vec!["docs/notes".to_owned()];
-    let id = cmd::create(&ctx, paths, None, None, None).unwrap().0;
+    let id = start_review(&ctx, &["docs/notes".to_owned()]);
     let review = ctx.store.read(id).unwrap();
 
     fs::remove_file(root.join("docs/notes")).unwrap();

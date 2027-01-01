@@ -13,7 +13,7 @@ use super::{
 use crate::{
     model::{self, Verdict},
     pass::{Ended, NewPass, Outcome},
-    snapshot,
+    store::hash_bytes,
 };
 
 /// What `docs/a.md` holds when a test starts.
@@ -58,7 +58,9 @@ fn record_tree(workspace: &Workspace, id: ReviewId) {
     workspace
         .store
         .update(id, |review, blobs| {
-            snapshot::record(&workspace.root, review, blobs, now()).map(drop)
+            Tree::new(&workspace.root, &workspace.options, workspace.store.dir())
+                .record(review, blobs, now())
+                .map(drop)
         })
         .unwrap();
 }
@@ -151,6 +153,63 @@ fn a_review_needs_files_inside_the_workspace() {
         start(&["../outside.md"]),
         ApiError::invalid("../outside.md is outside the workspace.")
     );
+}
+
+/// Binary files store only a hash and accept whole-file comments but not line
+/// ranges.
+#[test]
+fn a_binary_file_is_recorded_by_its_hash_and_commented_on_as_a_whole() {
+    let (_tmp, workspace) = workspace();
+    let logo = [0x89, 0x50, 0xff, 0xfe];
+    fs::write(workspace.root.join("docs/logo.png"), logo).unwrap();
+    let ctx = workspace.context();
+    let created = create(&ctx, &NewReview {
+        files: vec!["docs/logo.png".to_owned()],
+        title: None,
+    })
+    .unwrap();
+    let id: ReviewId = body(&created)["id"].as_str().unwrap().parse().unwrap();
+
+    let whole = new_comment(&json!({ "path": "docs/logo.png" }), "Too large.");
+    assert_eq!(
+        comment(&ctx, id, whole).unwrap().status,
+        StatusCode::CREATED
+    );
+    let lines = new_comment(
+        &json!({ "version": 1, "path": "docs/logo.png", "range": "1" }),
+        "This line.",
+    );
+    assert_eq!(
+        comment(&ctx, id, lines).unwrap_err(),
+        ApiError::invalid(
+            "docs/logo.png is binary (not UTF-8 text) in version 1; comment on the file as a \
+             whole."
+        )
+    );
+    let query: FileQuery = serde_json::from_value(json!({ "path": "docs/logo.png" })).unwrap();
+    assert_eq!(
+        file(&workspace.store, id, 1, &query).unwrap_err(),
+        ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "docs/logo.png is binary (not UTF-8 text) in version 1; only its hash is recorded."
+        )
+    );
+
+    let shown = body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
+    assert_eq!(
+        shown["review"]["versions"][0]["files"],
+        json!({ "docs/logo.png": { "binary": hash_bytes(&logo) } })
+    );
+    assert_eq!(
+        shown["review"]["comments"][0]["anchor"],
+        json!({
+            "version": 1,
+            "path": "docs/logo.png",
+            "projected": { "version": 1 },
+            "outdated": false
+        })
+    );
+    assert_eq!(shown["working_tree_changed"], false);
 }
 
 /// One review that can't be read doesn't hide the others.

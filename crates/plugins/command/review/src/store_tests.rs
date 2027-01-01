@@ -5,7 +5,7 @@ use pretty_assertions::assert_eq;
 use super::*;
 use crate::{
     anchor::{Anchor, Target},
-    model::{Content, NewComment, Role},
+    model::{Content, Files, NewComment, Role},
 };
 
 /// A review of `a.md` holding `text`, not yet stored.
@@ -18,7 +18,7 @@ fn review_of(text: &str) -> Review {
         vec!["a.md".to_owned()],
     );
     review.record(
-        Files::from([("a.md".to_owned(), Some(hash(text)))]),
+        Files::from([("a.md".to_owned(), Some(hash(text)).into())]),
         None,
         at,
     );
@@ -208,21 +208,10 @@ fn a_blob_is_named_by_its_hash_and_checked_when_read() {
 }
 
 #[test]
-fn a_manifest_names_each_file_by_its_blob() {
-    let contents = BTreeMap::from([
-        ("a.md".to_owned(), Some("one\n".to_owned())),
-        ("b.md".to_owned(), None),
-    ]);
-
-    assert_eq!(
-        manifest(&contents),
-        Files::from([
-            ("a.md".to_owned(), Some(hash("one\n"))),
-            ("b.md".to_owned(), None),
-        ])
-    );
+fn a_hash_is_the_sha256_of_the_content_in_hex() {
     assert_eq!(
         hash(""),
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     );
+    assert_eq!(hash_bytes(b"one\n"), hash("one\n"));
 }

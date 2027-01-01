@@ -18,7 +18,8 @@ use crate::{
     apply,
     id::{CommentRef, ReviewId},
     model::{Comment, Reply, Review, Role, Status, Verdict},
-    render, rewrite, snapshot,
+    render, rewrite,
+    snapshot::Tree,
     store::{Blobs, now},
     text::Text,
 };
@@ -67,7 +68,8 @@ impl Writer<'_> {
             admit(review, id, self.conversation)?;
             review.writable().map_err(|refusal| refusal.message(id))?;
             let numbers: Vec<u32> = named.iter().map(|comment| comment.number).collect();
-            let spliced = Spliced::plan(self.root, policy, review, blobs, id, &numbers, at)?;
+            let tree = self.tree();
+            let spliced = Spliced::plan(&tree, policy, review, blobs, id, &numbers, at)?;
             let reply = Reply {
                 role: Role::Assistant,
                 author: self.options.assistant.clone(),
@@ -81,7 +83,7 @@ impl Writer<'_> {
                 suggestion: None,
             };
 
-            Ok::<_, String>(spliced.write(self.root, review, blobs, id, &reply))
+            Ok::<_, String>(spliced.write(&tree, review, blobs, id, &reply))
         })?;
 
         let lines: Vec<String> = named
@@ -144,7 +146,7 @@ impl Spliced {
     /// Record the working tree, then splice the suggestions of comments
     /// `numbers` of `review` into the text it holds.
     fn plan(
-        root: &Utf8Path,
+        tree: &Tree<'_>,
         policy: &ToolContext,
         review: &mut Review,
         blobs: &Blobs,
@@ -152,7 +154,7 @@ impl Spliced {
         numbers: &[u32],
         at: DateTime<Utc>,
     ) -> Result<Self, String> {
-        let before = snapshot::record(root, review, blobs, at)?;
+        let before = tree.record(review, blobs, at)?;
         let mut edits: BTreeMap<String, Vec<apply::Edit>> = BTreeMap::new();
         let mut refused = BTreeMap::new();
         for &number in numbers {
@@ -192,7 +194,7 @@ impl Spliced {
     /// A file that can't be written fails the suggestions in it alone.
     fn write(
         self,
-        root: &Utf8Path,
+        tree: &Tree<'_>,
         review: &mut Review,
         blobs: &Blobs,
         id: ReviewId,
@@ -203,12 +205,12 @@ impl Spliced {
             .into_iter()
             .map(|(number, why)| (number, Err(why)))
             .collect();
-        let written = write_files(root, self.files, &mut outcomes);
+        let written = write_files(tree.root, self.files, &mut outcomes);
         if written.is_empty() {
             return outcomes;
         }
 
-        let after = match snapshot::record(root, review, blobs, reply.created_at) {
+        let after = match tree.record(review, blobs, reply.created_at) {
             Ok(after) => after,
             Err(error) => {
                 for (number, _) in written.iter().flat_map(|(_, spliced)| &spliced.applied) {
@@ -276,8 +278,8 @@ fn write_files(
     written
 }
 
-/// The edit applying the suggestion of `comment` to the text its file holds in
-/// version `before`, with the file's path.
+/// Build the edit applying the suggestion on `comment` to version `before`,
+/// returning the file path in `before` alongside the edit.
 ///
 /// Refused when the comment is not a suggestion waiting on the assistant, the
 /// proposal cannot be applied yet ([`check_apply_allowed`]), the call may not
@@ -307,10 +309,7 @@ fn edit_for(
             found.status()
         ));
     }
-    policy
-        .check_update(Utf8Path::new(path))
-        .map_err(|error| format!("{path} can't be changed: {error}"))?;
-    let bytes = rewrite::unchanged_byte_range(
+    let (path, bytes) = rewrite::unchanged_byte_range(
         review,
         blobs,
         path,
@@ -322,8 +321,11 @@ fn edit_for(
         "the text it replaces changed since it was written; make the change by hand, or say why \
          not.",
     )?;
+    policy
+        .check_update(Utf8Path::new(&path))
+        .map_err(|error| format!("{path} can't be changed: {error}"))?;
 
-    Ok((path.clone(), apply::Edit {
+    Ok((path, apply::Edit {
         number: comment.number,
         bytes,
         replacement: replacement.clone(),

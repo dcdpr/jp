@@ -49,12 +49,12 @@
 
 use std::collections::BTreeSet;
 
-use jp_review_api::{Comment as CommentView, DiffView, Proposal as ProposalView};
+use jp_review_api::{Comment as CommentView, Proposal as ProposalView};
 
 use crate::{
     delegation::{Delegation, Proposal},
     id::ReviewId,
-    model::{Comment, Review, Role, Status},
+    model::{Comment, FileEntry, Review, Role, Status},
     pass::{Carry, Pass},
     render,
     text::Text,
@@ -93,17 +93,10 @@ pub(crate) struct Prompt<'a> {
 
 /// The blobs [`message`] reads for `pass` of `review`, carrying `carry`.
 pub(crate) fn blobs<'a>(review: &'a Review, pass: &Pass, carry: Carry) -> BTreeSet<&'a str> {
-    let mut versions = vec![pass.version];
-    if let Carry::Changes { version, .. } = carry {
-        versions.push(version);
-    }
-
-    let files = versions.into_iter().flat_map(|version| {
-        review
-            .paths
-            .iter()
-            .filter_map(move |path| review.blob(version, path))
-    });
+    let files = match carry {
+        Carry::Files => file_blobs(review, pass.version),
+        Carry::Changes { version, .. } => view::change_blobs(review, [version, pass.version]),
+    };
     let comments = pass
         .comments
         .iter()
@@ -111,8 +104,18 @@ pub(crate) fn blobs<'a>(review: &'a Review, pass: &Pass, carry: Carry) -> BTreeS
         .flat_map(|comment| view::blobs_of(review, comment, pass.version));
 
     files
+        .into_iter()
         .chain(comments)
         .chain(view::progress_blobs(review, pass.version))
+        .collect()
+}
+
+/// Return the text blob hashes for all files listed in `version`.
+fn file_blobs(review: &Review, version: u32) -> BTreeSet<&str> {
+    review
+        .files(version)
+        .into_iter()
+        .filter_map(|path| review.blob(version, path))
         .collect()
 }
 
@@ -192,16 +195,24 @@ fn suggestions(prompt: &Prompt<'_>) -> String {
     )
 }
 
-/// Each of the review's files whole, as the scope's version holds it.
+/// Render each file in the scope version: numbered text for text files, or a
+/// header alone for absent and binary files.
 fn files(scope: &Scope<'_>) -> String {
     let version = scope.version;
     let mut out = String::new();
-    for path in &scope.review.paths {
+    for path in scope.review.files(version) {
+        let binary = scope
+            .review
+            .entry(version, path)
+            .is_some_and(FileEntry::is_binary);
         match view::text_at(scope.review, version, path, scope.texts) {
             Some(text) => out.push_str(&format!(
                 "\n## {path} (version {version})\n\n```\n{}```\n",
                 numbered(text)
             )),
+            None if binary => {
+                out.push_str(&format!("\n## {path} (version {version}, binary)\n"));
+            }
             None => out.push_str(&format!("\n## {path} (absent from version {version})\n")),
         }
     }
@@ -251,25 +262,12 @@ fn numbered(text: &str) -> String {
 /// What changed in the files from version `from` to the scope's, under
 /// `heading` and `note`; nothing when nothing did.
 fn changes(scope: &Scope<'_>, from: u32, heading: &str, note: &str) -> String {
-    let (review, texts, to) = (scope.review, scope.texts, scope.version);
-    let files: Vec<_> = review
-        .paths
-        .iter()
-        .filter_map(|path| {
-            let old = view::text_at(review, from, path, texts);
-            view::file_diff(path, old, view::text_at(review, to, path, texts))
-        })
-        .collect();
-    if files.is_empty() {
+    let span = [from, scope.version];
+    let changes = view::changes(scope.id, scope.review, span, None, scope.texts);
+    if changes.files.is_empty() {
         return String::new();
     }
-
-    let diff = render::diff(&DiffView {
-        review: scope.id.to_string(),
-        from,
-        to,
-        files,
-    });
+    let diff = render::diff(&changes);
 
     format!("\n## {heading}\n\n{note}\n\n```diff\n{diff}```\n")
 }
@@ -423,19 +421,17 @@ pub(crate) fn delegation_blobs<'a>(
     previous: Option<&Delegation>,
 ) -> BTreeSet<&'a str> {
     let shown = delegation.version;
-    let versions = [Some(shown), previous.map(|found| found.version)];
-    let files = versions.into_iter().flatten().flat_map(|version| {
-        review
-            .paths
-            .iter()
-            .filter_map(move |path| review.blob(version, path))
-    });
+    let files = match previous {
+        None => file_blobs(review, shown),
+        Some(previous) => view::change_blobs(review, [previous.version, shown]),
+    };
     let comments = review
         .comments
         .iter()
         .flat_map(|comment| view::blobs_of(review, comment, shown));
 
     files
+        .into_iter()
         .chain(comments)
         .chain(view::progress_blobs(review, shown))
         .collect()

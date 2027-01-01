@@ -27,6 +27,7 @@ fn comment_with(
             range: range.map(ToOwned::to_owned),
             projected: (!outdated).then_some(Placed {
                 version: 2,
+                path: None,
                 range: range.map(ToOwned::to_owned),
                 bytes,
             }),
@@ -286,6 +287,7 @@ fn pointing(mut comment: Comment, bytes: Option<[usize; 2]>) -> Comment {
                 range: Some("4:3-4:7".to_owned()),
                 projected: bytes.map(|bytes| Placed {
                     version: 2,
+                    path: None,
                     range: Some("4:3-4:7".to_owned()),
                     bytes: Some(bytes),
                 }),
@@ -622,6 +624,7 @@ fn approval(number: u32, path: &str, version: u32, bytes: Option<[usize; 2]>) ->
             range: Some("3".to_owned()),
             projected: bytes.map(|bytes| Placed {
                 version: 2,
+                path: None,
                 range: Some("3".to_owned()),
                 bytes: Some(bytes),
             }),
@@ -673,6 +676,7 @@ fn read(path: &str, bytes: Option<[usize; 2]>) -> ReadUntil {
         line: 40,
         projected: bytes.map(|bytes| Placed {
             version: 2,
+            path: None,
             range: Some("42".to_owned()),
             bytes: Some(bytes),
         }),
