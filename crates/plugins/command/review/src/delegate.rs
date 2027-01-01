@@ -31,7 +31,7 @@ use crate::{
     options::Profile,
     pass::Ended,
     prompt::{self, DelegationPrompt},
-    render, snapshot,
+    render,
     store::now,
     submit::{self, Ending, Out, Run},
 };
@@ -117,7 +117,7 @@ pub(crate) fn start(
             .map_err(|refusal| Failure::Refused(id, refusal))?;
         review.passes.interrupt(at);
         review.delegations.interrupt(at);
-        let version = snapshot::record(&ctx.root, review, blobs, at)?;
+        let version = ctx.tree().record(review, blobs, at)?;
         let number = review
             .delegate(NewDelegation {
                 profile: name.to_owned(),

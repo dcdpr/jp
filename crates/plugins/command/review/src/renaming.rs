@@ -26,7 +26,7 @@ use crate::{
     paths,
     renames::{NewRename, RenameRefusal},
     snapshot,
-    store::{self, Blobs, now},
+    store::{Blobs, now},
 };
 
 /// Parameters for recording a tracked-file rename from the CLI, a tool call, or
@@ -78,10 +78,10 @@ pub(crate) fn rename(
 /// working tree as the next version.
 ///
 /// Fails unless `params.from` is currently tracked with no file left at that
-/// path in the working tree, and `params.to` is an untracked UTF-8 file inside
-/// the workspace.
+/// path in the working tree, and `params.to` is an untracked file inside the
+/// workspace.
 /// The caller must hold the review lock (for example, inside
-/// [`store::Store::update`]).
+/// [`crate::store::Store::update`]).
 pub(crate) fn record(
     ctx: &Context<'_>,
     id: ReviewId,
@@ -106,7 +106,8 @@ pub(crate) fn record(
     }
 
     let contents = snapshot::working_tree(&ctx.root, &paths).map_err(Failure::Invalid)?;
-    for text in contents.values().flatten() {
+    let (files, texts) = snapshot::manifest(contents, &ctx.options.generated());
+    for text in &texts {
         blobs.put(text)?;
     }
     let version = review
@@ -118,7 +119,7 @@ pub(crate) fn record(
                 author: params.author,
                 created_at: params.at,
             },
-            store::manifest(&contents),
+            files,
         )
         .map_err(refused)?;
 

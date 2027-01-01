@@ -101,8 +101,13 @@ pub(crate) fn unread(ctx: &Context<'_>, id: ReviewId, at: &str) -> Result<Output
     let (root, cwd) = ctx.bases();
 
     let (path, cleared) = ctx.store.update(id, |review, _| {
-        let (path, _) = anchor::place(at, &review.paths, |typed| {
-            review.resolve_tracked_path(&root, &cwd, typed)
+        let files: Vec<String> = review
+            .known_files()
+            .into_iter()
+            .map(ToOwned::to_owned)
+            .collect();
+        let (path, _) = anchor::place(at, &files, |typed| {
+            review.resolve_tracked_path(&root, &cwd, &files, typed)
         })?;
         review.writable().map_err(|refusal| refusal.message(id))?;
         let cleared = review.progress.unread(&path);

@@ -28,6 +28,9 @@ use crate::{
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
+#[path = "compare_tests.rs"]
+mod compare_tests;
+
 #[path = "delegate_tests.rs"]
 mod delegate_tests;
 
@@ -1473,28 +1476,32 @@ fn a_pass_whose_files_cant_be_read_after_the_turn_still_records_its_outcome() {
     let messages = session(vec![
         init_step(root.path(), &["submit", &id]),
         created(),
+        // A directory where the file was can't be read as a file.
         Step::Act(Box::new(move || {
-            fs::write(path.join("docs/a.md"), [0xff, 0xfe]).unwrap();
+            fs::remove_file(path.join("docs/a.md")).unwrap();
+            fs::create_dir(path.join("docs/a.md")).unwrap();
         })),
         completed(QueryOutcome::Finished),
     ]);
 
     let ran = ran(&messages);
+    // What follows is the system's error, which reads differently on each
+    // platform.
     let unread = format!(
-        "The files couldn't be recorded after the turn: {} is not UTF-8 text, which a review \
-         can't comment on.",
+        "The files couldn't be recorded after the turn: {}: ",
         root.path().join("docs/a.md")
     );
     assert_eq!((ran.code, ran.reason), (0, None));
     assert!(
-        ran.chrome.contains(&format!("Warning: {unread}\n")),
+        ran.chrome.contains(&format!("Warning: {unread}")),
         "{}",
         ran.chrome
     );
     let ended = &stored(root.path(), &id)["passes"][0]["ended"];
     assert_eq!(ended["outcome"], "completed");
     assert_eq!(ended["version"], Value::Null);
-    assert_eq!(ended["error"], unread);
+    let error = ended["error"].as_str().unwrap();
+    assert!(error.starts_with(&unread), "{error}");
 }
 
 /// The files went into the conversation once, so the next pass sends what

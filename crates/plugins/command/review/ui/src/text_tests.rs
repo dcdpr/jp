@@ -10,6 +10,7 @@ fn recorded(number: u32, label: Option<&str>) -> Version {
         number,
         label: label.map(ToOwned::to_owned),
         created_at: "2026-11-17T10:00:00Z".parse().unwrap(),
+        base: None,
         files: BTreeMap::new(),
     }
 }

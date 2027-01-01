@@ -61,6 +61,9 @@ fn every_option_is_read_and_unknown_keys_are_ignored() {
             allowed_hosts: Some(vec!["my-machine.local".to_owned()]),
         },
         delegate: Delegate::default(),
+        compare: None,
+        generated: vec![],
+        comparisons: BTreeMap::new(),
     });
 }
 
@@ -242,6 +245,136 @@ fn a_pass_forwards_no_dir_when_none_is_set() {
         r#"plugins.command.review.options.assistant:="assistant""#,
         "plugins.command.review.options.max_chars:=600",
     ]);
+}
+
+#[test]
+fn the_comparisons_are_read_with_their_commands_and_arguments() {
+    let read = Options::read(&options(json!({
+        "compare": "branch",
+        "generated": ["**/Cargo.lock", "**/*.snap"],
+        "comparisons": {
+            "branch": {
+                "label": "Changes on this branch",
+                "diff": ["git", "diff", "--merge-base", "{base}"],
+                "new_files": ["git", "ls-files", "--others"],
+                "log": ["git", "log", "{base}..HEAD"],
+                "args": { "base": "main" },
+                "something_newer": true
+            },
+            "uncommitted": { "diff": ["git", "diff", "HEAD"] }
+        }
+    })))
+    .unwrap();
+    let words = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
+
+    assert_eq!(read.compare.as_deref(), Some("branch"));
+    assert_eq!(read.generated, ["**/Cargo.lock", "**/*.snap"]);
+    assert_eq!(
+        read.comparisons,
+        BTreeMap::from([
+            ("branch".to_owned(), Comparison {
+                label: Some("Changes on this branch".to_owned()),
+                diff: words(&["git", "diff", "--merge-base", "{base}"]),
+                new_files: Some(words(&["git", "ls-files", "--others"])),
+                log: Some(words(&["git", "log", "{base}..HEAD"])),
+                args: BTreeMap::from([("base".to_owned(), "main".to_owned())]),
+            }),
+            ("uncommitted".to_owned(), Comparison {
+                diff: words(&["git", "diff", "HEAD"]),
+                ..Comparison::default()
+            }),
+        ])
+    );
+}
+
+#[test]
+fn an_unnamed_comparison_is_the_default_or_the_only_one() {
+    let comparisons = json!({
+        "branch": { "diff": ["git", "diff", "main"] },
+        "uncommitted": { "diff": ["git", "diff", "HEAD"] }
+    });
+    let with_default = Options::read(&options(json!({
+        "compare": "uncommitted",
+        "comparisons": comparisons
+    })))
+    .unwrap();
+    let without = Options::read(&options(json!({ "comparisons": comparisons }))).unwrap();
+    let only = Options::read(&options(json!({
+        "comparisons": { "branch": { "diff": ["git", "diff", "main"] } }
+    })))
+    .unwrap();
+
+    assert_eq!(with_default.comparison(None).unwrap().0, "uncommitted");
+    assert_eq!(with_default.comparison(Some("branch")).unwrap().0, "branch");
+    assert_eq!(only.comparison(None).unwrap().0, "branch");
+    assert_eq!(
+        without.comparison(None).unwrap_err(),
+        "Name a comparison: `branch`, `uncommitted`. Or set \
+         `plugins.command.review.options.compare`."
+    );
+    assert_eq!(
+        without.comparison(Some("staged")).unwrap_err(),
+        "No comparison `staged`; the comparisons are `branch`, `uncommitted`."
+    );
+    assert_eq!(
+        Options::default().comparison(None).unwrap_err(),
+        "No comparison is configured; `jp review init DIR --vcs git` writes the ones for git, \
+         under `plugins.command.review.options.comparisons`."
+    );
+}
+
+#[test]
+fn a_comparison_that_cannot_run_is_refused() {
+    let read = |comparisons: Value| {
+        Options::read(&options(json!({ "comparisons": comparisons }))).unwrap_err()
+    };
+
+    assert_eq!(
+        read(json!({ "branch": { "label": "Branch" } })),
+        "`plugins.command.review.options.comparisons.branch.diff` needs a program to run, as in \
+         `[\"git\", \"diff\"]`."
+    );
+    assert_eq!(
+        read(json!({ "branch": { "diff": ["git"], "new_files": [" "] } })),
+        "`plugins.command.review.options.comparisons.branch.new_files` needs a program to run, as \
+         in `[\"git\", \"diff\"]`."
+    );
+    assert_eq!(
+        read(json!({ "branch": { "diff": ["git"], "args": { "base": "-x" } } })),
+        "`plugins.command.review.options.comparisons.branch.args`: The argument `base` starts \
+         with `-`, which the command would read as an option: `-x`."
+    );
+    assert_eq!(
+        Options::read(&options(json!({ "compare": "branch" }))).unwrap_err(),
+        "`plugins.command.review.options.compare` names unknown comparison `branch`; configure it \
+         under `plugins.command.review.options.comparisons`."
+    );
+}
+
+/// A pattern is matched against the whole path from the workspace root, and
+/// `**/` against any directories, none included.
+#[test]
+fn a_generated_pattern_matches_a_path_from_the_workspace_root() {
+    let read = Options::read(&options(json!({
+        "generated": ["**/Cargo.lock", "docs/*.snap"]
+    })))
+    .unwrap();
+    let generated = read.generated();
+
+    assert!(generated.matches("Cargo.lock"));
+    assert!(generated.matches("crates/a/Cargo.lock"));
+    assert!(generated.matches("docs/a.snap"));
+    assert!(!generated.matches("Cargo.toml"));
+    assert!(!generated.matches("crates/docs/a.snap"));
+    assert!(!generated.matches("docs/deeper/a.snap"));
+    assert!(!Options::default().generated().matches("Cargo.lock"));
+    assert!(
+        Options::read(&options(json!({ "generated": ["a["] })))
+            .unwrap_err()
+            .starts_with(
+                "`plugins.command.review.options.generated` holds `a[`, which is no glob pattern: "
+            )
+    );
 }
 
 #[test]

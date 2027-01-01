@@ -21,7 +21,8 @@ use crate::{
 };
 
 /// Return the UTF-8 byte range in `target_version` corresponding to `range` in
-/// `source_version` of `path`, or `None` if the target text has changed.
+/// `source_version` of `path`, with the path the file has in `target_version`,
+/// or `None` if the target text has changed.
 pub(crate) fn unchanged_byte_range(
     review: &Review,
     blobs: &Blobs,
@@ -29,7 +30,7 @@ pub(crate) fn unchanged_byte_range(
     range: Range,
     source_version: u32,
     target_version: u32,
-) -> Result<Option<ops::Range<usize>>, String> {
+) -> Result<Option<(String, ops::Range<usize>)>, String> {
     let Some(old) = review
         .blob(source_version, path)
         .map(|name| blobs.get(name))
@@ -37,11 +38,15 @@ pub(crate) fn unchanged_byte_range(
     else {
         return Ok(None);
     };
+    let missing = || format!("{path} is missing from the working tree.");
+    let there = review
+        .path_in(source_version, path, target_version)
+        .ok_or_else(missing)?;
     let new = review
-        .blob(target_version, path)
+        .blob(target_version, &there)
         .map(|name| blobs.get(name))
         .transpose()?
-        .ok_or_else(|| format!("{path} is missing from the working tree."))?;
+        .ok_or_else(missing)?;
     let (old, new) = (Text::new(&old), Text::new(&new));
     let Some(projected) = LineMap::new(&old, &new).project(range) else {
         return Ok(None);
@@ -52,7 +57,7 @@ pub(crate) fn unchanged_byte_range(
         return Ok(None);
     }
 
-    Ok(new.bytes(projected))
+    Ok(new.bytes(projected).map(|bytes| (there, bytes)))
 }
 
 /// Atomically replace `path` under `root` with `text` if its current contents

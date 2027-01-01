@@ -1,4 +1,4 @@
-**/fixtures/**/*.snap linguist-generated
+**/*.snap linguist-generated
 **/fixtures/**/*.yml linguist-generated
 **/Cargo.lock linguist-generated
 

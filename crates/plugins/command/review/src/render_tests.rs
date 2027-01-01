@@ -14,6 +14,7 @@ fn outdated(replaced: Option<Replaced>) -> AnchorView {
         outdated: true,
         resolved: Some(Placed {
             version: 2,
+            path: None,
             range: Some("4".to_owned()),
             bytes: Some([20, 32]),
         }),

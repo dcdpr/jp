@@ -15,7 +15,6 @@
 //! pass or delegated review is running.
 //! Both applying and rejecting resolve the comment ([`crate::suggestion`]).
 
-use camino::Utf8Path;
 use chrono::{DateTime, Utc};
 
 use crate::{
@@ -26,7 +25,8 @@ use crate::{
     comments,
     id::CommentRef,
     model::{Failure, Refusal, Review},
-    render, rewrite, snapshot,
+    render, rewrite,
+    snapshot::Tree,
     store::{Blobs, Store, now},
     suggestion::{Suggestion, SuggestionRefusal},
     text::Text,
@@ -34,7 +34,7 @@ use crate::{
 
 /// Apply the pending suggestion on `comment` and format the command output.
 pub(crate) fn apply_command(ctx: &Context<'_>, comment: CommentRef) -> Result<Output, String> {
-    let change = apply(&ctx.store, &ctx.root, comment)?;
+    let change = apply(&ctx.store, &ctx.tree(), comment)?;
     if ctx.format.is_json() {
         return comments::show(ctx, comment);
     }
@@ -64,7 +64,7 @@ pub(crate) fn reject_command(ctx: &Context<'_>, comment: CommentRef) -> Result<O
     Ok(format!("Rejected the suggestion on {comment} and resolved the comment.\n").into())
 }
 
-/// Write the pending suggestion on `comment` to its file under `root`, mark it
+/// Write the pending suggestion on `comment` to its file in `tree`, mark it
 /// applied, and resolve the comment.
 ///
 /// Returns the anchor of the written replacement in the new version, or `None`
@@ -73,7 +73,7 @@ pub(crate) fn reject_command(ctx: &Context<'_>, comment: CommentRef) -> Result<O
 /// has changed since the suggestion was created.
 pub(crate) fn apply(
     store: &Store,
-    root: &Utf8Path,
+    tree: &Tree<'_>,
     comment: CommentRef,
 ) -> Result<Option<Anchor>, Failure> {
     let id = comment.review;
@@ -88,7 +88,7 @@ pub(crate) fn apply(
             .pending_suggestion(comment.number)
             .map_err(refused)?
             .clone();
-        let change = write_suggestion(root, review, blobs, comment, &suggestion, at)?;
+        let change = write_suggestion(tree, review, blobs, comment, &suggestion, at)?;
         review
             .apply_suggestion(comment.number, at, change.clone())
             .map_err(refused)?;
@@ -109,14 +109,16 @@ pub(crate) fn reject(store: &Store, comment: CommentRef) -> Result<(), Failure> 
     })
 }
 
-/// Splice `suggestion` into its target file under `root`, recording snapshots
+/// Splice `suggestion` into its target file in `tree`, recording snapshots
 /// before and after the write, and return the anchor of the written replacement
 /// in the post-write version.
 ///
+/// The file is written at the path it has now, when it was renamed since the
+/// suggestion was created.
 /// Refuses the write if the target text in the working tree has changed since
 /// the suggestion was created.
 fn write_suggestion(
-    root: &Utf8Path,
+    tree: &Tree<'_>,
     review: &mut Review,
     blobs: &Blobs,
     comment: CommentRef,
@@ -131,19 +133,21 @@ fn write_suggestion(
         return Err(outdated());
     };
 
-    let before = snapshot::record(root, review, blobs, at)?;
+    let before = tree.record(review, blobs, at)?;
     let written = suggestion.anchor.version;
-    let bytes = rewrite::unchanged_byte_range(review, blobs, path, *range, written, before)?
-        .ok_or_else(outdated)?;
+    let (path, bytes) =
+        rewrite::unchanged_byte_range(review, blobs, path, *range, written, before)?
+            .ok_or_else(outdated)?;
+    let path = &path;
     let base = blobs.get(review.blob(before, path).unwrap_or_default())?;
     let spliced = apply::splice(&base, vec![apply::Edit {
         number: comment.number,
         bytes,
         replacement: suggestion.replacement.clone(),
     }]);
-    rewrite::replace(root, path, &base, &spliced.text)?;
+    rewrite::replace(tree.root, path, &base, &spliced.text)?;
 
-    let after = snapshot::record(root, review, blobs, at).map_err(|error| {
+    let after = tree.record(review, blobs, at).map_err(|error| {
         format!(
             "Wrote the suggestion on {comment} to {path}, but failed to record the new version: \
              {error}"

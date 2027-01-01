@@ -1,21 +1,84 @@
 //! The host's end of a plugin session, for tests that play the host while the
 //! plugin runs: what the plugin writes, the answers the test writes back, and a
 //! client for the HTTP API `jp review serve` answers.
+//!
+//! Also a git repository for tests of a comparison, and the options `jp review
+//! init --vcs git` writes for one.
 
 use std::{
     future::Future,
     io::{self, PipeWriter, Read, Write},
     net::{SocketAddr, TcpStream},
+    process::Command,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
+use camino::Utf8Path;
+use camino_tempfile::Utf8TempDir;
 use jp_plugin::message::{
     CreatedResponse, HostToPlugin, InterruptRequest, PluginToHost, QueryCompleteResponse,
     QueryOutcome, QueryRequest,
 };
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tokio::time;
+
+use crate::definitions::GIT_COMPARISONS;
+
+/// Run `git` in `dir` isolated from global and system git config, so host
+/// settings such as commit signing and hooks do not affect the test, and return
+/// what it printed.
+pub(crate) fn git(dir: &Utf8Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .args(["-c", "user.name=Tester", "-c", "user.email=t@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "")
+        .env("GIT_CONFIG_SYSTEM", "")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+/// An empty git repository on `main` that keeps line endings as they are
+/// written.
+pub(crate) fn repository() -> Utf8TempDir {
+    let root = Utf8TempDir::new().unwrap();
+    git(root.path(), &["init", "--quiet", "--initial-branch=main"]);
+    git(root.path(), &["config", "core.autocrlf", "false"]);
+
+    root
+}
+
+/// Commit everything the working tree of the repository in `dir` holds.
+pub(crate) fn commit(dir: &Utf8Path) {
+    git(dir, &["add", "--all"]);
+    git(dir, &["commit", "--quiet", "-m", "Commit"]);
+}
+
+/// The options `jp review init --vcs git` writes, as the host passes them to
+/// the plugin.
+pub(crate) fn git_options() -> Map<String, Value> {
+    options_in(GIT_COMPARISONS)
+}
+
+/// The `plugins.command.review.options` of the configuration file `source`, as
+/// the host passes them to the plugin.
+pub(crate) fn options_in(source: &str) -> Map<String, Value> {
+    let config: toml::Value = toml::from_str(source).unwrap();
+    let options = &config["plugins"]["command"]["review"]["options"];
+    let Value::Object(options) = serde_json::to_value(options).unwrap() else {
+        panic!("options are a table");
+    };
+
+    options
+}
 
 /// The conversation the host creates for a review's first pass.
 pub(crate) const CONVERSATION: &str = "jp-c17629384710";

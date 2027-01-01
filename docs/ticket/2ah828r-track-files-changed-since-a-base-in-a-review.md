@@ -1,6 +1,6 @@
 # Track files changed since a base in a review
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-29
 - **Label**: domain=plugins
@@ -171,18 +171,78 @@ passes; that and commit-by-commit review can be added to the interface later.
 
 ## Tasks
 
-- [ ] Try the `diff` command on a real branch with untracked, deleted, renamed,
+- [x] Try the `diff` command on a real branch with untracked, deleted, renamed,
       empty, and binary files before settling the options
-- [ ] Implement the comparison interface and the command-based backend
-- [ ] Parse the diff, with tests for each case above and for output from git,
+- [x] Implement the comparison interface and the command-based backend
+- [x] Parse the diff, with tests for each case above and for output from git,
       jj, and `diff`
-- [ ] Store the comparison config and link each version to its base version
-- [ ] Read the file list from versions everywhere `Review::paths` is used
-- [ ] Track binary files by hash and mark generated files
-- [ ] Test files joining the change set, files leaving with and without
+- [x] Store the comparison config and link each version to its base version
+- [x] Read the file list from versions everywhere `Review::paths` is used
+- [x] Track binary files by hash and mark generated files
+- [x] Test files joining the change set, files leaving with and without
       comments, and a moving base
-- [ ] Keep existing `review.json` files readable
-- [ ] Track renames, with tests for pure renames, renames with edits, and
+- [x] Keep existing `review.json` files readable
+- [x] Track renames, with tests for pure renames, renames with edits, and
       renames made during a pass, each carrying a comment
-- [ ] Add `jp review init DIR --vcs git`
-- [ ] Update RFD 136
+- [x] Add `jp review init DIR --vcs git`
+- [x] Update RFD 136
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2027-01-01T13:35:39Z
+
+The engine is implemented.
+
+**Where the parser's test input comes from**
+
+- The git cases run git 2.51.2 against a temporary repository.
+- The jj fixture is what `jj diff --git --context=1000000` printed with jj
+  0.45.1.
+- The `diff -ruN` fixture is what Apple's `diff` printed.
+
+**Polling cost**
+
+Measured on this ticket's own branch against `main`, with git 2.51.2 and a debug
+build: 56 files in the change set, 2.1 MB of text, a 1.1 MB diff.
+
+- Starting the review took 520 ms.
+- One poll (`Tree::changed`) took 132 to 151 ms, after a first one of 208 ms.
+- Of that, `git diff` took 38 ms and `git ls-files` 31 ms; the rest is reading
+  the diff, reading the files, and hashing them.
+
+`git diff` refreshes the index when a file's timestamp changed and its content
+did not, which takes the index lock for the time of the write.
+`--no-optional-locks` does not prevent that: a probe with git 2.51.2 saw the
+index rewritten with the flag given.
+
+**Changes to the proposed options**
+
+The `branch` comparison `jp review init DIR --vcs git` writes differs from the
+ticket in two flags, both exercised by the tests:
+
+- `--end-of-options` comes before `{base}`, which moves to the end, so git reads
+  the value as a revision whatever it holds.
+  Without it, a test shows git writing a file for `--output=stolen`.
+- `--full-index` is added, so a binary file's base side is identified by its
+  full blob hash.
+
+The commands need git 2.41 or later, for `--default-prefix`.
+
+**Findings**
+
+- A plain `diff` has to name each path under one directory, as `patch -p1`
+  expects: the parser strips the first component (`a/`, `b/`, or the directory
+  `diff -r` compared).
+- `diff -ruN` prints an emptied file the same way as a deleted one, so the
+  backend reads the working tree to tell them apart.
+- `review_comment`, `review_reply`, `review_move`, and `review_apply` record the
+  working tree and so run the comparison, with the options of the conversation
+  they are called from.
+  A pass does not forward `comparisons` or `generated`, so a conversation
+  created before they were configured needs them from a configuration the pass's
+  `cfg` names, or from `jp query --cfg WORKSPACE`.
+- `jp review start --compare [NAME] [--arg NAME=VALUE]` is implemented here, to
+  exercise the engine end to end; it is the first task of T-2ah828s.

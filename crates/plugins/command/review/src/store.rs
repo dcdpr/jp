@@ -33,7 +33,6 @@
 //! A store has at most one server, and [`Store::server`] finds it.
 
 use std::{
-    collections::BTreeMap,
     fs::{self, File},
     io::{self, Write as _},
 };
@@ -46,7 +45,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{
     id::{ReviewId, ReviewKind},
-    model::{FORMAT, Files, Review},
+    model::{FORMAT, Review},
 };
 
 /// The file holding a review, inside its directory.
@@ -346,16 +345,12 @@ pub fn now() -> DateTime<Utc> {
 
 /// The SHA-256 of `text`, in lowercase hex: the name of its blob.
 pub fn hash(text: &str) -> String {
-    format!("{:x}", Sha256::digest(text.as_bytes()))
+    hash_bytes(text.as_bytes())
 }
 
-/// What each file in `contents` is recorded as: the name of its blob, or `None`
-/// when it has no contents.
-pub fn manifest(contents: &BTreeMap<String, Option<String>>) -> Files {
-    contents
-        .iter()
-        .map(|(path, text)| (path.clone(), text.as_deref().map(hash)))
-        .collect()
+/// The SHA-256 of `bytes`, in lowercase hex.
+pub fn hash_bytes(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 /// Write a new review's blobs into its directory `dir`, then its `review.json`.

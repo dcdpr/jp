@@ -35,7 +35,7 @@ use serde_json::Value;
 
 use crate::{
     anchor::{Anchor, Target},
-    cmd::{self, Context, load, to_json},
+    cmd::{self, Context, Subject, load, to_json},
     comments, delegate,
     delegation::Answer,
     id::{CommentRef, Conversation, ReviewId},
@@ -43,7 +43,7 @@ use crate::{
     options::Options,
     pass::{PassRef, Unspanned},
     renames::RenameRefusal,
-    snapshot,
+    snapshot::{self, Tree},
     store::{Blobs, Store, now},
     submit::{self, Request, Run},
     suggested,
@@ -292,13 +292,21 @@ fn version(id: ReviewId, review: &Review, asked: Option<u32>) -> Result<u32, Api
     cmd::version(id, review, asked).map_err(ApiError::not_found)
 }
 
-/// Resolve `path` to a tracked file in `review` (matching current or former
-/// paths), or return 404.
+/// Resolve `path` to a file of `review`, or return 404: a named file by its
+/// current or a former path, or a file a version of the review lists by that
+/// exact path.
 fn tracked<'a>(id: ReviewId, review: &'a Review, path: &str) -> Result<&'a str, ApiError> {
-    review.resolve_path(path).ok_or_else(|| {
+    let listed = || {
+        review
+            .known_files()
+            .into_iter()
+            .find(|tracked| *tracked == path)
+    };
+
+    review.resolve_path(path).or_else(listed).ok_or_else(|| {
         ApiError::not_found(format!(
             "`{path}` is not a file in {id}, which tracks {}.",
-            review.paths.join(", ")
+            review.latest_files().join(", ")
         ))
     })
 }
@@ -333,13 +341,11 @@ pub(crate) fn create(ctx: &Context<'_>, request: &NewReview) -> Result<Reply, Ap
     let paths = cmd::resolve_files(ctx, &request.files).map_err(ApiError::invalid)?;
     // The base command is the configured one: a request naming a command to
     // run would run whatever any caller reaching the port asked for.
-    let (id, review) = cmd::create(
-        ctx,
-        paths,
-        request.title.as_deref(),
-        ctx.options.base.as_deref(),
-        None,
-    )?;
+    let subject = Subject::Files {
+        paths: &paths,
+        base: ctx.options.base.as_deref(),
+    };
+    let (id, review) = cmd::create(ctx, subject, request.title.as_deref(), None)?;
 
     Reply::new(StatusCode::CREATED, &view::summary(id, &review))
 }
@@ -368,8 +374,8 @@ pub(crate) fn detail(
     let running = running(&review, here);
     // A running pass records the files when it ends, and a file that can't be
     // read can't be what a version holds.
-    let working_tree_changed =
-        running.is_none() && snapshot::changed(&workspace.root, &review).unwrap_or(true);
+    let tree = Tree::new(&workspace.root, &workspace.options);
+    let working_tree_changed = running.is_none() && tree.changed(&review).unwrap_or(true);
     // Suppress missing-file warnings during an active pass, which may be
     // mid-rename.
     let missing = if running.is_none() {
@@ -425,9 +431,16 @@ pub(crate) fn file(
     let review = read(store, id)?;
     let number = version(id, &review, Some(number))?;
     let path = tracked(id, &review, &query.path)?;
-    let name = review
-        .blob(number, path)
+    let entry = review
+        .entry(number, path)
+        .filter(|entry| entry.exists())
         .ok_or_else(|| ApiError::not_found(format!("{path} is absent from version {number}.")))?;
+    let name = entry.blob().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            format!("{path} is not UTF-8 text in version {number}, which records its hash alone."),
+        )
+    })?;
     let source = store.blobs(id).get(name)?;
     let (html, headings) = match query.format {
         Format::Html => {
@@ -483,14 +496,15 @@ fn rendered(path: &str, source: &str) -> (String, Vec<Heading>) {
 pub(crate) fn diff(store: &Store, id: ReviewId, query: &DiffQuery) -> Result<Reply, ApiError> {
     let review = read(store, id)?;
     let [from, to] = span(id, &review, query)?;
-    let paths = match &query.path {
-        Some(path) => vec![tracked(id, &review, path)?.to_owned()],
-        None => review.paths.clone(),
-    };
+    let only = query
+        .path
+        .as_deref()
+        .map(|path| tracked(id, &review, path))
+        .transpose()?;
 
     Reply::new(
         StatusCode::OK,
-        &cmd::changes(&store.blobs(id), id, &review, &paths, [from, to])?,
+        &cmd::changes(&store.blobs(id), id, &review, only, [from, to])?,
     )
 }
 
@@ -502,7 +516,7 @@ fn span(id: ReviewId, review: &Review, query: &DiffQuery) -> Result<[u32; 2], Ap
         let from = version(
             id,
             review,
-            Some(query.from.unwrap_or_else(|| cmd::before(to))),
+            Some(query.from.unwrap_or_else(|| cmd::before(review, to))),
         )?;
         return Ok([from, to]);
     };
@@ -689,7 +703,7 @@ pub(crate) fn resolve(store: &Store, comment: CommentRef) -> Result<Reply, ApiEr
 /// suggestion to its file and resolve the comment.
 pub(crate) fn apply_suggestion(ctx: &Context<'_>, comment: CommentRef) -> Result<Reply, ApiError> {
     exists(&ctx.store, comment.review)?;
-    suggested::apply(&ctx.store, &ctx.root, comment)?;
+    suggested::apply(&ctx.store, &ctx.tree(), comment)?;
 
     Ok(Reply {
         status: StatusCode::OK,
@@ -747,7 +761,7 @@ pub(crate) fn record(ctx: &Context<'_>, id: ReviewId) -> Result<Reply, ApiError>
         review.passes.interrupt(at);
         review.delegations.interrupt(at);
         let latest = review.latest().map(|latest| latest.number);
-        let version = snapshot::record(&ctx.root, review, blobs, at).map_err(|error| {
+        let version = ctx.tree().record(review, blobs, at).map_err(|error| {
             ApiError::conflict(format!("The working tree can't be recorded: {error}"))
         })?;
 
@@ -933,8 +947,9 @@ fn anchor(
         });
     };
     let path = tracked(id, review, &path)?.to_owned();
-    let name = review
-        .blob(version, &path)
+    let entry = review
+        .entry(version, &path)
+        .filter(|entry| entry.exists())
         .ok_or_else(|| ApiError::invalid(format!("{path} is absent from version {version}.")))?;
     if !ranged {
         return Ok(Anchor {
@@ -942,6 +957,11 @@ fn anchor(
             target: Target::File(path),
         });
     }
+    let name = entry.blob().ok_or_else(|| {
+        ApiError::invalid(format!(
+            "{path} is not UTF-8 text in version {version}; comment on the file as a whole."
+        ))
+    })?;
 
     let contents = blobs.get(name)?;
     let place = format!("{path} as version {version} holds it");

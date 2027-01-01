@@ -45,8 +45,28 @@ pub struct Head {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_at: Option<DateTime<Utc>>,
 
-    /// The files the review tracks, relative to the workspace root.
+    /// The files of the review's latest version, relative to the workspace
+    /// root.
     pub files: Vec<String>,
+
+    /// The comparison the review's files come from; absent for a review of
+    /// named files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comparison: Option<Compared>,
+}
+
+/// What a review of a comparison compares: a configured comparison between an
+/// earlier workspace state and the working tree, and the arguments it runs
+/// with.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Compared {
+    /// The comparison's name under
+    /// `plugins.command.review.options.comparisons`.
+    pub name: String,
+
+    /// The value of each `{name}` placeholder in the comparison's commands.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
 }
 
 /// A review in a listing, which is also what starting or closing one answers.
@@ -58,7 +78,8 @@ pub struct Summary {
     /// The number of the latest version.
     pub latest: u32,
 
-    /// The version labelled `base`, if there is one.
+    /// The base version the latest version compares against, or the version
+    /// labelled `base` in a review of named files, if there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<u32>,
 
@@ -212,15 +233,167 @@ pub struct Detail {
 pub struct Version {
     pub number: u32,
 
-    /// `base` for the version a base command printed.
+    /// `base` for a version holding what the files are compared with: what a
+    /// base command printed, or the base side of a comparison.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
 
     pub created_at: DateTime<Utc>,
 
-    /// Each tracked file, and the SHA-256 of what it held; `null` for a file
-    /// absent from the version.
-    pub files: BTreeMap<String, Option<String>>,
+    /// For a version of a comparison's working tree, the version holding the
+    /// base it compares against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<u32>,
+
+    /// Each file the version lists, and what it held.
+    ///
+    /// A version with a `base` lists the files that differ from it; a file it
+    /// leaves out that the base version lists held the base's content.
+    pub files: BTreeMap<String, FileEntry>,
+}
+
+/// What a version holds of one file.
+///
+/// Written as the content alone, `"ab12…"` or `null`, for a text or absent
+/// file with nothing else to say, and as an object otherwise:
+///
+/// ```json
+/// { "blob": "ab12…", "from": "src/old.rs", "generated": true }
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "StoredEntry", into = "StoredEntry")]
+pub struct FileEntry {
+    pub content: FileContent,
+
+    /// The path the file has in the base version, when the comparison found it
+    /// renamed.
+    pub from: Option<String>,
+
+    /// Whether the file matches a `generated` pattern of the plugin options.
+    pub generated: bool,
+}
+
+/// What a file held when a version was recorded.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum FileContent {
+    /// No file at the path.
+    #[default]
+    Absent,
+
+    /// UTF-8 text, stored in the blob named by this SHA-256.
+    Text(String),
+
+    /// Content that is not UTF-8 text, identified by this hash and not stored.
+    ///
+    /// The hash is the content's SHA-256 where the content was read, and
+    /// otherwise whatever the comparison identifies the content by, which is
+    /// empty when it identifies none.
+    Binary(String),
+}
+
+impl FileEntry {
+    /// An entry holding `content`, neither renamed nor generated.
+    #[must_use]
+    pub fn new(content: FileContent) -> Self {
+        Self {
+            content,
+            from: None,
+            generated: false,
+        }
+    }
+
+    /// The name of the blob holding the file's text; `None` for an absent or
+    /// binary file.
+    #[must_use]
+    pub fn blob(&self) -> Option<&str> {
+        match &self.content {
+            FileContent::Text(hash) => Some(hash),
+            FileContent::Absent | FileContent::Binary(_) => None,
+        }
+    }
+
+    /// Whether the version held a file at the path, text or not.
+    #[must_use]
+    pub fn exists(&self) -> bool {
+        self.content != FileContent::Absent
+    }
+
+    /// Whether the file is not UTF-8 text.
+    #[must_use]
+    pub fn is_binary(&self) -> bool {
+        matches!(self.content, FileContent::Binary(_))
+    }
+}
+
+/// [`FileEntry`] as it is written.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum StoredEntry {
+    /// A text file's blob, or `null` for an absent file.
+    Plain(Option<String>),
+
+    Full {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blob: Option<String>,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        binary: Option<String>,
+
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        generated: bool,
+    },
+}
+
+impl From<Option<String>> for FileEntry {
+    /// The entry of a text file held in the blob named, or of an absent file.
+    fn from(blob: Option<String>) -> Self {
+        Self::new(blob.map_or(FileContent::Absent, FileContent::Text))
+    }
+}
+
+impl From<StoredEntry> for FileEntry {
+    fn from(stored: StoredEntry) -> Self {
+        match stored {
+            StoredEntry::Plain(blob) => blob.into(),
+            StoredEntry::Full {
+                blob,
+                binary,
+                from,
+                generated,
+            } => Self {
+                content: match (blob, binary) {
+                    (Some(hash), _) => FileContent::Text(hash),
+                    (None, Some(hash)) => FileContent::Binary(hash),
+                    (None, None) => FileContent::Absent,
+                },
+                from,
+                generated,
+            },
+        }
+    }
+}
+
+impl From<FileEntry> for StoredEntry {
+    fn from(entry: FileEntry) -> Self {
+        let (blob, binary) = match entry.content {
+            FileContent::Absent => (None, None),
+            FileContent::Text(hash) => (Some(hash), None),
+            FileContent::Binary(hash) => (None, Some(hash)),
+        };
+        if binary.is_none() && entry.from.is_none() && !entry.generated {
+            return Self::Plain(blob);
+        }
+
+        Self::Full {
+            blob,
+            binary,
+            from: entry.from,
+            generated: entry.generated,
+        }
+    }
 }
 
 /// A batch of comments and replies sent to the assistant, and how the turn
@@ -581,7 +754,16 @@ pub struct Replaced {
 /// Where an anchor falls in a version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Placed {
+    /// The version the anchor is placed in.
+    ///
+    /// An anchor written against the base of a comparison is placed in the base
+    /// version the shown version compares against.
     pub version: u32,
+
+    /// The path the anchor's file has in `version`, when the file was renamed
+    /// since the anchor was written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<String>,
@@ -698,8 +880,21 @@ pub struct DiffView {
 /// How one file changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileDiff {
+    /// The file's path in the `to` version, or in the `from` version for a
+    /// deleted file.
     pub path: String,
+
+    /// The file's path in the `from` version, when it was renamed between the
+    /// two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+
     pub change: Change,
+
+    /// Whether the file is not UTF-8 text in one of the versions, so `diff`,
+    /// `added`, and `removed` are empty.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub binary: bool,
 
     /// The unified diff hunks, without file headers.
     pub diff: String,
@@ -912,6 +1107,9 @@ pub enum Change {
     Added,
     Deleted,
     Modified,
+
+    /// Moved to another path with its content unchanged.
+    Renamed,
 }
 
 impl fmt::Display for State {

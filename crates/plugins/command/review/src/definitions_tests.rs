@@ -4,7 +4,7 @@ use camino_tempfile::Utf8TempDir;
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::tool::TOOLS;
+use crate::{options::Options, tests::test_support::options_in, tool::TOOLS};
 
 /// Every shipped definition, parsed.
 fn shipped() -> Vec<toml::Value> {
@@ -138,7 +138,7 @@ fn tools_init_writes_one_file_per_tool() {
 fn init_writes_the_configuration_and_says_where_it_goes() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let output = init(dir.path(), false).unwrap();
+    let output = init(dir.path(), false, None).unwrap();
 
     assert_eq!(
         output.text,
@@ -158,6 +158,65 @@ fn init_writes_the_configuration_and_says_where_it_goes() {
         fs::read_to_string(dir.path().join(DELEGATE_FILE)).unwrap(),
         DELEGATE
     );
+    assert!(!dir.path().join(COMPARISONS_FILE).exists());
+}
+
+#[test]
+fn init_with_a_version_control_system_writes_its_comparisons_too() {
+    let dir = Utf8TempDir::new().unwrap();
+
+    let output = init(dir.path(), false, Some(Vcs::Git)).unwrap();
+
+    assert_eq!(
+        output.text,
+        format!(
+            "Wrote {}\nWrote {}\nWrote {}\nAdd `review.toml` to \
+             `plugins.command.review.options.cfg`, the way `--cfg` takes it, for passes to run \
+             under it, and `delegate.toml` to the `cfg` of each profile under \
+             `plugins.command.review.options.delegate.profiles`.\nExtend `comparisons.toml` from \
+             the workspace configuration for `jp review start --compare` to review its \
+             comparisons.\n",
+            dir.path().join(CONFIG_FILE),
+            dir.path().join(DELEGATE_FILE),
+            dir.path().join(COMPARISONS_FILE)
+        )
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join(COMPARISONS_FILE)).unwrap(),
+        GIT_COMPARISONS
+    );
+}
+
+/// This repository's own configuration holds a copy of the comparisons `jp
+/// review init --vcs git` writes, which has to follow them.
+#[test]
+fn this_repositorys_comparisons_are_the_shipped_ones() {
+    let path = Utf8Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../.jp/config/plugins/review.toml");
+    let own = Options::read(&options_in(&fs::read_to_string(path).unwrap())).unwrap();
+    let shipped = Options::read(&options_in(GIT_COMPARISONS)).unwrap();
+
+    assert_eq!(own.compare, shipped.compare);
+    assert_eq!(own.comparisons, shipped.comparisons);
+}
+
+/// The patterns are the ones `.gitattributes` marks `linguist-generated`, read
+/// as this plugin matches them.
+#[test]
+fn this_repositorys_generated_patterns_match_what_git_calls_generated() {
+    let path = Utf8Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../.jp/config/plugins/review.toml");
+    let own = Options::read(&options_in(&fs::read_to_string(path).unwrap())).unwrap();
+    let generated = own.generated();
+
+    assert!(generated.matches("Cargo.lock"));
+    assert!(generated.matches("crates/jp_llm/fixtures/anthropic/turn.yml"));
+    assert!(generated.matches("crates/jp_llm/fixtures/anthropic/turn.snap"));
+    assert!(generated.matches("docs/.vitepress/jp-vite/theme/style.css"));
+    assert!(generated.matches("crates/jp_cli/src/lib/snapshots/surface.snap"));
+    assert!(!generated.matches("crates/jp_llm/src/fixtures.yml"));
+    assert!(!generated.matches("docs/.vitepress/config.mts"));
+    assert!(!generated.matches("Cargo.toml"));
 }
 
 /// The workspace owns the file once written, so an edit git can't restore is
@@ -168,7 +227,7 @@ fn init_leaves_an_edited_configuration_unless_forced() {
     let path = dir.path().join(CONFIG_FILE);
     fs::write(&path, "# mine\n").unwrap();
 
-    let refused = init(dir.path(), false).unwrap_err();
+    let refused = init(dir.path(), false, None).unwrap_err();
     assert_eq!(
         refused,
         format!(
@@ -180,7 +239,7 @@ fn init_leaves_an_edited_configuration_unless_forced() {
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), "# mine\n");
 
-    let forced = init(dir.path(), true).unwrap();
+    let forced = init(dir.path(), true, None).unwrap();
     assert!(
         forced.text.starts_with(&format!("Overwrote {path}\n")),
         "{}",

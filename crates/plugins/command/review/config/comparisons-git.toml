@@ -1,0 +1,69 @@
+# The comparisons `jp review start --compare` reviews, in a git repository.
+#
+# A review of a comparison follows the files that differ between an earlier
+# state of the workspace and the working tree. Each comparison runs commands in
+# the workspace root, without a shell:
+#
+# - `diff` prints the differing files as a diff. It has to print every line of
+#   a changed file as context (`--unified=1000000`), so the diff holds each
+#   file whole, before and after.
+# - `new_files` prints the paths of files the diff leaves out, one per line:
+#   git's diff doesn't show files it doesn't track yet.
+# - `log` prints the descriptions of the changes compared.
+# - `args` gives the default of each `{name}` in the commands, which
+#   `jp review start --compare NAME --arg name=value` replaces.
+#
+# The commands need git 2.41 or later, for `--default-prefix`. Each puts
+# `--end-of-options` before a `{name}` it fills in, so git reads the value as a
+# revision whatever it holds.
+#
+# Extend this file from the workspace configuration. Add the files to mark as
+# generated there too, as glob patterns relative to the workspace root:
+#
+#     [plugins.command.review.options]
+#     generated = ["**/Cargo.lock", "**/*.snap"]
+
+[plugins.command.review.options]
+# The comparison used when none is named.
+compare = "branch"
+
+# Everything that changed on the current branch since it left `base`, whether
+# committed or not.
+[plugins.command.review.options.comparisons.branch]
+label = "Changes on this branch"
+diff = [
+    "git",
+    "diff",
+    "--merge-base",
+    "--unified=1000000",
+    "--relative",
+    "--find-renames",
+    "--full-index",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--default-prefix",
+    "--end-of-options",
+    "{base}",
+]
+new_files = ["git", "ls-files", "--others", "--exclude-standard"]
+log = ["git", "log", "--format=%B", "--end-of-options", "{base}..HEAD"]
+args = { base = "main" }
+
+# Everything that isn't committed yet.
+[plugins.command.review.options.comparisons.uncommitted]
+label = "Uncommitted changes"
+diff = [
+    "git",
+    "diff",
+    "HEAD",
+    "--unified=1000000",
+    "--relative",
+    "--find-renames",
+    "--full-index",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--default-prefix",
+]
+new_files = ["git", "ls-files", "--others", "--exclude-standard"]

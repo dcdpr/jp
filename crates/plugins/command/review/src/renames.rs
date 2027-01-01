@@ -98,16 +98,22 @@ impl Review {
         resolve_path(&self.paths, &self.renames, path)
     }
 
-    /// Resolve `typed` (relative to `cwd` first, then `root`) to its current
-    /// tracked path, following any recorded renames.
+    /// Resolve `typed` (relative to `cwd` first, then `root`) to a file of the
+    /// review: the current path of a named file, following any recorded
+    /// renames, or a path in `files`.
+    ///
+    /// A review of a comparison names no files, so only `files` resolves there.
     pub fn resolve_tracked_path(
         &self,
         root: &Utf8Path,
         cwd: &Utf8Path,
+        files: &[String],
         typed: &str,
     ) -> Option<String> {
         paths::tracked(root, cwd, typed, |path| {
-            self.resolve_path(path).map(ToOwned::to_owned)
+            self.resolve_path(path)
+                .map(ToOwned::to_owned)
+                .or_else(|| files.iter().find(|file| *file == path).cloned())
         })
     }
 

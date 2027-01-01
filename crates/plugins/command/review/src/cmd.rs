@@ -7,6 +7,7 @@
 use std::{collections::BTreeMap, env};
 
 use camino::{Utf8Path, Utf8PathBuf};
+use chrono::{DateTime, Utc};
 use doc::author;
 use jp_plugin::message::{InitMessage, OutputFormat};
 use jp_review_api::DiffView;
@@ -17,13 +18,13 @@ use crate::{
     Output,
     browser::Browser,
     id::ReviewId,
-    model::{BASE_LABEL, Review, Status},
+    model::{BASE_LABEL, Compared, Review, Status},
     options::Options,
     pass::PassRef,
     paths, renaming,
     render::{self, counted},
-    snapshot,
-    store::{self, Blobs, Store, now},
+    snapshot::{self, Tree},
+    store::{Blobs, Store, now},
     view::{self, Texts},
 };
 
@@ -80,6 +81,34 @@ impl<'a> Context<'a> {
     pub(crate) fn bases(&self) -> (Utf8PathBuf, Utf8PathBuf) {
         (canonical(&self.root), canonical(&self.cwd))
     }
+
+    /// The working tree the reviews' files are read from.
+    pub(crate) fn tree(&self) -> Tree<'_> {
+        Tree::new(&self.root, self.options)
+    }
+}
+
+/// What a review to start follows.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Subject<'a> {
+    /// The files at these paths, relative to the workspace root.
+    Files {
+        paths: &'a [String],
+
+        /// The command printing what each file is compared with, recorded as
+        /// version 1.
+        base: Option<&'a [String]>,
+    },
+
+    /// The files a configured comparison finds changed.
+    Comparison {
+        /// The comparison's name; the default comparison when `None`.
+        name: Option<&'a str>,
+
+        /// The value of each of the comparison's arguments that isn't left at
+        /// its default.
+        args: &'a BTreeMap<String, String>,
+    },
 }
 
 /// Canonicalize `path`, falling back to `path` as-is if canonicalization fails.
@@ -100,27 +129,24 @@ pub(crate) fn to_json(value: &impl Serialize) -> Result<String, String> {
     serde_json::to_string(value).map_err(|error| format!("failed to serialize the output: {error}"))
 }
 
-/// Start a new review of `files`, snapshotting the working tree (and the
-/// optional `base` command output as version 1), and return its ID and rendered
-/// output.
+/// Start a new review of `subject`, snapshotting the working tree, and return
+/// its ID and rendered output.
 ///
 /// When `conversation` is provided, binds the review to that conversation so
 /// all passes run there.
 pub(crate) fn start(
     ctx: &Context<'_>,
-    files: &[String],
+    subject: Subject<'_>,
     title: Option<&str>,
-    base: Option<&[String]>,
     conversation: Option<&str>,
 ) -> Result<(ReviewId, Output), String> {
-    let paths = resolve_files(ctx, files)?;
-    let (id, review) = create(ctx, paths, title, base, conversation)?;
+    let (id, review) = create(ctx, subject, title, conversation)?;
 
     if ctx.format.is_json() {
         return Ok((id, json(&view::summary(id, &review))?));
     }
 
-    let files = counted(review.paths.len(), "file", "files");
+    let files = counted(review.latest_files().len(), "file", "files");
     let latest = review.latest().map_or(0, |latest| latest.number);
     let base = review
         .base()
@@ -177,8 +203,10 @@ pub(crate) fn open(
     Ok(url)
 }
 
-/// Create and persist a new review of workspace-relative `paths`, recording the
-/// working tree (and the optional `base` command output as version 1).
+/// Create and persist a new review of `subject`, recording the working tree:
+/// the named files, with what the `base` command prints for each as version 1
+/// when there is one, or the files a comparison finds changed, with the base it
+/// compares against as version 1.
 ///
 /// When `conversation` is `Some`, binds the review to that conversation at
 /// creation so every pass runs there and tool calls from it are accepted before
@@ -186,41 +214,83 @@ pub(crate) fn open(
 /// When `None`, the first pass binds the conversation.
 pub(crate) fn create(
     ctx: &Context<'_>,
-    paths: Vec<String>,
+    subject: Subject<'_>,
     title: Option<&str>,
-    base: Option<&[String]>,
     conversation: Option<&str>,
 ) -> Result<(ReviewId, Review), String> {
-    let title = title
-        .map(str::trim)
-        .filter(|title| !title.is_empty())
-        .map_or_else(|| default_title(&paths), ToOwned::to_owned);
+    let title = title.map(str::trim).filter(|title| !title.is_empty());
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    let tree = snapshot::working_tree(&ctx.root, &paths)?;
-    let base = base
-        .map(|command| snapshot::base(&ctx.root, command, &paths))
-        .transpose()?;
-
-    // With `base` set, version 1 is always the base: a file the command
-    // printed nothing for is absent from it, and reads as added.
-    let mut review = Review::new(title, author, at, paths);
-    if let Some(base) = &base {
-        review.record(store::manifest(base), Some(BASE_LABEL), at);
-    }
-    review.record(store::manifest(&tree), None, at);
+    let (mut review, texts) = match subject {
+        Subject::Files { paths, base } => {
+            let title = title.map_or_else(|| default_title(paths), ToOwned::to_owned);
+            let review = Review::new(title, author, at, paths.to_vec());
+            of_files(ctx, review, base, at)?
+        }
+        Subject::Comparison { name, args } => of_comparison(ctx, (name, args), title, author, at)?,
+    };
     review.passes.conversation = conversation.map(ToOwned::to_owned);
-    let contents: Vec<&str> = base
-        .iter()
-        .flat_map(BTreeMap::values)
-        .chain(tree.values())
-        .flatten()
-        .map(String::as_str)
-        .collect();
-    let id = ctx.store.create(&review, &contents)?;
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let id = ctx.store.create(&review, &texts)?;
 
     Ok((id, review))
+}
+
+/// Record the first versions of `review`, a review of named files, returning it
+/// with the text of each file its versions name a blob for.
+fn of_files(
+    ctx: &Context<'_>,
+    mut review: Review,
+    base: Option<&[String]>,
+    at: DateTime<Utc>,
+) -> Result<(Review, Vec<String>), String> {
+    let mut texts = vec![];
+    // With `base` set, version 1 is always the base: a file the command
+    // printed nothing for is absent from it, and reads as added.
+    if let Some(command) = base {
+        let contents = snapshot::base(&ctx.root, command, &review.paths)?;
+        let (files, held) = snapshot::manifest(contents, &ctx.options.generated());
+        review.record(files, Some(BASE_LABEL), at);
+        texts.extend(held);
+    }
+    texts.extend(ctx.tree().start(&mut review, at)?);
+
+    Ok((review, texts))
+}
+
+/// A review of the comparison `name` with `args`, titled `title` or after the
+/// comparison, with its first versions recorded and the text of each file they
+/// name a blob for.
+///
+/// Refused when the comparison finds no file that differs.
+fn of_comparison(
+    ctx: &Context<'_>,
+    (name, args): (Option<&str>, &BTreeMap<String, String>),
+    title: Option<&str>,
+    author: String,
+    at: DateTime<Utc>,
+) -> Result<(Review, Vec<String>), String> {
+    let (name, comparison) = ctx.options.comparison(name)?;
+    let args = comparison
+        .arguments(args)
+        .map_err(|error| format!("The comparison `{name}` can't start: {error}"))?;
+    let label = || comparison.label.clone().unwrap_or_else(|| name.clone());
+    let title = title.map_or_else(label, ToOwned::to_owned);
+
+    let mut review = Review::new(title, author, at, vec![]);
+    review.comparison = Some(Compared {
+        name: name.clone(),
+        args,
+    });
+    let texts = ctx.tree().start(&mut review, at)?;
+    if review.latest_files().is_empty() {
+        return Err(format!(
+            "The comparison `{name}` finds no file that differs, so there is nothing to review."
+        ));
+    }
+
+    Ok((review, texts))
 }
 
 /// Resolve user-supplied `files` to deduplicated workspace-relative paths in
@@ -372,7 +442,11 @@ pub(crate) fn diff(
 ) -> Result<Output, String> {
     let review = ctx.store.read(id)?;
     let to = version(id, &review, to)?;
-    let from = version(id, &review, Some(from.unwrap_or_else(|| before(to))))?;
+    let from = version(
+        id,
+        &review,
+        Some(from.unwrap_or_else(|| before(&review, to))),
+    )?;
 
     print_changes(ctx, id, &review, [from, to], None)
 }
@@ -395,7 +469,7 @@ fn print_changes(
     [from, to]: [u32; 2],
     pass: Option<u32>,
 ) -> Result<Output, String> {
-    let changes = changes(&ctx.store.blobs(id), id, review, &review.paths, [from, to])?;
+    let changes = changes(&ctx.store.blobs(id), id, review, None, [from, to])?;
 
     if ctx.format.is_json() {
         return json(&changes);
@@ -412,39 +486,40 @@ fn print_changes(
     Ok(output)
 }
 
-/// Default `from` version when comparing up to `to` (`max(1, to - 1)`).
-pub(crate) fn before(to: u32) -> u32 {
-    to.saturating_sub(1).max(1)
+/// Default `from` version when comparing up to version `to` of `review`: the
+/// version recorded before `to` on the same side of a comparison.
+///
+/// The first working-tree version of a comparison has none, and is compared
+/// with its base version; any other version without one is compared with
+/// itself.
+/// In a review of a comparison, the version numbered before a working-tree
+/// version can hold a base that was recorded because the base moved, which is
+/// no earlier state of the working tree.
+pub(crate) fn before(review: &Review, to: u32) -> u32 {
+    let base = review.is_base(to);
+    let earlier = review
+        .versions
+        .iter()
+        .map(|version| version.number)
+        .filter(|number| *number < to && review.is_base(*number) == base)
+        .max();
+    let own_base = || review.version(to).and_then(|version| version.base);
+
+    earlier.or_else(own_base).unwrap_or(to)
 }
 
-/// Compute the [`DiffView`] for `paths` in `review` between versions `from` and
-/// `to`.
+/// Compute the [`DiffView`] of `review` between versions `from` and `to`, for
+/// every file or the one at `only` in either version.
 pub(crate) fn changes(
     blobs: &Blobs,
     id: ReviewId,
     review: &Review,
-    paths: &[String],
-    [from, to]: [u32; 2],
+    only: Option<&str>,
+    span: [u32; 2],
 ) -> Result<DiffView, String> {
-    let mut files = vec![];
-    for path in paths {
-        let old = review
-            .blob(from, path)
-            .map(|name| blobs.get(name))
-            .transpose()?;
-        let new = review
-            .blob(to, path)
-            .map(|name| blobs.get(name))
-            .transpose()?;
-        files.extend(view::file_diff(path, old.as_deref(), new.as_deref()));
-    }
+    let texts = load(blobs, view::change_blobs(review, span))?;
 
-    Ok(DiffView {
-        review: id.to_string(),
-        from,
-        to,
-        files,
-    })
+    Ok(view::changes(id, review, span, only, &texts))
 }
 
 /// Open the closed review `id` again.

@@ -121,8 +121,8 @@ fn review(path: &str) -> Review {
 
 fn moved_files() -> Files {
     Files::from([
-        ("docs/new.md".to_owned(), Some("cccc".to_owned())),
-        ("docs/other.md".to_owned(), Some("bbbb".to_owned())),
+        ("docs/new.md".to_owned(), Some("cccc".to_owned()).into()),
+        ("docs/other.md".to_owned(), Some("bbbb".to_owned()).into()),
     ])
 }
 
@@ -180,8 +180,8 @@ fn fixture_populates_every_path_field() {
 fn rename_records_new_version_even_when_contents_unchanged() {
     let mut review = review("docs/old.md");
     let unchanged = Files::from([
-        ("docs/new.md".to_owned(), None),
-        ("docs/other.md".to_owned(), Some("bbbb".to_owned())),
+        ("docs/new.md".to_owned(), None.into()),
+        ("docs/other.md".to_owned(), Some("bbbb".to_owned()).into()),
     ]);
 
     let version = rename(&mut review, "docs/old.md", "docs/new.md", unchanged.clone()).unwrap();
@@ -244,6 +244,7 @@ fn former_path_resolves_to_current_tracked_path() {
             .resolve_tracked_path(
                 Utf8Path::new("/work"),
                 Utf8Path::new("/work/docs"),
+                &[],
                 "old.md"
             )
             .as_deref(),

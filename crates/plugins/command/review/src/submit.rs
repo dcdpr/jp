@@ -40,7 +40,7 @@ use crate::{
     model::{Failure, Review, Role},
     pass::{Ended, NewPass, Outcome},
     prompt::{self, Prompt},
-    renaming, render, snapshot,
+    renaming, render,
     store::{Store, now},
     view::{self, PassReport},
 };
@@ -181,7 +181,7 @@ pub(crate) fn start(ctx: &Context<'_>, request: &Request) -> Result<(u32, Review
             .map_err(|refusal| Failure::Refused(id, refusal))?;
         review.passes.interrupt(at);
         review.delegations.interrupt(at);
-        let version = snapshot::record(&ctx.root, review, blobs, at)?;
+        let version = ctx.tree().record(review, blobs, at)?;
         let number = review
             .submit(NewPass {
                 author,
@@ -309,7 +309,7 @@ pub(crate) fn finish(
     let at = now();
 
     ctx.store.update(id, |review, blobs| {
-        let (version, error) = match snapshot::record(&ctx.root, review, blobs, at) {
+        let (version, error) = match ctx.tree().record(review, blobs, at) {
             Ok(version) => (Some(version), ending.error),
             Err(unread) => {
                 let unread = format!("The files couldn't be recorded after the turn: {unread}");

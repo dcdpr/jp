@@ -22,10 +22,15 @@ HTTP API.
 
 ## Terminology
 
-- **Review**: a set of workspace files, their recorded versions, the comments on
-  them, and the conversation in which passes run.
+- **Review**: the workspace files it follows, their recorded versions, the
+  comments on them, and the conversation in which passes run.
+  A review follows either a list of named files or the change set of a
+  comparison.
 - **Version**: a snapshot of a review's files at a point in time, numbered
   sequentially from 1.
+- **Comparison**: a configured way to find the files that differ between an
+  earlier workspace state, the **base**, and the working tree.
+- **Change set**: the files a comparison finds differing.
 - **Anchor**: the target of a comment: a version, optionally a file in that
   version, and optionally a source range within that file.
 - **Comment**: a remark with an anchor, its replies, and a status.
@@ -150,8 +155,25 @@ file still records its version and its outcome.
 Anchors on an absent file are outdated in that version and stay readable against
 the last version that had the file.
 `diff` and the file endpoint report the file as deleted.
-Renames are not followed: moving a tracked file records its old path as absent,
-and the new path is not part of the review.
+`diff` compares a version with the one recorded before it by default; in a
+comparison review that is the working-tree version before it, or its base
+version for the first.
+In a review of named files, renames are not followed: moving a named file
+records its old path as absent, and the new path is not part of the review.
+A review of a comparison follows renames (see [Comparison
+Reviews](#comparison-reviews)).
+
+**Binary files.** A file that is not UTF-8 text is recorded by the SHA-256 of
+its content, and its content is not stored.
+A version therefore shows when such a file changed, and a snapshot never fails
+on one.
+A binary file takes comments on the file as a whole; a range in it is refused,
+the file endpoint answers `415`, and a diff names the file without hunks.
+
+**Generated files.** A version marks each file whose path matches a `generated`
+glob pattern (see [Configuration](#configuration)).
+Nothing reads the mark yet: T-2ah8378 leaves the content of such files out of
+messages, and T-2ah8379 collapses them in the browser.
 
 > [!TIP]
 > Tracked-file renames can be recorded explicitly via `jp review rename ID FROM
@@ -303,6 +325,109 @@ through passages they did not comment on:
   mark passages as approved.
   The marker shifts automatically as lines are added or removed above it.
 
+### Comparison Reviews
+
+A review started with `--compare` follows the change set of a comparison instead
+of a list of named files.
+The comparison runs again every time the working tree is recorded, so files join
+and leave the review as the working tree changes.
+
+**Comparison interface.** The engine asks one interface (`compare::Compare`) for
+the change set: each differing file, the path it was renamed from if any, and
+what the base and the working tree hold of it.
+Versions, comments, passes, and the HTTP API consume that answer, and nothing
+outside the interface depends on a version control system.
+`review.json` stores the comparison's name and arguments and no field specific
+to one, such as a commit hash.
+
+The one implementation runs the commands of a configured comparison in the
+workspace root, without a shell:
+
+- `diff` prints the change set as a diff in git's format, which git, jj, and
+  Mercurial can all write, or as the unified format of `diff -ruN`.
+  It has to print every line of a changed file as context, so the one command
+  gives the file list, each file's status, and both sides of its content.
+- `new_files` prints the paths of files the diff leaves out, one per line, such
+  as the files git doesn't track yet.
+- `log` prints the descriptions of the changes compared, for the messages
+  T-2ah8378 sends.
+- `args` gives the default value of each `{name}` placeholder in the commands,
+  which the caller can replace when starting a review.
+  A value that is empty or starts with `-` is refused, because an assistant can
+  supply one and a program would read `--output=file` as an option.
+
+Built-in support for a version control system would be a second implementation
+of the interface, selected in the comparison's configuration.
+
+**Reading the diff.**
+
+- A text file printed in several hunks, or in a hunk that starts below line 1,
+  is refused with an error naming the context flag to pass.
+- The working-tree side is read from disk, and the diff's copy of it has to
+  match.
+  On a mismatch the command runs once more, in case a file changed while the
+  diff ran.
+- Git can print `\n` for a file that holds `\r\n` on disk.
+  The two sides are compared without their line endings, and the base side is
+  given the line endings of the file on disk, so a line-ending conversion does
+  not mark every line as changed.
+- A file the diff prints no content for keeps its content on both sides (a
+  rename without edits, a change of mode) or is empty (an added or deleted
+  empty file).
+  A file the diff calls binary is identified on its base side by the hash the
+  diff names, and on its working-tree side by the hash of what the file holds.
+- Paths git quotes are unquoted, and a path that is absolute or climbs out of
+  the workspace with `..` is refused.
+- A `diff` command that exits with 1 found differences; any other non-zero
+  status is a failure, reported with what the command printed.
+
+**Versions.** A comparison review records two kinds of versions.
+A **base version**, labelled `base`, holds what the base holds of each file in
+the change set.
+A working-tree version lists the files in the change set when it was recorded,
+and names the base version it compares against.
+A file a working-tree version leaves out that its base version lists was
+unchanged at that snapshot, and reads as the base holds it.
+
+- **Joining.** When a file enters the change set, the next version lists it, and
+  the base version gains what the base holds of it.
+- **Leaving.** When a file stops differing from the base, the next version
+  leaves it out, unless a comment that is neither resolved nor dismissed is on
+  it.
+- **Moving base.** When the base holds something other than the base version
+  recorded for a file, as after merging `main` into the branch, the base is
+  recorded as a new base version, and the next working-tree version compares
+  against it.
+  An anchor written against a base version is placed in the base version the
+  shown version compares against, and carries from one base version to the next
+  the way an anchor carries between versions.
+
+**Renames.** A renamed file is one entry at its new path, which records the path
+it has in the base, and a diff shows only its edits.
+Between two versions, two entries are the same file when their paths match or
+their paths in the base match.
+A file the base does not hold has no such path, so it is followed to another
+path only when its content is unchanged there, and is otherwise a deleted file
+and an added one.
+An anchor follows its file: it is placed at the file's path in the shown
+version, which the API reports when it differs from the path the anchor was
+written with.
+
+**Working-tree polling.** `GET /api/reviews/{id}` says whether the working tree
+changed since the latest version, which for a comparison review runs the
+comparison's commands.
+The browser asks every two seconds.
+On a branch changing 56 files holding 2.1 MB of text, one such check took about
+135 ms in a debug build, of which git's two commands took about 70 ms.
+`git diff` refreshes the index when a file's timestamp changed and its content
+did not, which takes the index lock for the time of the write;
+`--no-optional-locks` does not prevent that in git 2.51.
+
+**Out of scope.** The later state is always the working tree, because passes
+edit files in place.
+Comparing two historical revisions, which would give a review without passes,
+and reviewing commit by commit can be added to the interface later.
+
 ### Store
 
 Each review lives in its own directory named after its ID (`R-` followed by a
@@ -318,8 +443,12 @@ Each review lives in its own directory named after its ID (`R-` followed by a
     blobs/<sha256>
 ```
 
-`review.json` stores all review metadata: title, tracked file paths, version
-manifests, comments, replies, passes, and the reviewer's progress.
+`review.json` stores all review metadata: title, the named file paths or the
+comparison, version manifests, comments, replies, passes, and the reviewer's
+progress.
+A version manifest maps each path to the SHA-256 of a text file's blob or
+`null` for an absent file, and to an object for an entry that says more: a
+binary file's hash, the path a file was renamed from, or that it is generated.
 Every mutation acquires an exclusive lock on `.lock`, reads `review.json`,
 applies the change, writes the updated state to a temporary file, and atomically
 renames it over `review.json`.
@@ -416,7 +545,8 @@ On an existing conversation, the host records those overlays as a configuration
 delta that persists across later turns, matching `jp query --cfg`.
 
 **Pass prompt.** The first pass in a conversation embeds the full contents of
-each tracked file, with line numbers, in the user message:
+each file the pass's version lists, with line numbers, in the user message (a
+binary file by its path alone):
 
 ````markdown
 # Review R-1h4k2m9, pass 1
@@ -653,6 +783,7 @@ wherever the store lives.
 | Command                                                              | Description                                                                               |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `start FILE... [--title T] [--id CONVERSATION]`                      | Create a review, optionally bound to a conversation, and snapshot its initial version(s). |
+| `start --compare [NAME] [--arg NAME=VALUE]...`                       | Create a review of a comparison's change set, with the base as version 1.                 |
 | `ls`, `show ID [--version N]`                                        | List reviews, or display a review with comments projected to `N`.                         |
 | `diff ID [--from N] [--to M] [--pass N\|last]`                       | Show the line diff between two versions or across a pass.                                 |
 | `comment ID [--at ANCHOR] [--replace TEXT] [BODY]`                   | Add a draft comment or suggestion.                                                        |
@@ -664,8 +795,12 @@ wherever the store lives.
 | `submit ID [--only N,...] [-m BODY] [--id CONVERSATION] [--cfg ...]` | Submit pending comments/replies and run a pass.                                           |
 | `close ID`                                                           | Close a completed review.                                                                 |
 | `serve [--bind ADDR] [--port PORT] [--allowed-host NAME]`            | Run the local HTTP server.                                                                |
-| `init DIR`                                                           | Generate the default `review.toml` configuration file.                                    |
+| `init DIR [--vcs git]`                                               | Generate the default `review.toml`, and with `--vcs` the comparisons for that system.     |
 | `tools init DIR`                                                     | Generate the `review_reply`, `review_comment`, and `review_start` tool configs.           |
+
+`init DIR --vcs git` also writes `comparisons.toml`, holding the `branch` and
+`uncommitted` comparisons for git, for the workspace configuration to extend.
+`git` is the only value, and without the flag no comparisons are written.
 
 `reopen ID|COMMENT` reopens a closed review or a resolved comment.
 `approve` and `read-until` record the reviewer's progress (see [Data
@@ -896,9 +1031,36 @@ max_chars = 600
 bind = "127.0.0.1"
 port = 3001
 allowed_hosts = ["my-machine.local"]
+
+# The comparison `start --compare` uses when none is named.
+compare = "branch"
+
+# Glob patterns, relative to the workspace root, of the files a version marks
+# as generated.
+generated = ["**/Cargo.lock", "**/*.snap"]
+
+# A comparison, as `jp review init DIR --vcs git` writes it.
+[plugins.command.review.options.comparisons.branch]
+label = "Changes on this branch"
+diff = ["git", "diff", "--merge-base", "--unified=1000000", "--relative",
+        "--find-renames", "--full-index", "--no-ext-diff", "--no-textconv",
+        "--no-color", "--default-prefix", "--end-of-options", "{base}"]
+new_files = ["git", "ls-files", "--others", "--exclude-standard"]
+log = ["git", "log", "--format=%B", "--end-of-options", "{base}..HEAD"]
+args = { base = "main" }
 ```
 
+The git comparisons need git 2.41 or later, for `--default-prefix`.
+They put `--end-of-options` before each `{name}` they fill in, so git reads the
+value as a revision whatever it holds.
+
 All options are optional.
+A tool that records the working tree of a comparison review runs the
+comparison's commands as the options of the conversation it is called from hold
+them.
+A pass does not forward `comparisons`, `compare`, or `generated`: a conversation
+created before they were configured takes them from a configuration the pass's
+`cfg` names, or from `jp query --cfg WORKSPACE`.
 `base` executes in the workspace root; if it exits non-zero for a file (for
 example, an untracked file), that file starts without a base version.
 
@@ -1021,8 +1183,9 @@ problems.
 
 - **Browser UI.** This RFD defines the engine, CLI, tools, and HTTP API; the
   browser frontend is separate.
-- **Reviewing git commits.** The data model supports commit snapshots, but no
-  CLI command imports commits yet.
+- **Reviewing git commits.** A comparison reviews the working tree against an
+  earlier state; reviewing two historical revisions, or commit by commit, is not
+  supported.
 - **Replying to assistant messages.** The data model supports it, but
   conversation message review is deferred.
 - **Per-comment sub-conversations** for discussions that outgrow a single review

@@ -11,7 +11,7 @@ use crate::{
     model::{Comment, Refusal, Reply, Status},
     pass::NewPass,
     snapshot,
-    store::{self, Serving},
+    store::Serving,
     suggestion::Suggestion,
 };
 
@@ -41,7 +41,8 @@ fn reviewed() -> (Utf8TempDir, ReviewId, File) {
         vec!["docs/a.md".to_owned()],
     );
     let contents = snapshot::working_tree(root.path(), &review.paths).unwrap();
-    review.record(store::manifest(&contents), None, at);
+    let (files, _) = snapshot::manifest(contents, &Options::default().generated());
+    review.record(files, None, at);
     let id = store.create(&review, &[SOURCE]).unwrap();
 
     store
@@ -1100,7 +1101,8 @@ fn suggested() -> (Utf8TempDir, ReviewId, File) {
         vec!["docs/a.md".to_owned()],
     );
     let contents = snapshot::working_tree(root.path(), &review.paths).unwrap();
-    review.record(store::manifest(&contents), None, at);
+    let (files, _) = snapshot::manifest(contents, &Options::default().generated());
+    review.record(files, None, at);
     let id = store.create(&review, &[SOURCE]).unwrap();
     let suggestion = |range: &str, replacement: &str| NewComment {
         role: Role::Reviewer,
@@ -1236,7 +1238,8 @@ fn referred() -> (Utf8TempDir, ReviewId, File) {
         vec!["docs/a.md".to_owned()],
     );
     let contents = snapshot::working_tree(root.path(), &review.paths).unwrap();
-    review.record(store::manifest(&contents), None, at);
+    let (files, _) = snapshot::manifest(contents, &Options::default().generated());
+    review.record(files, None, at);
     let id = store.create(&review, &[SOURCE]).unwrap();
 
     store
