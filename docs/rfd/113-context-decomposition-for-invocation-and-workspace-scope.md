@@ -298,6 +298,10 @@ CLI commands having migrated.
   frontends render, rather than writing directly to a `Printer`, is its own RFD.
   This RFD only records that rendering is a frontend concern.
 
+  > [!TIP]
+  > [RFD 152] defines the typed messages a turn loop exchanges with its frontend
+  > for output, prompts, and interrupts.
+
 - **Agent loop extraction ([RFD 026]).** Extracting the agent loop follows the
   output inversion.
   As written, [RFD 026] extracts the loop while retaining `Printer` and moves
@@ -445,3 +449,4 @@ independently.
 [RFD 087]: 087-session-scoped-active-workspace.md
 [RFD 099]: 099-native-macos-app-for-browsing-conversations.md
 [RFD 114]: 114-plugin-workspace-scope-and-addressing.md
+[RFD 152]: 152-frontend-neutral-turn-loop.md
