@@ -111,41 +111,52 @@ the built-in config instead.
 The comparison runs again every time the working tree is recorded, so files join
 and leave as the branch changes.
 
-- **Per-version file lists.** Each version already stores a `files` map, so the
-  review reads its file list from the version instead of `Review::paths`.
-  A path omitted from a version was unchanged at that snapshot and uses its
-  content from the associated base version.
+### Per-version file lists
 
-- **Joining and leaving.** When a new file enters the change set, its base
-  content is added to the base version.
-  When a file stops differing from the base, it is removed from the change set
-  unless it still has comments.
+Each version already stores a `files` map, so the review reads its file list
+from the version instead of `Review::paths`.
+A path omitted from a version was unchanged at that snapshot and uses its
+content from the associated base version.
 
-- **Moving base.** Merging `main` into the branch changes the base content.
-  Record the updated base as a new version labelled `base`, and record on each
-  version which base version it compares against.
-  Comments anchored on base lines carry over to the new base just as regular
-  comments carry over between versions.
+### Joining and leaving
 
-- **Binary files.** Non-UTF-8 files (such as images) are tracked by content hash
-  so changes are detected.
-  They support file-level comments rather than line-anchored comments.
-  Apply this to explicit file-list reviews as well.
+When a file enters the change set, its base content (if any) is added to the
+base version.
+When a file stops differing from the base, it is removed from the change set
+unless it still has comments.
 
-- **Renamed files.** Track a renamed file as a single entry showing only its
-  edits, rather than a deletion and an addition.
-  The diff supplies the old path (`rename from`), the version records it
-  alongside the new path, and comments on the old path carry over to the new
-  path.
+### Moving base
 
-  A pass can rename a file in the middle of a review.
-  Between two versions, two entries refer to the same file if their current
-  paths match or their base paths match.
-  A file added on the branch has no base path, so treat it as renamed only when
-  its content is unchanged, and as deleted and added otherwise.
+Merging `main` into the branch changes the base content.
+Record the updated base as a new version labelled `base`, and record on each
+version which base version it compares against.
+Comments anchored on base lines carry over to the new base just as regular
+comments carry over between versions.
 
-  RFD 136 states that renames are not tracked; that continues to apply to
-  explicit file-list reviews.
+### Binary files
+
+Non-UTF-8 files (such as images) are tracked by content hash so changes are
+detected.
+They support file-level comments rather than line-anchored comments.
+Apply this to explicit file-list reviews as well.
+
+### Renamed files
+
+Track a renamed file as a single entry showing only its edits, rather than a
+deletion and an addition.
+The diff supplies the old path (`rename from`), the version records it alongside
+the new path, and comments on the old path carry over to the new path.
+
+A pass can rename a file in the middle of a review.
+Between two versions, two entries refer to the same file if their current paths
+match or their base paths match.
+A file added on the branch has no base path, so treat it as renamed only when
+its content is unchanged, and as deleted and added otherwise.
+
+RFD 136 states that renames are not tracked; that continues to apply to explicit
+file-list reviews.
+
+### Working-tree polling
 
 `api::detail` checks every two seconds whether the working tree changed, which
 runs the comparison commands for these reviews.

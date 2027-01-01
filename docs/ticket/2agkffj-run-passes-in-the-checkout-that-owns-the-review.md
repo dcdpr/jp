@@ -9,12 +9,12 @@
 - **Label**: relevant-rfd=136
 - **Label**: type=feature
 
-One `jp review serve` shows the reviews of every checkout of a workspace
+One `jp review serve` shows reviews across every checkout of a workspace
 (T-1sndsgh), but it can only run passes and delegated reviews in the checkout
 where it was started.
 
-Depends on T-2agtq0f, which lets a `query` specify the root for its turn, and on
-T-1sndsgh, which records the root key for each review.
+Depends on T-1sndsgh, which records the root key for each review, and uses the
+per-turn root targeting from T-2agtq0f.
 
 ## Proposal
 
@@ -30,17 +30,17 @@ tools.
   because a branch can change them.
   The profiles listed in the browser come from that checkout as well.
   `dir`, `bind`, and `port` remain local to the server checkout.
-- **Interrupts and shutdown.** Stopping a run and shutting down behave
-  unchanged, because an interrupt targets the conversation regardless of which
-  checkout runs the turn.
+- **Interrupts and shutdown.** Stopping a run and shutting down are unchanged,
+  because an interrupt targets the conversation regardless of which checkout
+  runs the turn.
 - **Removed checkouts.** If the checkout no longer exists, the run is rejected
   with an error naming the checkout directory.
 - **Host errors.** Some errors from the host contain the path of the checkout,
   such as `failed to open root at ...`.
   A failed pass stores the error in `review.json`, so replace the path with the
   directory name first.
-- **New conversations.** Sending to a conversation that was created after the
-  server started fails until T-2akyhfy is fixed.
+- **New conversations.** Sending a pass to a conversation that was created after
+  the server started fails until T-2akyhfy is fixed.
 
 Reviews in different checkouts run concurrently, just as multiple reviews in the
 same checkout do.

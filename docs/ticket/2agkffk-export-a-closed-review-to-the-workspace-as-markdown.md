@@ -13,7 +13,7 @@ on one machine.
 Review threads on a GitHub pull request stay readable for everyone, and
 `jp-review` is replacing them.
 
-Exporting a review writes it into the workspace as a Markdown file that is
+Exporting a review writes it into the workspace as a Markdown file that can be
 committed with the branch.
 Other contributors can read it, and a later assistant can learn from mistakes
 made by earlier assistants and how they were corrected.
@@ -48,8 +48,8 @@ The action is called "close" because reviews already have that state.
 
 - Which directory exports go in, and the option that sets it.
 - How much of the diff for each pass to include beside the quoted text.
-- Whether to name the conversations where passes ran, which other contributors
-  may not have.
+- Whether to list the conversation IDs where passes ran, since other
+  contributors may not have those conversations.
 - Whether re-exporting a reopened review overwrites the existing file or returns
   an error.
 - Whether a previously exported Markdown file should be excluded from later
@@ -61,7 +61,7 @@ The action is called "close" because reviews already have that state.
 - [ ] Render a review as Markdown, with a snapshot test covering several passes,
       a delegated review, and a dismissed proposal
 - [ ] Export and close from the CLI
-- [ ] Close, and export and close, in the browser
+- [ ] Add close and export-and-close actions in the browser
 - [ ] Document Markdown export in RFD 136
 
 How assistants find and use the exports is follow-up work.

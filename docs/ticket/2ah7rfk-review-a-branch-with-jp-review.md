@@ -25,12 +25,11 @@ Pull requests stay for CI and merging.
 
 1. In the conversation that wrote the code, ask for a review of the branch.
    `review_start` creates the review, bound to that conversation.
-2. Running **Review with** using the `code` profile starts a delegated review,
-   and the delegate model proposes comments.
-3. The reviewer reads the diff in the browser, answers the proposals, and adds
-   comments.
-4. **Send** runs a pass in the bound conversation, where the assistant edits the
-   files and replies with verdicts.
+2. Run **Review with** using the `code` profile to start a delegated review,
+   where the delegate model proposes comments.
+3. Read the diff in the browser, answer the proposals, and add comments.
+4. Press **Send** to run a pass in the bound conversation, where the assistant
+   edits the files and replies with verdicts.
 5. Repeat from step 2, in the same review, until no unresolved comments remain.
 6. Commit, and optionally export the review (T-2agkffk).
 

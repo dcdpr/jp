@@ -19,7 +19,7 @@ Depends on T-2ah828r, which adds workspace-configured comparisons.
 
 ```sh
 jp review start --compare                           # the default comparison
-jp review start --compare uncommitted               # another one, by name
+jp review start --compare uncommitted               # a named comparison
 jp review start --compare branch --arg base=develop # with another base
 ```
 
@@ -29,8 +29,8 @@ jp review start --compare branch --arg base=develop # with another base
 - **Discovery and validation.** Reject an unknown comparison name with a list of
   configured comparison names, labels, and arguments so an assistant can
   self-correct.
-  Document in the `review_start` tool description to omit all parameters when
-  asked to review "this branch".
+  Instruct the assistant in the `review_start` tool description to omit all
+  parameters when asked to review "this branch".
 - **One review per comparison.** When the checkout already has an open review
   for the same comparison and arguments, the CLI, browser, and `review_start`
   return the existing review and note that it was reused.

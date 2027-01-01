@@ -42,8 +42,8 @@ removing anything.
 Then remove `pr-review`, `pr-triage`, `pr-gc`, and the personas and skills used
 exclusively by those recipes.
 
-The recipes only used GitHub to store review comments between the two steps.
-The pending review was never submitted, so nothing published is lost.
+The recipes only use GitHub to store review comments between the two steps.
+The pending review is never submitted, so nothing published is lost.
 
 `dash` counts review threads on GitHub, so its review column stays empty after
 this.

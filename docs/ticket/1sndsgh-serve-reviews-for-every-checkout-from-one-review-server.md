@@ -16,10 +16,10 @@ records, and edits the wrong files.
 Reproduced through `review_start` (T-1sndsgh#1).
 
 The goal is one `jp review serve` per workspace that can stay running all day
-and works with the reviews of every checkout, without storing or showing
-filesystem paths.
+and serves reviews for every checkout, without storing or showing filesystem
+paths.
 
-Depends on T-2agtq0f, which gives a plugin the roots of its workspace.
+Uses T-2agtq0f, which gives a plugin the roots of its workspace.
 
 ## What happens
 
@@ -32,7 +32,7 @@ runs per workspace, in whichever checkout it was started from.
 
 A review tracks its files by path relative to the workspace root
 (`Review::paths`), and every read of the working tree joins those paths onto the
-root of the process reading (`snapshot.rs`).
+root of the running process (`snapshot.rs`).
 These calls read the working tree for an existing review:
 
 | Call                                                | What it does with the files                            |
@@ -45,11 +45,11 @@ These calls read the working tree for an existing review:
 | `delegate::start`                                   | Records them before the delegated review is sent.      |
 | `review_comment` (`Writer::comment`, `src/tool.rs`) | Records them, then anchors the comment.                |
 
-`review_reply` with `lines`, `review_apply`, and `review_move` go through the
-same root, and PR #1544 adds applying a suggestion from the browser.
+`review_reply` with `lines`, `review_apply`, `review_move`, and applying a
+suggestion from the browser go through the same root.
 Search for the full list before starting.
 
-When a review starts in checkout A while the server runs in checkout B, Send
+When a review starts in checkout A while the server runs in checkout B, **Send**
 records copies from B as the next version, the turn edits files in B, and the
 review comments land on text the reviewer never read.
 
@@ -58,12 +58,12 @@ review comments land on text the reviewer never read.
 A review records the root key of its checkout, and `list_roots` resolves that
 key to a path whenever files are needed.
 
-- **The record.** Every path that creates a review writes the root key and the
-  directory name of the checkout to a file in the review directory, beside
+- **The record.** Every code path that creates a review writes the root key and
+  the directory name of the checkout to a file in the review directory, beside
   `.lock` and `.pass`.
   It stays out of `review.json`.
   The name is stored because `list_roots` only returns checkouts that still
-  exist, and the key of a removed one says nothing to a reader.
+  exist, and the key of a removed checkout tells a reader nothing.
   A store inside the workspace (a relative `dir`) records no key, because each
   checkout then has a store of its own.
 - **File operations.** Reading, recording, and writing files use the checkout
@@ -104,7 +104,7 @@ Errors from the blob store include the store path in the same way.
 
 ## Tasks
 
-- [ ] Record the root key and directory name from every path that creates a
+- [ ] Record the root key and directory name from every code path that creates a
       review
 - [ ] Read, record, and write files through the recorded root, with a test per
       call

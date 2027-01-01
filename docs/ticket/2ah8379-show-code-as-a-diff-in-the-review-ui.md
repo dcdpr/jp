@@ -62,11 +62,12 @@ Both need `md-html` to highlight whole files, so build that once.
 
 - **Shared with T-2aj3p8g:** finding the grammar by file name (`justfile` has no
   extension), one span per run of the same color, and faster highlighting.
-- **Different here:** the review UI needs byte ranges, which the explorer leaves
-  out (`Options::omit_ranges`).
+- **Different here:** the review UI needs byte ranges, which the explorer omits
+  (`Options::omit_ranges`).
 
-T-2aj3p8g measured every file in this repository with byte ranges and one span
-per scope: about 200 KiB of HTML and 46 ms per file on average.
+The benchmark in T-2aj3p8g measured every file in this repository with byte
+ranges and one span per scope: about 200 KiB of HTML and 46 ms per file on
+average.
 That is fine for a typical file and heavy for a long one, so measure the longest
 files in a real branch before building the diff view on it.
 
