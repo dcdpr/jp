@@ -1,0 +1,49 @@
+[package]
+description = "Spike (T-25sh4wz): render documentation site RFDs, tickets, and wiki pages with md-html via a WebAssembly module for Node."
+name = "md-html-node"
+
+authors.workspace = true
+documentation.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+version.workspace = true
+
+# Marked as a Wasm crate so `wasm_check` checks it for `wasm32-unknown-unknown`
+# and `wasm_test` runs `tests/render.rs` in Node via `wasm-bindgen-test-runner`.
+[package.metadata.jp]
+wasm = true
+
+[dependencies]
+doc = { workspace = true }
+# Provides the `github-light` and `github-dark` syntax themes matching Shiki.
+jp_md = { workspace = true }
+md-html = { workspace = true }
+# Parses ticket checklist items using the same rules as `jp ticket edit --check`.
+ticket = { workspace = true }
+
+camino = { workspace = true }
+regex = { workspace = true, features = ["std", "perf", "unicode"] }
+serde = { workspace = true, features = ["std", "derive"] }
+serde_json = { workspace = true, features = ["std"] }
+wasm-bindgen = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+indoc = { workspace = true }
+pretty_assertions = { workspace = true, features = ["std"] }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true
+
+[lib]
+name = "md_html_node"
+path = "src/lib.rs"
+doctest = false
+# `cdylib` builds the `.wasm` artifact for `wasm-bindgen`; `rlib` is linked by
+# tests.
+crate-type = ["cdylib", "rlib"]

@@ -62,6 +62,17 @@ pub fn comment_count(source: &str) -> usize {
     Doc::new(source).boundaries().len()
 }
 
+/// Return the 0-based line index where the first comment separator begins, or
+/// the total line count if the ticket has no comments.
+///
+/// Tolerates malformed metadata headers without returning an error.
+#[must_use]
+pub fn description_end(source: &str) -> usize {
+    let doc = Doc::new(source);
+
+    doc.boundaries().first().copied().unwrap_or(doc.lines.len())
+}
+
 /// The title from a document's `# Title` heading.
 ///
 /// Tolerant of a malformed header, like [`comment_count`], so a caller that

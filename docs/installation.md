@@ -1,11 +1,9 @@
 # Installation
 
-:::warning
-JP is still in development.
-While in development, no binaries are provided.
-You can install JP from source, using the [Cargo] package manager.
-
-:::
+> [!WARNING]
+> JP is still in development.
+> While in development, no binaries are provided.
+> You can install JP from source, using the [Cargo] package manager.
 
 ## Install From Source
 
