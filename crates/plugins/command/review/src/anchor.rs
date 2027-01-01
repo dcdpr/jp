@@ -34,6 +34,20 @@ pub enum Target {
     Range(String, Range),
 }
 
+impl Anchor {
+    /// Update this anchor from `from` to `to`, preserving its version and
+    /// range.
+    ///
+    /// Anchors on other files or on the review itself are unchanged.
+    pub(crate) fn rename(&mut self, from: &str, to: &str) {
+        if let Target::File(path) | Target::Range(path, _) = &mut self.target
+            && path == from
+        {
+            to.clone_into(path);
+        }
+    }
+}
+
 /// Serialized representation of [`Anchor`] in `review.json`.
 #[derive(Serialize, Deserialize)]
 struct Stored {

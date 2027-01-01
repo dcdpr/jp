@@ -5,7 +5,7 @@
 //! comment arriving leaves the reader's place and selection as they are.
 
 use jp_review_api::{Change, FileReply, Version};
-use reactive_graph::prelude::*;
+use reactive_graph::{effect::Effect, prelude::*, signal::RwSignal};
 use tachys::{
     html::{
         element::{div, p, pre, span},
@@ -15,7 +15,7 @@ use tachys::{
 };
 use web_sys::MouseEvent;
 
-use super::{Page, entry, write};
+use super::{Page, entry, rename, write};
 use crate::{
     blocks::{self, Block},
     card::{DIFF, line_view},
@@ -72,8 +72,17 @@ fn banner(kind: Banner, text: String, action: Option<AnyView>) -> impl RenderHtm
 }
 
 /// Render sticky banners above the file pane for poll errors, action notices,
-/// active move mode, and working-tree changes.
+/// active move mode, working-tree changes, and missing files.
 pub(super) fn notices(page: Page) -> impl RenderHtml {
+    let missing = rename::missing_file(page);
+    let moved_to = RwSignal::new(String::new());
+    // Clear the destination input when the displayed missing file changes;
+    // because `missing` is a memo, polls for the same file keep the typed text.
+    Effect::new(move |_| {
+        missing.track();
+        moved_to.set(String::new());
+    });
+
     div().class(BANNERS).child((
         move || {
             page.error
@@ -88,7 +97,22 @@ pub(super) fn notices(page: Page) -> impl RenderHtml {
         },
         move || moving(page),
         move || working_tree(page),
+        move || {
+            missing
+                .get()
+                .map(|file| missing_file_banner(page, file, moved_to))
+        },
     ))
+}
+
+/// Render a notice for a missing tracked file with a form to record its new
+/// path.
+fn missing_file_banner(page: Page, file: String, to: RwSignal<String>) -> impl RenderHtml {
+    banner(
+        Banner::Note,
+        format!("{file} is missing from the working tree. If it moved, enter its new path."),
+        Some(rename::form(page, file, to).into_any()),
+    )
 }
 
 /// Render the active move-mode banner with a cancel button.

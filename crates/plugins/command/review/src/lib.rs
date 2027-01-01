@@ -14,16 +14,18 @@
 //! [`model::FORMAT`] stays at `1` while the plugin is in beta.
 //!
 //! Provides `jp review` and its subcommands, plus the `review_reply`,
-//! `review_apply`, `review_comment`, `review_move`, `review_start`,
-//! `review_propose`, `review_show`, and `review_diff` tools.
+//! `review_apply`, `review_comment`, `review_move`, `review_rename`,
+//! `review_start`, `review_propose`, `review_show`, and `review_diff` tools.
 //! A review tracks versions of its files; each comment is anchored to the
 //! review, a file, or a line/column range in a specific version, and projects
 //! forward across unchanged lines in later versions until edited lines mark it
 //! outdated.
+//! A tracked file that moves keeps its versions and comments once the move is
+//! recorded with `jp review rename` or `review_rename` (`renames`, `renaming`).
 //!
 //! `jp review submit` sends pending comments and replies to the assistant in a
 //! pass and runs a delegated turn; the assistant responds via `review_reply`,
-//! `review_apply`, `review_comment`, and `review_move`.
+//! `review_apply`, `review_comment`, `review_move`, and `review_rename`.
 //! A reply can suggest a change instead of making it, which the reviewer
 //! applies or rejects with `jp review apply` and `reject` (`suggestion`,
 //! `suggested`).
@@ -37,14 +39,16 @@
 //!   line/column indexing and line-diff projection (`text`), anchor types and
 //!   `--at` parsing (`anchor`), review state and validation (`model`, `pass`),
 //!   and pass prompt rendering (`prompt`).
+//! - `versions` resolves file lookups per version and follows files across
+//!   renames.
 //! - `store` manages on-disk review directories, locks, and content-addressed
-//!   blobs; `snapshot` reads tracked files from the working tree and `base`
-//!   command; `rewrite` writes a suggestion's replacement into a tracked file;
-//!   `paths` resolves user-supplied paths relative to the working directory and
-//!   workspace root.
-//! - `cmd`, `comments`, and `submit` implement the CLI commands, rendered via
-//!   `view` and `render`; `tool` handles the `review_*` tool calls, and
-//!   `definitions` writes `review.toml` and the tool definitions.
+//!   blobs; `snapshot` records working-tree versions from either named files or
+//!   a comparison (`compare`); `rewrite` writes a suggestion's replacement into
+//!   a tracked file; `paths` resolves user-supplied paths relative to the
+//!   working directory and workspace root.
+//! - `cmd`, `comments`, `renaming`, and `submit` implement the CLI commands,
+//!   rendered via `view` and `render`; `tool` handles the `review_*` tool
+//!   calls, and `definitions` writes `review.toml` and the tool definitions.
 //! - `server`, `api`, and `running` implement `jp review serve`, exposing the
 //!   JSON HTTP API, whose types live in the `jp-review-api` crate, and managing
 //!   background pass turns; `ui` holds the pages and files the browser UI is
@@ -59,6 +63,7 @@ mod apply;
 mod browser;
 mod cmd;
 mod comments;
+mod compare;
 mod definitions;
 mod delegate;
 mod delegation;
@@ -71,6 +76,8 @@ mod paths;
 mod progress;
 mod prompt;
 mod reading;
+mod renames;
+mod renaming;
 mod render;
 mod rewrite;
 mod running;
@@ -83,9 +90,11 @@ mod suggestion;
 mod text;
 mod tool;
 mod ui;
+mod versions;
 mod view;
 
 use std::{
+    collections::BTreeMap,
     io::{BufRead, Write},
     iter,
     net::IpAddr,
@@ -93,7 +102,7 @@ use std::{
 };
 
 use camino::{Utf8Path, Utf8PathBuf};
-use clap::{ArgGroup, CommandFactory, Parser, Subcommand};
+use clap::{ArgGroup, CommandFactory, Parser, Subcommand, ValueEnum};
 use jp_plugin::{
     message::{HostToPlugin, InitMessage, PluginToHost, ToolCall, ToolOutcomeMessage},
     origin::parse_host,
@@ -104,7 +113,7 @@ use serde_json::json;
 
 use crate::{
     browser::{Browser, SystemBrowser},
-    cmd::Context,
+    cmd::{Context, Subject},
     delegation::Answer,
     id::{CommentRef, Conversation, ReviewId},
     options::{Options, Overrides},
@@ -179,12 +188,17 @@ enum Commands {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Start a review of workspace files.
+    /// Start a review of workspace files or a configured comparison.
     ///
-    /// What the files hold is recorded as the review's first version, or as its
-    /// second when there is a base command (`--base`, or
-    /// `plugins.command.review.options.base`): what that command prints for
-    /// each file is recorded first, as version 1.
+    /// Records the current file contents as version 1, or as version 2 when a
+    /// base command is set (`--base` or `plugins.command.review.options.base`),
+    /// with the base command output recorded as version 1.
+    ///
+    /// With `--compare`, tracks files that differ between a base state and the
+    /// working tree using a comparison under
+    /// `plugins.command.review.options.comparisons`.
+    /// Records the base state as version 1; files join and leave the review as
+    /// the working tree changes.
     Start(StartArgs),
 
     /// List the reviews, oldest first.
@@ -314,6 +328,30 @@ enum Command {
         /// Target file and range, in the same format as `comment --at`.
         #[arg(long, value_name = "PATH:RANGE")]
         at: String,
+    },
+
+    /// Record that a tracked file moved to a new path.
+    ///
+    /// This command does not move files on disk.
+    /// Move the file first, then run this command to update the review; it
+    /// fails if a file still exists at `FROM`.
+    /// The review then tracks the file under `TO` across all versions,
+    /// preserving existing comments and anchors, and snapshots the working tree
+    /// as a new version.
+    /// The next pass informs the assistant about the rename.
+    Rename {
+        /// Review ID (e.g. `R-1h4k2m9`).
+        id: ReviewId,
+
+        /// Currently tracked path of the moved file, missing from the working
+        /// tree.
+        #[arg(value_name = "FROM")]
+        from: String,
+
+        /// New path of the file, relative to the current directory or workspace
+        /// root.
+        #[arg(value_name = "TO")]
+        to: String,
     },
 
     /// Withdraw a draft comment, or the draft reply on a comment.
@@ -515,8 +553,35 @@ impl FromStr for Reopened {
 struct StartArgs {
     /// The files to review, relative to the current directory or the workspace
     /// root.
-    #[arg(required = true, value_name = "FILE")]
+    #[arg(
+        value_name = "FILE",
+        required_unless_present = "compare",
+        conflicts_with = "compare"
+    )]
     files: Vec<String>,
+
+    /// Review files changed in a configured comparison
+    /// (`plugins.command.review.options.comparisons`).
+    /// Uses the default comparison when NAME is omitted.
+    #[arg(
+        long,
+        value_name = "NAME",
+        num_args = 0..=1,
+        default_missing_value = "",
+        conflicts_with_all = ["base", "no_base"]
+    )]
+    compare: Option<String>,
+
+    /// Override a comparison argument default (for example, `--arg
+    /// base=develop`).
+    /// Repeat for multiple arguments.
+    #[arg(
+        long = "arg",
+        value_name = "NAME=VALUE",
+        requires = "compare",
+        conflicts_with = "files"
+    )]
+    args: Vec<Argument>,
 
     /// What to call the review; its files when not given.
     #[arg(long)]
@@ -558,13 +623,27 @@ impl StartArgs {
         let conversation = self
             .conversation
             .map(|conversation| conversation.to_string());
-        let (id, mut output) = cmd::start(
-            ctx,
-            &self.files,
-            self.title.as_deref(),
-            base.as_deref(),
-            conversation.as_deref(),
-        )?;
+        let args: BTreeMap<String, String> = self
+            .args
+            .into_iter()
+            .map(|Argument(name, value)| (name, value))
+            .collect();
+        let paths = match self.compare {
+            Some(_) => vec![],
+            None => cmd::resolve_files(ctx, &self.files)?,
+        };
+        let subject = match &self.compare {
+            Some(name) => Subject::Comparison {
+                name: Some(name.as_str()).filter(|name| !name.is_empty()),
+                args: &args,
+            },
+            None => Subject::Files {
+                paths: &paths,
+                base: base.as_deref(),
+            },
+        };
+        let (id, mut output) =
+            cmd::start(ctx, subject, self.title.as_deref(), conversation.as_deref())?;
         if self.open {
             match cmd::open(ctx, Some(id), browser) {
                 Ok(url) => output.notes.push(format!("Opened {url}.")),
@@ -573,6 +652,21 @@ impl StartArgs {
         }
 
         Ok(output)
+    }
+}
+
+/// Key-value argument override for a comparison (`NAME=VALUE`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Argument(String, String);
+
+impl FromStr for Argument {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        match text.split_once('=') {
+            Some((name, value)) if !name.is_empty() => Ok(Self(name.to_owned(), value.to_owned())),
+            _ => Err("expected `NAME=VALUE`, such as `base=develop`".to_owned()),
+        }
     }
 }
 
@@ -762,6 +856,11 @@ enum Setup {
         /// Overwrite a file that git cannot restore.
         #[arg(long)]
         force: bool,
+
+        /// Also write `comparisons.toml` with default comparisons for this
+        /// version control system.
+        #[arg(long, value_enum, value_name = "VCS")]
+        vcs: Option<Vcs>,
     },
 
     /// Write the definitions of the tools the assistant answers a review with.
@@ -776,12 +875,19 @@ impl Setup {
     /// is in.
     fn run(self, root: &Utf8Path) -> Result<Output, String> {
         match self {
-            Self::Init { dir, force } => definitions::init(&root.join(dir), force),
+            Self::Init { dir, force, vcs } => definitions::init(&root.join(dir), force, vcs),
             Self::Tools {
                 command: ToolsCommand::Init { dir, force },
             } => definitions::tools_init(&root.join(dir), force),
         }
     }
+}
+
+/// Version control system for `jp review init --vcs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Vcs {
+    /// Generate `branch` and `uncommitted` comparisons for git.
+    Git,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1001,6 +1107,7 @@ fn execute(ctx: &Context<'_>, command: Command, browser: &dyn Browser) -> Result
             body,
         } => comments::edit(ctx, comment, at.as_deref(), replace, question, body),
         Command::Move { comment, at } => comments::move_comment(ctx, comment, &at),
+        Command::Rename { id, from, to } => renaming::rename(ctx, id, &from, &to),
         Command::Withdraw { comment } => comments::withdraw(ctx, comment),
         Command::Answer(answer) => answer.run(ctx),
         Command::Resolve { comments, accepted } => comments::resolve(ctx, &comments, accepted),

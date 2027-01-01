@@ -13,10 +13,11 @@
 //! in addition to line/column ranges, and projected anchors include byte
 //! offsets alongside line/column ranges.
 //!
-//! [`progress`] implements the endpoints for recording approvals and read
-//! progress.
+//! [`progress`] implements endpoints for recording approvals and read progress,
+//! and [`renames`] implements the endpoint for recording tracked-file renames.
 
 pub(crate) mod progress;
+pub(crate) mod renames;
 
 use axum::http::StatusCode;
 use camino::{Utf8Path, Utf8PathBuf};
@@ -34,14 +35,15 @@ use serde_json::Value;
 
 use crate::{
     anchor::{Anchor, Target},
-    cmd::{self, Context, load, to_json},
+    cmd::{self, Context, Subject, load, to_json},
     comments, delegate,
     delegation::Answer,
     id::{CommentRef, Conversation, ReviewId},
     model::{self, Content, Edit, Failure, NewComment, Refusal, Review, Role, Why},
     options::Options,
     pass::{PassRef, Unspanned},
-    snapshot,
+    renames::RenameRefusal,
+    snapshot::{self, Tree},
     store::{Blobs, Store, now},
     submit::{self, Request, Run},
     suggested,
@@ -134,9 +136,9 @@ impl ApiError {
     /// appropriate HTTP status code.
     pub(crate) fn refused(id: ReviewId, refusal: &Refusal) -> Self {
         let status = match refusal {
-            Refusal::Comment(_, Why::Missing | Why::Withdrawn) | Refusal::Approval(_) => {
-                StatusCode::NOT_FOUND
-            }
+            Refusal::Comment(_, Why::Missing | Why::Withdrawn)
+            | Refusal::Approval(_)
+            | Refusal::Rename(RenameRefusal::Untracked(..)) => StatusCode::NOT_FOUND,
             Refusal::EmptyBody
             | Refusal::SuggestionWithoutRange
             | Refusal::QuestionWithSuggestion
@@ -155,7 +157,8 @@ impl ApiError {
             | Refusal::DelegationRunning(_)
             | Refusal::NotDelegating(_)
             | Refusal::Proposals(_)
-            | Refusal::Suggestion(..) => StatusCode::CONFLICT,
+            | Refusal::Suggestion(..)
+            | Refusal::Rename(_) => StatusCode::CONFLICT,
         };
 
         Self::new(status, refusal.message(id))
@@ -181,6 +184,7 @@ impl From<Failure> for ApiError {
     fn from(failure: Failure) -> Self {
         match failure {
             Failure::Refused(id, refusal) => Self::refused(id, &refusal),
+            Failure::Invalid(message) => Self::invalid(message),
             Failure::Other(message) => message.into(),
         }
     }
@@ -288,19 +292,23 @@ fn version(id: ReviewId, review: &Review, asked: Option<u32>) -> Result<u32, Api
     cmd::version(id, review, asked).map_err(ApiError::not_found)
 }
 
-/// The file among the review's that `path` names exactly; a 404 for any other.
+/// Resolve `path` to a tracked file in `review`: a named file by its current or
+/// a former path, or the exact path of a file listed in any version.
+/// Returns `404` if not found.
 fn tracked<'a>(id: ReviewId, review: &'a Review, path: &str) -> Result<&'a str, ApiError> {
-    review
-        .paths
-        .iter()
-        .find(|tracked| *tracked == path)
-        .map(String::as_str)
-        .ok_or_else(|| {
-            ApiError::not_found(format!(
-                "`{path}` is not a file in {id}, which tracks {}.",
-                review.paths.join(", ")
-            ))
-        })
+    let listed = || {
+        review
+            .known_files()
+            .into_iter()
+            .find(|tracked| *tracked == path)
+    };
+
+    review.resolve_path(path).or_else(listed).ok_or_else(|| {
+        ApiError::not_found(format!(
+            "`{path}` is not a file in {id}, which tracks {}.",
+            review.latest_files().join(", ")
+        ))
+    })
 }
 
 /// `GET /api/reviews`: every review, oldest first, and every one that can't be
@@ -333,13 +341,11 @@ pub(crate) fn create(ctx: &Context<'_>, request: &NewReview) -> Result<Reply, Ap
     let paths = cmd::resolve_files(ctx, &request.files).map_err(ApiError::invalid)?;
     // The base command is the configured one: a request naming a command to
     // run would run whatever any caller reaching the port asked for.
-    let (id, review) = cmd::create(
-        ctx,
-        paths,
-        request.title.as_deref(),
-        ctx.options.base.as_deref(),
-        None,
-    )?;
+    let subject = Subject::Files {
+        paths: &paths,
+        base: ctx.options.base.as_deref(),
+    };
+    let (id, review) = cmd::create(ctx, subject, request.title.as_deref(), None)?;
 
     Reply::new(StatusCode::CREATED, &view::summary(id, &review))
 }
@@ -368,14 +374,22 @@ pub(crate) fn detail(
     let running = running(&review, here);
     // A running pass records the files when it ends, and a file that can't be
     // read can't be what a version holds.
-    let working_tree_changed =
-        running.is_none() && snapshot::changed(&workspace.root, &review).unwrap_or(true);
+    let tree = Tree::new(&workspace.root, &workspace.options, store.dir());
+    let working_tree_changed = running.is_none() && tree.changed(&review).unwrap_or(true);
+    // Suppress missing-file warnings during an active pass, which may be
+    // mid-rename.
+    let missing = if running.is_none() {
+        snapshot::missing(&workspace.root, &review.paths)
+    } else {
+        vec![]
+    };
 
     Reply::new(StatusCode::OK, &DetailReply {
         workspace: workspace.name().to_owned(),
         revision: review.revision,
         running,
         working_tree_changed,
+        missing,
         profiles: workspace.options.profiles(),
         review: changed.then(|| view::detail(id, &review, shown, &texts)),
     })
@@ -417,9 +431,18 @@ pub(crate) fn file(
     let review = read(store, id)?;
     let number = version(id, &review, Some(number))?;
     let path = tracked(id, &review, &query.path)?;
-    let name = review
-        .blob(number, path)
+    let entry = review
+        .entry(number, path)
+        .filter(|entry| entry.exists())
         .ok_or_else(|| ApiError::not_found(format!("{path} is absent from version {number}.")))?;
+    let name = entry.blob().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            format!(
+                "{path} is binary (not UTF-8 text) in version {number}; only its hash is recorded."
+            ),
+        )
+    })?;
     let source = store.blobs(id).get(name)?;
     let (html, headings) = match query.format {
         Format::Html => {
@@ -475,14 +498,15 @@ fn rendered(path: &str, source: &str) -> (String, Vec<Heading>) {
 pub(crate) fn diff(store: &Store, id: ReviewId, query: &DiffQuery) -> Result<Reply, ApiError> {
     let review = read(store, id)?;
     let [from, to] = span(id, &review, query)?;
-    let paths = match &query.path {
-        Some(path) => vec![tracked(id, &review, path)?.to_owned()],
-        None => review.paths.clone(),
-    };
+    let only = query
+        .path
+        .as_deref()
+        .map(|path| tracked(id, &review, path))
+        .transpose()?;
 
     Reply::new(
         StatusCode::OK,
-        &cmd::changes(&store.blobs(id), id, &review, &paths, [from, to])?,
+        &cmd::changes(&store.blobs(id), id, &review, only, [from, to])?,
     )
 }
 
@@ -494,7 +518,11 @@ fn span(id: ReviewId, review: &Review, query: &DiffQuery) -> Result<[u32; 2], Ap
         let from = version(
             id,
             review,
-            Some(query.from.unwrap_or_else(|| cmd::before(to))),
+            Some(
+                query
+                    .from
+                    .unwrap_or_else(|| cmd::previous_version(review, to)),
+            ),
         )?;
         return Ok([from, to]);
     };
@@ -681,7 +709,7 @@ pub(crate) fn resolve(store: &Store, comment: CommentRef) -> Result<Reply, ApiEr
 /// suggestion to its file and resolve the comment.
 pub(crate) fn apply_suggestion(ctx: &Context<'_>, comment: CommentRef) -> Result<Reply, ApiError> {
     exists(&ctx.store, comment.review)?;
-    suggested::apply(&ctx.store, &ctx.root, comment)?;
+    suggested::apply(&ctx.store, &ctx.tree(), comment)?;
 
     Ok(Reply {
         status: StatusCode::OK,
@@ -739,7 +767,7 @@ pub(crate) fn record(ctx: &Context<'_>, id: ReviewId) -> Result<Reply, ApiError>
         review.passes.interrupt(at);
         review.delegations.interrupt(at);
         let latest = review.latest().map(|latest| latest.number);
-        let version = snapshot::record(&ctx.root, review, blobs, at).map_err(|error| {
+        let version = ctx.tree().record(review, blobs, at).map_err(|error| {
             ApiError::conflict(format!("The working tree can't be recorded: {error}"))
         })?;
 
@@ -925,8 +953,9 @@ fn anchor(
         });
     };
     let path = tracked(id, review, &path)?.to_owned();
-    let name = review
-        .blob(version, &path)
+    let entry = review
+        .entry(version, &path)
+        .filter(|entry| entry.exists())
         .ok_or_else(|| ApiError::invalid(format!("{path} is absent from version {version}.")))?;
     if !ranged {
         return Ok(Anchor {
@@ -934,6 +963,12 @@ fn anchor(
             target: Target::File(path),
         });
     }
+    let name = entry.blob().ok_or_else(|| {
+        ApiError::invalid(format!(
+            "{path} is binary (not UTF-8 text) in version {version}; comment on the file as a \
+             whole."
+        ))
+    })?;
 
     let contents = blobs.get(name)?;
     let place = format!("{path} as version {version} holds it");

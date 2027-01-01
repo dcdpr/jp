@@ -32,8 +32,8 @@ fn texts() -> Texts {
 
 fn version(blob: &str) -> Files {
     Files::from([
-        ("docs/a.md".to_owned(), Some(blob.to_owned())),
-        ("docs/b.md".to_owned(), None),
+        ("docs/a.md".to_owned(), Some(blob.to_owned()).into()),
+        ("docs/b.md".to_owned(), None.into()),
     ])
 }
 
@@ -242,7 +242,11 @@ fn a_question_includes_question_in_its_heading() {
         at(0),
         vec!["docs/a.md".to_owned()],
     );
-    review.record(version("first"), None, at(0));
+    review.record(
+        Files::from([("docs/a.md".to_owned(), Some("first".to_owned()).into())]),
+        None,
+        at(0),
+    );
     let mut question = on(
         Role::Reviewer,
         1,

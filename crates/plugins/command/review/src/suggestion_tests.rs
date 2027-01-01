@@ -70,7 +70,7 @@ fn review_with_suggestion() -> Review {
         "a.md".to_owned(),
     ]);
     review.record(
-        Files::from([("a.md".to_owned(), Some("aaaa".to_owned()))]),
+        Files::from([("a.md".to_owned(), Some("aaaa".to_owned()).into())]),
         None,
         at(0),
     );

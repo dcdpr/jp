@@ -24,6 +24,7 @@ fn head() -> Head {
         created_at: at("2026-11-17T10:00:00Z"),
         closed_at: None,
         files: vec!["docs/notes.md".to_owned()],
+        comparison: None,
     }
 }
 
@@ -75,6 +76,7 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
                 stoppable: true,
             }),
             working_tree_changed: false,
+            missing: vec![],
             profiles: vec![Profile {
                 name: "rfd".to_owned(),
                 label: "RFD review".to_owned(),
@@ -96,10 +98,14 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
             revision: 4,
             running: None,
             working_tree_changed: true,
+            missing: vec!["docs/gone.md".to_owned()],
             profiles: vec![],
             review: None,
         },
-        r#"{"workspace":"jp","revision":4,"running":null,"working_tree_changed":true}"#,
+        concat!(
+            r#"{"workspace":"jp","revision":4,"running":null,"working_tree_changed":true,"#,
+            r#""missing":["docs/gone.md"]}"#,
+        ),
     );
 }
 
@@ -228,6 +234,7 @@ fn a_reply_carries_the_passage_it_refers_to() {
                     range: Some("7".to_owned()),
                     projected: Some(Placed {
                         version: 3,
+                        path: None,
                         range: Some("7".to_owned()),
                         bytes: Some([80, 120]),
                     }),
@@ -268,6 +275,7 @@ fn a_reply_carries_where_it_says_the_change_was_made() {
                     range: Some("7:12-7:27".to_owned()),
                     projected: Some(Placed {
                         version: 3,
+                        path: None,
                         range: Some("7:12-7:27".to_owned()),
                         bytes: Some([90, 105]),
                     }),
@@ -311,21 +319,61 @@ fn completed_pass() -> Pass {
 }
 
 #[test]
+fn detail_includes_recorded_renames() {
+    pinned(
+        &Detail {
+            head: head(),
+            revision: 2,
+            version: 2,
+            versions: vec![],
+            renames: vec![Rename {
+                from: "docs/draft.md".to_owned(),
+                to: "docs/notes.md".to_owned(),
+                version: 2,
+                role: Role::Assistant,
+                author: "jp".to_owned(),
+                created_at: at("2026-11-17T10:04:00Z"),
+            }],
+            conversation: None,
+            passes: vec![],
+            delegations: vec![],
+            comments: vec![],
+            approvals: vec![],
+            read_until: vec![],
+        },
+        concat!(
+            r#"{"id":"R-1h4k2m9","title":"Notes","status":"open","#,
+            r#""author":"Jane Doe <jane@example.com>","created_at":"2026-11-17T10:00:00Z","#,
+            r#""files":["docs/notes.md"],"revision":2,"version":2,"versions":[],"#,
+            r#""renames":[{"from":"docs/draft.md","to":"docs/notes.md","version":2,"#,
+            r#""role":"assistant","author":"jp","created_at":"2026-11-17T10:04:00Z"}],"#,
+            r#""comments":[]}"#,
+        ),
+    );
+}
+
+fn third_version() -> Version {
+    Version {
+        number: 3,
+        label: None,
+        created_at: at("2026-11-17T10:04:00Z"),
+        base: None,
+        files: BTreeMap::from([
+            ("docs/notes.md".to_owned(), Some("ab12".to_owned()).into()),
+            ("docs/gone.md".to_owned(), None.into()),
+        ]),
+    }
+}
+
+#[test]
 fn a_detail_carries_versions_passes_and_placed_comments() {
     pinned(
         &Detail {
             head: head(),
             revision: 9,
             version: 3,
-            versions: vec![Version {
-                number: 3,
-                label: None,
-                created_at: at("2026-11-17T10:04:00Z"),
-                files: BTreeMap::from([
-                    ("docs/notes.md".to_owned(), Some("ab12".to_owned())),
-                    ("docs/gone.md".to_owned(), None),
-                ]),
-            }],
+            versions: vec![third_version()],
+            renames: vec![],
             conversation: Some("jp-c17629384710".to_owned()),
             passes: vec![completed_pass()],
             delegations: vec![],
@@ -343,6 +391,7 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                     outdated: true,
                     resolved: Some(Placed {
                         version: 2,
+                        path: None,
                         range: Some("3:1-3:6".to_owned()),
                         bytes: Some([9, 14]),
                     }),
@@ -468,6 +517,7 @@ fn an_approval_carries_its_passage_and_where_it_falls() {
                 range: Some("3-4".to_owned()),
                 projected: Some(Placed {
                     version: 3,
+                    path: None,
                     range: Some("5-6".to_owned()),
                     bytes: Some([20, 41]),
                 }),
@@ -497,6 +547,7 @@ fn how_far_a_file_was_read_carries_the_line_and_where_it_falls() {
             line: 40,
             projected: Some(Placed {
                 version: 3,
+                path: None,
                 range: Some("42".to_owned()),
                 bytes: Some([900, 931]),
             }),
@@ -538,6 +589,7 @@ fn an_anchor_on_the_review_carries_only_versions() {
             range: None,
             projected: Some(Placed {
                 version: 1,
+                path: None,
                 range: None,
                 bytes: None,
             }),
@@ -601,7 +653,9 @@ fn a_diff_places_its_changes_in_the_later_version() {
             to: 3,
             files: vec![FileDiff {
                 path: "docs/notes.md".to_owned(),
+                from: None,
                 change: Change::Modified,
+                binary: false,
                 diff: "@@ -40,3 +40,3 @@\n".to_owned(),
                 added: vec![[4113, 4148]],
                 removed: vec![3980],
@@ -765,6 +819,105 @@ fn a_detail_carries_delegated_reviews_profiles_and_proposals() {
     );
 }
 
+/// Plain blob-hash and null file entries round-trip without wrapping in an
+/// object.
+#[test]
+fn file_entry_serializes_as_plain_value_unless_extra_fields_are_set() {
+    pinned(
+        &FileEntry::new(FileContent::Text("ab12".to_owned())),
+        r#""ab12""#,
+    );
+    pinned(&FileEntry::new(FileContent::Absent), "null");
+    pinned(
+        &FileEntry::new(FileContent::Binary("cd34".to_owned())),
+        r#"{"binary":"cd34"}"#,
+    );
+    pinned(
+        &FileEntry {
+            content: FileContent::Text("ab12".to_owned()),
+            from: Some("src/old.rs".to_owned()),
+            generated: true,
+        },
+        r#"{"blob":"ab12","from":"src/old.rs","generated":true}"#,
+    );
+    pinned(
+        &FileEntry {
+            content: FileContent::Absent,
+            from: None,
+            generated: true,
+        },
+        r#"{"generated":true}"#,
+    );
+}
+
+#[test]
+fn comparison_review_serializes_comparison_and_version_base() {
+    pinned(
+        &Head {
+            comparison: Some(ComparisonRef {
+                name: "branch".to_owned(),
+                args: BTreeMap::from([("base".to_owned(), "main".to_owned())]),
+            }),
+            ..head()
+        },
+        concat!(
+            r#"{"id":"R-1h4k2m9","title":"Notes","status":"open","#,
+            r#""author":"Jane Doe <jane@example.com>","created_at":"2026-11-17T10:00:00Z","#,
+            r#""files":["docs/notes.md"],"comparison":{"name":"branch","args":{"base":"main"}}}"#,
+        ),
+    );
+    pinned(
+        &Version {
+            number: 2,
+            label: None,
+            created_at: at("2026-11-17T10:04:00Z"),
+            base: Some(1),
+            files: BTreeMap::new(),
+        },
+        r#"{"number":2,"created_at":"2026-11-17T10:04:00Z","base":1,"files":{}}"#,
+    );
+}
+
+#[test]
+fn file_diff_and_placed_serialize_rename_and_binary_fields() {
+    pinned(
+        &FileDiff {
+            path: "src/new.rs".to_owned(),
+            from: Some("src/old.rs".to_owned()),
+            change: Change::Renamed,
+            binary: false,
+            diff: String::new(),
+            added: vec![],
+            removed: vec![],
+        },
+        concat!(
+            r#"{"path":"src/new.rs","from":"src/old.rs","change":"renamed","diff":"","#,
+            r#""added":[],"removed":[]}"#,
+        ),
+    );
+    pinned(
+        &FileDiff {
+            path: "logo.png".to_owned(),
+            from: None,
+            change: Change::Modified,
+            binary: true,
+            diff: String::new(),
+            added: vec![],
+            removed: vec![],
+        },
+        r#"{"path":"logo.png","change":"modified","binary":true,"diff":"","added":[],"removed":[]}"#,
+    );
+    pinned(
+        &Placed {
+            version: 4,
+            path: Some("src/new.rs".to_owned()),
+            range: Some("3".to_owned()),
+            bytes: Some([10, 20]),
+        },
+        r#"{"version":4,"path":"src/new.rs","range":"3","bytes":[10,20]}"#,
+    );
+}
+
 /// A client reads what a newer server adds without failing.
 #[test]
 fn an_answer_with_a_field_this_crate_doesnt_know_still_reads() {
@@ -791,6 +944,7 @@ fn the_vocabulary_is_written_in_snake_case() {
     pinned(&Verdict::Suggest, r#""suggest""#);
     pinned(&Outcome::Interrupted, r#""interrupted""#);
     pinned(&Change::Deleted, r#""deleted""#);
+    pinned(&Change::Renamed, r#""renamed""#);
     pinned(&Draft::Comment, r#""comment""#);
     pinned(&Resolution::Resolved, r#""resolved""#);
 }

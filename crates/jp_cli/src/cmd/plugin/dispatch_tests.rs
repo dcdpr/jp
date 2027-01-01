@@ -41,7 +41,7 @@ use jp_plugin::{
     message::{ExitMessage, InterruptRequest, ReadEventsRequest, ReadyMessage, RootRequest},
     registry::{PluginKind, RegistryPlugin},
 };
-use jp_storage::backend::{FsStorageBackend, PersistBackend as _};
+use jp_storage::backend::{FsStorageBackend, LoadBackend as _, PersistBackend as _};
 use jp_test::env_var::EnvVarGuard;
 use relative_path::RelativePathBuf;
 use serde_json::json;
@@ -742,9 +742,9 @@ fn an_unreadable_draft_is_reported_rather_than_read_as_empty() {
 
 #[test]
 fn set_title_names_a_conversation() {
-    let (ws, id, _tmp) = workspace_with_conversation();
+    let (mut ws, id, _tmp) = workspace_with_conversation();
 
-    let response = handle_set_title(&ws, None, SetTitleRequest {
+    let response = handle_set_title(&mut ws, None, SetTitleRequest {
         id: Some("r1".to_owned()),
         root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
@@ -770,16 +770,16 @@ fn set_title_names_a_conversation() {
 /// the conversation eligible for a generated title again.
 #[test]
 fn a_blank_set_title_clears_the_name() {
-    let (ws, id, _tmp) = workspace_with_conversation();
+    let (mut ws, id, _tmp) = workspace_with_conversation();
 
-    handle_set_title(&ws, None, SetTitleRequest {
+    handle_set_title(&mut ws, None, SetTitleRequest {
         id: None,
         root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
         title: Some("Named".to_owned()),
     });
 
-    handle_set_title(&ws, None, SetTitleRequest {
+    handle_set_title(&mut ws, None, SetTitleRequest {
         id: None,
         root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
@@ -816,9 +816,9 @@ fn archiving_takes_a_conversation_out_of_the_index() {
 #[test]
 fn a_failed_write_is_reported_rather_than_confirmed() {
     let (ws, id, _tmp) = workspace_with_conversation();
-    let ws = ws.with_persist(Arc::new(RefusingBackend));
+    let mut ws = ws.with_persist(Arc::new(RefusingBackend));
 
-    let response = handle_set_title(&ws, None, SetTitleRequest {
+    let response = handle_set_title(&mut ws, None, SetTitleRequest {
         id: Some("r4".to_owned()),
         root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),
@@ -1002,6 +1002,112 @@ async fn an_event_written_after_a_read_is_served_by_the_next_read() {
     assert_eq!(chat_request["content"], "what the other terminal asked");
 
     drop(tmp);
+}
+
+fn host_ctx(workspace: Workspace, fs: Arc<FsStorageBackend>) -> Ctx {
+    let (printer, _out, _err) = Printer::memory(OutputFormat::Text);
+
+    Ctx::new(
+        crate::bootstrap::ExecutionContext::for_workspace(&workspace),
+        workspace,
+        Some(fs),
+        tokio::runtime::Runtime::new().unwrap(),
+        Globals::default(),
+        AppConfig::new_test(),
+        None,
+        printer,
+        Arc::new(ManualClock::default()),
+    )
+}
+
+#[test]
+fn a_query_locks_a_conversation_written_after_startup() {
+    let (ws, _first, fs, _tmp) = workspace_with_drafts();
+    let mut ctx = host_ctx(ws, Arc::clone(&fs));
+
+    // Simulate another process creating a conversation after the host loaded
+    // its conversation index in `workspace_with_drafts`.
+    let second = make_id(1_700_000_001);
+    fs.write_test_conversation(&second, &Conversation::default());
+
+    let request = QueryRequest {
+        conversation: wire_id(second),
+        ..expiring_query(false, None)
+    };
+    let locked = lock_for_query(&mut ctx, &request, None).map(|lock| lock.id());
+
+    assert_eq!(locked, Ok(second));
+}
+
+#[test]
+fn a_query_for_a_missing_conversation_returns_not_found() {
+    let (ws, _first, fs, _tmp) = workspace_with_drafts();
+    let mut ctx = host_ctx(ws, fs);
+
+    let request = QueryRequest {
+        conversation: wire_id(make_id(1_700_000_001)),
+        ..expiring_query(false, None)
+    };
+    let locked = lock_for_query(&mut ctx, &request, None).map(|lock| lock.id());
+
+    assert_eq!(
+        locked,
+        Err("conversation jp-c17000000010: Conversation not found: jp-c17000000010".to_owned())
+    );
+}
+
+#[test]
+fn set_title_names_a_conversation_written_after_startup() {
+    let (mut ws, _first, fs, _tmp) = workspace_with_drafts();
+
+    let second = make_id(1_700_000_001);
+    fs.write_test_conversation(&second, &Conversation::default());
+
+    let response = handle_set_title(&mut ws, None, SetTitleRequest {
+        id: Some("r1".to_owned()),
+        root_key: ROOT_KEY.to_owned(),
+        conversation: wire_id(second),
+        title: Some("Started in a terminal".to_owned()),
+    });
+
+    assert_eq!(
+        response,
+        HostToPlugin::Done(DoneResponse {
+            id: Some("r1".to_owned())
+        })
+    );
+
+    // Read from storage directly, because cached workspace metadata holds the
+    // new title whether or not it was persisted.
+    assert_eq!(
+        fs.load_conversation_metadata(&second)
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("Started in a terminal")
+    );
+}
+
+#[test]
+fn set_title_for_a_missing_conversation_returns_not_found() {
+    let (mut ws, _first, _fs, _tmp) = workspace_with_drafts();
+
+    let response = handle_set_title(&mut ws, None, SetTitleRequest {
+        id: Some("r1".to_owned()),
+        root_key: ROOT_KEY.to_owned(),
+        conversation: wire_id(make_id(1_700_000_001)),
+        title: Some("Never stored".to_owned()),
+    });
+
+    assert_eq!(
+        response,
+        HostToPlugin::Error(ErrorResponse {
+            id: Some("r1".to_owned()),
+            request: Some("set_title".to_owned()),
+            message: "conversation jp-c17000000010: Conversation not found: jp-c17000000010"
+                .to_owned(),
+        })
+    );
 }
 
 /// The canonical spelling is what JP prints, and bare deciseconds still resolve
@@ -1779,10 +1885,10 @@ fn a_late_title_waits_for_a_busy_conversation() {
 /// A generated title never replaces one the user set while the model worked.
 #[test]
 fn a_late_title_does_not_replace_a_chosen_one() {
-    let (ws, id, _tmp) = workspace_with_conversation();
+    let (mut ws, id, _tmp) = workspace_with_conversation();
     let (late, _arrivals) = LateWrites::new();
 
-    handle_set_title(&ws, None, SetTitleRequest {
+    handle_set_title(&mut ws, None, SetTitleRequest {
         id: None,
         root_key: ROOT_KEY.to_owned(),
         conversation: wire_id(id),

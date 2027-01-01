@@ -18,7 +18,6 @@ use crate::{
     id::{CommentRef, ReviewId},
     model::{Content, Draft, Edit, NewComment, Refusal, Replied, Resolution, Review, Role},
     moves::Moved,
-    paths, snapshot,
     store::{Blobs, Store, now},
     text::{Range, Text},
     view,
@@ -86,18 +85,30 @@ pub(crate) fn anchor_at(
         });
     };
 
-    let version = snapshot::record(&ctx.root, review, blobs, now)?;
+    let version = ctx.tree().record(review, blobs, now)?;
     let (root, cwd) = ctx.bases();
-    let (path, range) = anchor::place(at, &review.paths, |typed| {
-        paths::tracked(&root, &cwd, &review.paths, typed)
+    let files = paths_in_version(review, version);
+    let (path, range) = anchor::place(at, &files, |typed| {
+        review.resolve_tracked_path(&root, &cwd, &files, typed)
     })?;
     let target = target(review, blobs, version, path, range)?;
 
     Ok(Anchor { version, target })
 }
 
+/// Return the file paths listed in `version` of `review`.
+pub(crate) fn paths_in_version(review: &Review, version: u32) -> Vec<String> {
+    review
+        .files(version)
+        .into_iter()
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
 /// Validate that `path` (and optional `range`) exists in `version` of `review`,
 /// returning the corresponding [`Target`].
+///
+/// Binary (non-UTF-8) files do not support line ranges.
 pub(crate) fn target(
     review: &Review,
     blobs: &Blobs,
@@ -105,12 +116,19 @@ pub(crate) fn target(
     path: String,
     range: Option<Range>,
 ) -> Result<Target, String> {
-    let name = review
-        .blob(version, &path)
+    let entry = review
+        .entry(version, &path)
+        .filter(|entry| entry.exists())
         .ok_or_else(|| format!("{path} is absent from version {version}."))?;
     let Some(range) = range else {
         return Ok(Target::File(path));
     };
+    let name = entry.blob().ok_or_else(|| {
+        format!(
+            "{path} is binary (not UTF-8 text) in version {version}; comment on the file as a \
+             whole."
+        )
+    })?;
 
     let contents = blobs.get(name)?;
     if Text::new(&contents).bytes(range).is_none() {

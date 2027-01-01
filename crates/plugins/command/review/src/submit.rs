@@ -40,7 +40,7 @@ use crate::{
     model::{Failure, Review, Role},
     pass::{Ended, NewPass, Outcome},
     prompt::{self, Prompt},
-    render, snapshot,
+    renaming, render,
     store::{Store, now},
     view::{self, PassReport},
 };
@@ -181,7 +181,7 @@ pub(crate) fn start(ctx: &Context<'_>, request: &Request) -> Result<(u32, Review
             .map_err(|refusal| Failure::Refused(id, refusal))?;
         review.passes.interrupt(at);
         review.delegations.interrupt(at);
-        let version = snapshot::record(&ctx.root, review, blobs, at)?;
+        let version = ctx.tree().record(review, blobs, at)?;
         let number = review
             .submit(NewPass {
                 author,
@@ -309,7 +309,7 @@ pub(crate) fn finish(
     let at = now();
 
     ctx.store.update(id, |review, blobs| {
-        let (version, error) = match snapshot::record(&ctx.root, review, blobs, at) {
+        let (version, error) = match ctx.tree().record(review, blobs, at) {
             Ok(version) => (Some(version), ending.error),
             Err(unread) => {
                 let unread = format!("The files couldn't be recorded after the turn: {unread}");
@@ -334,6 +334,9 @@ pub(crate) fn finish(
 
 /// What the command prints once the pass has ended: a summary, or a record
 /// under `jp -F json`, and an error when the turn didn't run.
+///
+/// Warns about tracked files missing from the working tree (for example, if the
+/// turn moved a file without calling `review_rename`).
 fn report(ctx: &Context<'_>, id: ReviewId, review: &Review, number: u32) -> Result<Output, String> {
     let report = view::pass_report(id, review, number)
         .ok_or_else(|| format!("{id} has no pass {number}."))?;
@@ -344,6 +347,9 @@ fn report(ctx: &Context<'_>, id: ReviewId, review: &Review, number: u32) -> Resu
     };
     output.failure = failure(&report);
     output.warnings.extend(warning(&report));
+    output
+        .warnings
+        .extend(renaming::missing_file_warnings(&ctx.root, id, review));
 
     Ok(output)
 }

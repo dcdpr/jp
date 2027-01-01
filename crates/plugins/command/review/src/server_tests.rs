@@ -978,6 +978,35 @@ async fn the_working_tree_is_reported_and_recorded() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn moved_file_reported_missing_and_renamed_over_http() {
+    let served = served().await;
+    let id = served.start();
+    let docs = served.tmp.path().join("notes/docs");
+    fs::rename(docs.join("a.md"), docs.join("b.md")).unwrap();
+
+    let (_, polled) = served.get(&format!("/api/reviews/{id}?revision=1"));
+    let renamed = served.send(
+        "POST",
+        &format!("/api/reviews/{id}/renames"),
+        r#"{"from":"docs/a.md","to":"docs/b.md"}"#,
+    );
+    let (_, after) = served.get(&format!("/api/reviews/{id}"));
+
+    assert_eq!(polled["missing"], json!(["docs/a.md"]));
+    assert_eq!(
+        renamed,
+        (
+            201,
+            json!({ "review": id, "from": "docs/a.md", "to": "docs/b.md", "version": 2 })
+        )
+    );
+    assert_eq!(
+        (after.get("missing"), after["review"]["files"].clone()),
+        (None, json!(["docs/b.md"]))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_review_without_a_pass_here_has_none_to_stop() {
     let served = served().await;
     let id = served.start();

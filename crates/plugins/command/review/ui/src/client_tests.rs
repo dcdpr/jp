@@ -91,6 +91,7 @@ fn the_write_endpoints_name_the_review_and_comment() {
     assert_eq!(passes_url("R-1h4k2m9"), "/api/reviews/R-1h4k2m9/passes");
     assert_eq!(stop_url("R-1h4k2m9"), "/api/reviews/R-1h4k2m9/stop");
     assert_eq!(versions_url("R-1h4k2m9"), "/api/reviews/R-1h4k2m9/versions");
+    assert_eq!(renames_url("R-1h4k2m9"), "/api/reviews/R-1h4k2m9/renames");
 }
 
 #[test]

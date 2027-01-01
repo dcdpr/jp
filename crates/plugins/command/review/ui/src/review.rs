@@ -18,16 +18,20 @@
 //!   wide screen and in a sheet over it on a narrow one.
 //! - `write` is what the page asks the server to change, and what it reads of
 //!   the reader's selections and clicks in the file.
+//! - `rename` renders the form to record a moved file's new path.
 
 mod file;
 mod header;
 mod outline;
 mod panel;
 mod progress;
+mod rename;
 mod thread;
 mod write;
 
-use jp_review_api::{Change, Detail, DetailReply, DiffView, FileDiff, FileReply, Profile, Running};
+use jp_review_api::{
+    Change, Detail, DetailReply, DiffView, FileDiff, FileReply, Profile, Running, resolve_path,
+};
 use leptos_dom::helpers::request_animation_frame;
 use reactive_graph::{
     computed::Memo,
@@ -78,6 +82,9 @@ struct Status {
     running: Option<Running>,
     working_tree_changed: bool,
 
+    /// Tracked file paths missing from the working tree.
+    missing: Vec<String>,
+
     /// The profiles a delegated review can run under, as the server is
     /// configured now.
     profiles: Vec<Profile>,
@@ -96,7 +103,8 @@ struct Page {
     /// Why the last poll failed, until one doesn't.
     error: RwSignal<Option<String>>,
 
-    /// The file shown: the one the location names, or the review's first.
+    /// Currently displayed file path (resolved from the URL across renames,
+    /// defaulting to the review's first tracked file).
     shown: Memo<Option<String>>,
 
     /// The file shown, rendered, as the version shown holds it.
@@ -176,8 +184,17 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
     });
     let review = RwSignal::new(None::<Detail>);
     let shown = Memo::new(move |_| {
-        view.with(|view| view.file.clone())
-            .or_else(|| review.with(|review| review.as_ref()?.head.files.first().cloned()))
+        let named = view.with(|view| view.file.clone());
+        review.with(|review| match (named, review.as_ref()) {
+            // Resolve URLs that still reference a file's former path before a
+            // rename.
+            (Some(file), Some(review)) => Some(
+                resolve_path(&review.head.files, &review.renames, &file)
+                    .map_or(file, ToOwned::to_owned),
+            ),
+            (Some(file), None) => Some(file),
+            (None, review) => review?.head.files.first().cloned(),
+        })
     });
     let page = Page {
         nav,
@@ -404,6 +421,7 @@ async fn read(
     page.status.set(Some(Status {
         running: reply.running,
         working_tree_changed: reply.working_tree_changed,
+        missing: reply.missing,
         profiles: reply.profiles,
     }));
     page.error.set(None);

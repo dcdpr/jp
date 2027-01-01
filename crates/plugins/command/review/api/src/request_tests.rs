@@ -119,6 +119,17 @@ fn a_reply_is_its_body() {
 }
 
 #[test]
+fn rename_request_serializes_from_and_to() {
+    pinned(
+        &RenameRequest {
+            from: "docs/old.md".to_owned(),
+            to: "docs/new.md".to_owned(),
+        },
+        r#"{"from":"docs/old.md","to":"docs/new.md"}"#,
+    );
+}
+
+#[test]
 fn a_pass_request_is_empty_by_default() {
     pinned(&PassRequest::default(), "{}");
     pinned(

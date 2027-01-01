@@ -1,6 +1,6 @@
 # Plugin queries miss conversations created after host start
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-29
 - **Label**: domain=plugins
@@ -55,8 +55,8 @@ Reloading only on a miss avoids extra I/O on the common path.
 
 ## Tasks
 
-- [ ] A failing test: a conversation written by another `Workspace` after the
-      host loaded its index, then a `query` for it
-- [ ] Reload the index on a miss in both functions
-- [ ] Test that a conversation that really doesn't exist is still reported as
+- [x] A failing test: the `query` lock path finds a conversation written to
+      storage after the host loaded its index
+- [x] Reload the index on a miss in both functions
+- [x] Test that a conversation that really doesn't exist is still reported as
       not found

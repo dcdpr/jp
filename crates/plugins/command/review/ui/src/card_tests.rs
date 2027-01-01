@@ -18,6 +18,7 @@ fn anchor(version: u32, range: Option<&str>, projected: Option<(u32, &str)>) -> 
         range: range.map(ToOwned::to_owned),
         projected: projected.map(|(version, range)| Placed {
             version,
+            path: None,
             range: Some(range.to_owned()),
             bytes: None,
         }),

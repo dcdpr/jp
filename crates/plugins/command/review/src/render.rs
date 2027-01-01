@@ -5,7 +5,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use jp_review_api::{
     AnchorView, Change, Comment as CommentView, Counts, Delegation as DelegationView, Detail,
     DiffView, Ended as EndedView, Move as MoveView, Pass as PassView, Placed,
-    Proposal as ProposalView, ReadUntil, Replaced, Reply as ReplyView, Suggestion, Summary,
+    Proposal as ProposalView, ReadUntil, Rename, Replaced, Reply as ReplyView, Suggestion, Summary,
     Version, line_ending_notes,
 };
 
@@ -67,6 +67,9 @@ pub(crate) fn detail(detail: &Detail) -> String {
     out.push_str(&format!("- **Status**: {}\n", head.status));
     out.push_str(&format!("- **Author**: {}\n", head.author));
     out.push_str(&format!("- **Files**: {}\n", head.files.join(", ")));
+    if !detail.renames.is_empty() {
+        out.push_str(&format!("- **Renamed**: {}\n", renames(&detail.renames)));
+    }
     out.push_str(&format!("- **Versions**: {}\n", versions(&detail.versions)));
     out.push_str(&format!("- **Showing**: version {}\n", detail.version));
     if let Some(conversation) = &detail.conversation {
@@ -104,6 +107,21 @@ pub(crate) fn detail(detail: &Detail) -> String {
     }
 
     out
+}
+
+/// Format recorded renames with their versions: `docs/old.md to docs/new.md in
+/// version 5`.
+fn renames(renames: &[Rename]) -> String {
+    renames
+        .iter()
+        .map(|rename| {
+            format!(
+                "{} to {} in version {}",
+                rename.from, rename.to, rename.version
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Each version's number, and its label if it has one: `1 (base), 2, 3`.
@@ -535,21 +553,33 @@ pub(crate) fn pass_end(report: &PassReport<'_>) -> String {
     out
 }
 
-/// What changed from one version to another, as a unified diff per file: each
-/// path under `vN/`, the version it is read in, and `/dev/null` for a file
-/// absent from a version.
+/// Format a [`DiffView`] as a unified diff per file, prefixing paths with `vN/`
+/// (or `/dev/null` for added and deleted files).
+///
+/// Renamed files show the old path on the `---` line (with no hunks for a pure
+/// rename).
+/// Binary files render as a single `Binary files ... differ` line.
 pub(crate) fn diff(view: &DiffView) -> String {
     let mut out = String::new();
     for file in &view.files {
+        let before = file.from.as_ref().unwrap_or(&file.path);
         let old = match file.change {
             Change::Added => "/dev/null".to_owned(),
-            Change::Deleted | Change::Modified => format!("v{}/{}", view.from, file.path),
+            Change::Deleted | Change::Modified | Change::Renamed => {
+                format!("v{}/{before}", view.from)
+            }
         };
         let new = match file.change {
             Change::Deleted => "/dev/null".to_owned(),
-            Change::Added | Change::Modified => format!("v{}/{}", view.to, file.path),
+            Change::Added | Change::Modified | Change::Renamed => {
+                format!("v{}/{}", view.to, file.path)
+            }
         };
-        out.push_str(&format!("--- {old}\n+++ {new}\n{}", file.diff));
+        if file.binary {
+            out.push_str(&format!("Binary files {old} and {new} differ\n"));
+        } else {
+            out.push_str(&format!("--- {old}\n+++ {new}\n{}", file.diff));
+        }
     }
 
     out
