@@ -5,6 +5,7 @@
 - **Authors**: jp
 - **Date**: 2026-12-28
 - **Requires**: [RFD 113]
+- **Required by**: [RFD 160]
 - **Summary**: Isolates workspace processes, stdio MCP servers, and project-file
   operations behind an Environment trait and a schema-free jp-worker binary.
 
@@ -594,4 +595,5 @@ Depends on Phases 1 and 2, and on [RFD 113] Phase 1.
 [RFD 146]: 146-access-grants-for-built-in-tools.md
 [RFD 152]: 152-frontend-neutral-turn-loop.md
 [RFD 157]: 157-multi-client-host-daemon.md
+[RFD 160]: 160-workspace-runners.md
 
