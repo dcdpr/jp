@@ -112,6 +112,12 @@ pub(crate) fn format_node(
         }
         return Ok(ChildRendering::Skip);
     }
+    if entering && let Some(index) = leading_omission(document, node) {
+        // The placeholder goes before the list's opening tag, so the items
+        // that follow the omitted ones are a whole list after it.
+        mark_omission(context, index)?;
+        retighten(document, node);
+    }
 
     format_shown(context, node, entering)
 }
@@ -255,6 +261,46 @@ fn omitted(document: &Document<'_>, node: Node<'_>) -> Option<usize> {
 
     omit.iter()
         .position(|omitted| omitted.start <= range.start && range.end <= omitted.end)
+}
+
+/// Return the index in [`Options::omit`] containing the first item of list
+/// `node`, if `node` is a list whose first item is omitted.
+fn leading_omission(document: &Document<'_>, node: Node<'_>) -> Option<usize> {
+    if !matches!(node.data().value, NodeValue::List(_)) {
+        return None;
+    }
+
+    omitted(document, node.first_child()?)
+}
+
+/// Set whether `list` is tight from the items [`Options::omit`] leaves in it.
+///
+/// A blank line between an omitted item and the next one makes the parsed list
+/// loose.
+/// The remaining items are loose only if a blank line separates two of them, or
+/// two blocks inside one of them.
+fn retighten(document: &Document<'_>, list: Node<'_>) {
+    let lines = &document.lines;
+    let follows_blank_line = |node: Node<'_>| {
+        let line = node.data().sourcepos.start.line;
+        line.checked_sub(1)
+            .and_then(|before| lines.line_range(before))
+            .and_then(|range| lines.text().get(range))
+            // Inside a block quote, a blank line still carries the `>` marker.
+            .is_some_and(|before| before.trim_matches([' ', '\t', '>']).is_empty())
+    };
+    let loose = list
+        .children()
+        .filter(|item| omitted(document, item).is_none())
+        .enumerate()
+        .any(|(index, item)| {
+            (index > 0 && follows_blank_line(item))
+                || item.children().skip(1).any(&follows_blank_line)
+        });
+
+    if let NodeValue::List(ref mut list) = list.data_mut().value {
+        list.tight = !loose;
+    }
 }
 
 /// Emit the `<!--omitted {index}-->` placeholder once for omitted range

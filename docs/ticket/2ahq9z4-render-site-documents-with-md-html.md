@@ -58,6 +58,7 @@ Two intentional differences are normalized out of the comparison:
 
 - **Omit byte ranges on the site.** `Options::omit_ranges` reduces document HTML
   from 27.9 MB to 15.6 MB (compared to 13.2 MB from markdown-it).
+  T-2bhq5xp records the first bug this caused and when to reconsider.
 - **Syntax highlighting differences are acceptable for now.** `jsonc`, `jsonl`,
   `shell`, and `scheme` map to close grammar aliases, leaving 20 code blocks in
   4 languages unhighlighted (`console`, `wit`, `abnf`, and `powershell`).
@@ -150,5 +151,12 @@ Rendering whole source files with `md-html` is tracked in T-2aj3p8g.
       finalize the crate name
 - [ ] Make `md-html` the default renderer and remove the replaced markdown-it
       rules
+- [ ] Have the docs CI job build the Wasm module and the site through `md-html`,
+      so the hook runs through Vue compilation and local search on every build
+- [ ] Remove what only the comparison needs once markdown-it is gone: the
+      `spike-md-html-*` recipes in the `justfile`,
+      `docs/.vitepress/spike/diff.mjs`, `md-html-node`'s `tests/parity.rs`, and
+      the entries for `md-html-node` in `lint-ci` and `affected-crates` that let
+      that test read `docs/`
 
 [RFD 128]: ../rfd/128-workspace-source-explorer-in-jp-vite.md

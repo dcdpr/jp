@@ -92,6 +92,7 @@ export function renderPage(module, src, env, settings, kind) {
         repository: settings.repository || null,
         clean_urls: Boolean(env.cleanUrls),
         // The documentation site does not consume source byte ranges.
+        // T-2bhq5xp records when to reconsider.
         omit_ranges: true,
         // Refresh per page so documents added during dev-server sessions link
         // immediately.

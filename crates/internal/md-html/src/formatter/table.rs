@@ -11,7 +11,7 @@ use std::{
     cell::{OnceCell, RefCell},
     fmt::{self, Write as _},
     iter,
-    ops::Range,
+    ops::{Range, RangeInclusive},
 };
 
 use comrak::{
@@ -86,7 +86,7 @@ pub(super) fn wrapped_row(
             .filter(|cell| !cell.is_empty())
             .cloned()
             .collect();
-        cell_content(context, &pieces)?;
+        cell_content(context, node, &pieces)?;
         context.write_str("</td>")?;
     }
 
@@ -164,14 +164,26 @@ fn cells(document: &Document<'_>, row: Node<'_>) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// Extract link reference definition lines (`[label]: destination`) from
-/// `source`.
+/// Extract link reference definition lines (`[label]: destination`) from the
+/// document parsed into `root`, skipping lines inside code blocks.
 ///
-/// Scans lines independently, so lines inside fenced code blocks may be
-/// included and multi-line link titles are omitted.
-fn definitions(source: &str) -> String {
-    source
-        .lines()
+/// Scans the remaining lines independently, so multi-line link titles are
+/// omitted.
+fn definitions(lines: &Lines<'_>, root: Node<'_>) -> String {
+    let text = lines.text();
+    let code: Vec<RangeInclusive<usize>> = root
+        .descendants()
+        .filter(|node| matches!(node.data().value, NodeValue::CodeBlock(_)))
+        .map(|node| {
+            let position = node.data().sourcepos;
+            position.start.line..=position.end.line
+        })
+        .collect();
+
+    (1..)
+        .map_while(|line| Some((line, lines.line_range(line)?)))
+        .filter(|(line, _)| !code.iter().any(|block| block.contains(line)))
+        .filter_map(|(_, range)| text.get(range))
         .filter(|line| {
             let indent = line.len() - line.trim_start_matches(' ').len();
             let label = line.trim_start_matches(' ').strip_prefix('[');
@@ -183,13 +195,14 @@ fn definitions(source: &str) -> String {
         .collect()
 }
 
-/// Render a merged table cell from its source line slices `pieces`.
+/// Render a merged table cell of `row` from its source line slices `pieces`.
 ///
 /// Parses the combined lines as a single paragraph.
 /// If the combined lines parse as another block construct (such as a list),
 /// falls back to rendering each slice as plain text.
 fn cell_content(
     context: &mut Context<'_, '_, &Document<'_>>,
+    row: Node<'_>,
     pieces: &[Range<usize>],
 ) -> fmt::Result {
     let document = context.user;
@@ -202,7 +215,10 @@ fn cell_content(
         .join("\n");
     // Append document link reference definitions so reference links resolve.
     joined.push_str("\n\n");
-    joined.push_str(document.definitions.get_or_init(|| definitions(text)));
+    joined.push_str(document.definitions.get_or_init(|| {
+        let root = row.ancestors().last().unwrap_or(row);
+        definitions(&document.lines, root)
+    }));
 
     let arena = Arena::new();
     let root = parse_document(&arena, &joined, context.options);

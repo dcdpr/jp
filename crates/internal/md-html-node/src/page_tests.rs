@@ -153,6 +153,86 @@ fn ticket_annotates_description_checklist_items_only() {
 }
 
 #[test]
+fn ticket_description_starting_with_checklist_keeps_list_in_one_part() {
+    let source = indoc! {"
+        # Title
+
+        - **Status**: Todo
+
+        - [ ] Add a test
+        - [x] Fix it
+    "};
+
+    let page = render(
+        source,
+        &request("ticket/25sh4wz-title.md", Kind::Ticket, &[]),
+    );
+
+    assert_eq!(page.parts, vec![
+        html(concat!(
+            r##"<h1 id="title" tabindex="-1"><span data-s="2" data-e="7">Title</span> "##,
+            r##"<a class="header-anchor" href="#title" "##,
+            r##"aria-label="Permalink to “Title”">&#8203;</a></h1>"##,
+            "\n",
+        )),
+        template(r#"<div class="doc-meta">"#),
+        html(concat!(
+            r#"<p class="doc-meta-line">"#,
+            r#"<span class="doc-badge doc-badge--todo">Todo</span></p>"#,
+            "\n",
+        )),
+        template("</div>"),
+        template("<TicketChildren />"),
+        html(concat!(
+            "\n<ul class=\"contains-task-list\">\n",
+            r#"<li class="task-list-item">"#,
+            r#"<input type="checkbox" class="task-list-item-checkbox" disabled "#,
+            r#"data-checklist-item="Add a test"> "#,
+            r#"<span data-s="35" data-e="45">Add a test</span></li>"#,
+            "\n",
+            r#"<li class="task-list-item">"#,
+            r#"<input type="checkbox" class="task-list-item-checkbox" disabled checked "#,
+            r#"data-checklist-item="Fix it"> "#,
+            r#"<span data-s="52" data-e="58">Fix it</span></li>"#,
+            "\n</ul>\n",
+        )),
+    ]);
+}
+
+// The link is on line 7, below the frontmatter.
+#[test]
+fn reports_link_lines_when_ranges_are_omitted() {
+    let source = indoc! {"
+        ---
+        aside: false
+        ---
+
+        # Title
+
+        See [the guide](missing.md).
+    "};
+    let request = Request {
+        omit_ranges: true,
+        ..request("guide.md", Kind::Page, &[])
+    };
+
+    let page = render(source, &request);
+
+    assert_eq!(page.links, [Link {
+        url: "./missing".to_owned(),
+        line: Some(7),
+    }]);
+    assert_eq!(page.parts, vec![html(concat!(
+        r##"<h1 id="title" tabindex="-1">Title "##,
+        r##"<a class="header-anchor" href="#title" "##,
+        r##"aria-label="Permalink to “Title”">&#8203;</a></h1>"##,
+        "\n",
+        r#"<p>See <a href="./missing">the guide</a>.</p>"#,
+        "\n",
+    ))]);
+}
+
+#[test]
 fn wiki_page_adds_status_badge_to_title_and_moves_summary_to_footer() {
     let source = indoc! {"
         # Test Layout

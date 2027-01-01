@@ -60,6 +60,9 @@ pub struct Options {
     /// text overlapping a range is truncated at the range boundary.
     /// The first omitted block for range index `N` emits a `<!--omitted N-->`
     /// placeholder comment.
+    /// When a range covers the leading items of a list, the placeholder
+    /// precedes the list, and the remaining items render as a list of their
+    /// own.
     pub omit: Vec<Range<usize>>,
 
     /// Extra links injected around unlinked text runs or code spans.

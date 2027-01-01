@@ -107,7 +107,7 @@ pub struct Link {
     /// Rewritten relative URL as emitted in the rendered HTML.
     pub url: String,
 
-    /// 1-based source line number where the link text starts, if source-mapped.
+    /// 1-based source line number where the link text starts, if known.
     pub line: Option<usize>,
 }
 
@@ -130,25 +130,26 @@ pub struct Page {
 #[must_use]
 pub fn render(source: &str, request: &Request) -> Page {
     let source = Source::new(source);
-    let (title, mut parts) = render_parts(&source, request);
     let site = Site {
         page: &request.page,
         root: &request.site,
         repository: request.repository.as_deref(),
         clean_urls: request.clean_urls,
     };
+    let (title, mut parts) = render_parts(&source, request, request.omit_ranges);
+    let mut links = rewrite_part_links(&mut parts, &site, &source);
 
-    let mut links = vec![];
-    for part in &mut parts {
-        let Part::Html(html) = part else {
-            continue;
-        };
-        let (rewritten, page_links) = rewrite_links(html, &site);
-        *html = rewritten;
-        links.extend(page_links.into_iter().map(|link| Link {
-            url: link.url,
-            line: link.offset.map(|offset| source.line_of(offset) + 1),
-        }));
+    // A link's line is read from the byte range of its text, which HTML
+    // rendered without ranges does not carry. Both renderings hold the same
+    // links in the same order.
+    if request.omit_ranges && !links.is_empty() {
+        let (_, mut mapped) = render_parts(&source, request, false);
+        let mapped = rewrite_part_links(&mut mapped, &site, &source);
+        if mapped.len() == links.len() {
+            for (link, mapped) in links.iter_mut().zip(mapped) {
+                link.line = mapped.line;
+            }
+        }
     }
 
     Page {
@@ -158,15 +159,35 @@ pub fn render(source: &str, request: &Request) -> Page {
     }
 }
 
+/// Rewrite the link `href`s in the HTML of `parts` for `site`, and return the
+/// internal page links in document order.
+fn rewrite_part_links(parts: &mut [Part], site: &Site<'_>, source: &Source<'_>) -> Vec<Link> {
+    let mut links = vec![];
+    for part in parts {
+        let Part::Html(html) = part else {
+            continue;
+        };
+        let (rewritten, page_links) = rewrite_links(html, site);
+        *html = rewritten;
+        links.extend(page_links.into_iter().map(|link| Link {
+            url: link.url,
+            line: link.offset.map(|offset| source.line_of(offset) + 1),
+        }));
+    }
+
+    links
+}
+
 /// Render `source` into its title and [`Part`] list before rewriting link
-/// `href`s.
-fn render_parts(source: &Source<'_>, request: &Request) -> (String, Vec<Part>) {
+/// `href`s, without source-mapping `<span>` wrappers when `omit_ranges` is
+/// `true`.
+fn render_parts(source: &Source<'_>, request: &Request, omit_ranges: bool) -> (String, Vec<Part>) {
     let text = source.text;
     let doc_headings = headings(text);
     let mut options = Options {
         markup: Markup::VitePress,
         front_matter: true,
-        omit_ranges: request.omit_ranges,
+        omit_ranges,
         join_wrapped_rows: true,
         links: if request.kind == Kind::Page {
             vec![]

@@ -107,6 +107,36 @@ fn reference_link_in_wrapped_cell_resolves_definition() {
 }
 
 #[test]
+fn reference_link_in_wrapped_cell_ignores_definition_in_code_block() {
+    let source = indoc! {"
+        ```md
+        [guide]: ./example.md
+        ```
+
+        | Topic | Where              |
+        | ----- | ------------------ |
+        | Setup | [the guide][guide] |
+        |       | has it             |
+
+        [guide]: ./guide.md
+    "};
+    let options = Options {
+        omit_ranges: true,
+        ..joining()
+    };
+
+    let html = render_with(source, &options).html;
+
+    assert_eq!(body(&html), indoc! {r#"
+        <tr>
+        <td>Setup</td>
+        <td><a href="./guide.md">the guide</a>
+        has it</td>
+        </tr>
+    "#});
+}
+
+#[test]
 fn the_first_row_of_a_body_continues_nothing() {
     let source = indoc! {"
         |   | A |

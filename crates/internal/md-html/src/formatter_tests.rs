@@ -237,6 +237,54 @@ fn an_omitted_block_leaves_one_comment_in_its_place() {
     "#});
 }
 
+// The two fields are bytes 5..26; comrak reads them and the two items below
+// the blank line as one loose list.
+#[test]
+fn omitting_leading_list_items_leaves_the_rest_a_list_of_its_own() {
+    let source = "# T\n\n- **A**: 1\n- **B**: 2\n\n- one\n- two\n\nText.\n";
+    let fields = 5..26;
+    let options = Options {
+        omit: vec![fields],
+        ..Options::default()
+    };
+
+    let html = render_with(source, &options).html;
+
+    assert_eq!(html, indoc! {r#"
+        <h1><span data-s="2" data-e="3">T</span></h1>
+        <!--omitted 0-->
+        <ul>
+        <li><span data-s="30" data-e="33">one</span></li>
+        <li><span data-s="36" data-e="39">two</span></li>
+        </ul>
+        <p><span data-s="41" data-e="46">Text.</span></p>
+    "#});
+}
+
+#[test]
+fn items_left_after_an_omission_stay_loose_when_blank_lines_separate_them() {
+    let source = "- **A**: 1\n\n- one\n\n- two\n";
+    let field = 0..10;
+    let options = Options {
+        omit: vec![field],
+        ..Options::default()
+    };
+
+    let html = render_with(source, &options).html;
+
+    assert_eq!(html, indoc! {r#"
+        <!--omitted 0-->
+        <ul>
+        <li>
+        <p><span data-s="14" data-e="17">one</span></p>
+        </li>
+        <li>
+        <p><span data-s="21" data-e="24">two</span></p>
+        </li>
+        </ul>
+    "#});
+}
+
 #[test]
 fn omitted_text_is_removed_from_span_and_permalink() {
     let source = "## Title {#custom}\n";
