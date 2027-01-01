@@ -18,6 +18,11 @@
 //! [plugins.command.review.options.delegate.profiles.rfd]
 //! label = "RFD review"
 //! cfg = ["review/delegate", "personas/rfd-reviewer"]
+//!
+//! [plugins.command.review.options.automate]
+//! max_rounds = 10
+//! delay_secs = 5
+//! escalate = true
 //! ```
 //!
 //! Comparison reviews track files that a configured comparison under
@@ -68,6 +73,13 @@ const DEFAULT_PROPOSAL_CHARS: usize = 2000;
 /// Default port for `jp review serve`.
 const DEFAULT_PORT: u16 = 3001;
 
+/// Default number of rounds an automated review runs at most.
+const DEFAULT_MAX_ROUNDS: u32 = 10;
+
+/// Default number of seconds an automated review waits before each run after
+/// the first.
+const DEFAULT_DELAY_SECS: u32 = 5;
+
 /// Config path of the options a pass forwards to its turn.
 const OPTIONS_KEY: &str = "plugins.command.review.options";
 
@@ -98,6 +110,10 @@ pub(crate) struct Options {
 
     /// The `delegate` section: the profiles delegated reviews run under.
     pub delegate: Delegate,
+
+    /// The `automate` section: what an automated review runs with unless the
+    /// request starting it says otherwise.
+    pub automate: Automate,
 
     /// Default comparison name used when `--compare` is passed without a name.
     pub compare: Option<String>,
@@ -137,6 +153,31 @@ pub(crate) struct Comparison {
 
     /// Default values for `{name}` placeholders in the comparison commands.
     pub args: BTreeMap<String, String>,
+}
+
+/// What an automated review runs with, from `automate`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Automate {
+    /// Rounds an automated review runs at most, unless its request names
+    /// another number.
+    pub max_rounds: u32,
+
+    /// Seconds an automated review waits before each run after the first.
+    pub delay_secs: u32,
+
+    /// Whether the assistant may escalate to the reviewer, unless its request
+    /// says otherwise.
+    pub escalate: bool,
+}
+
+impl Default for Automate {
+    fn default() -> Self {
+        Self {
+            max_rounds: DEFAULT_MAX_ROUNDS,
+            delay_secs: DEFAULT_DELAY_SECS,
+            escalate: true,
+        }
+    }
 }
 
 /// The profiles a delegated review runs under, from `delegate`.
@@ -190,6 +231,7 @@ impl Default for Options {
             compare: None,
             generated: vec![],
             comparisons: BTreeMap::new(),
+            automate: Automate::default(),
         }
     }
 }
@@ -217,6 +259,16 @@ struct Raw {
     compare: Option<String>,
     generated: Vec<String>,
     comparisons: BTreeMap<String, Comparison>,
+    automate: RawAutomate,
+}
+
+/// The `automate` section as the configuration writes it.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawAutomate {
+    max_rounds: Option<u32>,
+    delay_secs: Option<u32>,
+    escalate: Option<bool>,
 }
 
 /// The `delegate` section as the configuration writes it.
@@ -266,6 +318,7 @@ impl Options {
             compare: compare(raw.compare, &raw.comparisons)?,
             generated: generated(raw.generated)?,
             comparisons: comparisons(raw.comparisons)?,
+            automate: automate(&raw.automate)?,
         })
     }
 
@@ -641,6 +694,34 @@ fn max_chars(raw: Option<usize>, key: &str, default: usize) -> Result<usize, Str
         )),
         Some(max) => Ok(max),
     }
+}
+
+/// The `automate` section, with its defaults for what is unset: at least one
+/// round.
+fn automate(raw: &RawAutomate) -> Result<Automate, String> {
+    let defaults = Automate::default();
+
+    Ok(Automate {
+        max_rounds: max_rounds(raw.max_rounds.unwrap_or(defaults.max_rounds))
+            .map_err(|problem| format!("`{OPTIONS_KEY}.automate.max_rounds` {problem}."))?,
+        delay_secs: raw.delay_secs.unwrap_or(defaults.delay_secs),
+        escalate: raw.escalate.unwrap_or(defaults.escalate),
+    })
+}
+
+/// `rounds` as the number of rounds an automated review runs at most: at least
+/// one.
+///
+/// # Errors
+///
+/// What is wrong with `rounds`, as a fragment for a message that names where it
+/// came from.
+pub(crate) fn max_rounds(rounds: u32) -> Result<u32, String> {
+    if rounds == 0 {
+        return Err("must allow at least one round".to_owned());
+    }
+
+    Ok(rounds)
 }
 
 /// The `delegate` section, with a `default` naming a configured profile.

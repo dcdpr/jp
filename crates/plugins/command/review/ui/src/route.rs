@@ -82,11 +82,16 @@ pub enum Showing {
 
     /// What changed between two versions.
     Compare,
+
+    /// What the automated review `number` changed: from the version it started
+    /// with, `from`, to the latest when it ended, `to`.
+    Automation { number: u32, from: u32, to: u32 },
 }
 
 impl Showing {
-    /// The value of the picker's option for this: `latest`, `v3`, `p2`, or
-    /// `compare`.
+    /// The value of the picker's option for this: `latest`, `v3`, `p2`,
+    /// `compare`, or `a1-4-6` for what automated review 1 changed from version
+    /// 4 to version 6.
     #[must_use]
     pub fn value(self) -> String {
         match self {
@@ -94,6 +99,7 @@ impl Showing {
             Self::Version(version) => format!("v{version}"),
             Self::Pass(pass) => format!("p{pass}"),
             Self::Compare => "compare".to_owned(),
+            Self::Automation { number, from, to } => format!("a{number}-{from}-{to}"),
         }
     }
 
@@ -105,14 +111,50 @@ impl Showing {
             "compare" => return Some(Self::Compare),
             _ => {}
         }
-        let (kind, number) = value.split_at_checked(1)?;
-        let number = number.parse().ok()?;
+        let (kind, rest) = value.split_at_checked(1)?;
+        if kind == "a" {
+            let mut numbers = rest.split('-').map(str::parse);
+            let (number, from, to) = (
+                numbers.next()?.ok()?,
+                numbers.next()?.ok()?,
+                numbers.next()?.ok()?,
+            );
+
+            return numbers
+                .next()
+                .is_none()
+                .then_some(Self::Automation { number, from, to });
+        }
+        let number = rest.parse().ok()?;
 
         match kind {
             "v" => Some(Self::Version(number)),
             "p" => Some(Self::Pass(number)),
             _ => None,
         }
+    }
+
+    /// What comparing `span` shows when it is what one of `automations`
+    /// changed, each an automated review's number and the two versions it
+    /// changed the files between; `None` for any other span.
+    #[must_use]
+    pub fn of_automation(span: Span, automations: &[(u32, [u32; 2])]) -> Option<Self> {
+        let Span::Versions {
+            from: Some(from),
+            to: Some(to),
+        } = span
+        else {
+            return None;
+        };
+
+        automations
+            .iter()
+            .find(|(_, versions)| *versions == [from, to])
+            .map(|(number, _)| Self::Automation {
+                number: *number,
+                from,
+                to,
+            })
     }
 }
 
@@ -217,6 +259,10 @@ impl ReviewView {
     }
 
     /// What the view shows of its file.
+    ///
+    /// Two versions compared read as [`Showing::Compare`]: the view doesn't
+    /// know whether an automated review changed the files between them, which
+    /// [`Showing::of_automation`] says.
     #[must_use]
     pub fn showing(&self) -> Showing {
         match (self.changes.map(|changes| changes.span), self.version) {
@@ -248,6 +294,13 @@ impl ReviewView {
                 changes(Span::Versions {
                     from: None,
                     to: self.version,
+                }),
+            ),
+            Showing::Automation { from, to, .. } => (
+                self.version,
+                changes(Span::Versions {
+                    from: Some(from),
+                    to: Some(to),
                 }),
             ),
         };

@@ -32,9 +32,11 @@ use std::fmt;
 use chrono::{DateTime, Utc};
 // `review.json` stores it as the HTTP API writes it.
 pub use jp_review_api::Outcome;
+use jp_review_api::RunKind;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    automation::RoundRef,
     delegation::Proposed,
     model::{Comment, Refusal, Reply, Review, Role, Why},
 };
@@ -193,6 +195,10 @@ pub struct NewPass {
     /// The conversation the pass is asked to run in; the review's own, or a new
     /// one when the review has none, when absent.
     pub conversation: Option<String>,
+
+    /// The round of an automated review that starts it; `None` when the
+    /// reviewer does.
+    pub round: Option<RoundRef>,
 }
 
 impl Passes {
@@ -359,9 +365,12 @@ impl Review {
     /// A pass needs a comment to send or a message, runs only while no other
     /// pass or delegated review runs, and is refused while proposals wait: it
     /// would send them under the reviewer's name unread.
+    /// One the reviewer sends while an automated review waits ends that
+    /// automated review as superseded.
     pub fn submit(&mut self, new: NewPass) -> Result<u32, Refusal> {
         self.writable()?;
         self.idle()?;
+        self.admits_run(new.round)?;
         if let Some(named) = new
             .conversation
             .as_deref()
@@ -380,6 +389,26 @@ impl Review {
         }
 
         let number = self.passes.list.last().map_or(1, |pass| pass.number + 1);
+        let comments = self.send(comments, number)?;
+        self.passes.list.push(Pass {
+            number,
+            author: new.author,
+            created_at: new.created_at,
+            version: new.version,
+            comments,
+            message: new.message,
+            conversation,
+            ended: None,
+        });
+        self.note_run(new.round, RunKind::Pass, number, new.created_at);
+
+        Ok(number)
+    }
+
+    /// Record that pass `number` sends `comments`, and reports the moves and
+    /// the suggestions answered that no pass has told the assistant of,
+    /// returning the comments the pass lists: each thread once, in order.
+    fn send(&mut self, comments: Vec<u32>, number: u32) -> Result<Vec<u32>, Refusal> {
         // Passes that ended before running a turn never delivered their move
         // notes; re-report them in this pass.
         let unread: Vec<u32> = self
@@ -406,18 +435,8 @@ impl Review {
             .collect();
         comments.sort_unstable();
         comments.dedup();
-        self.passes.list.push(Pass {
-            number,
-            author: new.author,
-            created_at: new.created_at,
-            version: new.version,
-            comments,
-            message: new.message,
-            conversation,
-            ended: None,
-        });
 
-        Ok(number)
+        Ok(comments)
     }
 }
 

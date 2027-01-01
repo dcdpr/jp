@@ -30,6 +30,8 @@ pub(crate) mod test_support;
 
 #[path = "compare_tests.rs"]
 mod compare_tests;
+#[path = "automate_tests.rs"]
+mod automate_tests;
 
 #[path = "delegate_tests.rs"]
 mod delegate_tests;
@@ -1910,6 +1912,7 @@ fn a_pass_left_by_a_gone_process_is_recorded_as_interrupted() {
                     only: vec![],
                     message: None,
                     conversation: None,
+                    round: None,
                 })
                 .map_err(|refusal| refusal.message(review_id))
         })

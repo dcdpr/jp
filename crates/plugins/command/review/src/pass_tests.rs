@@ -58,6 +58,7 @@ fn new_pass(only: &[u32], message: Option<&str>, conversation: Option<&str>) -> 
         only: only.to_vec(),
         message: message.map(ToOwned::to_owned),
         conversation: conversation.map(ToOwned::to_owned),
+        round: None,
     }
 }
 

@@ -217,6 +217,8 @@ fn an_endorsed_proposal_moves_on_the_record() {
         dismissed_at: None,
         shared: false,
         notes_from: 0,
+        edit: false,
+        automation: None,
     });
 
     assert_eq!(
@@ -273,6 +275,8 @@ fn moving_a_proposed_reply_moves_its_thread() {
         dismissed_at: None,
         shared: false,
         notes_from: 0,
+        edit: false,
+        automation: None,
     });
 
     assert_eq!(

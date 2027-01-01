@@ -62,10 +62,11 @@ fn comment(range: Option<&str>, suggestion: Option<&str>, draft_reply: Option<&s
 /// for, and may be empty.
 #[test]
 fn a_delegated_review_starts_under_its_profile() {
-    let draft = Draft::delegate("rfd".to_owned(), "RFD review".to_owned());
+    let draft = Draft::delegate("rfd".to_owned(), "RFD review".to_owned(), None);
 
     assert_eq!(draft.kind.title(), "Review with RFD review");
-    assert_eq!(draft.kind.save(), "Start");
+    assert_eq!(draft.save(), "Start");
+    assert_eq!(draft.automation, None);
     assert_eq!(problem(&draft), None);
     assert_eq!(
         call("R-1h4k2m9", &draft),
@@ -77,6 +78,113 @@ fn a_delegated_review_starts_under_its_profile() {
             }
         )
     );
+}
+
+/// What an automated review runs with unless the draft says otherwise.
+const DEFAULTS: AutomateDefaults = AutomateDefaults {
+    max_rounds: 10,
+    escalate: true,
+};
+
+/// A delegated review's draft, on a server that runs automated reviews, with
+/// the box that starts one checked or not.
+fn delegating(automated: bool) -> Draft {
+    let mut draft = Draft::delegate("rfd".to_owned(), "RFD review".to_owned(), Some(DEFAULTS));
+    if let Some(settings) = &mut draft.automation {
+        settings.automated = automated;
+    }
+
+    draft
+}
+
+/// On a server that runs automated reviews the draft holds their defaults, and
+/// still starts one delegated review until the reviewer says otherwise.
+#[test]
+fn a_delegated_review_starts_alone_unless_it_is_automated() {
+    let draft = delegating(false);
+
+    assert_eq!(
+        draft.automation,
+        Some(Settings {
+            automated: false,
+            max_rounds: 10,
+            escalate: true,
+        })
+    );
+    assert!(!draft.automated());
+    assert_eq!(draft.save(), "Start");
+    assert_eq!(call("R-1h4k2m9", &draft), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/delegations".to_owned(),
+        body: Some(r#"{"profile":"rfd"}"#.to_owned()),
+    });
+}
+
+/// Checking the box makes the same draft start an automated review under its
+/// profile, with the settings it holds and the message to the delegate.
+#[test]
+fn an_automated_review_starts_under_the_profile_with_its_settings() {
+    let opened = delegating(true);
+    let changed = Draft {
+        body: " Look at the flags. ".to_owned(),
+        automation: Some(Settings {
+            automated: true,
+            max_rounds: 3,
+            escalate: false,
+        }),
+        ..opened.clone()
+    };
+
+    assert!(opened.automated());
+    assert_eq!(opened.kind.title(), "Review with RFD review");
+    assert_eq!(opened.save(), "Start automated review");
+    assert_eq!(problem(&opened), None);
+    assert_eq!(call("R-1h4k2m9", &opened), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/automations".to_owned(),
+        body: Some(r#"{"profile":"rfd","max_rounds":10,"escalate":true}"#.to_owned()),
+    });
+    assert_eq!(call("R-1h4k2m9", &changed), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/automations".to_owned(),
+        body: Some(
+            r#"{"profile":"rfd","max_rounds":3,"escalate":false,"message":" Look at the flags. "}"#
+                .to_owned()
+        ),
+    });
+}
+
+/// A rounds field that holds no number reads as no rounds, which an automated
+/// review can't start with; a delegated review doesn't read the field.
+#[test]
+fn an_automated_review_needs_a_round() {
+    let no_rounds = |automated| Draft {
+        automation: Some(Settings {
+            automated,
+            max_rounds: 0,
+            escalate: true,
+        }),
+        ..delegating(automated)
+    };
+
+    assert_eq!(problem(&no_rounds(true)), Some("Run at least one round."));
+    assert_eq!(problem(&no_rounds(false)), None);
+}
+
+/// The settings survive a reload of the tab with the rest of the draft.
+#[test]
+fn an_automated_review_draft_round_trips_through_storage() {
+    let draft = Draft {
+        body: "Look.".to_owned(),
+        ..delegating(true)
+    };
+    let stored = encode(&draft);
+
+    assert_eq!(
+        stored,
+        r#"{"kind":{"delegate":{"profile":"rfd","label":"RFD review"}},"body":"Look.","automation":{"automated":true,"max_rounds":10,"escalate":true}}"#
+    );
+    assert_eq!(decode(&stored), Some(draft));
 }
 
 /// A suggestion starts from the raw source the range covers, Markdown syntax
@@ -406,6 +514,54 @@ fn an_answer_to_a_proposal_sends_its_note_and_shares_only_a_dismissal() {
     );
     assert!(dismissal.kind.can_share());
     assert!(!referral.kind.can_share());
+}
+
+/// Only a referral can let the assistant edit files: one proposal or all of
+/// them, and never an endorsement or a dismissal, whatever the draft holds.
+#[test]
+fn only_a_referral_lets_the_assistant_edit() {
+    let proposal = comment(None, None, None);
+    let referral = Draft {
+        edit: true,
+        ..Draft::answer(&proposal, Answer::Refer).unwrap()
+    };
+    let referrals = Draft {
+        edit: true,
+        ..Draft::settle(vec![6, 7], Answer::Refer)
+    };
+    let endorsement = Draft {
+        edit: true,
+        ..Draft::answer(&proposal, Answer::Endorse).unwrap()
+    };
+    let dismissals = Draft {
+        edit: true,
+        ..Draft::settle(vec![3], Answer::Dismiss)
+    };
+
+    assert_eq!(call("R-1h4k2m9", &referral), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/comments/3/refer".to_owned(),
+        body: Some(r#"{"edit":true}"#.to_owned()),
+    });
+    assert_eq!(call("R-1h4k2m9", &referrals), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/proposals/refer".to_owned(),
+        body: Some(r#"{"comments":[6,7],"edit":true}"#.to_owned()),
+    });
+    assert_eq!(call("R-1h4k2m9", &endorsement), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/comments/3/endorse".to_owned(),
+        body: Some("{}".to_owned()),
+    });
+    assert_eq!(call("R-1h4k2m9", &dismissals), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/proposals/dismiss".to_owned(),
+        body: Some(r#"{"comments":[3]}"#.to_owned()),
+    });
+    assert!(referral.kind.can_edit());
+    assert!(referrals.kind.can_edit());
+    assert!(!endorsement.kind.can_edit());
+    assert!(!dismissals.kind.can_edit());
 }
 
 /// Answering every listed proposal names them, with the note on each, and

@@ -15,7 +15,10 @@ use tokio::sync::watch;
 
 use super::*;
 use crate::{
-    model::{Reply as Answered, Role, Verdict},
+    anchor::{Anchor, Target as On},
+    automate,
+    automation::{Automation, AutomationRun},
+    model::{Content, NewComment, Reply as Answered, Review, Role, Verdict},
     options::Options,
     pass::{Ended, Outcome, Pass},
     store::{Store, now},
@@ -36,6 +39,11 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
+    fixture_with(Options::default())
+}
+
+/// [`fixture`], for a server configured with `options`.
+fn fixture_with(options: Options) -> Fixture {
     let root = Utf8TempDir::new().unwrap();
     fs::create_dir_all(root.path().join("docs")).unwrap();
     fs::write(root.path().join("docs/a.md"), "# Title\n\nFirst line.\n").unwrap();
@@ -43,7 +51,7 @@ fn fixture() -> Fixture {
         root: root.path().to_owned(),
         root_key: ROOT_KEY.to_owned(),
         config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
-        options: Options::default(),
+        options,
         store: Store::new(root.path().join(".user/review")),
     });
 
@@ -204,7 +212,7 @@ async fn a_stop_before_the_conversation_exists_waits_for_it() {
     let query = f.written.first_query().await;
 
     assert_eq!(
-        f.passes.stop(f.id, Some(Run::Pass(1))),
+        f.passes.stop(f.id, Some(Target::Run(Run::Pass(1)))),
         Ok(Stop::Stopping(Run::Pass(1)))
     );
     assert_eq!(f.written.interrupts(), [] as [InterruptRequest; 0]);
@@ -371,16 +379,452 @@ async fn a_stop_naming_another_pass_stops_nothing() {
     let query = f.written.first_query().await;
 
     assert_eq!(
-        f.passes.stop(f.id, Some(Run::Pass(2))),
+        f.passes.stop(f.id, Some(Target::Run(Run::Pass(2)))),
         Ok(Stop::Other {
-            running: Run::Pass(1),
-            asked: Run::Pass(2),
+            running: Target::Run(Run::Pass(1)),
+            asked: Target::Run(Run::Pass(2)),
         })
     );
     assert_eq!(f.written.interrupts(), [] as [InterruptRequest; 0]);
 
     f.host.completed(&query, QueryOutcome::Finished);
     assert_eq!(within(f.ended()).await.outcome, Outcome::Completed);
+}
+
+/// The options of a server that runs automated reviews: one profile, `rfd`, and
+/// `delay_secs` to wait before each run after the first.
+fn automating(delay_secs: u32) -> Options {
+    let options = json!({
+        "delegate": { "profiles": { "rfd": { "cfg": ["review/delegate"] } } },
+        "automate": { "delay_secs": delay_secs }
+    });
+
+    Options::read(options.as_object().unwrap()).unwrap()
+}
+
+impl Fixture {
+    /// Start an automated review with the server's defaults, returning what the
+    /// request is answered with.
+    async fn automate(&self) -> Result<Reply, ApiError> {
+        let workspace = Arc::clone(&self.workspace);
+
+        within(
+            self.passes
+                .automate(workspace, self.id, automate::Request::default()),
+        )
+        .await
+    }
+
+    /// The query at `index` among those the server sent, once it has.
+    async fn query(&self, index: usize) -> QueryRequest {
+        let written = self.written.clone();
+        eventually(move || written.queries().len() > index).await;
+
+        self.written.queries().remove(index)
+    }
+
+    /// Wait until the review holds what `holds` says.
+    async fn until(&self, holds: impl Fn(&Review) -> bool) {
+        let (store, id) = (self.store.clone(), self.id);
+        eventually(move || store.peek(id).is_ok_and(|review| holds(&review))).await;
+    }
+
+    /// Automated review 1, as the store holds it.
+    fn automation(&self) -> Automation {
+        let review = self.store.peek(self.id).unwrap();
+
+        review.automations.get(1).unwrap().clone()
+    }
+
+    /// Have the delegated review running in [`CONVERSATION`] propose a comment
+    /// on the review, once the host's conversation is recorded for it.
+    async fn propose(&self) {
+        self.until(|review| review.delegations.proposing(CONVERSATION).is_some())
+            .await;
+        self.store
+            .update(self.id, |review, _| {
+                let delegation = review.delegations.running().map_or(0, |found| found.number);
+                review
+                    .propose(delegation, NewComment {
+                        role: Role::Reviewer,
+                        author: "rfd".to_owned(),
+                        created_at: now(),
+                        content: Content {
+                            anchor: Anchor {
+                                version: 1,
+                                target: On::Review,
+                            },
+                            body: "Name it.".to_owned(),
+                            suggestion: None,
+                            question: false,
+                        },
+                    })
+                    .map_err(|refusal| refusal.message(self.id))
+            })
+            .unwrap();
+    }
+
+    /// Have the assistant accept comment `number` during the pass running, once
+    /// the host's conversation is recorded for it.
+    async fn accept(&self, number: u32) {
+        self.until(|review| review.passes.admits(CONVERSATION))
+            .await;
+        self.store
+            .update(self.id, |review, _| {
+                review
+                    .answer(number, Answered {
+                        role: Role::Assistant,
+                        author: "jp".to_owned(),
+                        created_at: now(),
+                        body: "Done.".to_owned(),
+                        verdict: Some(Verdict::Accept),
+                        pass: None,
+                        change: None,
+                        reference: None,
+                        proposed: None,
+                        suggestion: None,
+                    })
+                    .map_err(|refusal| refusal.message(self.id))
+            })
+            .unwrap();
+    }
+
+    /// Start an automated review and run the delegated review of its first
+    /// round, which proposes one comment, so that it waits before its pass.
+    async fn automate_until_it_waits(&mut self) {
+        self.automate().await.unwrap();
+        let delegation = self.query(0).await;
+        self.host.created(&delegation);
+        self.propose().await;
+        self.host.completed(&delegation, QueryOutcome::Finished);
+        self.until(|review| {
+            review
+                .automations
+                .get(1)
+                .is_some_and(|found| found.next.is_some())
+        })
+        .await;
+    }
+
+    /// Wait until the server has let go of the automated review, and check that
+    /// it let go of the review's `.automation` lock with it.
+    async fn let_go(&self) {
+        let (passes, id) = (Arc::clone(&self.passes), self.id);
+        eventually(move || passes.driving(id).is_none()).await;
+
+        assert!(
+            self.store.lock_automation(self.id).unwrap().is_some(),
+            ".automation is let go"
+        );
+    }
+}
+
+/// The server drives the rounds on its own: the delegated review, the pass that
+/// sends what it proposed beside the reviewer's draft, and the delegated review
+/// of the next round, which proposes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automated_review_is_driven_until_nothing_is_proposed() {
+    let mut f = fixture_with(automating(0));
+
+    let reply = f.automate().await.unwrap();
+    assert_eq!(reply.status, StatusCode::ACCEPTED);
+    assert_eq!(body(&reply)["number"], 1);
+    assert_eq!(body(&reply)["profile"], "rfd");
+    assert_eq!(f.passes.driving(f.id), Some(1));
+
+    let delegation = f.query(0).await;
+    assert!(delegation.content.contains("\n## Automated review\n"));
+    f.host.created(&delegation);
+    f.propose().await;
+    f.host.completed(&delegation, QueryOutcome::Finished);
+
+    let pass = f.query(1).await;
+    assert!(pass.content.contains("\n## Automated review\n"));
+    f.host.created(&pass);
+    f.accept(1).await;
+    f.accept(2).await;
+    f.host.completed(&pass, QueryOutcome::Finished);
+
+    let second = f.query(2).await;
+    assert_eq!(second.conversation, CONVERSATION);
+    f.host.completed(&second, QueryOutcome::Finished);
+
+    f.until(|review| review.automations.running().is_none())
+        .await;
+    let automation = f.automation();
+    assert_eq!(
+        automation.ended.as_ref().map(|ended| ended.reason),
+        Some(Reason::NothingProposed)
+    );
+    assert_eq!(
+        automation
+            .runs
+            .iter()
+            .map(AutomationRun::name)
+            .collect::<Vec<_>>(),
+        ["delegated review 1", "pass 1", "delegated review 2"]
+    );
+    let review = f.store.peek(f.id).unwrap();
+    assert_eq!(review.passes.get(1).unwrap().comments, [1, 2]);
+    f.let_go().await;
+}
+
+/// Cancelling the countdown ends the automated review before the pass starts,
+/// and the request is answered once the end is recorded.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_a_waiting_automated_review_ends_it_as_cancelled() {
+    let mut f = fixture_with(automating(60));
+    f.automate_until_it_waits().await;
+
+    assert_eq!(
+        f.passes.stop(f.id, Some(Target::Automation(1))),
+        Ok(Stop::Ending(1))
+    );
+    let reply = within(f.passes.ended(&f.workspace, f.id, 1)).await.unwrap();
+
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(body(&reply)["ended"]["reason"], "cancelled");
+    assert_eq!(body(&reply).get("next"), None);
+    let review = f.store.peek(f.id).unwrap();
+    assert_eq!(review.passes.list, [] as [Pass; 0]);
+    assert_eq!(f.written.queries().len(), 1);
+    f.let_go().await;
+}
+
+/// Ending an automated review while a run of its own is in flight stops the run
+/// first, and the automated review ends as cancelled once the run has, not as a
+/// run that failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_an_automated_review_stops_its_run_first() {
+    let mut f = fixture_with(automating(0));
+    f.automate().await.unwrap();
+    let delegation = f.query(0).await;
+    f.host.created(&delegation);
+    f.until(|review| review.delegations.proposing(CONVERSATION).is_some())
+        .await;
+
+    assert_eq!(
+        f.passes.stop(f.id, Some(Target::Automation(1))),
+        Ok(Stop::Stopping(Run::Delegation(1)))
+    );
+    let written = f.written.clone();
+    eventually(move || !written.interrupts().is_empty()).await;
+    assert_eq!(f.automation().ended, None, "it waits for the run to end");
+
+    f.host.completed(&delegation, QueryOutcome::Stopped);
+    f.until(|review| review.automations.running().is_none())
+        .await;
+
+    assert_eq!(
+        f.automation().ended.map(|ended| ended.reason),
+        Some(Reason::Cancelled)
+    );
+    let review = f.store.peek(f.id).unwrap();
+    assert_eq!(
+        review
+            .delegations
+            .get(1)
+            .and_then(|found| found.ended.as_ref())
+            .map(|ended| ended.outcome),
+        Some(Outcome::Stopped)
+    );
+    assert_eq!(f.written.queries().len(), 1);
+    f.let_go().await;
+}
+
+/// Stopping a run by its own number ends the automated review that started it
+/// as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_a_run_by_its_number_ends_its_automated_review() {
+    let mut f = fixture_with(automating(0));
+    f.automate().await.unwrap();
+    let delegation = f.query(0).await;
+    f.host.created(&delegation);
+    f.until(|review| review.delegations.proposing(CONVERSATION).is_some())
+        .await;
+
+    assert_eq!(
+        f.passes.stop(f.id, Some(Target::Run(Run::Delegation(1)))),
+        Ok(Stop::Stopping(Run::Delegation(1)))
+    );
+    f.host.completed(&delegation, QueryOutcome::Stopped);
+    f.until(|review| review.automations.running().is_none())
+        .await;
+
+    assert_eq!(
+        f.automation().ended.map(|ended| ended.reason),
+        Some(Reason::Cancelled)
+    );
+}
+
+/// The server is shutting down: the automated review it drives ends as
+/// interrupted before the server exits, and none is started after.
+#[tokio::test(flavor = "multi_thread")]
+async fn shutting_down_ends_a_driven_automated_review_as_interrupted() {
+    let mut f = fixture_with(automating(60));
+    f.automate_until_it_waits().await;
+
+    f.passes.stop_all();
+    within(f.passes.wait()).await;
+
+    assert_eq!(
+        f.automation().ended.map(|ended| ended.reason),
+        Some(Reason::Interrupted)
+    );
+    assert_eq!(f.passes.driving(f.id), None);
+    assert_eq!(
+        f.automate().await,
+        Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The server is shutting down, and starts no more passes or delegated reviews."
+        ))
+    );
+}
+
+/// A pass the reviewer sends while the automated review waits ends it as
+/// superseded; the server lets go of it at once, and leaves the pass running.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_sent_during_a_wait_supersedes_the_automated_review() {
+    let mut f = fixture_with(automating(60));
+    f.automate_until_it_waits().await;
+
+    within(f.start(Some("jp-c17629384711")))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        f.automation().ended.map(|ended| ended.reason),
+        Some(Reason::Superseded)
+    );
+    f.let_go().await;
+    assert_eq!(f.passes.running(f.id), Some(Run::Pass(1)));
+    assert_eq!(f.written.interrupts(), [] as [InterruptRequest; 0]);
+}
+
+/// A review has one automated review at a time, which its lock says while the
+/// server drives one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_runs_one_automated_review_at_a_time() {
+    let mut f = fixture_with(automating(60));
+    f.automate_until_it_waits().await;
+
+    assert_eq!(
+        f.automate().await,
+        Err(ApiError::conflict(format!(
+            "An automated review of {} is running; stop it where it runs.",
+            f.id
+        )))
+    );
+}
+
+/// A run the host refuses records why itself, and ends the automated review as
+/// failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_the_host_refuses_ends_the_automated_review() {
+    let mut f = fixture_with(automating(0));
+    f.automate().await.unwrap();
+    let delegation = f.query(0).await;
+
+    f.host.answer(&HostToPlugin::Error(ErrorResponse {
+        id: delegation.id.clone(),
+        request: Some("query".to_owned()),
+        message: "unknown configuration `review/delegate`".to_owned(),
+    }));
+    f.until(|review| review.automations.running().is_none())
+        .await;
+
+    let automation = f.automation();
+    let ended = automation.ended.clone().unwrap();
+    assert_eq!((ended.reason, ended.error), (Reason::RunFailed, None));
+    assert_eq!(
+        automation.summary().as_deref(),
+        Some("Automated review 1 ended after 1 round: delegated review 1 didn't complete.")
+    );
+    let review = f.store.peek(f.id).unwrap();
+    assert_eq!(
+        review
+            .delegations
+            .get(1)
+            .and_then(|found| found.ended.as_ref())
+            .and_then(|ended| ended.error.as_deref()),
+        Some("unknown configuration `review/delegate`")
+    );
+    f.let_go().await;
+}
+
+/// A run that can't be recorded, here because another process holds the
+/// review's `.pass` lock, ends the automated review as failed, with why: no run
+/// is there to say it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_cant_be_recorded_ends_the_automated_review() {
+    let f = fixture_with(automating(0));
+    let held = f.store.lock_pass(f.id).unwrap().unwrap();
+
+    f.automate().await.unwrap();
+    f.until(|review| review.automations.running().is_none())
+        .await;
+
+    let automation = f.automation();
+    let ended = automation.ended.clone().unwrap();
+    assert_eq!(ended.reason, Reason::RunFailed);
+    assert_eq!(
+        ended.error,
+        Some(format!(
+            "A pass or delegated review of {} is running; wait for it to end, or stop it where it \
+             runs.",
+            f.id
+        ))
+    );
+    assert_eq!(automation.runs, []);
+    assert_eq!(f.written.queries(), [] as [QueryRequest; 0]);
+    drop(held);
+    f.let_go().await;
+}
+
+/// What a request to stop finds, for each thing it can name and each thing the
+/// server can be running.
+#[test]
+fn a_stop_finds_what_it_names_among_what_runs() {
+    let pass = Run::Pass(3);
+    let own = Some((pass, Some(1)));
+    let reviewers = Some((pass, None));
+    let run = |run| Some(Target::Run(run));
+    let automation = |number| Some(Target::Automation(number));
+
+    // Nothing runs.
+    assert_eq!(stop_of(None, None, None), Stop::None);
+    assert_eq!(stop_of(None, None, run(pass)), Stop::None);
+    assert_eq!(stop_of(None, None, automation(1)), Stop::None);
+    // A run the reviewer started.
+    assert_eq!(stop_of(reviewers, None, None), Stop::Stopping(pass));
+    assert_eq!(stop_of(reviewers, None, run(pass)), Stop::Stopping(pass));
+    assert_eq!(stop_of(reviewers, None, run(Run::Pass(2))), Stop::Other {
+        running: Target::Run(pass),
+        asked: Target::Run(Run::Pass(2)),
+    });
+    assert_eq!(stop_of(reviewers, None, automation(1)), Stop::Other {
+        running: Target::Run(pass),
+        asked: Target::Automation(1),
+    });
+    // An automated review that waits.
+    assert_eq!(stop_of(None, Some(1), None), Stop::Ending(1));
+    assert_eq!(stop_of(None, Some(1), automation(1)), Stop::Ending(1));
+    assert_eq!(stop_of(None, Some(1), automation(2)), Stop::Other {
+        running: Target::Automation(1),
+        asked: Target::Automation(2),
+    });
+    assert_eq!(stop_of(None, Some(1), run(pass)), Stop::Other {
+        running: Target::Automation(1),
+        asked: Target::Run(pass),
+    });
+    // An automated review whose run is in flight.
+    assert_eq!(stop_of(own, Some(1), None), Stop::Stopping(pass));
+    assert_eq!(stop_of(own, Some(1), run(pass)), Stop::Stopping(pass));
+    assert_eq!(stop_of(own, Some(1), automation(1)), Stop::Stopping(pass));
+    // A run that superseded the automated review, whose task hasn't let go
+    // yet: ending the automated review leaves the run alone.
+    assert_eq!(stop_of(reviewers, Some(1), automation(1)), Stop::Ending(1));
 }
 
 /// The host reports the last thing the assistant said, and the pass keeps it.

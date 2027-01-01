@@ -38,7 +38,7 @@ HTTP API.
 - **Pass**: a batch of comments and replies submitted to the assistant, together
   with the turn that answers them.
 - **Verdict**: the assistant's disposition on a comment: `accept`, `amend`,
-  `decline`, `defer`, `ask`, `answered`, or `suggest`.
+  `decline`, `defer`, `ask`, `answered`, `suggest`, or `escalate`.
 
 Other review tools call a comment and its replies a thread; this RFD uses
 "comment" for both to avoid confusion with JP's conversation `Thread`.
@@ -270,6 +270,19 @@ reviewer's response.
 | `ask`      | Asks a clarifying question before making a change.                                      |
 | `answered` | Answers the comment with an explanation, and makes no change.                           |
 | `suggest`  | Suggests a replacement for the reviewer to apply without editing the file.              |
+| `escalate` | Leaves the comment to the reviewer, in a pass of an automated review, and changes none. |
+
+**Escalation.** `escalate` says the point is too significant to settle without
+the reviewer.
+`review_reply` accepts it only from a pass that a running automated review
+started, and only when that automated review allows it ([RFD 150]); anywhere
+else the tool refuses it and names `ask`.
+The pass goes on answering its other comments.
+When it ends, the automated review ends as `escalated`, and the escalated
+comments wait on the reviewer as a comment answered with `ask` does.
+The `verdict` enum of `tools/reply.toml` lists the value, which a workspace
+picks up by running `jp review tools init` again; under an older definition the
+assistant cannot escalate, and the rest of an automated review works.
 
 **Suggested change.** A reply with the verdict `suggest` carries replacement
 text for a file range without modifying the file.
@@ -453,12 +466,13 @@ Each review lives in its own directory named after its ID (`R-` followed by a
     review.json
     .lock
     .pass
+    .automation
     blobs/<sha256>
 ```
 
 `review.json` stores all review metadata: title, named file paths or comparison
-configuration, version manifests, comments, replies, passes, and reviewer
-progress.
+configuration, version manifests, comments, replies, passes, delegated reviews,
+automated reviews, and reviewer progress.
 A version manifest maps each path to a bare SHA-256 blob hash (text file),
 `null` (absent file), or a JSON object when carrying extra metadata (binary
 content hash, rename source path, or `generated` flag).
@@ -491,6 +505,14 @@ its turn, or one whose turn has finished but whose outcome is not yet recorded,
 is never mistaken for an abandoned one.
 Because only the owner records an outcome, and it releases `.pass` only after
 doing so, a turn that finishes late cannot record its outcome over a newer pass.
+
+**Automated review ownership.** The process driving an automated review ([RFD
+150]) holds a third advisory lock, on `.automation`, for as long as it drives.
+`.pass` is free between the runs of an automated review, so it cannot tell one
+that waits to start its next run from one its process left behind.
+An automated review in `review.json` without an end belongs to whoever holds
+`.automation`, and a command that finds one with the lock free records it as
+`interrupted`.
 
 Every comment, reply, and pass records its author and timestamp.
 The reviewer's author name comes from `user.name` (resolved the same way as in
@@ -806,6 +828,7 @@ wherever the store lives.
 | `resolve COMMENT... \| --accepted ID`                                | Mark specific comments, or all `accept`-verdict comments, closed.                         |
 | `apply COMMENT`, `reject COMMENT`                                    | Apply or reject the assistant's suggested change on a comment and resolve the comment.    |
 | `submit ID [--only N,...] [-m BODY] [--id CONVERSATION] [--cfg ...]` | Submit pending comments/replies and run a pass.                                           |
+| `automate ID [--profile P] [--max-rounds N] [--no-escalate] [-m B]`  | Run an automated review: rounds of a delegated review and a pass ([RFD 150]).             |
 | `close ID`                                                           | Close a completed review.                                                                 |
 | `serve [--bind ADDR] [--port PORT] [--allowed-host NAME]`            | Run the local HTTP server.                                                                |
 | `init DIR [--vcs git]`                                               | Generate `review.toml` and `delegate.toml`, and with `--vcs`, `comparisons.toml`.         |
@@ -857,15 +880,16 @@ connection to the host so it can start turns with `query` and stop them with
 | `POST /api/reviews/{id}/comments/{n}/reopen`                       | Reopen a resolved comment or a dismissed proposal.                                            |
 | `POST /api/reviews/{id}/comments/{n}/move`                         | Move a range-anchored comment to another range; sent comments record the move in the thread.  |
 | `POST /api/reviews/{id}/comments/{n}/endorse`, `/dismiss`          | Endorse or dismiss a delegated review proposal ([RFD 150]).                               |
-| `POST /api/reviews/{id}/comments/{n}/refer`                        | Refer a delegated review proposal to the assistant ([RFD 150]).                           |
+| `POST /api/reviews/{id}/comments/{n}/refer`                        | Refer a delegated review proposal to the assistant, with `edit` to allow edits ([RFD 150]).   |
 | `POST /api/reviews/{id}/proposals/endorse`, `/dismiss`             | Endorse or dismiss the listed proposals, or all proposals ([RFD 150]).                    |
 | `POST /api/reviews/{id}/proposals/refer`                           | Refer the listed proposals, or all proposals ([RFD 150]).                                 |
 | `POST /api/reviews/{id}/delegations`                               | Start a delegated review ([RFD 150]).                                                     |
+| `POST /api/reviews/{id}/automations`                               | Start an automated review, which the server drives from then on ([RFD 150]).                  |
 | `POST /api/reviews/{id}/approvals`                                 | Approve a range of a file.                                                                    |
 | `DELETE /api/reviews/{id}/approvals/{n}`                           | Remove an approval.                                                                           |
 | `PUT`, `DELETE /api/reviews/{id}/read`                             | Record read progress through the last line of a range, or clear it for a file.                |
 | `POST /api/reviews/{id}/passes`                                    | Submit a pass; returns once the delegated turn has started.                                   |
-| `POST /api/reviews/{id}/stop`                                      | Stop the active pass or delegated review on the review.                                       |
+| `POST /api/reviews/{id}/stop`                                      | Stop the active pass or delegated review on the review, and end its automated review.         |
 | `POST /api/reviews/{id}/close`                                     | Close a completed review.                                                                     |
 | `POST /api/reviews/{id}/reopen`                                    | Reopen a closed review.                                                                       |
 
@@ -889,10 +913,17 @@ The turn preserves all events committed up to that point, the host answers
 `query` with `outcome = "stopped"`, and the server records the pass as
 `stopped`.
 
+A request to stop names a pass, a delegated review, or an automated review, or
+nothing, for whatever the server runs.
+Stopping a run an automated review started ends that automated review as
+`cancelled` once the run has recorded how it ended, and so does naming the
+automated review, which stops its run first when one is in flight.
+
 **Graceful shutdown.** When the server receives a `shutdown` message from the
 host, it stops accepting new HTTP requests, sends a `stop` interrupt for every
 in-flight pass, awaits each turn's `query_complete` response, records the
-post-turn file version and pass outcome, and replies with `exit`.
+post-turn file version and pass outcome, ends each automated review it drives as
+`interrupted`, and replies with `exit`.
 This matches the shutdown sequence in `jp-serve-chat`.
 
 The host waits up to `plugins.command.review.shutdown_timeout_secs` (defaulting

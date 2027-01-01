@@ -11,6 +11,8 @@
 //! anything else is written under the button that opened the composer: the top
 //! bar's, which sends a pass, or the comments', which adds a comment.
 //! [`crate::layout::site`] says which, and [`at`] draws the composer there.
+//! The fields that turn a delegated review into an automated one are
+//! [`crate::automating`]'s.
 //!
 //! The active composer draft is persisted in the tab's `sessionStorage` as the
 //! user types so that an iOS tab reload restores it and submits against the
@@ -42,7 +44,7 @@ use web_sys::{HtmlElement, KeyboardEvent};
 
 pub(crate) use crate::highlight::PLAIN;
 use crate::{
-    capture,
+    automating, capture,
     card::{DIFF, line_view},
     client,
     composer::{self, Draft, Kind, Target},
@@ -121,6 +123,10 @@ pub(crate) struct Compose {
 
     pub saving: RwSignal<bool>,
 
+    /// How many proposals wait for the reviewer's answer, as the page last read
+    /// the review; an automated review can't start while any does.
+    pub proposals: Memo<usize>,
+
     /// Changed to ask the page to poll at once.
     pub refresh: RwSignal<u32>,
 
@@ -194,7 +200,9 @@ pub(crate) const INLINE: &str = "my-3 cursor-auto rounded-lg border border-line 
 impl Compose {
     /// Initialize composer state for review `id`, restoring any unsaved draft
     /// from `sessionStorage` and syncing subsequent edits back to storage.
-    pub(crate) fn new(id: &str) -> Self {
+    ///
+    /// `proposals` says how many proposals of the review wait for an answer.
+    pub(crate) fn new(id: &str, proposals: Memo<usize>) -> Self {
         let key = composer::key(id);
         let draft = RwSignal::new(
             dom::stored(&key)
@@ -216,6 +224,7 @@ impl Compose {
             marked: Memo::new(move |_| marked(draft)),
             problem: RwSignal::new(None),
             saving: RwSignal::new(false),
+            proposals,
             refresh: RwSignal::new(0),
             pressed: StoredValue::new(None),
             opened: RwSignal::new(0),
@@ -603,6 +612,7 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
     let in_file = site == Site::File;
     let asking = asking(compose);
     let title = title(compose);
+    let saves = saves(compose);
     let suggest = suggest(compose, kind, asking);
     let ask = matches!(kind, Kind::Comment { .. } | Kind::Edit { .. }).then(|| question(compose));
     let discard = move || widget::action(Tone::Quiet, "Discard", move || compose.close());
@@ -632,9 +642,11 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
             head,
             ask,
             suggest,
+            automating::settings(compose, kind),
             body(compose, kind, asking),
             matches!(kind, Kind::Pass).then(|| conversation(compose)),
             kind.can_share().then(|| share(compose)),
+            kind.can_edit().then(|| evaluate_only(compose)),
             move || {
                 compose
                     .problem
@@ -648,14 +660,14 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
                     .class(widget::button_class(Tone::Primary))
                     .prop("disabled", move || compose.saving.get())
                     .on(ev::click, move |_| save(compose))
-                    .child(kind.save()),
+                    .child(move || saves.get()),
             )),
         ))
 }
 
 /// Save the composer's draft when `event` is Enter with Command or Control
 /// held, as a field of the composer takes it.
-fn save_on_enter(compose: Compose, event: &KeyboardEvent) {
+pub(crate) fn save_on_enter(compose: Compose, event: &KeyboardEvent) {
     if event.key() == "Enter" && (event.meta_key() || event.ctrl_key()) {
         event.prevent_default();
         save(compose);
@@ -669,6 +681,17 @@ fn title(compose: Compose) -> Memo<String> {
         compose
             .draft
             .with(|draft| draft.as_ref().map(Draft::title))
+            .unwrap_or_default()
+    })
+}
+
+/// Reactive label of the button that saves the open draft, updating when the
+/// draft turns into one that starts an automated review.
+fn saves(compose: Compose) -> Memo<&'static str> {
+    Memo::new(move |_| {
+        compose
+            .draft
+            .with(|draft| draft.as_ref().map(Draft::save))
             .unwrap_or_default()
     })
 }
@@ -745,7 +768,7 @@ fn question(compose: Compose) -> impl RenderHtml {
 
     move || {
         offered.get().then(|| {
-            label().class("flex items-center gap-2 text-sm").child((
+            label().class(widget::CHECK).child((
                 input()
                     .attr("type", "checkbox")
                     .prop("checked", move || {
@@ -816,7 +839,7 @@ fn conversation(compose: Compose) -> impl RenderHtml {
 /// Whether a dismissal is shown to the assistant all the same: the next pass
 /// then sends the proposal and the note, for the assistant's view.
 fn share(compose: Compose) -> impl RenderHtml {
-    label().class("flex items-center gap-2 text-sm").child((
+    label().class(widget::CHECK).child((
         input()
             .attr("type", "checkbox")
             .prop("checked", move || {
@@ -834,6 +857,31 @@ fn share(compose: Compose) -> impl RenderHtml {
                 });
             }),
         span().child("Share with the assistant for its opinion on the dismissal"),
+    ))
+}
+
+/// Whether a referral keeps the assistant from editing files: checked, the next
+/// pass asks the assistant to evaluate the proposal and suggest a change;
+/// unchecked, the assistant edits the files for a finding it agrees with.
+fn evaluate_only(compose: Compose) -> impl RenderHtml {
+    label().class(widget::CHECK).child((
+        input()
+            .attr("type", "checkbox")
+            .prop("checked", move || {
+                compose
+                    .draft
+                    .with(|draft| draft.as_ref().is_none_or(|draft| !draft.edit))
+            })
+            .prop("disabled", move || compose.saving.get())
+            .on(ev::change, move |event| {
+                let checked = event_target_checked(&event);
+                compose.draft.update(|draft| {
+                    if let Some(draft) = draft {
+                        draft.edit = !checked;
+                    }
+                });
+            }),
+        span().child("Evaluate only (the assistant suggests changes without editing files)"),
     ))
 }
 

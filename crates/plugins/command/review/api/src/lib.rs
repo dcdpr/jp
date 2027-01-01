@@ -17,6 +17,8 @@
 //!   both the terminal and browser.
 //! - [`rename`] defines tracked-file rename records and resolves former file
 //!   paths to their current tracked paths.
+//! - [`automation`] defines the record of an automated review, and says how an
+//!   ended one went.
 //!
 //! Identifiers travel as the text `jp review` prints: `R-1h4k2m9` for a review,
 //! `R-1h4k2m9#2` for a comment, and `jp-c17629384710` for a conversation.
@@ -26,9 +28,10 @@
 //!
 //! See `docs/rfd/140-browser-frontend-for-the-review-engine.md`.
 
+pub mod automation;
 pub mod preview;
 pub mod rename;
 pub mod request;
 pub mod response;
 
-pub use crate::{preview::*, rename::*, request::*, response::*};
+pub use crate::{automation::*, preview::*, rename::*, request::*, response::*};

@@ -82,6 +82,20 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
                 label: "RFD review".to_owned(),
                 default: true,
             }],
+            automation: Some(Automating {
+                number: 1,
+                stoppable: true,
+                next: Some(Upcoming {
+                    round: 1,
+                    kind: RunKind::Pass,
+                    number: 3,
+                    in_secs: 4,
+                }),
+            }),
+            automate: Some(AutomateDefaults {
+                max_rounds: 10,
+                escalate: true,
+            }),
             review: None,
         },
         concat!(
@@ -89,7 +103,10 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
             r#""running":{"kind":"pass","number":2,"conversation":"jp-c17629384710","#,
             r#""stoppable":true},"#,
             r#""working_tree_changed":false,"#,
-            r#""profiles":[{"name":"rfd","label":"RFD review","default":true}]}"#,
+            r#""profiles":[{"name":"rfd","label":"RFD review","default":true}],"#,
+            r#""automation":{"number":1,"stoppable":true,"#,
+            r#""next":{"round":1,"kind":"pass","number":3,"in_secs":4}},"#,
+            r#""automate":{"max_rounds":10,"escalate":true}}"#,
         ),
     );
     pinned(
@@ -100,6 +117,8 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
             working_tree_changed: true,
             missing: vec!["docs/gone.md".to_owned()],
             profiles: vec![],
+            automation: None,
+            automate: None,
             review: None,
         },
         concat!(
@@ -135,6 +154,8 @@ fn a_delegates_reply_says_where_it_came_from() {
         referred_at: None,
         dismissed_at: None,
         shared: false,
+        edit: false,
+        automation: None,
     };
 
     pinned(
@@ -337,6 +358,7 @@ fn detail_includes_recorded_renames() {
             conversation: None,
             passes: vec![],
             delegations: vec![],
+            automations: vec![],
             comments: vec![],
             approvals: vec![],
             read_until: vec![],
@@ -377,6 +399,7 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
             conversation: Some("jp-c17629384710".to_owned()),
             passes: vec![completed_pass()],
             delegations: vec![],
+            automations: vec![],
             comments: vec![Comment {
                 id: "R-1h4k2m9#1".to_owned(),
                 status: Status::Open,
@@ -779,6 +802,8 @@ fn a_detail_carries_delegated_reviews_profiles_and_proposals() {
             referred_at: None,
             dismissed_at: None,
             shared: false,
+            edit: false,
+            automation: None,
         },
         r#"{"delegation":1,"profile":"rfd"}"#,
     );
@@ -790,8 +815,26 @@ fn a_detail_carries_delegated_reviews_profiles_and_proposals() {
             referred_at: Some(at("2026-12-08T10:05:00Z")),
             dismissed_at: None,
             shared: false,
+            edit: false,
+            automation: None,
         },
         r#"{"delegation":1,"profile":"rfd","referred_at":"2026-12-08T10:05:00Z"}"#,
+    );
+    pinned(
+        &Proposal {
+            delegation: 1,
+            profile: "rfd".to_owned(),
+            endorsed_at: None,
+            referred_at: Some(at("2026-12-08T10:05:00Z")),
+            dismissed_at: None,
+            shared: false,
+            edit: true,
+            automation: Some(2),
+        },
+        concat!(
+            r#"{"delegation":1,"profile":"rfd","referred_at":"2026-12-08T10:05:00Z","#,
+            r#""edit":true,"automation":2}"#,
+        ),
     );
     pinned(
         &Proposal {
@@ -801,6 +844,8 @@ fn a_detail_carries_delegated_reviews_profiles_and_proposals() {
             referred_at: None,
             dismissed_at: Some(at("2026-12-08T10:05:00Z")),
             shared: true,
+            edit: false,
+            automation: None,
         },
         concat!(
             r#"{"delegation":1,"profile":"rfd","dismissed_at":"2026-12-08T10:05:00Z","#,
@@ -941,6 +986,7 @@ fn the_vocabulary_is_written_in_snake_case() {
     pinned(&Role::Assistant, r#""assistant""#);
     pinned(&Verdict::Defer, r#""defer""#);
     pinned(&Verdict::Answered, r#""answered""#);
+    pinned(&Verdict::Escalate, r#""escalate""#);
     pinned(&Verdict::Suggest, r#""suggest""#);
     pinned(&Outcome::Interrupted, r#""interrupted""#);
     pinned(&Change::Deleted, r#""deleted""#);

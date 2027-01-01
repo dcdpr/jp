@@ -1,7 +1,8 @@
 use std::fs::{self, File};
 
 use camino_tempfile::Utf8TempDir;
-use jp_review_api::{ReadQuery, RenameRequest};
+use chrono::Duration;
+use jp_review_api::{Automating, ReadQuery, RenameRequest, Upcoming};
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
@@ -11,6 +12,7 @@ use super::{
     *,
 };
 use crate::{
+    automation,
     model::{self, Verdict},
     pass::{Ended, NewPass, Outcome},
     store::hash_bytes,
@@ -83,6 +85,7 @@ fn send(workspace: &Workspace, id: ReviewId) -> File {
                     only: vec![],
                     message: Some("Go.".to_owned()),
                     conversation: None,
+                    round: None,
                 })
                 .map(drop)
                 .map_err(|refusal| refusal.message(id))
@@ -241,7 +244,7 @@ fn the_list_holds_every_review_and_those_that_cant_be_read() {
 fn the_review_is_left_out_when_the_caller_has_its_revision() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
-    let first = body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
+    let first = body(&detail(&workspace, id, &DetailQuery::default(), Here::default()).unwrap());
     assert_eq!(first["revision"], 1);
     assert_eq!(first["running"], Value::Null);
     assert_eq!(first["review"]["id"], id.to_string());
@@ -253,7 +256,7 @@ fn the_review_is_left_out_when_the_caller_has_its_revision() {
             revision: Some(1),
             version: None,
         },
-        None,
+        Here::default(),
     )
     .unwrap();
 
@@ -263,7 +266,8 @@ fn the_review_is_left_out_when_the_caller_has_its_revision() {
             "workspace": "notes",
             "revision": 1,
             "running": null,
-            "working_tree_changed": false
+            "working_tree_changed": false,
+            "automate": { "max_rounds": 10, "escalate": true }
         })
     );
 }
@@ -283,7 +287,7 @@ fn the_review_says_whether_the_working_tree_changed_since_the_latest_version() {
                     revision: Some(1),
                     version: None,
                 },
-                None,
+                Here::default(),
             )
             .unwrap(),
         )["working_tree_changed"]
@@ -385,8 +389,15 @@ fn the_running_pass_says_whether_this_server_runs_it() {
     let id = started(&workspace);
     let _pass = send(&workspace, id);
 
-    let here = body(&detail(&workspace, id, &DetailQuery::default(), Some(Run::Pass(1))).unwrap());
-    let elsewhere = body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
+    let here = body(
+        &detail(&workspace, id, &DetailQuery::default(), Here {
+            run: Some(Run::Pass(1)),
+            automation: None,
+        })
+        .unwrap(),
+    );
+    let elsewhere =
+        body(&detail(&workspace, id, &DetailQuery::default(), Here::default()).unwrap());
 
     assert_eq!(
         here["running"],
@@ -396,6 +407,75 @@ fn the_running_pass_says_whether_this_server_runs_it() {
         elsewhere["running"],
         json!({ "kind": "pass", "number": 1, "stoppable": false })
     );
+}
+
+/// The automated review that waits names the run it waits to start, with the
+/// number that run takes and the seconds left; one this server doesn't drive
+/// can't be stopped here.
+#[test]
+fn the_automated_review_running_names_the_run_it_waits_for() {
+    let (_tmp, workspace) = workspace();
+    let id = started(&workspace);
+    let _owner = workspace.store.lock_automation(id).unwrap().unwrap();
+    let due = now() + Duration::seconds(3600);
+    workspace
+        .store
+        .update(id, |review, _| {
+            let refused = |refusal: model::Refusal| refusal.message(id);
+            let number = review
+                .automate(automation::NewAutomation {
+                    author: "Jane".to_owned(),
+                    created_at: now(),
+                    profile: "rfd".to_owned(),
+                    max_rounds: 3,
+                    escalate: true,
+                    version: 1,
+                })
+                .map_err(refused)?;
+            review
+                .schedule(number, automation::NextRun {
+                    round: 1,
+                    kind: RunKind::Pass,
+                    at: due,
+                })
+                .map_err(refused)
+        })
+        .unwrap();
+    let review = workspace.store.peek(id).unwrap();
+    let at = |seconds| due - Duration::seconds(seconds);
+
+    assert_eq!(
+        automations::automating(&review, Some(1), at(5)),
+        Some(Automating {
+            number: 1,
+            stoppable: true,
+            next: Some(Upcoming {
+                round: 1,
+                kind: RunKind::Pass,
+                number: 1,
+                in_secs: 5,
+            }),
+        })
+    );
+    // A run that is due starts in no time, and never in less.
+    assert_eq!(
+        automations::automating(&review, None, at(-2)),
+        Some(Automating {
+            number: 1,
+            stoppable: false,
+            next: Some(Upcoming {
+                round: 1,
+                kind: RunKind::Pass,
+                number: 1,
+                in_secs: 0,
+            }),
+        })
+    );
+
+    let polled = body(&detail(&workspace, id, &DetailQuery::default(), Here::default()).unwrap());
+    assert_eq!(polled["automation"]["number"], 1);
+    assert_eq!(polled["automation"]["stoppable"], false);
+    assert_eq!(polled["review"]["automations"][0]["max_rounds"], 3);
 }
 
 #[test]
@@ -409,7 +489,7 @@ fn a_review_or_version_that_isnt_there_is_not_found() {
         Err(ApiError::not_found("No review nope."))
     );
     assert_eq!(
-        detail(&workspace, other, &DetailQuery::default(), None),
+        detail(&workspace, other, &DetailQuery::default(), Here::default()),
         Err(ApiError::not_found("No review R-0000000."))
     );
     assert_eq!(
@@ -420,7 +500,7 @@ fn a_review_or_version_that_isnt_there_is_not_found() {
                 revision: None,
                 version: Some(9),
             },
-            None
+            Here::default()
         ),
         Err(ApiError::not_found(format!(
             "{id} has no version 9; its latest is 1."
@@ -959,7 +1039,7 @@ fn place(anchor: &Value) -> AnchorRequest {
 
 /// The review as `GET /api/reviews/{id}` answers it, in its latest version.
 fn shown(workspace: &Workspace, id: ReviewId) -> Value {
-    let reply = detail(workspace, id, &DetailQuery::default(), None).unwrap();
+    let reply = detail(workspace, id, &DetailQuery::default(), Here::default()).unwrap();
 
     body(&reply)["review"].clone()
 }
@@ -1533,7 +1613,8 @@ fn moved_file_reported_missing_until_rename_recorded() {
         workspace.root.join("docs/c.md"),
     )
     .unwrap();
-    let polled = || body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
+    let polled =
+        || body(&detail(&workspace, id, &DetailQuery::default(), Here::default()).unwrap());
 
     let before = polled();
     let reply = rename(&ctx, id, &rename_a_to_c()).unwrap();
@@ -1566,7 +1647,7 @@ fn missing_file_suppressed_while_pass_runs() {
     let pass = send(&workspace, id);
     fs::remove_file(workspace.root.join("docs/a.md")).unwrap();
 
-    let polled = body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
+    let polled = body(&detail(&workspace, id, &DetailQuery::default(), Here::default()).unwrap());
 
     assert_eq!(polled.get("missing"), None);
     drop(pass);

@@ -61,6 +61,7 @@ fn every_option_is_read_and_unknown_keys_are_ignored() {
             allowed_hosts: Some(vec!["my-machine.local".to_owned()]),
         },
         delegate: Delegate::default(),
+        automate: Automate::default(),
         compare: None,
         generated: vec![],
         comparisons: BTreeMap::new(),
@@ -141,6 +142,44 @@ fn a_default_naming_no_profile_is_refused() {
         "`plugins.command.review.options.delegate.default` names unknown profile `rfd`; configure \
          it under `plugins.command.review.options.delegate.profiles`."
     );
+}
+
+/// An automated review runs ten rounds at most, waits five seconds before each
+/// run after the first, and lets the assistant escalate, unless `automate` says
+/// otherwise.
+#[test]
+fn an_automated_review_runs_with_the_automate_options() {
+    let unset = Options::default();
+    let set = Options::read(&options(json!({
+        "automate": { "max_rounds": 3, "delay_secs": 0, "escalate": false }
+    })))
+    .unwrap();
+    let partly = Options::read(&options(json!({ "automate": { "delay_secs": 30 } }))).unwrap();
+
+    assert_eq!(unset.automate, Automate {
+        max_rounds: 10,
+        delay_secs: 5,
+        escalate: true,
+    });
+    assert_eq!(set.automate, Automate {
+        max_rounds: 3,
+        delay_secs: 0,
+        escalate: false,
+    });
+    assert_eq!(partly.automate, Automate {
+        max_rounds: 10,
+        delay_secs: 30,
+        escalate: true,
+    });
+}
+
+#[test]
+fn an_automated_review_of_no_rounds_is_refused() {
+    assert_eq!(
+        Options::read(&options(json!({ "automate": { "max_rounds": 0 } }))).unwrap_err(),
+        "`plugins.command.review.options.automate.max_rounds` must allow at least one round."
+    );
+    assert_eq!(max_rounds(1), Ok(1));
 }
 
 /// `localhost` is the most common way to name loopback.

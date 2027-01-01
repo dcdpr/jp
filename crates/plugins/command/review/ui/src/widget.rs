@@ -127,6 +127,10 @@ pub(crate) const FIELD: &str = "grid gap-1 text-sm text-muted";
 pub(crate) const INPUT: &str =
     "w-full rounded-md border border-line bg-canvas px-2.5 py-2 text-base text-ink";
 
+/// A checkbox beside what it says, which a tap anywhere on the row toggles: the
+/// row is 44 CSS pixels tall under a finger.
+pub(crate) const CHECK: &str = "flex items-center gap-2 text-sm pointer-coarse:min-h-11";
+
 /// One option of a [`picker`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Choice {

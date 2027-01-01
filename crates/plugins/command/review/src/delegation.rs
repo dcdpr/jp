@@ -23,17 +23,22 @@
 //! no conversation to the review, and records no verdicts.
 //! Proposed comments belong to the delegate (authored under its profile's
 //! label) until the reviewer answers them: endorsing sends the proposal on the
-//! next pass, referring sends it for the assistant to evaluate, and dismissing
-//! omits it from passes unless the reviewer shares it.
+//! next pass, referring sends it for the assistant to evaluate, or to act on
+//! when the referral allows edits, and dismissing omits it from passes unless
+//! the reviewer shares it.
+//! An automated review ([`crate::automation`]) refers the proposals of its
+//! delegated reviews itself, with edits allowed.
 //! It takes the review's `.pass` lock all the same, so a pass and a delegated
 //! review never run at once.
 
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
+use jp_review_api::RunKind;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    automation::RoundRef,
     model::{Comment, NewComment, Refusal, Reply, Review, Role, Status, Why},
     pass::{Ended, Outcome},
 };
@@ -102,6 +107,16 @@ pub struct Proposal {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shared: bool,
 
+    /// Whether a referred proposal lets the assistant edit files for it when it
+    /// agrees, instead of only evaluating it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edit: bool,
+
+    /// The automated review that referred the proposal, unread by the reviewer;
+    /// `None` when the reviewer answered it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<u32>,
+
     /// Where the note on the reviewer's latest answer starts in the comment's
     /// replies: the replies before it are notes on answers reopening set aside.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -154,8 +169,9 @@ pub enum Answer {
 
     /// The reviewer has not judged the finding.
     /// The next pass sends it for the assistant to evaluate and propose a
-    /// change without editing any files.
-    Refer,
+    /// change without editing any files; with `edit`, the assistant edits the
+    /// files for it when it agrees.
+    Refer { edit: bool },
 
     /// The reviewer disagrees; `share` sends it with the next pass all the
     /// same, for the assistant's view on the dismissal.
@@ -170,6 +186,10 @@ pub struct NewDelegation {
     pub created_at: DateTime<Utc>,
     pub version: u32,
     pub message: Option<String>,
+
+    /// The round of an automated review that starts it; `None` when the
+    /// reviewer does.
+    pub round: Option<RoundRef>,
 }
 
 impl Delegations {
@@ -255,9 +275,12 @@ impl Review {
     ///
     /// It runs in the conversation its profile's earlier runs did, or a new
     /// one, and only while no pass or other delegated review runs.
+    /// One the reviewer starts while an automated review waits ends that
+    /// automated review as superseded.
     pub fn delegate(&mut self, new: NewDelegation) -> Result<u32, Refusal> {
         self.writable()?;
         self.idle()?;
+        self.admits_run(new.round)?;
 
         let number = self
             .delegations
@@ -275,6 +298,7 @@ impl Review {
             conversation,
             ended: None,
         });
+        self.note_run(new.round, RunKind::Delegation, number, new.created_at);
 
         Ok(number)
     }
@@ -314,6 +338,8 @@ impl Review {
                 referred_at: None,
                 dismissed_at: None,
                 shared: false,
+                edit: false,
+                automation: None,
             });
         }
 
@@ -369,7 +395,10 @@ impl Review {
         };
         match answer {
             Answer::Endorse => proposal.endorsed_at = Some(at),
-            Answer::Refer => proposal.referred_at = Some(at),
+            Answer::Refer { edit } => {
+                proposal.referred_at = Some(at);
+                proposal.edit = edit;
+            }
             Answer::Dismiss { share } => {
                 proposal.dismissed_at = Some(at);
                 proposal.shared = share;

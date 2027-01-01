@@ -2,8 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use jp_review_api::{
-    Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Suggestion,
-    Version, line_ending_notes,
+    Automation, Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running,
+    Suggestion, Upcoming, Version, line_ending_notes,
 };
 
 use crate::{lines::Lines, route::Showing};
@@ -117,6 +117,10 @@ pub fn showing(showing: Showing, latest: u32) -> (String, String) {
         Showing::Version(version) => (format!("Version {version}"), format!("v{version}")),
         Showing::Pass(pass) => (format!("Pass {pass} changes"), format!("Pass {pass}")),
         Showing::Compare => ("Compare versions".to_owned(), "Compare".to_owned()),
+        Showing::Automation { number, .. } => (
+            format!("Automated review {number} changes"),
+            format!("Auto {number}"),
+        ),
     }
 }
 
@@ -251,6 +255,50 @@ pub fn running(running: &Running) -> String {
     format!("{name} running in another process")
 }
 
+/// The run an automated review waits to start, as the header counts down to it,
+/// in full and for a narrow screen: `Pass 3 starts in 5s` and `Pass 3 in 5s`.
+#[must_use]
+pub fn upcoming(next: &Upcoming) -> (String, String) {
+    let (wide, narrow) = match next.kind {
+        RunKind::Pass => ("Pass", "Pass"),
+        RunKind::Delegation => ("Delegated review", "Review"),
+    };
+    let (number, secs) = (next.number, next.in_secs);
+
+    (
+        format!("{wide} {number} starts in {secs}s"),
+        format!("{narrow} {number} in {secs}s"),
+    )
+}
+
+/// Where an automated review stands, as the comments say it: how it ended, or
+/// the round it is in while it runs.
+#[must_use]
+pub fn automation(automation: &Automation) -> String {
+    if let Some(summary) = automation.summary() {
+        return summary;
+    }
+
+    match automation.rounds() {
+        0 => format!("Automated review {} is starting.", automation.number),
+        round => format!(
+            "Automated review {} is in round {round} of at most {}.",
+            automation.number, automation.max_rounds
+        ),
+    }
+}
+
+/// Why an automated review can't start while `count` proposals wait for the
+/// reviewer's answer.
+#[must_use]
+pub fn automation_blocked(count: usize) -> String {
+    if count == 1 {
+        return "Answer the 1 proposal that waits before starting an automated review.".to_owned();
+    }
+
+    format!("Answer the {count} proposals that wait before starting an automated review.")
+}
+
 /// How many proposals the comments list waits on the reader: `1 proposal
 /// waiting`, `3 proposals waiting`.
 #[must_use]
@@ -325,14 +373,26 @@ pub fn proposed(proposal: &Proposal, reply_to: Option<u32>) -> String {
         proposal.dismissed_at,
         proposal.shared,
     ) {
-        (Some(_), ..) => "endorsed by you",
-        (None, Some(_), ..) => "referred by you to the assistant",
-        (None, None, Some(_), true) => "dismissed by you and shown to the assistant",
-        (None, None, Some(_), false) => "dismissed by you",
-        (None, None, None, _) => "waiting for your answer",
+        (Some(_), ..) => "endorsed by you".to_owned(),
+        (None, Some(_), ..) => referred(proposal),
+        (None, None, Some(_), true) => "dismissed by you and shown to the assistant".to_owned(),
+        (None, None, Some(_), false) => "dismissed by you".to_owned(),
+        (None, None, None, _) => "waiting for your answer".to_owned(),
     };
 
     format!("{from}, {answered}")
+}
+
+/// Who referred `proposal` to the assistant, and whether the assistant may edit
+/// files for it.
+fn referred(proposal: &Proposal) -> String {
+    match (proposal.automation, proposal.edit) {
+        (Some(number), _) => {
+            format!("referred by automated review {number} to the assistant, unread by you")
+        }
+        (None, true) => "referred by you to the assistant, with edits allowed".to_owned(),
+        (None, false) => "referred by you to the assistant".to_owned(),
+    }
 }
 
 /// How a delegated review ended: `Delegated review 1 (RFD review) completed`;

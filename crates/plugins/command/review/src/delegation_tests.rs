@@ -35,6 +35,7 @@ fn delegation(profile: &str) -> NewDelegation {
         created_at: at(1),
         version: 1,
         message: None,
+        round: None,
     }
 }
 
@@ -110,6 +111,8 @@ fn a_proposal_is_the_delegates_comment_waiting_for_an_answer() {
             referred_at: None,
             dismissed_at: None,
             shared: false,
+            edit: false,
+            automation: None,
         })
     );
     assert_eq!(review.proposals(), [1]);
@@ -191,7 +194,12 @@ fn a_referred_proposal_goes_with_the_next_pass() {
     review.delegations.end(1, ended(at(3)));
 
     review
-        .answer_proposal(1, Answer::Refer, at(4), Some(note("Is this right?", 4)))
+        .answer_proposal(
+            1,
+            Answer::Refer { edit: false },
+            at(4),
+            Some(note("Is this right?", 4)),
+        )
         .unwrap();
 
     let comment = review.comment(1).unwrap();
@@ -206,6 +214,8 @@ fn a_referred_proposal_goes_with_the_next_pass() {
             referred_at: Some(at(4)),
             dismissed_at: None,
             shared: false,
+            edit: false,
+            automation: None,
         })
     );
     assert_eq!(review.proposals(), Vec::<u32>::new());
@@ -275,6 +285,7 @@ fn a_shared_dismissal_goes_with_the_next_pass() {
             only: vec![],
             message: None,
             conversation: None,
+            round: None,
         })
         .unwrap();
 
@@ -348,6 +359,7 @@ fn pass(minute: u32) -> NewPass {
         only: vec![],
         message: None,
         conversation: None,
+        round: None,
     }
 }
 
@@ -492,6 +504,7 @@ fn a_pass_is_refused_while_proposals_wait() {
         only: vec![],
         message: Some("Go.".to_owned()),
         conversation: None,
+        round: None,
     };
 
     assert_eq!(review.submit(pass()), Err(Refusal::Proposals(1)));
@@ -532,6 +545,7 @@ fn a_delegated_review_and_a_pass_never_run_at_once() {
             only: vec![],
             message: None,
             conversation: None,
+            round: None,
         })
         .unwrap();
 

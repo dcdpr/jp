@@ -14,8 +14,10 @@
 //! offsets alongside line/column ranges.
 //!
 //! [`progress`] implements endpoints for recording approvals and read progress,
-//! and [`renames`] implements the endpoint for recording tracked-file renames.
+//! [`renames`] implements the endpoint for recording tracked-file renames, and
+//! [`automations`] reads the requests that start and stop an automated review.
 
+pub(crate) mod automations;
 pub(crate) mod progress;
 pub(crate) mod renames;
 
@@ -25,10 +27,10 @@ use chrono::{DateTime, Utc};
 use doc::{author, heading::headings};
 use jp_plugin::message::OutputFormat;
 use jp_review_api::{
-    AnchorRequest, AnswerRequest, DelegationRequest, DetailQuery, DetailReply, DiffQuery,
-    EditRequest, ErrorBody, FileQuery, FileReply, Format, Heading, Listing, NewCommentRequest,
-    NewReview, PassRequest, Recorded, ReplyRequest, Resolved, RunKind, Running, SettleRequest,
-    Settled, StopRequest, Unreadable, WithdrawQuery, Withdrawal,
+    AnchorRequest, AnswerRequest, AutomateDefaults, DelegationRequest, DetailQuery, DetailReply,
+    DiffQuery, EditRequest, ErrorBody, FileQuery, FileReply, Format, Heading, Listing,
+    NewCommentRequest, NewReview, PassRequest, Recorded, ReplyRequest, Resolved, RunKind, Running,
+    SettleRequest, Settled, Unreadable, WithdrawQuery, Withdrawal,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -156,6 +158,7 @@ impl ApiError {
             | Refusal::PassRunning(_)
             | Refusal::DelegationRunning(_)
             | Refusal::NotDelegating(_)
+            | Refusal::Automation(_)
             | Refusal::Proposals(_)
             | Refusal::Suggestion(..)
             | Refusal::Rename(_) => StatusCode::CONFLICT,
@@ -214,19 +217,6 @@ pub(crate) fn pass_request(id: ReviewId, request: PassRequest) -> Result<Request
 /// The delegated review `request` asks for.
 pub(crate) fn delegation_request(request: DelegationRequest) -> delegate::Request {
     delegate::Request::new(request.profile, request.message)
-}
-
-/// The run `request` names to stop: a pass or a delegated review, or whichever
-/// runs when it names neither.
-pub(crate) fn stop_target(request: &StopRequest) -> Result<Option<Run>, ApiError> {
-    match (request.pass, request.delegation) {
-        (Some(_), Some(_)) => Err(ApiError::invalid(
-            "Name a pass or a delegated review to stop, not both.",
-        )),
-        (Some(pass), None) => Ok(Some(Run::Pass(pass))),
-        (None, Some(delegation)) => Ok(Some(Run::Delegation(delegation))),
-        (None, None) => Ok(None),
-    }
 }
 
 /// What kind of turn `run` is, as the API says it.
@@ -350,17 +340,28 @@ pub(crate) fn create(ctx: &Context<'_>, request: &NewReview) -> Result<Reply, Ap
     Reply::new(StatusCode::CREATED, &view::summary(id, &review))
 }
 
-/// `GET /api/reviews/{id}`: return the running pass or delegated review,
-/// whether the working tree changed since the latest version, the profiles a
-/// delegated review can run under, and (unless `query.revision` is current) the
-/// review with its comments projected into `query.version`.
+/// What this server runs for a review: a pass or delegated review, and the
+/// automated review it drives.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Here {
+    pub run: Option<Run>,
+
+    /// The number of the automated review this server drives.
+    pub automation: Option<u32>,
+}
+
+/// `GET /api/reviews/{id}`: return the running pass or delegated review, the
+/// running automated review and the run it waits to start, whether the working
+/// tree changed since the latest version, the profiles a delegated review can
+/// run under, and (unless `query.revision` is current) the review with its
+/// comments projected into `query.version`.
 ///
-/// `here` is the run this server runs for `id`, if any.
+/// `here` is what this server runs for `id`.
 pub(crate) fn detail(
     workspace: &Workspace,
     id: ReviewId,
     query: &DetailQuery,
-    here: Option<Run>,
+    here: Here,
 ) -> Result<Reply, ApiError> {
     let store = &workspace.store;
     let review = read(store, id)?;
@@ -371,7 +372,7 @@ pub(crate) fn detail(
     } else {
         Texts::default()
     };
-    let running = running(&review, here);
+    let running = running(&review, here.run);
     // A running pass records the files when it ends, and a file that can't be
     // read can't be what a version holds.
     let tree = Tree::new(&workspace.root, &workspace.options, store.dir());
@@ -391,6 +392,11 @@ pub(crate) fn detail(
         working_tree_changed,
         missing,
         profiles: workspace.options.profiles(),
+        automation: automations::automating(&review, here.automation, now()),
+        automate: Some(AutomateDefaults {
+            max_rounds: workspace.options.automate.max_rounds,
+            escalate: workspace.options.automate.escalate,
+        }),
         review: changed.then(|| view::detail(id, &review, shown, &texts)),
     })
 }
@@ -787,8 +793,8 @@ pub(crate) fn record(ctx: &Context<'_>, id: ReviewId) -> Result<Reply, ApiError>
 }
 
 /// Why `POST /api/reviews/{id}/stop` stops nothing, when the server runs no
-/// pass or delegated review of the review `id`: another process runs one, or
-/// none runs.
+/// pass or delegated review of the review `id` and drives no automated review
+/// of it: another process does, or none runs.
 pub(crate) fn unstoppable(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
     let review = read(store, id)?;
     let run = review
@@ -801,13 +807,19 @@ pub(crate) fn unstoppable(store: &Store, id: ReviewId) -> Result<Reply, ApiError
                 .running()
                 .map(|delegation| Run::Delegation(delegation.number))
         });
+    let automation = review.automations.running().map(|found| found.number);
 
-    Err(ApiError::conflict(match run {
-        Some(run) => format!(
+    Err(ApiError::conflict(match (run, automation) {
+        (Some(run), _) => format!(
             "{} of {id} runs in another process; stop it where it runs.",
             run.name()
         ),
-        None => format!("No pass or delegated review of {id} is running."),
+        (None, Some(number)) => format!(
+            "Automated review {number} of {id} runs in another process; stop it where it runs."
+        ),
+        (None, None) => {
+            format!("No pass, delegated review, or automated review of {id} is running.")
+        }
     }))
 }
 
@@ -815,7 +827,8 @@ pub(crate) fn unstoppable(store: &Store, id: ReviewId) -> Result<Reply, ApiError
 /// answer a proposal with `answer` and the optional note in `request`.
 ///
 /// For dismissals, `request.share` sends the proposal to the assistant on the
-/// next pass.
+/// next pass; for referrals, `request.edit` lets the assistant edit files for
+/// it.
 pub(crate) fn answer(
     ctx: &Context<'_>,
     comment: CommentRef,
@@ -826,7 +839,7 @@ pub(crate) fn answer(
     exists(&ctx.store, id)?;
     let at = now();
     let note = note(ctx, at, request.note.as_deref())?;
-    let answer = with_share(answer, request.share);
+    let answer = with_flags(answer, request.share, request.edit);
 
     ctx.store.update(id, |review, _| {
         review
@@ -856,7 +869,7 @@ pub(crate) fn settle(
     let named = (!request.comments.is_empty()).then_some(request.comments.as_slice());
     let at = now();
     let note = note(ctx, at, request.note.as_deref())?;
-    let answer = with_share(answer, request.share);
+    let answer = with_flags(answer, request.share, request.edit);
     let numbers = ctx.store.update(id, |review, _| {
         delegate::answer_all(review, named, answer, at, note.as_ref())
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -869,18 +882,20 @@ pub(crate) fn settle(
     };
     match answer {
         Answer::Endorse => settled.endorsed = numbers,
-        Answer::Refer => settled.referred = numbers,
+        Answer::Refer { .. } => settled.referred = numbers,
         Answer::Dismiss { .. } => settled.dismissed = numbers,
     }
 
     Reply::new(StatusCode::OK, &settled)
 }
 
-/// Apply `share` to dismissals and ignore it for other answers.
-fn with_share(answer: Answer, share: bool) -> Answer {
+/// Apply `share` to dismissals and `edit` to referrals, ignoring each for the
+/// other answers.
+fn with_flags(answer: Answer, share: bool, edit: bool) -> Answer {
     match answer {
         Answer::Dismiss { .. } => Answer::Dismiss { share },
-        Answer::Endorse | Answer::Refer => answer,
+        Answer::Refer { .. } => Answer::Refer { edit },
+        Answer::Endorse => answer,
     }
 }
 

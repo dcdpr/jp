@@ -128,6 +128,8 @@ fn verdict_mark(verdict: Verdict) -> &'static str {
         Verdict::Amend | Verdict::Defer | Verdict::Ask | Verdict::Answered | Verdict::Suggest => {
             "rounded bg-raised px-1.5 py-px text-xs font-medium text-muted"
         }
+        // Left to the reviewer, which stands out as an open comment does.
+        Verdict::Escalate => "rounded bg-accent/10 px-1.5 py-px text-xs font-medium text-accent",
     }
 }
 

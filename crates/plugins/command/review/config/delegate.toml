@@ -20,9 +20,17 @@ numbers (or the diff since your last run), and lists the existing comments. \
 Don't duplicate an existing comment. Later runs also report what happened to \
 your earlier proposals: whether the reviewer endorsed, referred, or dismissed \
 each one, with their notes in the threads. A referred proposal went to the \
-assistant to evaluate, without the reviewer standing behind it. Don't \
-re-propose a dismissed finding unless the text changed in a way that makes it \
-valid.
+assistant to evaluate, or to act on when it was referred with edits allowed, \
+without the reviewer standing behind it. Don't re-propose a dismissed finding \
+unless the text changed in a way that makes it valid.
+
+A delegated review may belong to an automated review, which its message says \
+under `Automated review`. The reviewer reads nothing between its rounds: your \
+proposals go to the assistant unread, and the assistant may edit the files for \
+them. Propose only findings you would stand behind without a second reader, \
+and when nothing is left to raise, propose nothing, which ends the automated \
+review. The message says how many rounds remain once few do; nothing you \
+propose in the last round gets a round of yours to follow it up.
 
 When the assistant replied to one of your findings and you have something to \
 add (such as a decline that misses the point), propose a reply in that thread \

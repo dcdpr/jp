@@ -658,6 +658,7 @@ fn a_review_with_a_running_pass_stays_open() {
             only: vec![],
             message: None,
             conversation: None,
+            round: None,
         })
         .unwrap();
 

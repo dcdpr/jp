@@ -160,6 +160,7 @@ fn a_stop_may_name_its_pass() {
         &StopRequest {
             pass: Some(2),
             delegation: None,
+            automation: None,
         },
         r#"{"pass":2}"#,
     );
@@ -167,8 +168,17 @@ fn a_stop_may_name_its_pass() {
         &StopRequest {
             pass: None,
             delegation: Some(1),
+            automation: None,
         },
         r#"{"delegation":1}"#,
+    );
+    pinned(
+        &StopRequest {
+            pass: None,
+            delegation: None,
+            automation: Some(1),
+        },
+        r#"{"automation":1}"#,
     );
     pinned(
         &DelegationRequest {
@@ -182,18 +192,59 @@ fn a_stop_may_name_its_pass() {
             comments: vec![4, 5],
             note: Some("Not now.".to_owned()),
             share: true,
+            edit: false,
         },
         r#"{"comments":[4,5],"note":"Not now.","share":true}"#,
+    );
+    pinned(
+        &SettleRequest {
+            edit: true,
+            ..SettleRequest::default()
+        },
+        r#"{"edit":true}"#,
     );
     pinned(&SettleRequest::default(), "{}");
     pinned(
         &AnswerRequest {
             note: Some("Out of scope.".to_owned()),
             share: true,
+            edit: false,
         },
         r#"{"note":"Out of scope.","share":true}"#,
     );
+    pinned(
+        &AnswerRequest {
+            edit: true,
+            ..AnswerRequest::default()
+        },
+        r#"{"edit":true}"#,
+    );
     pinned(&AnswerRequest::default(), "{}");
+}
+
+/// An automated review names settings: a profile, numbers, and booleans.
+#[test]
+fn an_automation_request_names_its_settings() {
+    pinned(&AutomationRequest::default(), "{}");
+    pinned(
+        &AutomationRequest {
+            profile: Some("rfd".to_owned()),
+            max_rounds: Some(5),
+            escalate: Some(false),
+            message: Some("Look at the Store section.".to_owned()),
+        },
+        concat!(
+            r#"{"profile":"rfd","max_rounds":5,"escalate":false,"#,
+            r#""message":"Look at the Store section."}"#,
+        ),
+    );
+
+    let error =
+        serde_json::from_str::<AutomationRequest>(r#"{"cfg":["personas/any"]}"#).unwrap_err();
+    assert!(
+        error.to_string().starts_with("unknown field `cfg`"),
+        "{error}"
+    );
 }
 
 #[test]

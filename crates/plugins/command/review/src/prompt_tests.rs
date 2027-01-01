@@ -6,6 +6,7 @@ use pretty_assertions::assert_eq;
 use super::*;
 use crate::{
     anchor::{Anchor, Target},
+    automation::{NewAutomation, RoundRef},
     model::{Content, Files, NewComment, Reply, Verdict},
     pass::{Ended, NewPass, Outcome},
     progress::ReadUntil,
@@ -69,6 +70,7 @@ fn new_pass(version: u32, message: Option<&str>) -> NewPass {
         only: vec![],
         message: message.map(ToOwned::to_owned),
         conversation: None,
+        round: None,
     }
 }
 
@@ -583,6 +585,64 @@ fn the_blobs_read_place_what_was_approved_and_read() {
     let read = blobs(&review, review.passes.get(1).unwrap(), Carry::Files);
 
     assert_eq!(read.into_iter().collect::<Vec<_>>(), ["first", "second"]);
+}
+
+/// A message counts out the rounds left once three or fewer are, and says which
+/// round is the last.
+#[test]
+fn the_last_rounds_are_counted_down() {
+    assert_eq!(remaining(4), None);
+    assert_eq!(remaining(3), Some("Three rounds remain after this one."));
+    assert_eq!(remaining(2), Some("Two rounds remain after this one."));
+    assert_eq!(remaining(1), Some("One round remains after this one."));
+    assert_eq!(remaining(0), Some("This is the last round."));
+}
+
+/// A pass of an automated review that keeps the assistant from escalating says
+/// so, in the message itself, and a pass the reviewer sent says nothing of
+/// automated reviews.
+#[test]
+fn a_pass_of_an_automated_review_says_whether_the_assistant_may_escalate() {
+    let mut review = Review::new(
+        "Review".to_owned(),
+        "Jane Doe <jane@example.com>".to_owned(),
+        at(0),
+        vec!["docs/a.md".to_owned()],
+    );
+    review.record(version("first"), None, at(0));
+    review
+        .add_comment(on(Role::Reviewer, 1, Target::Review, "Too long.", None))
+        .unwrap();
+    review
+        .automate(NewAutomation {
+            author: "Jane Doe <jane@example.com>".to_owned(),
+            created_at: at(1),
+            profile: "rfd".to_owned(),
+            max_rounds: 2,
+            escalate: false,
+            version: 1,
+        })
+        .unwrap();
+    review
+        .submit(NewPass {
+            round: Some(RoundRef {
+                automation: 1,
+                round: 2,
+            }),
+            ..new_pass(1, None)
+        })
+        .unwrap();
+
+    assert_eq!(
+        automated(&review, RunKind::Pass, 1),
+        "\n## Automated review\n\nThis pass is round 2 of at most 2 of automated review 1. The \
+         reviewer reads nothing between rounds: the comments a delegated review proposed were \
+         referred to you unread, with edits allowed.\n\nThe verdict `escalate` is not available \
+         in this automated review; reply `ask` to a comment that needs the reviewer.\n\nThis is \
+         the last round.\n"
+    );
+    assert_eq!(automated(&first_pass(), RunKind::Pass, 1), "");
+    assert_eq!(automated(&review, RunKind::Delegation, 1), "");
 }
 
 #[test]

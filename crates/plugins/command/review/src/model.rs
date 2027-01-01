@@ -2,8 +2,8 @@
 //!
 //! [`Review`] holds the serialized state of a review: tracked file paths and
 //! their renames ([`crate::renames`]) or comparison configuration, file
-//! versions, comments, replies, passes, and reviewer progress
-//! ([`crate::progress`]).
+//! versions, comments, replies, passes, delegated reviews, automated reviews
+//! ([`crate::automation`]), and reviewer progress ([`crate::progress`]).
 //! Version file lookups and rename tracking for comparison reviews live in
 //! [`crate::versions`].
 //! All mutations validate invariants and return a [`Refusal`] on invalid state
@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     anchor::{Anchor, Target},
+    automation::{AutomationRefusal, Automations},
     delegation::{Delegations, Proposal, Proposed},
     id::{CommentRef, ReviewId},
     moves::Move,
@@ -87,6 +88,9 @@ pub struct Review {
 
     #[serde(flatten)]
     pub delegations: Delegations,
+
+    #[serde(flatten)]
+    pub automations: Automations,
 
     #[serde(flatten)]
     pub progress: Progress,
@@ -296,6 +300,9 @@ pub enum Refusal {
     /// proposes nothing.
     NotDelegating(u32),
 
+    /// An automated review stands in the way, or can't do what was asked.
+    Automation(AutomationRefusal),
+
     /// Number of pending proposals awaiting the reviewer's answer.
     Proposals(usize),
 
@@ -402,6 +409,7 @@ impl Refusal {
             Self::NotDelegating(number) => {
                 format!("Delegated review {number} of {id} is not running.")
             }
+            Self::Automation(why) => why.message(id),
             Self::Proposals(count) => pending_proposals_message(id, *count),
             Self::ApprovalWithoutRange => {
                 "An approval is of a range of a file: lines, or a span within them.".to_owned()
@@ -531,6 +539,7 @@ impl Review {
             last_comment: 0,
             passes: Passes::default(),
             delegations: Delegations::default(),
+            automations: Automations::default(),
             progress: Progress::default(),
         }
     }
@@ -679,10 +688,15 @@ impl Review {
     ///
     /// A reply to the reviewer's comment carries a verdict, and one to the
     /// assistant's own comment carries none.
+    /// The verdict `escalate` is refused outside a pass an automated review
+    /// started ([`Review::may_escalate`]).
     pub fn answer(&mut self, number: u32, mut reply: Reply) -> Result<(), Refusal> {
         self.writable()?;
         if reply.body.trim().is_empty() {
             return Err(Refusal::EmptyBody);
+        }
+        if reply.verdict == Some(Verdict::Escalate) && !self.may_escalate() {
+            return Err(Refusal::Automation(AutomationRefusal::Escalation(number)));
         }
         reply.pass = self.passes.running().map(|pass| pass.number);
 
@@ -810,12 +824,14 @@ impl Review {
     /// Close the review, returning `false` when it was closed already.
     ///
     /// Refused while a pass or delegated review runs, since its turn could no
-    /// longer write to the review.
+    /// longer write to the review, and while an automated review does, since
+    /// its next run couldn't start.
     pub fn close(&mut self, at: DateTime<Utc>) -> Result<bool, Refusal> {
         if self.closed_at.is_some() {
             return Ok(false);
         }
         self.idle()?;
+        self.unautomated()?;
 
         self.closed_at = Some(at);
         Ok(true)

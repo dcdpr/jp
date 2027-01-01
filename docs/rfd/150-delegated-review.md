@@ -16,8 +16,11 @@ The model reads the files, earlier passes, and existing comments, and
 The reviewer answers each proposal by endorsing, referring, or dismissing it
 (with an optional note), and only then sends a pass to the assistant.
 The assistant reads an endorsed comment as backed by the reviewer, a referred
-comment as a finding to evaluate without editing files, and a dismissed comment
-only when the reviewer shares it for an opinion.
+comment as a finding to evaluate without editing files (or to act on, when the
+reviewer allows edits), and a dismissed comment only when the reviewer shares it
+for an opinion.
+An **automated review** runs delegated reviews and passes in rounds, without
+waiting on the reviewer in between, until a stop rule ends it.
 
 ## Terminology
 
@@ -32,11 +35,16 @@ only when the reviewer shares it for an opinion.
 - **Endorse**: the reviewer's answer that the next pass sends a proposal to the
   assistant, with the reviewer's note under it.
 - **Refer**: the reviewer's answer that the next pass sends a proposal to the
-  assistant to evaluate, without the reviewer standing behind it.
+  assistant to evaluate, or to act on when edits are allowed, without the
+  reviewer standing behind it.
 - **Dismiss**: the reviewer's answer that a proposal stays out of the passes,
   unless the reviewer shares it for the assistant's view.
 - **Profile**: a named configuration a delegated review runs under, such as
   `rfd` or `security`.
+- **Automated review**: a sequence of rounds the reviewer starts once, recorded
+  with its settings, its runs, and the reason it ended.
+- **Round**: one delegated review, followed by one pass that sends what the
+  delegated review proposed.
 
 The other terms (review, pass, comment, draft, suggestion, verdict) are those of
 [RFD 136].
@@ -89,6 +97,8 @@ opening the composer for an optional note:
   assistant to evaluate.
   The reviewer has not judged the finding, and the assistant changes nothing for
   it until the reviewer asks ([Referred proposals](#referred-proposals)).
+  An **Evaluate only** checkbox, checked by default, keeps the assistant from
+  editing; unchecking it refers with edits allowed.
 - **Dismiss**: the proposal stays in the review, closed, with the note as the
   reason the delegate's next run reads.
   A **Share with the assistant** checkbox sends it with the next pass for the
@@ -124,6 +134,8 @@ $ jp review endorse R-1h4k2m9#4 -m "And name the section."
 Endorsed R-1h4k2m9#4.
 $ jp review refer R-1h4k2m9#6 -m "Is it?"
 Referred R-1h4k2m9#6.
+$ jp review refer R-1h4k2m9#7 --edit
+Referred, with edits allowed, R-1h4k2m9#7.
 $ jp review dismiss R-1h4k2m9#5 --share -m "I think the length is right."
 Dismissed, and shared with the assistant, R-1h4k2m9#5.
 $ jp review submit R-1h4k2m9
@@ -197,14 +209,15 @@ Its status follows the answer:
 | none yet          | `proposed`  | is refused                                     |
 | endorsed          | `draft`     | sends it, with the note                        |
 | referred          | `draft`     | sends it, with the note, for an evaluation     |
+| referred, editing | `draft`     | sends it, with the note, to act on             |
 | dismissed, shared | `draft`     | sends it, with the note, asking for an opinion |
 | dismissed         | `dismissed` | omits it                                       |
 
 `proposed` and `dismissed` are two statuses beside `draft`, `open`, and
 `resolved`.
-Answering records `endorsed_at`, `referred_at`, or `dismissed_at` (and
-`shared`), and adds the note, when there is one, as the reviewer's reply; a pass
-sends the note with the proposal.
+Answering records `endorsed_at`, `referred_at`, or `dismissed_at` (and `shared`
+on a dismissal, or `edit` on a referral), and adds the note, when there is one,
+as the reviewer's reply; a pass sends the note with the proposal.
 Nothing is removed: a dismissed proposal stays in the review, and reopening it
 proposes it again.
 A note goes with the answer it was written on: the note on a dismissal that was
@@ -273,6 +286,150 @@ Sharing a dismissal says the reviewer disagrees with the finding and asks
 whether the assistant does too.
 Referring says the reviewer has no view yet.
 The delegate's next run sees which answer the reviewer chose.
+
+A referral can allow edits (`jp review refer --edit`, `edit` in the request, or
+the unchecked **Evaluate only** checkbox).
+The assistant then judges the finding as it judges a comment of the reviewer's:
+it edits the files when the finding holds and replies with any verdict, or
+declines and says why.
+
+| Refer         | The assistant                                            | Used by                         |
+| ------------- | -------------------------------------------------------- | ------------------------------- |
+| without edits | evaluates and replies `decline` or `suggest`             | the reviewer, by default        |
+| with edits    | judges the finding and edits when it agrees, any verdict | automated reviews, the reviewer |
+
+The heading reads `referred by the reviewer, with edits allowed`, or `referred
+by automated review 1, unread by the reviewer` when an automated review referred
+the proposal, and the line under it allows the edits.
+That line is in the pass message for the same reason the one forbidding edits
+is: an older `review.toml` tells the assistant not to edit for any referred
+comment.
+`review_apply` applies a suggestion referred with edits without waiting for the
+assistant to reply first.
+
+### Automated reviews
+
+On a first review of a fresh draft, the reviewer mostly refers every proposal
+and sends a pass, several times in a row.
+An automated review does that without waiting on the reviewer.
+Each round runs a delegated review under the automated review's profile, refers
+what it proposed with edits allowed, and sends those proposals in a pass.
+Proposals are referred, not endorsed, because the reviewer has not read them.
+Draft comments the reviewer wrote before starting go out with the first pass.
+
+```sh
+$ jp review automate R-1h4k2m9 --profile rfd --max-rounds 5
+Automated review 1: up to 5 rounds, the assistant may escalate.
+Round 1: delegated review 2.
+#4  proposed  docs/rfd/150-delegated-review.md:42:5-42:31: This contradicts the Store section.
+Round 1: pass 3 starts in 5s. Ctrl-C stops the automated review.
+#4  accept    Fixed: it names the Store section.
+Round 2: delegated review 3 starts in 5s. Ctrl-C stops the automated review.
+Automated review 1 ended after 2 rounds: delegated review 3 proposed nothing.
+Versions 4 to 6: `jp review diff R-1h4k2m9 --from 4 --to 6`.
+```
+
+A review can have any number of automated reviews, one at a time, and each
+counts its rounds from 1.
+Starting one follows the rule sending a pass does: it is refused while proposals
+wait, or while a pass or delegated review runs.
+
+#### The record
+
+`review.json` holds each automated review under `automations`:
+
+```json
+{
+  "number": 1,
+  "author": "Jane Doe <jane@example.com>",
+  "created_at": "2027-01-04T10:00:00Z",
+  "profile": "rfd",
+  "max_rounds": 10,
+  "escalate": true,
+  "version": 4,
+  "runs": [
+    { "round": 1, "kind": "delegation", "number": 2 },
+    { "round": 1, "kind": "pass", "number": 3 }
+  ],
+  "next": { "round": 2, "kind": "delegation", "at": "2027-01-04T10:06:05Z" },
+  "ended": { "reason": "nothing_proposed", "at": "2027-01-04T10:09:00Z", "version": 6 }
+}
+```
+
+`runs` lists each run with its round and does not pair one delegated review with
+one pass, so a round can later hold more runs without a format change.
+`next` is the run the automated review waits to start, which the page and the
+CLI count down to; it is absent while a run runs and once the automated review
+ended.
+`ended.comments` lists the comments the reason is about: the escalated ones, or
+the ones a pass left without a reply.
+
+The state is in the store because tool calls and CLI commands are processes of
+their own that share only the store: `review_reply` checks an escalation against
+it, and a reloaded page or a restarted server shows the automated review from
+it.
+
+The process driving an automated review holds the review's `.automation` lock
+for as long as it drives.
+The `.pass` lock is free between runs, so it cannot tell a waiting automated
+review from an abandoned one.
+A command that finds an automated review without an end and the `.automation`
+lock free records it as `interrupted`, as an abandoned pass is.
+
+#### Stop rules
+
+One pure function over the review (`automation::step`) says what an automated
+review does next: run a delegated review, refer its proposals, run a pass, wait,
+or stop with a reason.
+`jp review automate` and `jp review serve` both call it, so the rules exist once
+and are tested without a host.
+
+| Reason             | When                                                                     |
+| ------------------ | ------------------------------------------------------------------------ |
+| `nothing_proposed` | A delegated review proposed nothing, and nothing waits on the assistant. |
+| `declined_twice`   | Every verdict in the passes of two rounds in a row is `decline`.         |
+| `max_rounds`       | The last allowed round ended.                                            |
+| `escalated`        | The assistant replied `escalate` to a comment.                           |
+| `cancelled`        | The reviewer cancelled the countdown, or stopped a run it started.       |
+| `superseded`       | A pass or delegated review it did not start was recorded.                |
+| `run_failed`       | A run ended other than `completed`, or could not start.                  |
+| `unanswered`       | A pass left a comment it sent without a reply.                           |
+| `interrupted`      | The server shut down, or the driving process exited.                     |
+
+`declined_twice` gives the delegate one round to argue: the assistant declines
+everything, the delegate may reply in the threads, and the automated review ends
+when the assistant declines everything again.
+
+#### What the models are told
+
+The message of every run an automated review starts says so under an `Automated
+review` heading, in the message itself:
+
+- that the run is round N of at most M, and that the reviewer reads nothing
+  between rounds;
+- for the delegate, that its proposals go to the assistant unread, and that the
+  assistant may edit the files for them;
+- for the assistant, whether it may reply `escalate`, and what that does;
+- with three or fewer rounds left after the current one, how many remain (`Two
+  rounds remain after this one.`), and on the last round that it is the last.
+
+`review.toml` and `delegate.toml` each carry a paragraph on automated reviews.
+
+The assistant replies `escalate` ([RFD 136]) to a comment that is too
+significant to settle without the reviewer.
+Escalation is a verdict and not a tool, so a setting of one automated review
+does not stay enabled in the conversation afterwards.
+
+#### Countdown and stopping
+
+A wait of `automate.delay_secs` precedes every run after the first, the pass of
+round 1 included, since that is the last moment before files are edited.
+Stopping ends the automated review during a wait, and stops the running run
+first when there is one; stopping that run by its own number ends the automated
+review as well.
+Ctrl-C does the same where `jp review automate` runs.
+On shutdown the server stops the run as it stops any, and ends the automated
+review as `interrupted`.
 
 ### The delegate's conversation
 
@@ -419,6 +576,23 @@ label = "Security"
 cfg = ["personas/security-reviewer", "review/delegate"]
 ```
 
+```toml
+[plugins.command.review.options.automate]
+# Rounds an automated review runs at most. 10 by default.
+max_rounds = 10
+
+# Seconds it waits before each run after the first. 5 by default.
+delay_secs = 5
+
+# Whether the assistant may escalate to the reviewer. true by default.
+escalate = true
+```
+
+The `automate` options are the defaults of the browser's composer and of `jp
+review automate`, which can set `max_rounds` and `escalate` for one automated
+review.
+Its profile defaults to `delegate.default`.
+
 A profile's `cfg` sets the model as any configuration does.
 `default` names a configured profile, and an unnamed delegated review runs under
 it, or under the only profile when there is one.
@@ -433,12 +607,13 @@ delegate` says how to add one.
 | Endpoint                                               | Description                                                                      |
 | ------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | `POST /api/reviews/{id}/delegations`                   | Start a delegated review: `{ "profile": "rfd", "message": "…" }`, both optional. |
-| `POST /api/reviews/{id}/stop`                          | Gains `delegation`, beside `pass`, naming what to stop; answers with its `kind`. |
+| `POST /api/reviews/{id}/automations`                   | Start an automated review: `profile`, `max_rounds`, `escalate`, `message`.       |
+| `POST /api/reviews/{id}/stop`                          | Gains `delegation` and `automation`, beside `pass`, naming what to stop.         |
 | `POST /api/reviews/{id}/comments/{n}/endorse`          | Endorse a proposal: `{ "note": "…" }`, optional.                                 |
-| `POST /api/reviews/{id}/comments/{n}/refer`            | Refer a proposal: `{ "note": "…" }`, optional.                                   |
+| `POST /api/reviews/{id}/comments/{n}/refer`            | Refer a proposal: `{ "note": "…", "edit": true }`, both optional.                |
 | `POST /api/reviews/{id}/comments/{n}/dismiss`          | Dismiss a proposal: `{ "note": "…", "share": true }`, both optional.             |
 | `POST /api/reviews/{id}/proposals/endorse`, `/dismiss` | Endorse, or dismiss without sharing, the proposals the body lists, or every one. |
-| `POST /api/reviews/{id}/proposals/refer`               | Refer the proposals the body lists, or every one.                                |
+| `POST /api/reviews/{id}/proposals/refer`               | Refer the proposals the body lists, or every one, with `edit` as above.          |
 
 `GET /api/reviews/{id}` reports a running delegated review the way it reports a
 running pass (`running` gains `kind`), lists delegated reviews beside passes,
@@ -448,7 +623,20 @@ review rather than in it: a profile configured while a page is open reaches it
 without the review changing.
 `POST /api/reviews/{id}/comments/{n}/reopen` proposes a dismissed proposal
 again.
-The bulk endpoints take the same `note` and `share` as the single ones.
+The bulk endpoints take the same `note`, `share`, and `edit` as the single ones.
+
+`POST /api/reviews/{id}/automations` answers once the automated review is
+recorded, and the server drives it from then on.
+Every field of its body is optional, and it names settings, never
+configurations, as a delegated review's does.
+`POST /api/reviews/{id}/stop` answers with the run it stops and its `kind`, or,
+for an automated review that waits, with the automated review once its end is
+recorded.
+`GET /api/reviews/{id}` lists automated reviews under `automations`, beside
+passes and delegated reviews.
+Every poll reports the running one as `automation`, with whether this server
+drives it and the run it waits to start (`next`, with the number that run takes
+and the seconds left), and the `automate` defaults the composer starts from.
 
 ### Surfaces
 
@@ -463,10 +651,15 @@ A cell left empty says why.
 | Stop one                                  | Ctrl-C where it runs               | **Stop**, where the server ran | none: as passes                         |
 | Propose, or reply in a thread             | none: the delegate's               | none: the delegate's           | `review_propose`                        |
 | Endorse or dismiss, with a note, sharing  | `endorse`, `dismiss -m`, `--share` | card, composer                 | none: the reviewer's answer             |
-| Refer, with a note                        | `refer -m`                         | card, composer                 | none: the reviewer's answer             |
+| Refer, with a note, allowing edits        | `refer -m`, `--edit`               | card, composer                 | none: the reviewer's answer             |
 | The same in bulk                          | `--all`                            | the row of **… all** buttons   | none: the reviewer's answer             |
 | Reopen a dismissal                        | `reopen`                           | **Reopen**                     | none: the reviewer's answer             |
 | Read delegated reviews and their messages | `show`                             | the panel                      | `review_show`, from the delegate's side |
+| Start an automated review                 | `automate`                         | **Review with…**, its checkbox | none: a tool call can't start a turn    |
+| Stop one                                  | Ctrl-C where it runs               | **Cancel**, **Stop**           | none: as passes                         |
+| Read how one went                         | `show`                             | the panel                      | none: the reviewer's                    |
+| Diff what one changed                     | `diff --from N --to M`             | the header picker              | `review_diff`, by version               |
+| Leave a comment to the reviewer           | none: the assistant's              | none: the assistant's          | `review_reply`, verdict `escalate`      |
 
 The reasons fall in two kinds.
 A tool call is a process of its own that the host closes after `init` ([RFD
@@ -476,6 +669,9 @@ that acts on them, so no tool answers a proposal: an assistant endorsing what
 its reviewer found would answer its own review.
 Referring keeps the gate: the assistant suggests what it would change, and the
 reviewer decides whether the change is made.
+Referring with edits, and an automated review, are the reviewer opening the
+gate: for named proposals, or for the rounds of one automated review, which the
+reviewer starts, bounds, and can stop.
 
 ## Drawbacks
 
@@ -524,8 +720,10 @@ reviewer decides whether the change is made.
 
 - **Delegates editing files.** A delegate proposes; the assistant edits during a
   pass.
-- **Endorsing proposals automatically**, or sending a pass straight from a
-  delegated review.
+- **Endorsing proposals automatically.** An automated review refers the
+  proposals of each round, which tells the assistant that the reviewer has not
+  read them.
+- **Automated reviews without a bound.** One ends at `max_rounds` at the latest.
 - **Running a pass and a delegated review at once.**
 - **Migrating `just rfd-review` and `just pr-review`.** Moving the recipes onto
   delegated reviews is [T-1r5ydxf]'s work once this lands.

@@ -166,6 +166,36 @@ pub struct DelegationRequest {
     pub message: Option<String>,
 }
 
+/// Request body for `POST /api/reviews/{id}/automations` (optional).
+///
+/// Names settings, never configurations: the delegated reviews run under a
+/// profile configured in `plugins.command.review.options.delegate.profiles`,
+/// and the passes under `plugins.command.review.options.cfg`.
+/// A setting left out takes its default from
+/// `plugins.command.review.options.automate`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutomationRequest {
+    /// Profile name the delegated reviews run under; the default profile when
+    /// omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+
+    /// Number of rounds to run at most.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rounds: Option<u32>,
+
+    /// Whether the assistant may reply `escalate`, which ends the automated
+    /// review and leaves the comment to the reviewer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escalate: Option<bool>,
+
+    /// Optional message to the delegate, sent with the delegated review of
+    /// round 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
 /// Request body for `POST /api/reviews/{id}/proposals/endorse`, `/refer`, and
 /// `/dismiss` (optional).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,6 +215,11 @@ pub struct SettleRequest {
     /// its opinion.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub share: bool,
+
+    /// For referrals, let the assistant edit files for the proposals when it
+    /// agrees with them, instead of only evaluating them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edit: bool,
 }
 
 /// Request body for `POST /api/reviews/{id}/comments/{n}/endorse`, `/refer`,
@@ -201,12 +236,17 @@ pub struct AnswerRequest {
     /// its opinion.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub share: bool,
+
+    /// For referrals, let the assistant edit files for the proposal when it
+    /// agrees with it, instead of only evaluating it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edit: bool,
 }
 
 /// Request body for `POST /api/reviews/{id}/stop` (optional).
 ///
-/// When both fields are omitted, stops whichever pass or delegated review the
-/// server is currently running.
+/// When every field is omitted, stops whichever pass or delegated review the
+/// server is currently running, and ends the automated review it drives.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StopRequest {
@@ -219,6 +259,12 @@ pub struct StopRequest {
     /// review is running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegation: Option<u32>,
+
+    /// Automated review number to end: during a wait it ends at once, and a run
+    /// it started is stopped first.
+    /// No-op if the server drives a different automated review, or none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<u32>,
 }
 
 /// The query of `GET /api/reviews/{id}`.

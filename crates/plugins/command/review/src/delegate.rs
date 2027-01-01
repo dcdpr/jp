@@ -24,6 +24,7 @@ use serde::Serialize;
 
 use crate::{
     Output,
+    automation::RoundRef,
     cmd::{Context, json, load},
     delegation::{Answer, Delegation, NewDelegation},
     id::{CommentRef, ReviewId},
@@ -33,11 +34,11 @@ use crate::{
     prompt::{self, DelegationPrompt},
     render,
     store::now,
-    submit::{self, Ending, Out, Run},
+    submit::{self, Ending, Out, Run, Turn},
 };
 
 /// The correlation id a delegated review's `query` goes out with.
-const QUERY_ID: &str = "delegation";
+pub(crate) const QUERY_ID: &str = "delegation";
 
 /// What starting a delegated review asks for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -47,6 +48,10 @@ pub(crate) struct Request {
 
     /// A message to the delegate; a message holding only whitespace is none.
     pub message: Option<String>,
+
+    /// The round of an automated review that starts it; `None` when the
+    /// reviewer does.
+    pub round: Option<RoundRef>,
 }
 
 impl Request {
@@ -56,6 +61,16 @@ impl Request {
             message: message
                 .map(|message| message.trim().to_owned())
                 .filter(|message| !message.is_empty()),
+            round: None,
+        }
+    }
+
+    /// The delegated review `round` of an automated review starts under
+    /// `profile`, with `message` for the delegate.
+    pub(crate) fn in_round(profile: String, message: Option<String>, round: RoundRef) -> Self {
+        Self {
+            round: Some(round),
+            ..Self::new(Some(profile), message)
         }
     }
 }
@@ -73,27 +88,46 @@ pub(crate) fn delegate(
 ) -> Result<Output, String> {
     let (name, profile) = ctx.options.profile(request.profile.as_deref())?;
     let _pass = ctx.store.lock_pass(id)?.ok_or_else(|| submit::held(id))?;
-    let (number, review) = start(ctx, id, &name, request.message.clone())?;
+    let (number, review) = start(ctx, id, &name, request.message.clone(), request.round)?;
 
     let out = Out::new(stdout);
-    let ending = match message(ctx, id, &review, number) {
-        Ok(content) => {
-            let query = query(
-                ctx,
-                id,
-                &review,
-                number,
-                profile,
-                QUERY_ID.to_owned(),
-                content,
-            );
-            submit::converse(ctx, id, Run::Delegation(number), &query, stdin, &out)
-        }
+    let ending = match turn(ctx, id, &review, number, profile) {
+        Ok((turn, query)) => turn.converse(&query, stdin, &out),
         Err(error) => Ending::failed(error),
     };
     let review = finish(ctx, id, number, ending)?;
 
     report(ctx, id, &review, number)
+}
+
+/// The turn of delegated review `number` of `review`, run under `profile`, and
+/// the query that asks the host for it.
+///
+/// # Errors
+///
+/// Why the delegated review's message can't be written.
+pub(crate) fn turn<'a>(
+    ctx: &'a Context<'_>,
+    id: ReviewId,
+    review: &Review,
+    number: u32,
+    profile: &Profile,
+) -> Result<(Turn<'a>, QueryRequest), String> {
+    let content = message(ctx, id, review, number)?;
+    let query = query(
+        ctx,
+        id,
+        review,
+        number,
+        profile,
+        QUERY_ID.to_owned(),
+        content,
+    );
+
+    Ok((
+        Turn::announced(ctx, id, Run::Delegation(number), &query),
+        query,
+    ))
 }
 
 /// Record the working tree as a new version when it changed since the latest
@@ -102,11 +136,13 @@ pub(crate) fn delegate(
 ///
 /// The caller holds the review's `.pass` lock, so a pass or delegated review an
 /// earlier process left without an outcome is recorded as interrupted first.
+/// `round` is the round of an automated review that starts it, if one does.
 pub(crate) fn start(
     ctx: &Context<'_>,
     id: ReviewId,
     name: &str,
     message: Option<String>,
+    round: Option<RoundRef>,
 ) -> Result<(u32, Review), Failure> {
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
@@ -125,6 +161,7 @@ pub(crate) fn start(
                 created_at: at,
                 version,
                 message,
+                round,
             })
             .map_err(|refusal| Failure::Refused(id, refusal))?;
 
@@ -327,7 +364,8 @@ pub(crate) fn answer(
 
     let done = match answer {
         Answer::Endorse => "Endorsed",
-        Answer::Refer => "Referred",
+        Answer::Refer { edit: false } => "Referred",
+        Answer::Refer { edit: true } => "Referred, with edits allowed,",
         Answer::Dismiss { share: false } => "Dismissed",
         Answer::Dismiss { share: true } => "Dismissed, and shared with the assistant,",
     };

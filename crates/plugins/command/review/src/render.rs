@@ -3,10 +3,10 @@
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use jp_review_api::{
-    AnchorView, Change, Comment as CommentView, Counts, Delegation as DelegationView, Detail,
-    DiffView, Ended as EndedView, Move as MoveView, Pass as PassView, Placed,
-    Proposal as ProposalView, ReadUntil, Rename, Replaced, Reply as ReplyView, Suggestion, Summary,
-    Version, line_ending_notes,
+    AnchorView, Automation, AutomationRun, Change, Comment as CommentView, Counts,
+    Delegation as DelegationView, Detail, DiffView, Ended as EndedView, Move as MoveView,
+    Pass as PassView, Placed, Proposal as ProposalView, ReadUntil, Rename, Replaced,
+    Reply as ReplyView, RunKind, Suggestion, Summary, Version, line_ending_notes,
 };
 
 use crate::{
@@ -59,8 +59,8 @@ fn counts(counts: &Counts) -> String {
     format!(" ({})", parts.join(", "))
 }
 
-/// A review, the closing message of each of its passes, and its comments, as
-/// `jp review show` prints them.
+/// A review, the closing message of each of its passes, how each of its
+/// automated reviews went, and its comments, as `jp review show` prints them.
 pub(crate) fn detail(detail: &Detail) -> String {
     let head = &detail.head;
     let mut out = format!("# {}: {}\n\n", head.id, head.title);
@@ -84,6 +84,12 @@ pub(crate) fn detail(detail: &Detail) -> String {
             delegations(&detail.delegations)
         ));
     }
+    if !detail.automations.is_empty() {
+        out.push_str(&format!(
+            "- **Automated reviews**: {}\n",
+            automations(&detail.automations)
+        ));
+    }
 
     for pass in &detail.passes {
         out.push_str(&closing(
@@ -99,6 +105,9 @@ pub(crate) fn detail(detail: &Detail) -> String {
             ),
             delegation.ended.as_ref(),
         ));
+    }
+    for automation in &detail.automations {
+        out.push_str(&automated(&head.id, automation));
     }
     out.push_str(&progress(detail));
     for view in &detail.comments {
@@ -162,6 +171,109 @@ fn delegations(delegations: &[DelegationView]) -> String {
         })
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// Each automated review's number and how it ended: `1 nothing_proposed, 2
+/// running`.
+fn automations(automations: &[Automation]) -> String {
+    automations
+        .iter()
+        .map(|automation| match &automation.ended {
+            Some(ended) => format!("{} {}", automation.number, ended.reason),
+            None => format!("{} running", automation.number),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// How an automated review of the review `id` went, under a heading naming it:
+/// its settings, the runs of each round, and how it ended or what it waits for.
+fn automated(id: &str, automation: &Automation) -> String {
+    format!(
+        "\n## Automated review {}\n\n{}{}{}",
+        automation.number,
+        automation_start(automation),
+        rounds(automation),
+        automation_state(id, automation)
+    )
+}
+
+/// The settings an automated review runs with: `Automated review 1: up to 5
+/// rounds, the assistant may escalate.`
+pub(crate) fn automation_start(automation: &Automation) -> String {
+    let escalate = if automation.escalate {
+        "the assistant may escalate"
+    } else {
+        "the assistant may not escalate"
+    };
+
+    let rounds = match automation.max_rounds {
+        1 => "1 round".to_owned(),
+        max => format!("{max} rounds"),
+    };
+
+    format!(
+        "Automated review {}: up to {rounds}, {escalate}.\n",
+        automation.number
+    )
+}
+
+/// The runs of each round an automated review started, a line per round: `Round
+/// 1: delegated review 2, pass 3.`
+fn rounds(automation: &Automation) -> String {
+    let mut out = String::new();
+    for round in 1..=automation.rounds() {
+        let runs: Vec<String> = automation
+            .runs
+            .iter()
+            .filter(|run| run.round == round)
+            .map(AutomationRun::name)
+            .collect();
+        out.push_str(&format!("Round {round}: {}.\n", runs.join(", ")));
+    }
+
+    out
+}
+
+/// Where an automated review of the review `id` stands: how it ended and what
+/// it changed ([`automation_end`]), or the run it waits to start.
+fn automation_state(id: &str, automation: &Automation) -> String {
+    if automation.ended.is_some() {
+        return automation_end(id, automation);
+    }
+
+    match &automation.next {
+        Some(next) => {
+            let run = match next.kind {
+                RunKind::Pass => "pass",
+                RunKind::Delegation => "delegated review",
+            };
+            format!(
+                "Round {}: its {run} starts at {}.\n",
+                next.round,
+                time(next.at)
+            )
+        }
+        None => "Running.\n".to_owned(),
+    }
+}
+
+/// How an automated review of the review `id` ended, and the versions it
+/// changed the files between, with the command that shows the change; nothing
+/// for one that runs.
+pub(crate) fn automation_end(id: &str, automation: &Automation) -> String {
+    let Some(summary) = automation.summary() else {
+        return String::new();
+    };
+    let changed = match automation.span() {
+        Some([from, to]) if from != to => {
+            format!("Versions {from} to {to}: `jp review diff {id} --from {from} --to {to}`.\n")
+        }
+        Some(_) => "No file changed.\n".to_owned(),
+        None => String::new(),
+    };
+
+    format!("{summary}\n{changed}")
 }
 
 /// What the model said last in a turn, under a heading naming the turn, `name`;
@@ -233,11 +345,13 @@ fn proposal_line(proposal: &ProposalView, reply_to: Option<u32>) -> String {
         proposal.dismissed_at,
         proposal.shared,
     ) {
-        (Some(_), ..) => ", endorsed by the reviewer",
-        (None, Some(_), ..) => ", referred by the reviewer to the assistant",
-        (None, None, Some(_), true) => ", dismissed by the reviewer and shared with the assistant",
-        (None, None, Some(_), false) => ", dismissed by the reviewer",
-        (None, None, None, _) => "",
+        (Some(_), ..) => ", endorsed by the reviewer".to_owned(),
+        (None, Some(_), ..) => referred(proposal),
+        (None, None, Some(_), true) => {
+            ", dismissed by the reviewer and shared with the assistant".to_owned()
+        }
+        (None, None, Some(_), false) => ", dismissed by the reviewer".to_owned(),
+        (None, None, None, _) => String::new(),
     };
     let reply_in = reply_to.map_or_else(String::new, |thread| format!(" as a reply in #{thread}"));
 
@@ -245,6 +359,20 @@ fn proposal_line(proposal: &ProposalView, reply_to: Option<u32>) -> String {
         "Proposed by {} in delegated review {}{reply_in}{answered}\n",
         proposal.profile, proposal.delegation
     )
+}
+
+/// Who referred `proposal` to the assistant, and whether the assistant may edit
+/// files for it.
+fn referred(proposal: &ProposalView) -> String {
+    match (proposal.automation, proposal.edit) {
+        (Some(number), _) => format!(
+            ", referred by automated review {number} to the assistant, unread by the reviewer"
+        ),
+        (None, true) => {
+            ", referred by the reviewer to the assistant, with edits allowed".to_owned()
+        }
+        (None, false) => ", referred by the reviewer to the assistant".to_owned(),
+    }
 }
 
 /// A comment, its anchor placed in version `shown`.

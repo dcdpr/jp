@@ -183,9 +183,10 @@ On a wide screen, the comments sit beside the file:
 
 - **Header.** A single row across all screen sizes containing the review title,
   a file picker (when the review tracks multiple files), a view/version picker
-  (selecting a specific version, a pass diff, or a diff between two versions),
-  the active pass status, and the primary pass action (**Send**, **Stop**, or
-  **Reopen** on a closed review).
+  (selecting a specific version, a pass diff, what an automated review changed,
+  or a diff between two versions), the active pass status or the countdown to an
+  automated review's next run, and the primary pass action (**Send**, **Stop**,
+  **Cancel** while an automated review waits, or **Reopen** on a closed review).
   Numeric badges explicitly label what they count (`Version 3`, `Send 2
   comments`).
   Narrow viewports use compact labels and add a speech-bubble toggle button
@@ -392,6 +393,51 @@ record so both the browser UI and `jp review show` can display it.
 A turn that produces no assistant text records no closing message, and an absent
 message never blocks recording the pass outcome or post-pass version.
 
+### Automated Reviews
+
+An automated review ([RFD 150]) runs rounds of a delegated review and a pass
+without waiting on the reviewer in between.
+
+- The composer **Review with…** opens has a checkbox **Automated review**,
+  unchecked by default.
+  An automated review is a delegated review under a profile that keeps going
+  without the reviewer, so it starts where a delegated review does, and the top
+  bar gains no control.
+- Checking it shows a line saying what an automated review does, **Rounds at
+  most**, and a checkbox **Let the assistant escalate to me**, the two settings
+  starting from the server's `automate` options, which every poll reports, and
+  renames **Start** to **Start automated review**.
+  Unchecked it is one row, so the composer's button stays in view on a phone,
+  where the composer opens with the keyboard up.
+  The message to the delegate goes with the delegated review of round 1.
+- While proposals wait, the checkbox is disabled and the line under it says why
+  (`Answer the 2 proposals that wait before starting an automated review.`): an
+  automated review is refused then, and a delegated review is not.
+- **Start automated review** sends `POST /api/reviews/{id}/automations`, and the
+  delegated review of round 1 runs at once, its proposals appearing as the
+  delegate writes them.
+- Between runs the header counts down to the next one (`Pass 3 starts in 5s`)
+  and shows **Cancel**, which ends the automated review before that run starts
+  (`POST /api/reviews/{id}/stop` with `automation`).
+  While a run is in flight the header shows **Stop** as for any run, and
+  stopping it ends the automated review too.
+  Both show only when this server drives the automated review.
+- While an automated review runs, **Send** and the control that starts a
+  delegated review are not shown: a pass or delegated review the reviewer
+  started would end the automated review as `superseded`.
+- The comments panel says where the latest automated review stands (`Automated
+  review 1 is in round 2 of at most 5.`), or why it ended, with earlier ones
+  folded under it.
+  One that changed the files links to what it changed.
+- A proposal an automated review referred says so on its card (`referred by
+  automated review 1 to the assistant, unread by you`), and a comment the
+  assistant escalated carries the `escalate` verdict and stays open for the
+  reviewer.
+
+The composer of **Refer** and **Refer all** has a checkbox **Evaluate only**,
+checked by default, which keeps the assistant from editing files for the
+proposals; unchecking it refers them with edits allowed (`edit` in the request).
+
 ### Changes View
 
 The changes view renders the target version of a file while highlighting what
@@ -404,6 +450,11 @@ A toggle switches between the rendered changes view and the raw unified diff.
 - **Version pickers** allow comparing any two versions `from` and `to`.
 - The header's view picker lists each completed pass, and each pass summary in
   the comments panel links to its changes view.
+- The view picker's "What changed" group also lists each automated review that
+  changed the files (`Automated review 1`): the diff from the version it started
+  with to the latest when it ended.
+  It is a comparison of those two versions, so its URL is the one the version
+  pickers write.
 - Clicking a comment card while in the changes view switches back to the file
   view and scrolls to the comment's passage.
 - A file deleted in the `to` version is shown as deleted alongside its unified
@@ -421,11 +472,14 @@ horizontally.
 ### Polling
 
 The client polls `GET /api/reviews/{id}?revision=N` every 2 seconds while idle
-and every 500 milliseconds while a pass is running, pauses polling while the tab
-is hidden, and polls immediately when the tab becomes visible again.
-Every poll response returns `revision`, any active pass status, and whether the
-working tree differs from the latest recorded version; the review payload itself
-is omitted when `revision` has not advanced past `N`.
+and every 500 milliseconds while a pass, a delegated review, or an automated
+review is running, pauses polling while the tab is hidden, and polls immediately
+when the tab becomes visible again.
+Every poll response returns `revision`, any active pass status, the automated
+review running with the seconds left until its next run, and whether the working
+tree differs from the latest recorded version; the review payload itself is
+omitted when `revision` has not advanced past `N`.
+The countdown is what each poll reports: the page keeps no clock of its own.
 Switching versions fetches the review without a `revision` parameter because
 comment anchor projections depend on the displayed version, and the client pairs
 that response with the corresponding version's HTML.

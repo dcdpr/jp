@@ -29,6 +29,7 @@ fn pass(minute: u32) -> NewPass {
         only: vec![],
         message: None,
         conversation: None,
+        round: None,
     }
 }
 

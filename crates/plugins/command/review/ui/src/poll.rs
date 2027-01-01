@@ -1,7 +1,9 @@
 //! When the UI asks the server again for what changed.
 //!
-//! A page polls every [`IDLE`] milliseconds, and every [`RUNNING`] while a pass
-//! runs, so the assistant's replies show soon after they are written.
+//! A page polls every [`IDLE`] milliseconds, and every [`RUNNING`] while a
+//! pass, a delegated review, or an automated review runs, so the assistant's
+//! replies show soon after they are written, and the seconds until an automated
+//! review's next run count down.
 //! A hidden page doesn't poll, and one shown again polls at once.
 //!
 //! A page served from a bundle directory (`jp review serve --ui-dir`) also asks
@@ -13,7 +15,8 @@ use jp_review_api::RunKind;
 /// Milliseconds between polls while no pass runs.
 pub const IDLE: f64 = 2000.0;
 
-/// Milliseconds between polls while a pass runs.
+/// Milliseconds between polls while a pass, a delegated review, or an automated
+/// review runs.
 pub const RUNNING: f64 = 500.0;
 
 /// Milliseconds between the checks of whether a poll is due.

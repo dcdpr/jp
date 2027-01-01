@@ -1,13 +1,14 @@
 //! The review page's comments: a card for each comment on the file shown, the
-//! passes sent and the delegated reviews run so far, answering every proposal
-//! at once, and where a comment on no passage is started and written.
+//! passes sent, the delegated reviews run, and the automated reviews so far,
+//! answering every proposal at once, and where a comment on no passage is
+//! started and written.
 //!
 //! On a wide screen they are a column beside the file, which stays in view
 //! while the file scrolls.
 //! On a narrow one they are a sheet over the bottom of the screen, which the
 //! top bar's button and a tap on a comment's passage show.
 
-use jp_review_api::{Comment, Delegation, Pass, Profile};
+use jp_review_api::{Automation, Comment, Delegation, Pass, Profile};
 use reactive_graph::{computed::Memo, prelude::*, signal::RwSignal};
 use tachys::{
     html::{
@@ -69,6 +70,7 @@ pub(super) fn panel(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
                 compose::at(page.compose(), site, Site::Comments),
             )),
             div().class("flex flex-col gap-2 px-3 pb-4 lg:px-0").child((
+                move || automations(page),
                 move || delegations(page),
                 move || passes(page),
                 move || progress::changed(page),
@@ -164,6 +166,80 @@ fn settle(page: Page) -> Option<impl RenderHtml> {
                 }),
             )),
     )
+}
+
+/// The automated reviews so far: where the latest stands, or why it ended, with
+/// a link to what it changed, and the ones before it folded away; nothing for a
+/// review that has had none.
+fn automations(page: Page) -> Option<impl RenderHtml> {
+    let view = page.view.get();
+    let automations: Vec<Automation> = page.review.with(|review| {
+        review
+            .as_ref()
+            .map_or_default(|review| review.automations.clone())
+    });
+    let changed = layout::automated(&automations);
+    let (last, earlier) = automations.split_last()?;
+
+    let earlier = (!earlier.is_empty()).then(|| {
+        details().class("text-sm").child((
+            summary()
+                .class("cursor-pointer py-1 text-muted select-none")
+                .child(format!("Earlier automated reviews ({})", earlier.len())),
+            div().class("flex flex-col gap-2 py-1").child(
+                earlier
+                    .iter()
+                    .rev()
+                    .map(|automation| automation_outcome(page, &view, automation, &changed))
+                    .collect::<Vec<_>>(),
+            ),
+        ))
+    });
+
+    Some((automation_outcome(page, &view, last, &changed), earlier))
+}
+
+/// Where `automation` stands, or why it ended, under a heading naming it, with
+/// a link to what it changed when it is among `changed`, the automated reviews
+/// that changed the files ([`layout::automated`]).
+fn automation_outcome(
+    page: Page,
+    view: &ReviewView,
+    automation: &Automation,
+    changed: &[(u32, [u32; 2])],
+) -> impl RenderHtml + use<> {
+    let number = automation.number;
+    let changes = changed
+        .iter()
+        .find(|(found, _)| *found == number)
+        .map(|(_, [from, to])| {
+            let showing = Showing::Automation {
+                number,
+                from: *from,
+                to: *to,
+            };
+            link(
+                page.nav,
+                Route::Review(view.show(showing)),
+                widget::LINK,
+                "What changed",
+            )
+        });
+
+    section()
+        .class("rounded-lg border border-dotted border-line p-3 text-sm")
+        .child((
+            div()
+                .class("flex items-center justify-between gap-2")
+                .child((
+                    span()
+                        .class("font-semibold")
+                        .child(format!("Automated review {number}")),
+                    changes,
+                )),
+            p().class("mt-1.5 text-muted")
+                .child(text::automation(automation)),
+        ))
 }
 
 /// The delegated reviews run so far: how the latest ended, which opens to the

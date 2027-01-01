@@ -9,6 +9,7 @@
 //!     review.json
 //!     .lock
 //!     .pass
+//!     .automation
 //!     blobs/<sha256>
 //! ```
 //!
@@ -27,6 +28,13 @@
 //! If a review has a pass with `ended == None` and `.pass` is unlocked, the
 //! process that started that pass has exited, and [`Store::read`] /
 //! [`Store::update`] mark the pass `interrupted`.
+//!
+//! The process driving an automated review holds an exclusive lock on
+//! `.automation` ([`Store::lock_automation`]) for as long as it drives: the
+//! `.pass` lock is free between the runs of an automated review, so it can't
+//! tell one that waits from one its process left behind.
+//! An automated review without an end whose `.automation` lock is free is
+//! marked `interrupted` the same way.
 //!
 //! The `jp review serve` serving the store holds `.serve.lock` while it runs
 //! ([`Store::claim_server`]), and writes the address it serves at to `.serve`.
@@ -57,6 +65,10 @@ const LOCK_FILE: &str = ".lock";
 /// The file the process running a review's pass holds locked, inside its
 /// directory.
 const PASS_FILE: &str = ".pass";
+
+/// The file the process driving a review's automated review holds locked,
+/// inside its directory.
+const AUTOMATION_FILE: &str = ".automation";
 
 /// What a new `review.json` is written to before it replaces the old one.
 const TEMP_FILE: &str = ".review.json.tmp";
@@ -124,11 +136,13 @@ impl Store {
             .collect())
     }
 
-    /// The review `id`, with any pass or delegated review left by a process
-    /// that is gone recorded as interrupted.
+    /// The review `id`, with any pass, delegated review, or automated review
+    /// left by a process that is gone recorded as interrupted.
     pub fn read(&self, id: ReviewId) -> Result<Review, String> {
         let review = self.peek(id)?;
-        let left = review.passes.running().is_some() || review.delegations.running().is_some();
+        let left = review.passes.running().is_some()
+            || review.delegations.running().is_some()
+            || review.automations.running().is_some();
         if !left || !self.settle(id)? {
             return Ok(review);
         }
@@ -159,22 +173,46 @@ impl Store {
         lock::try_exclusive(&dir.join(PASS_FILE)).map_err(|error| format!("{dir}: {error}"))
     }
 
-    /// Record a pass or delegated review of the review `id` left without an
-    /// outcome as interrupted, when no process holds the review's `.pass` lock,
-    /// returning whether one was.
+    /// Take the lock the process driving an automated review of the review `id`
+    /// holds, until the returned [`File`] is dropped.
+    ///
+    /// `None`, without waiting, while another process holds it: a review runs
+    /// one automated review at a time.
+    pub fn lock_automation(&self, id: ReviewId) -> Result<Option<File>, String> {
+        let dir = self.dir.join(id.as_str());
+        self.peek(id)?;
+
+        lock::try_exclusive(&dir.join(AUTOMATION_FILE)).map_err(|error| format!("{dir}: {error}"))
+    }
+
+    /// Record as interrupted what a process that is gone left of the review
+    /// `id`, returning whether anything was: a pass or delegated review without
+    /// an outcome when no process holds the review's `.pass` lock, and an
+    /// automated review without an end when none holds its `.automation` lock.
     fn settle(&self, id: ReviewId) -> Result<bool, String> {
         let dir = self.dir.join(id.as_str());
-        let Some(_held) =
-            lock::try_exclusive(&dir.join(PASS_FILE)).map_err(|error| format!("{dir}: {error}"))?
-        else {
-            return Ok(false);
+        let free = |file: &str| {
+            lock::try_exclusive(&dir.join(file)).map_err(|error| format!("{dir}: {error}"))
         };
+        let pass = free(PASS_FILE)?;
+        let automation = free(AUTOMATION_FILE)?;
+        if pass.is_none() && automation.is_none() {
+            return Ok(false);
+        }
 
         let at = now();
         self.change(id, |review, _| {
-            let passes = review.passes.interrupt(at);
-            let delegations = review.delegations.interrupt(at);
-            Ok(!passes.is_empty() || !delegations.is_empty())
+            let mut settled = false;
+            if pass.is_some() {
+                settled |= !review.passes.interrupt(at).is_empty();
+                settled |= !review.delegations.interrupt(at).is_empty();
+            }
+            if automation.is_some() {
+                let version = review.latest().map(|latest| latest.number);
+                settled |= !review.automations.interrupt(at, version).is_empty();
+            }
+
+            Ok(settled)
         })
     }
 

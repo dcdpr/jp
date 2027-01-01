@@ -14,7 +14,7 @@ fn profiled() -> Map<String, Value> {
     )])
 }
 
-fn init_with(root: &Utf8Path, args: &[&str], options: Map<String, Value>) -> Step {
+pub(super) fn init_with(root: &Utf8Path, args: &[&str], options: Map<String, Value>) -> Step {
     Step::Send(HostToPlugin::Init(Box::new(init_message(
         root,
         args,
@@ -24,7 +24,7 @@ fn init_with(root: &Utf8Path, args: &[&str], options: Map<String, Value>) -> Ste
 }
 
 /// A `review_propose` call from [`CONVERSATION`], made while the turn runs.
-fn proposing(root: &Utf8Path, arguments: Value) -> Step {
+pub(super) fn proposing(root: &Utf8Path, arguments: Value) -> Step {
     let root = root.to_path_buf();
 
     Step::Act(Box::new(move || {
@@ -338,6 +338,78 @@ fn a_referred_proposal_is_sent_for_the_assistant_to_evaluate() {
     );
 }
 
+/// `refer --edit` lets the assistant edit files for the proposals: the pass
+/// says the reviewer referred them with edits allowed, with the instruction
+/// that allows them under each heading, and the delegate's next run hears that
+/// they were sent for the assistant to act on.
+#[test]
+fn a_proposal_referred_with_edits_is_sent_for_the_assistant_to_act_on() {
+    let root = workspace();
+    let id = start(root.path());
+    delegated(root.path(), &id);
+
+    let referred = run_args(root.path(), &["refer", "--all", &id, "--edit"]);
+    let shown = run_args(root.path(), &["show", &id]);
+    let messages = session(vec![
+        init_step(root.path(), &["submit", &id]),
+        created(),
+        completed(QueryOutcome::Finished),
+    ]);
+    let later = session(vec![
+        init_with(root.path(), &["delegate", &id], profiled()),
+        answered(QueryOutcome::Finished, None),
+    ]);
+
+    assert_eq!(
+        (referred.code, referred.text),
+        (
+            0,
+            format!(
+                "Referred, with edits allowed, {id}#1.\nReferred, with edits allowed, {id}#2.\n"
+            )
+        )
+    );
+    // Matched as a line, since the lines around it carry the time it ran at.
+    assert!(
+        shown.text.contains(
+            "\nProposed by rfd in delegated review 1, referred by the reviewer to the assistant, \
+             with edits allowed\n"
+        ),
+        "{}",
+        shown.text
+    );
+    let content = &query_of(&messages).content;
+    let comments = content
+        .split_once("\n## Comments\n")
+        .map_or("", |(_, comments)| comments);
+    assert_eq!(
+        comments,
+        format!(
+            "\n### {id}#1 at docs/a.md:3:1-3:6, by rfd's delegated review, referred by the \
+             reviewer, with edits allowed\n\nThe reviewer has not judged this finding and does \
+             not stand behind it. Judge it on its merits: when it holds, edit the files for it \
+             and reply with the verdict that fits; when it doesn't, decline and say why.\n\n> \
+             First\n\nName it.\n\n### {id}#2 on the review, by rfd's delegated review, referred \
+             by the reviewer, with edits allowed\n\nThe reviewer has not judged this finding and \
+             does not stand behind it. Judge it on its merits: when it holds, edit the files for \
+             it and reply with the verdict that fits; when it doesn't, decline and say \
+             why.\n\nToo short.\n"
+        )
+    );
+    let fates = query_of(&later)
+        .content
+        .split_once("valid.\n\n")
+        .and_then(|(_, rest)| rest.split_once("\n\n## Comments\n"))
+        .map_or_else(String::new, |(fates, _)| fates.to_owned());
+    assert_eq!(
+        fates,
+        format!(
+            "- {id}#1: referred by the reviewer, and sent to the assistant to act on\n- {id}#2: \
+             referred by the reviewer, and sent to the assistant to act on"
+        )
+    );
+}
+
 /// The pass includes the evaluation instruction on a referred comment only
 /// until the assistant replies.
 /// Once the reviewer responds in the thread, the next pass sends only the
@@ -413,7 +485,7 @@ fn a_reason_on_a_reopened_dismissal_is_not_sent() {
 }
 
 /// A `review_reply` call from [`CONVERSATION`], made while a pass runs.
-fn replying(root: &Utf8Path, arguments: Value) -> Step {
+pub(super) fn replying(root: &Utf8Path, arguments: Value) -> Step {
     let root = root.to_path_buf();
 
     Step::Act(Box::new(move || {
