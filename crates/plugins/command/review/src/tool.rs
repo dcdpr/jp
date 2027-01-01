@@ -475,7 +475,7 @@ struct Writer<'a> {
 impl Writer<'_> {
     /// Return a [`Tree`] handle for snapshotting working-tree files.
     fn tree(&self) -> Tree<'_> {
-        Tree::new(self.root, self.options)
+        Tree::new(self.root, self.options, self.store.dir())
     }
 
     /// Record the assistant's reply to a comment.

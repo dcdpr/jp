@@ -366,6 +366,10 @@ Built-in VCS backends can be added as additional implementations of
   error naming the full-context flag to pass.
 - The working-tree side is verified against disk; on mismatch, the command
   retries once in case a file changed while the diff ran.
+- A symbolic link in the working tree is read as the path it points to, as git
+  records a tracked one, so a link to a file outside the workspace never puts
+  that file's content in a review.
+  A directory at a path the diff reports as a file counts as no file.
 - Because git can emit `\n` for CRLF files on disk, the diff and disk copies are
   compared ignoring line-ending style, and the base side adopts the working-tree
   line endings so CRLF conversion does not mark every line as changed.
@@ -376,8 +380,11 @@ Built-in VCS backends can be added as additional implementations of
   on-disk SHA-256 hash for the working-tree side.
 - Git-quoted paths are unquoted, and absolute paths or paths containing `..` are
   rejected.
-- Exit code `1` from `diff` indicates differences rather than failure; any other
-  non-zero exit fails and includes stderr output.
+- Exit code `1` from `diff` indicates differences rather than failure when the
+  command printed a diff; exit code `1` without a diff and any other non-zero
+  exit fail and include stderr output.
+- Files inside a review store located in the workspace are left out of the
+  change set, because recording a version writes to the store.
 
 #### Versions
 
@@ -396,6 +403,8 @@ matched the base at that snapshot and inherits the base content.
 - **Moving base.** When the base content of a tracked file changes (for example
   after merging `main` into the branch), the engine records a new base version
   and links the next working-tree version to it.
+  The new base version keeps the files that left the change set earlier, read
+  from the working tree, which matches the base for them.
   Anchors created on a base version project across base updates onto the base
   version that the displayed version compares against.
 
@@ -408,6 +417,10 @@ match.
 Files absent from the base have no base path to match by, so they are followed
 across a rename only when moved without edits; otherwise they appear as a
 deletion and an addition.
+When several such files with identical content move at once, content does not
+say which moved where, and each also appears as a deletion and an addition.
+A new file at the path another file was renamed from is an added file; the base
+version keeps the renamed file's content at that path.
 Anchors follow renames to the file path in the displayed version, which the API
 reports whenever it differs from the original anchor path.
 

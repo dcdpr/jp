@@ -9,10 +9,11 @@
 //! case a file changed while the diff ran.
 //! The optional `new_files` command adds paths omitted from the diff, such as
 //! untracked files.
+//! A symbolic link in the working tree is read as the path it points to
+//! ([`super::read_file`]).
 
 use std::{
     collections::BTreeMap,
-    fs, io,
     process::{Command, Output, Stdio},
 };
 
@@ -21,6 +22,7 @@ use camino::{Utf8Component, Utf8Path};
 use super::{
     Change, Compare, Side,
     diff::{self, Content, File, ParseError},
+    read_file,
 };
 use crate::{options::Comparison, store};
 
@@ -88,8 +90,17 @@ impl Commands {
             ));
         }
 
-        diff::parse(&output.stdout)
-            .map_err(|error| DiffMatchError::Failed(self.format_parse_error(error)))?
+        let files = diff::parse(&output.stdout)
+            .map_err(|error| DiffMatchError::Failed(self.format_parse_error(error)))?;
+        // A program that exits with 1 for a failure prints no diff: `jj` does
+        // for a revision it can't find.
+        if files.is_empty() && !output.status.success() {
+            return Err(DiffMatchError::Failed(
+                self.format_command_error("diff", &self.diff, &output),
+            ));
+        }
+
+        files
             .into_iter()
             .map(|file| self.match_working_tree(root, file))
             .collect()
@@ -117,7 +128,7 @@ impl Commands {
             });
         }
 
-        let disk_bytes = read_optional_file(root, &path).map_err(DiffMatchError::Failed)?;
+        let disk_bytes = read_file(root, &path).map_err(DiffMatchError::Failed)?;
         let stale = || DiffMatchError::Stale(path.clone());
         let after = match (file.after, disk_bytes) {
             (Content::Absent, None) => Side::Absent,
@@ -192,7 +203,7 @@ impl Commands {
                 continue;
             }
             // Skip files removed between listing and reading.
-            if let Some(disk_bytes) = read_optional_file(root, &path)? {
+            if let Some(disk_bytes) = read_file(root, &path)? {
                 added.push(Change {
                     path,
                     renamed_from: None,
@@ -338,15 +349,6 @@ fn normalize_relative_path(path: &str) -> Result<String, String> {
     }
 
     Ok(parts.join("/"))
-}
-
-/// Read `path` under `root`, returning `Ok(None)` if the file does not exist.
-fn read_optional_file(root: &Utf8Path, path: &str) -> Result<Option<Vec<u8>>, String> {
-    match fs::read(root.join(path)) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("{path}: {error}")),
-    }
 }
 
 /// Classify raw file bytes as UTF-8 text or a SHA-256-hashed binary entry.

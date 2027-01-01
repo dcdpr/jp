@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 
-use crate::model::{FileEntry, Files, Review, Version};
+use crate::model::{FileContent, FileEntry, Files, Review, Version};
 
 /// Files of one version paired with the base version it compares against.
 #[derive(Debug, Clone, Copy)]
@@ -38,12 +38,15 @@ impl<'a> VersionFiles<'a> {
         }
 
         let entry = self.base?.get(path)?;
-        let renamed = self
-            .files
-            .values()
-            .any(|own| own.from.as_deref() == Some(path));
 
-        (!renamed).then_some(entry)
+        (!self.is_rename_source(path)).then_some(entry)
+    }
+
+    /// Return `true` if a file of this version was renamed from `path`.
+    fn is_rename_source(&self, path: &str) -> bool {
+        self.files
+            .values()
+            .any(|own| own.from.as_deref() == Some(path))
     }
 
     /// Return the path of `path` in the base version: its `from` path if
@@ -51,10 +54,15 @@ impl<'a> VersionFiles<'a> {
     ///
     /// Returns `None` if the version has no base or the file does not exist in
     /// the base.
+    /// A file at a path another file was renamed from is a new file, which the
+    /// base does not hold: the base's file at that path is the renamed one.
     pub(crate) fn base_path(&self, path: &str) -> Option<&'a str> {
         let base = self.base?;
         if let Some(from) = self.files.get(path).and_then(|entry| entry.from.as_deref()) {
             return Some(from);
+        }
+        if self.is_rename_source(path) {
+            return None;
         }
 
         self.entry(path)?;
@@ -84,7 +92,7 @@ impl<'a> VersionFiles<'a> {
     ///
     /// Matches by identical path first, then by shared base path.
     /// For files absent from the base, falls back to matching an added file in
-    /// `next` with identical content.
+    /// `next` with identical content ([`VersionFiles::moved_to`]).
     pub(crate) fn resolve_path_in(&self, path: &str, next: &VersionFiles<'_>) -> Option<String> {
         let next_entry = next.entry(path);
         if next_entry.is_some_and(FileEntry::exists) {
@@ -98,16 +106,38 @@ impl<'a> VersionFiles<'a> {
         }
 
         let own = self.files.get(path).filter(|entry| entry.exists());
-        let moved = own.and_then(|own| {
-            next.files
-                .iter()
-                .filter(|(other, _)| !self.entry(other).is_some_and(FileEntry::exists))
-                .filter(|(other, _)| next.base_path(other).is_none())
-                .find(|(_, entry)| entry.content == own.content)
-                .map(|(other, _)| other.clone())
-        });
+        let moved = own.and_then(|own| self.moved_to(&own.content, next));
 
         moved.or_else(|| next_entry.map(|_| path.to_owned()))
+    }
+
+    /// Return the path in `next` that the one file holding `content` in this
+    /// version moved to.
+    ///
+    /// Returns `None` unless exactly one file holding `content` left this
+    /// version and exactly one joined `next`: with more on either side, content
+    /// alone does not say which file moved where.
+    fn moved_to(&self, content: &FileContent, next: &VersionFiles<'_>) -> Option<String> {
+        let mut joined = next.added_only_here(content, self);
+        let target = joined.next()?;
+        let unique = joined.next().is_none() && self.added_only_here(content, next).count() == 1;
+
+        unique.then(|| target.to_owned())
+    }
+
+    /// Iterate over the paths of files in this version that hold `content`, are
+    /// absent from the base, and have no file at the same path in `other`.
+    fn added_only_here(
+        &self,
+        content: &FileContent,
+        other: &VersionFiles<'_>,
+    ) -> impl Iterator<Item = &'a str> {
+        self.files
+            .iter()
+            .filter(move |(_, entry)| entry.content == *content)
+            .filter(|(path, _)| self.base_path(path).is_none())
+            .filter(|(path, _)| !other.entry(path).is_some_and(FileEntry::exists))
+            .map(|(path, _)| path.as_str())
     }
 }
 

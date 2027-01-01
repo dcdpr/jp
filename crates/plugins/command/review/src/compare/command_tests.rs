@@ -1,3 +1,4 @@
+use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 
@@ -206,6 +207,72 @@ fn a_symbolic_link_is_read_as_git_prints_it() {
     )]);
 }
 
+/// `git ls-files --others` lists a symbolic link git doesn't track, which can
+/// point outside the workspace.
+/// The link is recorded as the path it points to, as git records a tracked one,
+/// and the file or directory there is not read.
+#[cfg(unix)]
+#[test]
+fn an_untracked_symbolic_link_is_recorded_as_the_path_it_points_to() {
+    let outside = Utf8TempDir::new().unwrap();
+    fs::write(outside.path().join("secret.txt"), "secret\n").unwrap();
+    let root = repository();
+    let dir = root.path();
+    fs::write(dir.join("a.txt"), "one\n").unwrap();
+    commit(dir);
+    symlink(outside.path().join("secret.txt"), dir.join("link")).unwrap();
+    symlink(outside.path(), dir.join("linked-dir")).unwrap();
+
+    let changes = shipped_commands("uncommitted").changes(dir).unwrap();
+
+    assert_eq!(changes, vec![
+        change(
+            "link",
+            Side::Absent,
+            text(outside.path().join("secret.txt").as_str())
+        ),
+        change("linked-dir", Side::Absent, text(outside.path().as_str())),
+    ]);
+}
+
+/// Git reports the file as deleted, and the files in the directory under their
+/// own paths.
+#[test]
+fn a_file_replaced_by_a_directory_is_deleted() {
+    let root = repository();
+    let dir = root.path();
+    fs::write(dir.join("thing"), "file\n").unwrap();
+    commit(dir);
+    fs::remove_file(dir.join("thing")).unwrap();
+    fs::create_dir(dir.join("thing")).unwrap();
+    fs::write(dir.join("thing/inner.txt"), "inner\n").unwrap();
+
+    let changes = shipped_commands("uncommitted").changes(dir).unwrap();
+
+    assert_eq!(changes, vec![
+        change("thing", text("file\n"), Side::Absent),
+        change("thing/inner.txt", Side::Absent, text("inner\n")),
+    ]);
+}
+
+#[test]
+fn a_directory_replaced_by_a_file_deletes_the_files_in_it() {
+    let root = repository();
+    let dir = root.path();
+    fs::create_dir(dir.join("thing")).unwrap();
+    fs::write(dir.join("thing/inner.txt"), "inner\n").unwrap();
+    commit(dir);
+    fs::remove_dir_all(dir.join("thing")).unwrap();
+    fs::write(dir.join("thing"), "file\n").unwrap();
+
+    let changes = shipped_commands("uncommitted").changes(dir).unwrap();
+
+    assert_eq!(changes, vec![
+        change("thing", Side::Absent, text("file\n")),
+        change("thing/inner.txt", text("inner\n"), Side::Absent),
+    ]);
+}
+
 #[test]
 fn each_placeholder_takes_its_argument_and_a_default_fills_the_rest() {
     let comparison = Comparison {
@@ -403,6 +470,23 @@ fn a_diff_command_that_exits_with_one_found_differences() {
     assert_eq!(
         differs.changes(dir),
         Ok(vec![change("a.txt", text("one\n"), text("ONE\n"))])
+    );
+}
+
+/// A program can exit with 1 because it failed: `jj` does for a revision it
+/// can't find.
+/// Read as "differences found", its empty output would be an empty change set.
+#[cfg(unix)]
+#[test]
+fn exit_status_one_without_a_diff_is_a_failure() {
+    let root = Utf8TempDir::new().unwrap();
+    let script = "echo 'no such base' >&2; exit 1";
+    let failing = commands("failing", &["sh", "-c", script]);
+
+    assert_eq!(
+        failing.changes(root.path()).unwrap_err(),
+        "The `diff` command `sh -c echo 'no such base' >&2; exit 1` for comparison `failing` \
+         failed (exit status: 1): no such base"
     );
 }
 

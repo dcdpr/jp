@@ -11,6 +11,8 @@
 pub(crate) mod command;
 mod diff;
 
+use std::{fs, io};
+
 use camino::Utf8Path;
 
 /// Source of file changes between an earlier base state and the working tree.
@@ -51,4 +53,36 @@ pub(crate) enum Side {
     /// Uses the SHA-256 hash when read from disk, the diff-reported hash when
     /// parsed from diff output, or an empty string if neither is available.
     Binary(String),
+}
+
+/// Read the working-tree file at workspace-relative `path` under `root`.
+///
+/// A symbolic link is read as the path it points to, as git records one, and
+/// the file or directory at that path is not read.
+/// Returns `Ok(None)` when no file is at `path`: nothing is there, a directory
+/// is, or a parent of `path` is a file.
+pub(crate) fn read_file(root: &Utf8Path, path: &str) -> Result<Option<Vec<u8>>, String> {
+    let full = root.join(path);
+    let failed = |error: io::Error| format!("{path}: {error}");
+    let metadata = match fs::symlink_metadata(&full) {
+        Ok(metadata) => metadata,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(failed(error)),
+    };
+    if metadata.is_dir() {
+        return Ok(None);
+    }
+    if metadata.is_symlink() {
+        let target = fs::read_link(&full).map_err(failed)?;
+        return Ok(Some(target.into_os_string().into_encoded_bytes()));
+    }
+
+    fs::read(&full).map(Some).map_err(failed)
 }

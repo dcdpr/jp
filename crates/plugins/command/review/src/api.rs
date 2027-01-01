@@ -374,7 +374,7 @@ pub(crate) fn detail(
     let running = running(&review, here);
     // A running pass records the files when it ends, and a file that can't be
     // read can't be what a version holds.
-    let tree = Tree::new(&workspace.root, &workspace.options);
+    let tree = Tree::new(&workspace.root, &workspace.options, store.dir());
     let working_tree_changed = running.is_none() && tree.changed(&review).unwrap_or(true);
     // Suppress missing-file warnings during an active pass, which may be
     // mid-rename.

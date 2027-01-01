@@ -204,11 +204,7 @@ fn parse_header(lines: &[&[u8]], start: usize) -> Result<(Header, usize), ParseE
     }
 
     while let Some(line) = lines.get(index) {
-        let named = header.old.is_some() && header.new.is_some();
-        if line.starts_with(b"@@ ")
-            || line.starts_with(b"diff ")
-            || (named && starts_section(lines, index))
-        {
+        if header.ends_before(lines, index) {
             break;
         }
         // Git diff headers may include unrecognized extended header lines before `---`.
@@ -216,6 +212,9 @@ fn parse_header(lines: &[&[u8]], start: usize) -> Result<(Header, usize), ParseE
             break;
         }
         index += 1;
+        if header.is_standalone_binary() {
+            break;
+        }
     }
 
     Ok((header, index))
@@ -241,6 +240,24 @@ const HEADER_KEYS: &[&str] = &[
 ];
 
 impl Header {
+    /// Return `true` if `lines[index]` follows the header: it opens a hunk or
+    /// the next file section.
+    fn ends_before(&self, lines: &[&[u8]], index: usize) -> bool {
+        let line = lines[index];
+        let named = self.old.is_some() && self.new.is_some();
+
+        line.starts_with(b"@@ ")
+            || line.starts_with(b"diff ")
+            || (named && starts_section(lines, index))
+    }
+
+    /// Return `true` if the header is a `Binary files` line outside a git
+    /// section, which is a whole file section: `diff -r` prints one such line
+    /// per binary file, with nothing before or after it.
+    fn is_standalone_binary(&self) -> bool {
+        self.git.is_none() && self.binary.is_some()
+    }
+
     /// Parse a single header line, returning `false` if the line does not match
     /// any recognized header prefix.
     fn parse_line(&mut self, line: &[u8]) -> Result<bool, ParseError> {

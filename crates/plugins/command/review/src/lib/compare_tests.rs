@@ -124,6 +124,40 @@ fn a_file_changed_after_the_review_started_joins_it() {
     );
 }
 
+/// Git lists the files of a store no ignore rule covers as untracked.
+/// Recorded, each record would change the files the next one reads.
+#[test]
+fn a_store_inside_the_workspace_is_no_part_of_the_change_set() {
+    let root = branch();
+    let dir = root.path();
+    let ran = run_compared(dir, &["--dir", ".jp/reviews", "start", "--compare"]);
+    assert_eq!((ran.code, ran.reason), (0, None));
+    let id = ran.text.split_once(':').unwrap().0.to_owned();
+
+    let ran = run_compared(dir, &[
+        "--dir",
+        ".jp/reviews",
+        "comment",
+        &id,
+        "--at",
+        "a.md:1",
+        "Note.",
+    ]);
+
+    assert_eq!((ran.code, ran.reason), (0, None));
+    let path = dir
+        .join(".jp/reviews")
+        .join(id.trim_start_matches("R-"))
+        .join("review.json");
+    let review: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(review["versions"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        review["versions"][1]["files"],
+        json!({ "a.md": hash("one\nTWO\n") })
+    );
+    assert_eq!(review["comments"][0]["anchor"]["version"], 2);
+}
+
 #[test]
 fn an_argument_names_another_base() {
     let root = branch();

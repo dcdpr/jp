@@ -560,6 +560,32 @@ fn parses_unified_recursive_diff() {
     );
 }
 
+/// `diff -r` prints one line for each binary file that differs, with no `diff`
+/// line before it, so two such files follow each other directly.
+#[test]
+fn consecutive_binary_lines_are_separate_files() {
+    let diff = concat!(
+        "Binary files base/a.png and work/a.png differ\n",
+        "Binary files base/b.png and work/b.png differ\n",
+        "diff -ruN -U 1000000 base/c.txt work/c.txt\n",
+        "--- base/c.txt\t2027-01-01 14:32:03\n",
+        "+++ work/c.txt\t2027-01-01 14:32:03\n",
+        "@@ -1 +1 @@\n",
+        "-one\n",
+        "+ONE\n",
+    );
+    let binary = || Content::Binary(String::new());
+
+    assert_eq!(
+        parse(diff.as_bytes()),
+        Ok(vec![
+            file("a.png", binary(), binary()),
+            file("b.png", binary(), binary()),
+            file("c.txt", bytes("one\n"), bytes("ONE\n")),
+        ])
+    );
+}
+
 /// `diff -u` of two files prints no `diff` line: the section opens at `---`.
 #[test]
 fn a_diff_of_two_files_opens_at_its_first_header() {

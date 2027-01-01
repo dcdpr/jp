@@ -15,6 +15,11 @@
 //! - When the base content of a tracked file changes (for example after merging
 //!   `main`), a new base version is recorded and the new working-tree version
 //!   compares against it.
+//!   The new base version keeps the files that left the change set earlier.
+//!
+//! A comparison never tracks the files of a review store inside the workspace:
+//! recording a version writes to the store, which would change the next
+//! comparison.
 //!
 //! Non-UTF-8 (binary) files are recorded by hash without storing their content.
 
@@ -29,7 +34,7 @@ use chrono::{DateTime, Utc};
 
 use crate::{
     anchor::Target,
-    compare::{Compare, Side, command::Commands},
+    compare::{self, Compare, Side, command::Commands},
     model::{BASE_LABEL, FileContent, FileEntry, Files, Review, Status, Version},
     options::{Generated, Options},
     store::{self, Blobs},
@@ -45,6 +50,9 @@ pub type Contents = BTreeMap<String, Side>;
 pub(crate) struct Tree<'a> {
     pub root: &'a Utf8Path,
     pub options: &'a Options,
+
+    /// Directory of the review store, whose files a comparison never tracks.
+    pub store: &'a Utf8Path,
 }
 
 /// Staged snapshot ready to apply to a [`Review`].
@@ -67,8 +75,12 @@ enum Base {
 }
 
 impl<'a> Tree<'a> {
-    pub(crate) fn new(root: &'a Utf8Path, options: &'a Options) -> Self {
-        Self { root, options }
+    pub(crate) fn new(root: &'a Utf8Path, options: &'a Options, store: &'a Utf8Path) -> Self {
+        Self {
+            root,
+            options,
+            store,
+        }
     }
 
     /// Snapshot the working tree and append a new version to `review` if it
@@ -138,9 +150,18 @@ impl<'a> Tree<'a> {
         let mut capture = Capture::default();
         let mut base_files = Files::new();
         for change in source.changes(self.root)? {
+            if self.in_store(&change.path) {
+                continue;
+            }
             let base_path = change.renamed_from.as_ref().unwrap_or(&change.path);
             let before = capture.entry(change.before, generated.matches(base_path));
-            base_files.insert(base_path.clone(), before);
+            // The base's file at a path a file was renamed from is the renamed
+            // file, even when a new file now sits at that path.
+            if change.renamed_from.is_some() {
+                base_files.insert(base_path.clone(), before);
+            } else {
+                base_files.entry(base_path.clone()).or_insert(before);
+            }
 
             let mut after = capture.entry(change.after, generated.matches(&change.path));
             after.from = change.renamed_from;
@@ -157,9 +178,53 @@ impl<'a> Tree<'a> {
                 }
             }
         }
-        capture.base = Some(Base::resolve(review, base_files));
+        let mut base = Base::resolve(review, base_files);
+        if let Base::Moved(base_files) = &mut base {
+            self.keep_base_files(review, base_files, &mut capture)?;
+        }
+        capture.base = Some(base);
 
         Ok(capture)
+    }
+
+    /// Return `true` if workspace-relative `path` is inside the review store.
+    fn in_store(&self, path: &str) -> bool {
+        self.store
+            .strip_prefix(self.root)
+            .is_ok_and(|store| !store.as_str().is_empty() && Utf8Path::new(path).starts_with(store))
+    }
+
+    /// Add each file of the current base version of `review` that `base_files`
+    /// lacks to `base_files`, the files of the base version replacing it.
+    ///
+    /// Such a file left the change set, so the working tree holds what the base
+    /// holds of it.
+    fn keep_base_files(
+        &self,
+        review: &Review,
+        base_files: &mut Files,
+        capture: &mut Capture,
+    ) -> Result<(), String> {
+        let current = review
+            .latest()
+            .and_then(|latest| latest.base)
+            .and_then(|base| review.version(base));
+        let Some(current) = current else {
+            return Ok(());
+        };
+
+        let generated = self.options.generated();
+        for (path, known) in &current.files {
+            if base_files.contains_key(path) {
+                continue;
+            }
+            let side = read_compared_file(self.root, path)?;
+            let entry = known_binary(Some(known), &side)
+                .unwrap_or_else(|| capture.entry(side, generated.matches(path)));
+            base_files.insert(path.clone(), entry);
+        }
+
+        Ok(())
     }
 
     /// Collect files listed in `latest` that are absent from `files` because
@@ -195,13 +260,9 @@ impl<'a> Tree<'a> {
                 continue;
             }
             let target = resolved.unwrap_or_else(|| path.clone());
-            let side = read_optional_file(&self.root.join(&target))?;
-            // A comparison identifies a binary base file by its VCS object hash,
-            // which cannot be compared directly against a working-tree SHA-256.
+            let side = read_compared_file(self.root, &target)?;
             let known = latest_files.base.and_then(|base| base.get(&target));
-            let base = known
-                .filter(|known| known.is_binary() && matches!(side, Side::Binary(_)))
-                .cloned();
+            let base = known_binary(known, &side);
             reverted.push(RevertedFile {
                 has_open_comment: commented.contains(path),
                 path: target,
@@ -226,6 +287,23 @@ struct RevertedFile {
     /// Whether an unresolved, undismissed comment keeps this file in the
     /// review.
     has_open_comment: bool,
+}
+
+/// Read the file at workspace-relative `path` under `root` for a comparison
+/// review, with a symbolic link read as the path it points to.
+fn read_compared_file(root: &Utf8Path, path: &str) -> Result<Side, String> {
+    Ok(compare::read_file(root, path)?.map_or(Side::Absent, side_from_bytes))
+}
+
+/// Return the base version's entry `known` for a file when both it and the
+/// working-tree file `side` are binary.
+///
+/// A comparison identifies a binary base file by its VCS object hash, which
+/// cannot be compared with or rebuilt from a working-tree SHA-256.
+fn known_binary(known: Option<&FileEntry>, side: &Side) -> Option<FileEntry> {
+    known
+        .filter(|known| known.is_binary() && matches!(side, Side::Binary(_)))
+        .cloned()
 }
 
 /// Return the paths in version `number` that have at least one unresolved,

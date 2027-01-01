@@ -84,7 +84,7 @@ impl<'a> Context<'a> {
 
     /// Return a [`Tree`] handle for snapshotting working-tree files.
     pub(crate) fn tree(&self) -> Tree<'_> {
-        Tree::new(&self.root, self.options)
+        Tree::new(&self.root, self.options, self.store.dir())
     }
 }
 

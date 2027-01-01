@@ -11,6 +11,7 @@ use crate::{
     compare::Change,
     id::ReviewId,
     model::{Content, NewComment, Role},
+    render,
     store::{Store, hash, hash_bytes},
     text::Range,
     view,
@@ -79,7 +80,8 @@ impl ComparisonFixture {
     /// the number of the version holding it.
     fn record(&mut self, changes: Vec<Change>) -> u32 {
         let options = Options::default();
-        let tree = Tree::new(self.root.path(), &options);
+        let store = self.root.path().join(".store");
+        let tree = Tree::new(self.root.path(), &options, &store);
 
         tree.capture_comparison(&self.review, &Fixed(changes))
             .unwrap()
@@ -91,7 +93,8 @@ impl ComparisonFixture {
     /// comparison finds `changes`.
     fn differs(&self, changes: Vec<Change>) -> bool {
         let options = Options::default();
-        let tree = Tree::new(self.root.path(), &options);
+        let store = self.root.path().join(".store");
+        let tree = Tree::new(self.root.path(), &options, &store);
 
         tree.capture_comparison(&self.review, &Fixed(changes))
             .unwrap()
@@ -128,6 +131,15 @@ impl ComparisonFixture {
 
         comment.anchor.projected
     }
+
+    /// What changed from version `from` to version `to`, as `jp review diff`
+    /// prints it.
+    fn diff(&self, from: u32, to: u32) -> String {
+        let span = [from, to];
+        let texts = load(&self.blobs, view::change_blobs(&self.review, span)).unwrap();
+
+        render::diff(&view::changes(id(), &self.review, span, None, &texts))
+    }
 }
 
 fn lines(path: &str, range: &str) -> Target {
@@ -143,10 +155,11 @@ fn the_working_tree_changed_once_a_tracked_file_differs_from_the_latest_version(
         "b.md".to_owned(),
     ]);
     let options = Options::default();
-    let tree = Tree::new(root.path(), &options);
+    let store = Store::new(root.path().join("store"));
+    let tree = Tree::new(root.path(), &options, store.dir());
     assert_eq!(tree.changed(&review), Ok(true));
 
-    let blobs = Store::new(root.path().join("store")).blobs(id());
+    let blobs = store.blobs(id());
     tree.record(&mut review, &blobs, at()).unwrap();
     assert_eq!(tree.changed(&review), Ok(false));
 
@@ -180,8 +193,9 @@ fn a_file_that_is_not_utf8_is_recorded_by_its_hash() {
         "image.png".to_owned(),
     ]);
     let options = Options::default();
-    let tree = Tree::new(root.path(), &options);
-    let blobs = Store::new(root.path().join("store")).blobs(id());
+    let store = Store::new(root.path().join("store"));
+    let tree = Tree::new(root.path(), &options, store.dir());
+    let blobs = store.blobs(id());
 
     assert_eq!(tree.record(&mut review, &blobs, at()), Ok(1));
     assert_eq!(
@@ -216,9 +230,10 @@ fn a_file_matching_a_generated_pattern_is_marked() {
         "crates/a/Cargo.lock".to_owned(),
         "crates/a/lib.rs".to_owned(),
     ]);
-    let blobs = Store::new(root.path().join("store")).blobs(id());
+    let store = Store::new(root.path().join("store"));
+    let blobs = store.blobs(id());
 
-    Tree::new(root.path(), &options)
+    Tree::new(root.path(), &options, store.dir())
         .record(&mut review, &blobs, at())
         .unwrap();
 
@@ -613,6 +628,125 @@ fn an_added_file_renamed_and_edited_is_a_deleted_file_and_an_added_one() {
         files([("added.rs", None.into()), ("moved.rs", entry("one\nTWO\n")),])
     );
     assert_eq!(compared.placed(comment, 3), None);
+}
+
+/// Two added files holding the same content that move at once can't be told
+/// apart by their content, so neither is followed: each old path is a deleted
+/// file, and each new one an added file.
+#[test]
+fn identical_added_files_moved_together_are_not_followed() {
+    let mut compared = ComparisonFixture::new();
+    compared.record(vec![
+        change("a/mod.rs", Side::Absent, text("")),
+        change("b/mod.rs", Side::Absent, text("")),
+    ]);
+    let first = compared.comment(2, Target::File("a/mod.rs".to_owned()));
+    let second = compared.comment(2, Target::File("b/mod.rs".to_owned()));
+
+    compared.record(vec![
+        change("c/mod.rs", Side::Absent, text("")),
+        change("d/mod.rs", Side::Absent, text("")),
+    ]);
+
+    assert_eq!(
+        compared.review.latest().unwrap().files,
+        files([
+            ("a/mod.rs", None.into()),
+            ("b/mod.rs", None.into()),
+            ("c/mod.rs", entry("")),
+            ("d/mod.rs", entry("")),
+        ])
+    );
+    assert_eq!(compared.placed(first, 3), None);
+    assert_eq!(compared.placed(second, 3), None);
+    assert_eq!(
+        compared.diff(2, 3),
+        "--- v2/a/mod.rs\n+++ /dev/null\n--- v2/b/mod.rs\n+++ /dev/null\n--- /dev/null\n+++ \
+         v3/c/mod.rs\n--- /dev/null\n+++ v3/d/mod.rs\n"
+    );
+}
+
+/// The path a file was renamed from can hold a new file.
+/// The base keeps what it holds at that path, which the renamed file is
+/// compared with, and the new file is an added one.
+#[test]
+fn a_new_file_at_the_path_a_file_was_renamed_from_is_an_added_file() {
+    let mut compared = ComparisonFixture::new();
+
+    compared.record(vec![
+        Change {
+            renamed_from: Some("z.md".to_owned()),
+            ..change("a.md", text("old\n"), text("old\n"))
+        },
+        change("z.md", Side::Absent, text("new\n")),
+    ]);
+
+    assert_eq!(
+        compared.review.versions[0].files,
+        files([("z.md", entry("old\n"))])
+    );
+    assert_eq!(
+        compared.diff(1, 2),
+        "--- v1/z.md\n+++ v2/a.md\n--- /dev/null\n+++ v2/z.md\n@@ -0,0 +1 @@\n+new\n"
+    );
+}
+
+/// The comparison lists its changes by path, so the new file can come before
+/// the renamed one as well as after it.
+#[test]
+fn a_new_file_listed_before_the_file_renamed_from_its_path_is_an_added_file() {
+    let mut compared = ComparisonFixture::new();
+
+    compared.record(vec![change("a.md", Side::Absent, text("new\n")), Change {
+        renamed_from: Some("a.md".to_owned()),
+        ..change("z.md", text("old\n"), text("old\n"))
+    }]);
+
+    assert_eq!(
+        compared.review.versions[0].files,
+        files([("a.md", entry("old\n"))])
+    );
+    assert_eq!(
+        compared.diff(1, 2),
+        "--- /dev/null\n+++ v2/a.md\n@@ -0,0 +1 @@\n+new\n--- v1/a.md\n+++ v2/z.md\n"
+    );
+}
+
+/// A file that left the change set holds what the base does, so a base version
+/// recorded after it left holds the file too, and a comment on a base line of
+/// it stays placed.
+#[test]
+fn a_replaced_base_keeps_the_files_that_left_the_change_set() {
+    let mut compared = ComparisonFixture::new();
+    compared.record(vec![
+        change("a.rs", text("one\n"), text("ONE\n")),
+        change("b.rs", text("two\n"), text("TWO\n")),
+    ]);
+    let comment = compared.comment(1, lines("a.rs", "1"));
+    compared.review.resolve(comment, at()).unwrap();
+    fs::write(compared.root.path().join("a.rs"), "one\n").unwrap();
+    compared.record(vec![change("b.rs", text("two\n"), text("TWO\n"))]);
+
+    let version = compared.record(vec![change(
+        "b.rs",
+        text("zero\ntwo\n"),
+        text("zero\nTWO\n"),
+    )]);
+
+    assert_eq!(version, 5);
+    assert_eq!(
+        compared.review.versions[3].files,
+        files([("a.rs", entry("one\n")), ("b.rs", entry("zero\ntwo\n")),])
+    );
+    assert_eq!(
+        compared.placed(comment, 5),
+        Some(wire::Placed {
+            version: 4,
+            path: None,
+            range: Some("1".to_owned()),
+            bytes: Some([0, 3]),
+        })
+    );
 }
 
 /// The comparison names what the base holds of a binary file by a hash of its

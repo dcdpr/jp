@@ -89,6 +89,11 @@ impl Store {
         Self { dir }
     }
 
+    /// The directory holding the reviews.
+    pub fn dir(&self) -> &Utf8Path {
+        &self.dir
+    }
+
     /// Store `review` under a new id, with the file `contents` its versions
     /// name, returning the id.
     pub fn create(&self, review: &Review, contents: &[&str]) -> Result<ReviewId, String> {

@@ -58,7 +58,7 @@ fn record_tree(workspace: &Workspace, id: ReviewId) {
     workspace
         .store
         .update(id, |review, blobs| {
-            Tree::new(&workspace.root, &workspace.options)
+            Tree::new(&workspace.root, &workspace.options, workspace.store.dir())
                 .record(review, blobs, now())
                 .map(drop)
         })
