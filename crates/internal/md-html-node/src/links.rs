@@ -4,18 +4,21 @@
 //! `../../crates/doc/src/lib.rs#L12`.
 //! [`rewrite_links`] rewrites each link `href` produced by `md-html`:
 //!
-//! - Links leaving the site for repository files resolve to the forge URL.
+//! - Links to workspace files resolve to the source explorer or the forge, and
+//!   are validated; see [`workspace_link`].
 //! - Links to site pages drop `.md` (or replace it with `.html`) and slugify
 //!   heading fragments.
 //! - External links receive `target="_blank" rel="noreferrer"`.
 //!
-//! Mirrors `VitePress`'s link plugin and `jp-vite`'s `rewriteRepositoryLinks`.
+//! Mirrors `VitePress`'s link plugin.
 
 use std::sync::LazyLock;
 
 use camino::Utf8Path;
 use doc::heading::slugify;
 use regex::{Captures, Regex};
+
+use crate::workspace::{Lookup, SOURCE_ROUTE, WorkspaceLink, workspace_link};
 
 /// Matches opening `<a href="...">` tags written by `md-html` (heading
 /// permalinks start with `class="..."` and are skipped).
@@ -40,7 +43,7 @@ const ENCODED_SIZE: usize = "%00".len();
 const HEXADECIMAL: u32 = 16;
 
 /// Site routing metadata used when rewriting links on a page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(crate) struct Site<'a> {
     /// Page path relative to the site source directory (e.g.
     /// `rfd/042-slug.md`).
@@ -55,6 +58,8 @@ pub(crate) struct Site<'a> {
 
     /// Whether site pages are served without `.html` extensions.
     pub clean_urls: bool,
+
+    pub lookup: &'a Lookup<'a>,
 }
 
 /// An internal link to another page on the site.
@@ -67,13 +72,56 @@ pub(crate) struct PageLink {
     pub offset: Option<usize>,
 }
 
-/// Rewrite every `<a href>` in `html` for `site` and return the rewritten HTML
-/// along with all internal page links in document order.
-pub(crate) fn rewrite_links(html: &str, site: &Site<'_>) -> (String, Vec<PageLink>) {
+/// A workspace link targeting a missing path or an out-of-range line number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BrokenLink {
+    pub message: String,
+
+    /// Starting byte offset of the link text in the source, if source-mapped.
+    pub offset: Option<usize>,
+}
+
+/// Output of [`rewrite_links`], with links in document order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Rewritten {
+    pub html: String,
+    pub links: Vec<PageLink>,
+    pub broken: Vec<BrokenLink>,
+}
+
+/// Rewrite every `<a href>` in `html` for `site`.
+///
+/// Source explorer links are recorded in [`Rewritten::links`] as `/source/`,
+/// the only source-explorer route `VitePress` knows about.
+/// Broken links are left unchanged.
+pub(crate) fn rewrite_links(html: &str, site: &Site<'_>) -> Rewritten {
     let mut links = vec![];
+    let mut broken = vec![];
     let finished = LINK.replace_all(html, |captures: &Captures<'_>| {
+        let offset = || {
+            captures
+                .get(0)
+                .and_then(|link| text_offset(&html[link.end()..]))
+        };
         let href = unescape(&captures[1]);
-        let url = repository_link(&href, site).unwrap_or(href);
+        let url = match workspace_link(&href, site) {
+            Ok(Some(WorkspaceLink::Explorer(url))) => {
+                links.push(PageLink {
+                    url: SOURCE_ROUTE.to_owned(),
+                    offset: offset(),
+                });
+                return format!("<a href=\"{}\"", escape(&url));
+            }
+            Ok(Some(WorkspaceLink::Repository(url))) => url,
+            Ok(None) => href,
+            Err(message) => {
+                broken.push(BrokenLink {
+                    message,
+                    offset: offset(),
+                });
+                return captures[0].to_owned();
+            }
+        };
         if is_external(&url) {
             return format!(
                 "<a href=\"{}\" target=\"_blank\" rel=\"noreferrer\"",
@@ -85,16 +133,18 @@ pub(crate) fn rewrite_links(html: &str, site: &Site<'_>) -> (String, Vec<PageLin
         if is_page_link(&url) {
             links.push(PageLink {
                 url: rewritten.clone(),
-                offset: captures
-                    .get(0)
-                    .and_then(|link| text_offset(&html[link.end()..])),
+                offset: offset(),
             });
         }
 
         format!("<a href=\"{}\"", escape(&rewritten))
     });
 
-    (finished.into_owned(), links)
+    Rewritten {
+        html: finished.into_owned(),
+        links,
+        broken,
+    }
 }
 
 /// Extract the starting source byte offset from the first `data-s` span inside
@@ -114,86 +164,6 @@ fn is_page_link(url: &str) -> bool {
     let extension = path.rsplit('.').next().unwrap_or_default().to_lowercase();
 
     !url.starts_with('#') && !FILE_EXTENSIONS.split(',').any(|known| known == extension)
-}
-
-/// Resolve relative link `href` to a forge URL if it points outside the site
-/// source directory into the repository.
-///
-/// Paths whose final segment contains `.` use `blob`; all others use `tree`.
-/// Line-number fragments normalize to `#L12` or `#L12-L24`.
-fn repository_link(href: &str, site: &Site<'_>) -> Option<String> {
-    let repository = site.repository?;
-    if href.is_empty() || has_uri_scheme(href) || href.starts_with(['#', '/']) {
-        return None;
-    }
-
-    let path_end = href.find(['?', '#']).unwrap_or(href.len());
-    let (path, suffix) = href.split_at(path_end);
-    let page = normalize(&format!("{}/{}", site.root, site.page));
-    let directory = page
-        .rsplit_once('/')
-        .map_or(".", |(directory, _)| directory);
-    let resolved = normalize(&format!("{directory}/{path}"));
-
-    let inside = site.root == "."
-        || resolved == site.root
-        || resolved.starts_with(&format!("{}/", site.root));
-    // Links traversing above the repository root cannot resolve to the forge.
-    if inside || resolved.starts_with("..") {
-        return None;
-    }
-
-    let last = resolved.rsplit('/').next().unwrap_or_default();
-    let kind = if last.contains('.') { "blob" } else { "tree" };
-
-    Some(format!(
-        "{repository}/{kind}/HEAD/{resolved}{}",
-        forge_suffix(suffix)
-    ))
-}
-
-/// Return `true` if `href` begins with a URI scheme (such as `https:` or
-/// `mailto:`).
-fn has_uri_scheme(href: &str) -> bool {
-    let size = href
-        .find(|char_: char| !(char_.is_ascii_alphanumeric() || "+.-".contains(char_)))
-        .unwrap_or(href.len());
-
-    href.starts_with(|char_: char| char_.is_ascii_alphabetic()) && href[size..].starts_with(':')
-}
-
-/// Normalize a line-range `#fragment` in `suffix` to forge `#L...` format.
-fn forge_suffix(suffix: &str) -> String {
-    match suffix.strip_prefix('#').and_then(line_range) {
-        Some((start, end)) if start == end => format!("#L{start}"),
-        Some((start, end)) => format!("#L{start}-L{end}"),
-        None => suffix.to_owned(),
-    }
-}
-
-/// Parse a 1-based line range fragment (`L12`, `L12-L24`, `L12-24`, or
-/// `12-24`).
-fn line_range(fragment: &str) -> Option<(u64, u64)> {
-    let number = |text: &str| {
-        text.bytes()
-            .all(|byte| byte.is_ascii_digit())
-            .then(|| text.parse::<u64>().ok())
-            .flatten()
-    };
-
-    let Some(rest) = fragment.strip_prefix('L') else {
-        let (start, end) = fragment.split_once('-')?;
-        return Some((number(start)?, number(end)?));
-    };
-    let Some((start, end)) = rest.split_once('-') else {
-        let line = number(rest)?;
-        return Some((line, line));
-    };
-
-    Some((
-        number(start)?,
-        number(end.strip_prefix('L').unwrap_or(end))?,
-    ))
 }
 
 /// Return `true` if `url` is protocol-relative (`//`) or has a URI scheme.
@@ -258,40 +228,10 @@ fn page_path(path: &str, clean_urls: bool) -> String {
 }
 
 /// Return `true` if `path` ends with `.{extension}` (case-insensitive).
-fn has_extension(path: &str, extension: &str) -> bool {
+pub(crate) fn has_extension(path: &str, extension: &str) -> bool {
     Utf8Path::new(path)
         .extension()
         .is_some_and(|found| found.eq_ignore_ascii_case(extension))
-}
-
-/// Normalize a POSIX path by collapsing `.` and `..` segments, matching Node's
-/// `path.posix.normalize`.
-fn normalize(path: &str) -> String {
-    let absolute = path.starts_with('/');
-    let mut parts: Vec<&str> = vec![];
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." if parts.last().is_some_and(|last| *last != "..") => {
-                parts.pop();
-            }
-            ".." if absolute => {}
-            _ => parts.push(part),
-        }
-    }
-
-    let mut normalized = parts.join("/");
-    if absolute {
-        normalized.insert(0, '/');
-    }
-    if normalized.is_empty() {
-        normalized.push('.');
-    }
-    if path.ends_with('/') && !normalized.ends_with('/') {
-        normalized.push('/');
-    }
-
-    normalized
 }
 
 /// Percent-decode `text` like JavaScript `decodeURI`, preserving reserved URI

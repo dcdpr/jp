@@ -3,9 +3,10 @@
 //
 // `just spike-md-html-build` writes the `md-html-node` Wasm package into
 // `./pkg/`. That crate implements the document rendering rules (VitePress
-// markup, compact metadata headers, document mention links, and link
-// rewriting). This module selects which pages to route, supplies site metadata,
-// and wraps the returned parts in a Vue template for VitePress.
+// markup, compact metadata headers, document mention links, and link checking
+// and rewriting). This module selects which pages to route, supplies site
+// metadata, looks up the workspace files that links target, and wraps the
+// returned parts in a Vue template for VitePress.
 //
 // `JP_MD_HTML` controls routing:
 // - unset or empty: disabled
@@ -22,7 +23,7 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 
-import { oncePerRenderer } from '../jp-vite/config.mjs'
+import { oncePerRenderer, workspaceOf } from '../jp-vite/config.mjs'
 import { knownDocuments } from '../jp-vite/references.mjs'
 import { readSettings } from '../jp-vite/settings.mjs'
 
@@ -84,7 +85,10 @@ function routed(relativePath) {
 
 // Render `src` via `md-html-node` and return `{ title, parts, links }`, where
 // each part is `{ html }` (static HTML) or `{ template }` (Vue template tag).
-export function renderPage(module, src, env, settings, kind) {
+//
+// `workspace` comes from `workspaceOf()`. Throws when a workspace link targets
+// a missing file or an out-of-range line number.
+export function renderPage(module, src, env, settings, kind, workspace) {
     const request = {
         page: env.relativePath,
         kind,
@@ -99,7 +103,14 @@ export function renderPage(module, src, env, settings, kind) {
         documents: Object.fromEntries(knownDocuments(settings)),
     }
 
-    return JSON.parse(module.render(src, JSON.stringify(request)))
+    const page = JSON.parse(module.render(src, JSON.stringify(request), workspace))
+    if (page.problems.length > 0) {
+        throw new Error(page.problems
+            .map(({ message, line }) => `${env.relativePath}${line ? `:${line}` : ''}: ${message}`)
+            .join('\n'))
+    }
+
+    return page
 }
 
 // Concatenate the static HTML parts of `page` for VitePress local search
@@ -138,7 +149,8 @@ export const routeDocuments = oncePerRenderer((md) => {
 
         const settings = readSettings()
         await readFrontmatter(renderAsync, src, env)
-        const page = renderPage(module, src, env, settings, kindOf(env.relativePath, settings))
+        const kind = kindOf(env.relativePath, settings)
+        const page = renderPage(module, src, env, settings, kind, workspaceOf(md))
         env.title = page.title
         // Populate internal links and line numbers for VitePress dead-link
         // checking.
@@ -170,7 +182,7 @@ export function searchOptions() {
             if (env.frontmatter?.search === false) return ''
 
             const kind = kindOf(env.relativePath, settings)
-            return staticHtml(renderPage(module, src, env, settings, kind))
+            return staticHtml(renderPage(module, src, env, settings, kind, workspaceOf(md)))
         },
     }
 }

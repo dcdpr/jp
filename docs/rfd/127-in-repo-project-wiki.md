@@ -1,6 +1,6 @@
 # RFD 127: In-Repo Project Wiki
 
-- **Status**: Accepted
+- **Status**: Implemented
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-10-30

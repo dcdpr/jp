@@ -24,6 +24,7 @@ use crate::{
     links::{Site, rewrite_links},
     mentions::mentions,
     source::Source,
+    workspace::Lookup,
 };
 
 /// Trailing custom heading anchor `{#id}` with preceding whitespace.
@@ -72,7 +73,8 @@ pub struct Request {
     pub site: String,
 
     /// Repository URL on the forge without a trailing `/`.
-    /// When `None`, links outside the site are not rewritten to forge URLs.
+    /// When `None`, links to workspace files not served by the source explorer
+    /// are left unchanged.
     #[serde(default)]
     pub repository: Option<String>,
 
@@ -122,32 +124,60 @@ pub struct Page {
 
     /// Internal page links collected for dead-link verification.
     pub links: Vec<Link>,
+
+    /// Broken workspace links (missing targets or out-of-range line numbers).
+    ///
+    /// Any entry here should fail the site build.
+    pub problems: Vec<Problem>,
+}
+
+/// A document validation error that should fail the site build.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Problem {
+    pub message: String,
+
+    /// 1-based source line number, if known.
+    pub line: Option<usize>,
+}
+
+/// Links and problems collected while rewriting a page.
+#[derive(Default)]
+struct Collected {
+    links: Vec<Link>,
+    problems: Vec<Problem>,
 }
 
 /// Render Markdown `source` according to `request`.
 ///
+/// `lookup` resolves workspace paths referenced by links in `source`.
 /// Byte offsets in `data-s` and `data-e` attributes index into `source`.
 #[must_use]
-pub fn render(source: &str, request: &Request) -> Page {
+pub fn render(source: &str, request: &Request, lookup: &Lookup<'_>) -> Page {
     let source = Source::new(source);
     let site = Site {
         page: &request.page,
         root: &request.site,
         repository: request.repository.as_deref(),
         clean_urls: request.clean_urls,
+        lookup,
     };
     let (title, mut parts) = render_parts(&source, request, request.omit_ranges);
-    let mut links = rewrite_part_links(&mut parts, &site, &source);
+    let mut collected = rewrite_part_links(&mut parts, &site, &source);
 
-    // Link line numbers come from source-mapped `data-s` attributes, which are
-    // absent when `omit_ranges` is true. Re-render with ranges enabled and copy
-    // line numbers across the matching link lists.
-    if request.omit_ranges && !links.is_empty() {
+    // Line numbers come from source-mapped `data-s` attributes, which are absent
+    // when `omit_ranges` is true. Re-render with ranges enabled and copy line
+    // numbers across the matching lists.
+    if request.omit_ranges && !(collected.links.is_empty() && collected.problems.is_empty()) {
         let (_, mut mapped) = render_parts(&source, request, false);
         let mapped = rewrite_part_links(&mut mapped, &site, &source);
-        if mapped.len() == links.len() {
-            for (link, mapped) in links.iter_mut().zip(mapped) {
+        if mapped.links.len() == collected.links.len() {
+            for (link, mapped) in collected.links.iter_mut().zip(mapped.links) {
                 link.line = mapped.line;
+            }
+        }
+        if mapped.problems.len() == collected.problems.len() {
+            for (problem, mapped) in collected.problems.iter_mut().zip(mapped.problems) {
+                problem.line = mapped.line;
             }
         }
     }
@@ -155,27 +185,37 @@ pub fn render(source: &str, request: &Request) -> Page {
     Page {
         title,
         parts,
-        links,
+        links: collected.links,
+        problems: collected.problems,
     }
 }
 
 /// Rewrite the link `href`s in the HTML of `parts` for `site`, and return the
-/// internal page links in document order.
-fn rewrite_part_links(parts: &mut [Part], site: &Site<'_>, source: &Source<'_>) -> Vec<Link> {
-    let mut links = vec![];
+/// internal page links and broken workspace links in document order.
+fn rewrite_part_links(parts: &mut [Part], site: &Site<'_>, source: &Source<'_>) -> Collected {
+    let line = |offset: Option<usize>| offset.map(|offset| source.line_of(offset) + 1);
+    let mut collected = Collected::default();
     for part in parts {
         let Part::Html(html) = part else {
             continue;
         };
-        let (rewritten, page_links) = rewrite_links(html, site);
-        *html = rewritten;
-        links.extend(page_links.into_iter().map(|link| Link {
-            url: link.url,
-            line: link.offset.map(|offset| source.line_of(offset) + 1),
-        }));
+        let rewritten = rewrite_links(html, site);
+        *html = rewritten.html;
+        collected
+            .links
+            .extend(rewritten.links.into_iter().map(|link| Link {
+                url: link.url,
+                line: line(link.offset),
+            }));
+        collected
+            .problems
+            .extend(rewritten.broken.into_iter().map(|link| Problem {
+                message: link.message,
+                line: line(link.offset),
+            }));
     }
 
-    links
+    collected
 }
 
 /// Render `source` into its title and [`Part`] list before rewriting link

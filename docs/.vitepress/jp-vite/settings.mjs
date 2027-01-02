@@ -6,8 +6,8 @@ import { resolve } from 'node:path'
 // `settings.json` sits next to this file and holds what the loaders and the
 // dev server need from the project's configuration: the RFD and ticket
 // directories, the RFD categories, the ticket label vocabulary, how much of the
-// Done column the board shows, and where links to repository files point. A
-// workflow the project doesn't have is `null`.
+// Done column the board shows, where links to repository files point, and what
+// the source explorer serves. A workflow the project doesn't have is `null`.
 //
 // It is read on every call rather than imported, so a snapshot `jp vite serve`
 // rewrites while the site runs is picked up without a restart.

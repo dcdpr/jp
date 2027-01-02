@@ -6,10 +6,13 @@ import { readMetadata } from './loaders/metadata.mjs'
 import { rfdTickets } from './loaders/rfd-shared.mjs'
 import { assembleBoard, COLUMNS, loadTickets } from './loaders/ticket-shared.mjs'
 import { readSettings, SRC_DIR, workflowDir } from './settings.mjs'
+import { sourceSettings } from './source-settings.mjs'
+import { SOURCE_ENDPOINT, SOURCE_ROUTE } from './source-urls.mjs'
+import { openSource } from './source.mjs'
 import { pageId, parsePage } from './wiki.mjs'
 
-// The dev server's endpoints for the boards, the ticket index, and the wiki
-// index.
+// The dev server's endpoints for the boards, the ticket index, the wiki index,
+// and the source explorer.
 //
 // Reads are answered on any dev server. Writes are accepted only under
 // `jp vite serve`, which names the workspace root in `JP_VITE_SERVE`, and only
@@ -601,7 +604,67 @@ const rfdTicketsReader = {
     },
 }
 
-// Every endpoint, as Vite plugins.
+// Read-only Vite middleware for the source explorer (`/source/`).
+//
+// `GET /__source?tree=1` returns the eligible file list. `GET /__source?path=`
+// renders a file or directory directly from the working tree as HTML so edits
+// appear on refresh. Only eligible paths are served, blocking untracked,
+// excluded, and out-of-workspace files.
+//
+// Browser HTML navigations under `/source/` are rewritten to `/source/` so Vite
+// does not try to serve paths such as `/source/src/main.ts` as site modules.
+// When disabled, `/source/` paths are left untouched so projects can host their
+// own pages there.
+//
+// `explorer` holds the Shiki highlighter once VitePress initializes it; see
+// `openSource` in `./source.mjs`. `read` returns the current site settings.
+export function sourceServer(explorer, read = readSettings) {
+    return {
+        name: 'source-explorer',
+        configureServer(server) {
+            const base = server.config.base
+            const page = base.replace(/\/$/, '') + SOURCE_ROUTE
+            server.middlewares.use((req, _res, next) => {
+                // Rewrite browser HTML navigations, not script or stylesheet
+                // requests.
+                const opened = req.method === 'GET' && req.headers.accept?.includes('text/html')
+                if (opened && req.url.startsWith(page) && sourceSettings(read()).enable) {
+                    req.url = page
+                }
+                next()
+            })
+
+            server.middlewares.use(SOURCE_ENDPOINT, endpoint(async (req, res, next) => {
+                if (req.method !== 'GET') return next()
+
+                const settings = read()
+                if (!sourceSettings(settings).enable) {
+                    return refuse(res, 404, 'The source explorer is disabled ' +
+                        '(`plugins.command.vite.options.source.enable = false`).')
+                }
+
+                const params = new URL(req.url, 'http://localhost').searchParams
+                const source = openSource(explorer, { settings, base })
+                if (params.has('tree')) return reply(res, 200, { files: source.files })
+                if (!params.has('path')) {
+                    return refuse(res, 400, 'Expected `?tree=1` or `?path=<path>` query parameter.')
+                }
+
+                const path = params.get('path')
+                const html = await source.view(path)
+                if (html === null) {
+                    return refuse(res, 404, `Path \`${path}\` is not available in the source ` +
+                        'explorer. Only git-tracked files not matched by `source.exclude` are served.')
+                }
+
+                res.setHeader('Content-Type', 'text/html; charset=utf-8')
+                res.end(html)
+            }))
+        },
+    }
+}
+
+// Vite plugins for endpoints that require no configuration arguments.
 export const devServer = [
     rfdPriorityWriter,
     rfdTicketsReader,

@@ -159,4 +159,29 @@ Rendering whole source files with `md-html` is tracked in T-2aj3p8g.
       the entries for `md-html-node` in `lint-ci` and `affected-crates` that let
       that test read `docs/`
 
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2027-01-01T10:55:41Z
+
+The source explorer work under "Interaction with the source explorer" is
+implemented on branch `ticket-1b7e229`:
+
+- `md-html-node` validates workspace links and rewrites them to the source
+  explorer, or to the forge when the target is not served (`workspace.rs`).
+  Broken links fail the build and report every broken link on the page with its
+  line number.
+- Because the Wasm module has no filesystem access, `render` accepts a third
+  argument exposing `entry(path)` for workspace path lookups.
+  `workspaceOf(md)` in `site/jp-vite/config.mjs` constructs this adapter and
+  must be retained when the hook moves into `jp-vite`.
+- Both renderers emit the same 37 source links.
+
+Removing the markdown-it rules will also allow removing `rewriteSourceLinks`,
+`keepExplorerLinks`, `setSourceLink`, and `sourceLink`.
+`sourceTarget` remains needed by `referencedFiles` in `loaders/rfd-shared.mjs`
+for the explorer's "Referenced by" list.
+
 [RFD 128]: ../rfd/128-workspace-source-explorer-in-jp-vite.md

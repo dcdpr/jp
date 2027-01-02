@@ -212,6 +212,26 @@ run = "allow"
 [plugins.command.vite.options]
 repository = "https://github.com/dcdpr/jp"
 branch = "main"
+# Publish tracked source files in the static build so document links to
+# workspace files open in the source explorer at `/source/`.
+source.publish = true
+# Exclude recorded provider fixtures and stored conversations, which make up
+# about half of the tracked text.
+source.exclude = ["**/fixtures/**", ".jp/conversations/**"]
+
+# Redirects for `docs/architecture/` pages moved to the wiki (RFD 127).
+[plugins.command.vite.options.redirects]
+"/architecture/" = "W-00fjx0a"
+"/architecture/anthropic-acp-qualification" = "W-00dxybe"
+"/architecture/architecture" = "W-00dxyb5"
+"/architecture/indexing-conventions" = "W-00dxyba"
+"/architecture/knowledge-base" = "W-00dxyb8"
+"/architecture/query-stream-pipeline" = "W-00dxyb6"
+"/architecture/structured-output" = "W-00dxyb7"
+"/architecture/ubiquitous-language" = "W-00dxybd"
+"/architecture/ubiquitous-language/" = "W-00dxybb"
+"/architecture/ubiquitous-language/conversation" = "W-00dxybc"
+"/architecture/wasm-tools" = "W-00dxyb9"
 
 # `jp review` is allowed by `config/plugins/review.toml` (extended above), which
 # also configures review comparisons. Replies and comments written by the

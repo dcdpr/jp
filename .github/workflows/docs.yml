@@ -66,10 +66,34 @@ jobs:
 
           # Via a file rather than a pipe: `grep -q` exits on the first match,
           # and the resulting SIGPIPE would trip `pipefail`, turning a match
-          # into a skip.
-          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed-files.txt"
+          # into a skip. List renamed files under both paths because a page
+          # may still link to the old path.
+          git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed-files.txt"
 
-          if grep -Eq "$sources" "$RUNNER_TEMP/changed-files.txt"; then
+          # The site build fails when a page links to a missing workspace file
+          # or an out-of-range line number, so changes to linked workspace files
+          # must also trigger this job. Links use relative paths whose suffix
+          # after `../` is the repository-relative path. Deleting a file can
+          # also remove empty parent directories that a page links to.
+          : > "$RUNNER_TEMP/linked-paths.txt"
+          while IFS= read -r path; do
+            case "$path" in docs/*) continue ;; esac
+            printf '../%s\n' "$path" >> "$RUNNER_TEMP/linked-paths.txt"
+            dir="$(dirname "$path")"
+            while [ "$dir" != "." ] && [ ! -e "$dir" ]; do
+              printf '../%s\n' "$dir" >> "$RUNNER_TEMP/linked-paths.txt"
+              dir="$(dirname "$dir")"
+            done
+          done < "$RUNNER_TEMP/changed-files.txt"
+
+          linked=false
+          if [ -s "$RUNNER_TEMP/linked-paths.txt" ] \
+            && grep -rqF --include='*.md' -f "$RUNNER_TEMP/linked-paths.txt" docs; then
+            linked=true
+            echo "A page links to a changed file."
+          fi
+
+          if [ "$linked" = true ] || grep -Eq "$sources" "$RUNNER_TEMP/changed-files.txt"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -127,8 +151,23 @@ jobs:
       # the public directory into the deployed site (served at /plugins.json).
       - if: ${{ steps.task.outputs.run == 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) }}
         run: just plugin-registry-fetch
+      # Cache syntax-highlighted source files, which dominate an uncached build.
+      # `jp-vite` evicts unused entries on save, so restoring any prior cache
+      # entry is safe.
+      - if: ${{ steps.task.outputs.run == 'true' }}
+        uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5
+        with:
+          path: docs/.vitepress/cache/jp-vite
+          key: source-highlight-${{ github.sha }}
+          restore-keys: |
+            source-highlight-
       - if: ${{ steps.task.outputs.run == 'true' }}
         run: just build-docs
+      - if: ${{ steps.task.outputs.run == 'true' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5
+        with:
+          path: docs/.vitepress/cache/jp-vite
+          key: source-highlight-${{ github.sha }}
       - if: ${{ (steps.task.outputs.run == 'true' || steps.task.outputs.sync == 'true') && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5
         with:
