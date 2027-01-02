@@ -28,10 +28,11 @@ use crate::{
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
-#[path = "compare_tests.rs"]
-mod compare_tests;
 #[path = "automate_tests.rs"]
 mod automate_tests;
+
+#[path = "compare_tests.rs"]
+mod compare_tests;
 
 #[path = "delegate_tests.rs"]
 mod delegate_tests;

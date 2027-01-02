@@ -24,7 +24,7 @@ fn automated(max_rounds: u32, escalate: bool) -> Review {
         "a.md".to_owned(),
     ]);
     review.record(
-        Files::from([("a.md".to_owned(), Some("aaaa".to_owned()))]),
+        Files::from([("a.md".to_owned(), Some("aaaa".to_owned()).into())]),
         None,
         at(0),
     );

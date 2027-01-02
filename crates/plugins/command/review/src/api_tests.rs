@@ -198,7 +198,15 @@ fn a_binary_file_is_recorded_by_its_hash_and_commented_on_as_a_whole() {
         )
     );
 
-    let shown = body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
+    let shown = body(
+        &detail(
+            &workspace,
+            id,
+            &DetailQuery::default(),
+            LocalRuns::default(),
+        )
+        .unwrap(),
+    );
     assert_eq!(
         shown["review"]["versions"][0]["files"],
         json!({ "docs/logo.png": { "binary": hash_bytes(&logo) } })

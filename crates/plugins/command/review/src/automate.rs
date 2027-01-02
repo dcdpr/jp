@@ -40,7 +40,7 @@ use crate::{
     delegate,
     id::ReviewId,
     model::{Failure, Refusal, Review},
-    options, render, snapshot,
+    options, render,
     store::now,
     submit::{self, Ending, Incoming, Out},
 };
@@ -122,7 +122,7 @@ pub(crate) fn begin(
         let latest = review.latest().map(|latest| latest.number);
         review.automations.interrupt(at, latest);
         review.idle().map_err(refused)?;
-        let version = snapshot::record(&ctx.root, review, blobs, at)?;
+        let version = ctx.tree().record(review, blobs, at)?;
         let number = review
             .automate(NewAutomation {
                 author,
