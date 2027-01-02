@@ -5,6 +5,7 @@
 - **Date**: 2026-08-24
 - **Label**: package=jp_config
 - **Label**: relevant-rfd=035
+- **Label**: relevant-rfd=163
 - **Label**: type=question
 
 #887 made the `extends` graph resolve fully before any file is loaded, then
@@ -56,8 +57,9 @@ traversal.
 ## Scope
 
 Design work with a user-visible outcome.
-It belongs with the rest of the `extends` semantics rather than in a dedup fix
-— see draft D35 (Extends Overrides and Loader Namespace).
+It belongs with the rest of the `extends` semantics rather than in a dedup fix.
+See RFD 163 (Config Section for Run Settings), which moves `extends` to
+`config.extends`, and draft D35 (Entry-Scoped Extends Patches).
 
 ## Context
 

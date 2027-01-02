@@ -4,7 +4,7 @@
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-03-08
-- **Extended by**: [RFD 142]
+- **Extended by**: [RFD 142], [RFD 163]
 - **Summary**: Adds `NONE` and `WORKSPACE` reset keywords to `--cfg`, an
   entry-level `loader.reset` setting, and `ConfigDelta::Reset` events.
 
@@ -87,6 +87,10 @@ load the files in those directories.
 Those files are loaded only on an explicit `--cfg <name>` invocation.
 
 > [!TIP]
+> [RFD 163] moves `config_load_paths` to `config.load_paths` and makes it a run
+> setting, which a `WORKSPACE` reset does not record.
+
+> [!TIP]
 > [RFD 142] extends `WORKSPACE` to accept a scope and a strategy, as in `--cfg
 > WORKSPACE:conversation.labels`.
 > When scoped, `WORKSPACE` acts as a config source rather than a reset: by
@@ -94,6 +98,12 @@ Those files are loaded only on an explicit `--cfg <name>` invocation.
 > `Reset` event, and preserves the rest of the conversation's config.
 
 #### Entry-local reset with `loader.reset`
+
+> [!TIP]
+> [RFD 163] removes `loader.reset`, so a config file can no longer reset the
+> configuration loaded before it.
+> `NONE` and `WORKSPACE` remain, and a `Reset` event that a conversation already
+> recorded still replays.
 
 A config entry can declare that it resets accumulated config before applying
 itself:
@@ -189,6 +199,10 @@ jp q --cfg=NONE --cfg=./config/mre.toml
 # Fails: `mre` requires config_load_paths to resolve, which NONE skipped
 jp q --cfg=NONE --cfg=mre
 ```
+
+> [!TIP]
+> [RFD 163] applies `config.load_paths` in load order, so a file or assignment
+> after `NONE` sets the search directories for later `--cfg <name>` lookups.
 
 More examples:
 
@@ -634,3 +648,4 @@ Tests:
 [RFD 079]: 079-config-sources-and-load-order.md
 [RFD 141]: 141-conversations-resolve-from-their-stored-config.md
 [RFD 142]: 142-scoped-config-sources.md
+[RFD 163]: 163-config-section-for-run-settings.md

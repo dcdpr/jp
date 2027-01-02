@@ -169,6 +169,13 @@ Nearly every stored value is a historical default (`gruvbox-dark`, later `auto`)
 rather than an explicit user choice, and migrating it would pin a theme on
 conversations that never requested one.
 
+> [!TIP]
+> [RFD 162] treats removed keys as retired keys.
+> Any config file, `--cfg` argument, or `JP_CFG_*` variable that sets a retired
+> key fails with an error pointing to `code_block.theme`, regardless of how JP
+> handles unknown keys.
+> Stored conversations still drop the removed keys.
+
 Removed keys in config deltas are dropped as well.
 Until [RFD 141] removes config-file gap-filling, a delta can contain values
 filled from config files during a turn rather than set explicitly by the user,
@@ -266,4 +273,5 @@ style.markdown.elements.code_block.theme=<name>`.
 
 [RFD 084]: 084-markdown-display-modes-and-element-styling.md
 [RFD 141]: 141-conversations-resolve-from-their-stored-config.md
+[RFD 162]: 162-config-keys-are-decided-by-the-schema.md
 [bat's 8-bit themes]: https://github.com/sharkdp/bat/blob/master/README.md#8-bit-themes

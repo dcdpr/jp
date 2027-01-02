@@ -1,12 +1,15 @@
 # Warn on unknown config fields instead of rejecting them
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-11-12
 - **Label**: package=jp_config
 - **Label**: package=jp_label
 - **Label**: package=schematic
+- **Label**: relevant-rfd=162
+- **Label**: relevant-rfd=164
 - **Label**: type=enhancement
+- **Promoted to**: 164
 
 A configuration written for a newer JP fails to load in an older one.
 `#[derive(Config)]` types reject unknown fields by default: `schematic_macros`
