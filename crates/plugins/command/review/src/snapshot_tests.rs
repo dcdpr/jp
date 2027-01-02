@@ -254,6 +254,32 @@ fn a_file_matching_a_generated_pattern_is_marked() {
     );
 }
 
+/// Reading a removed checkout as a tree of missing files would record a version
+/// in which every tracked file is deleted.
+#[test]
+fn the_working_tree_of_a_removed_root_is_refused() {
+    let tmp = Utf8TempDir::new().unwrap();
+    let removed = tmp.path().join("removed");
+
+    assert_eq!(
+        working_tree(&removed, &["docs/a.md".to_owned()]).unwrap_err(),
+        "The checkout directory no longer exists."
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_is_refused_by_its_tracked_path() {
+    let root = Utf8TempDir::new().unwrap();
+    fs::create_dir(root.path().join("docs")).unwrap();
+
+    // Reading a directory as a file triggers a read error for the tracked path.
+    assert_eq!(
+        working_tree(root.path(), &["docs".to_owned()]).unwrap_err(),
+        "Cannot read docs: Is a directory (os error 21)"
+    );
+}
+
 #[test]
 fn a_base_program_that_cannot_run_is_an_error() {
     let root = Utf8TempDir::new().unwrap();

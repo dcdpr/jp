@@ -90,6 +90,39 @@ fn a_new_review_is_a_directory_named_by_its_id() {
 }
 
 #[test]
+fn a_store_is_within_the_root_it_is_under() {
+    let root = Utf8Path::new("/work/main");
+
+    assert!(Store::new(root.join(".jp/reviews")).within(root));
+    assert!(Store::new(root.to_owned()).within(root));
+    assert!(!Store::new(root.join("../reviews")).within(root));
+    assert!(!Store::new(Utf8PathBuf::from("/home/lisa/.local/share/jp/review")).within(root));
+}
+
+#[test]
+fn store_errors_omit_store_path() {
+    let dir = Utf8TempDir::new().unwrap();
+    let store = Store::new(dir.path().join("reviews"));
+    let id = store.create(&review_of("one\n"), &["one\n"]).unwrap();
+    let review_dir = dir.path().join("reviews").join(id.as_str());
+    fs::write(review_dir.join(REVIEW_FILE), "{").unwrap();
+    let missing = "0000000000000000000000000000000000000000000000000000000000000000";
+
+    let unparsed = store.read(id).unwrap_err();
+    let unread = store.blobs(id).get(missing).unwrap_err();
+
+    assert_eq!(
+        unparsed,
+        format!("Invalid review.json for {id}: EOF while parsing an object at line 1 column 1")
+    );
+    assert!(
+        unread.starts_with(&format!("Cannot read blob {missing}: ")),
+        "{unread}"
+    );
+    assert!(!unread.contains(dir.path().as_str()), "{unread}");
+}
+
+#[test]
 fn an_update_writes_the_change_and_counts_the_revision() {
     let dir = Utf8TempDir::new().unwrap();
     let store = Store::new(dir.path().to_owned());
@@ -147,7 +180,7 @@ fn a_review_in_a_newer_format_is_refused() {
 
     assert_eq!(
         store.read(id).unwrap_err(),
-        format!("{path} is in format 2, and this jp-review reads format 1; update jp-review.")
+        format!("{id} uses format 2, which is newer than supported format 1. Update jp-review.")
     );
 }
 
@@ -167,10 +200,7 @@ fn the_list_holds_every_review_and_why_one_is_unreadable() {
     assert_eq!(listed[1].id, second);
     assert_eq!(
         listed[1].review,
-        Err(format!(
-            "{second} has no review.json, in {}.",
-            dir.path().join(second.as_str())
-        ))
+        Err(format!("{second} has no review.json."))
     );
 }
 
@@ -196,10 +226,7 @@ fn a_blob_is_named_by_its_hash_and_checked_when_read() {
     fs::write(dir.path().join(BLOB_DIR).join(&name), "other\n").unwrap();
     assert_eq!(
         blobs.get(&name).unwrap_err(),
-        format!(
-            "{} doesn't hold what its name says; the review is damaged.",
-            dir.path().join(BLOB_DIR).join(&name)
-        )
+        format!("Blob {name} failed checksum verification; the review is corrupted.")
     );
     assert_eq!(
         blobs.get("../review.json").unwrap_err(),

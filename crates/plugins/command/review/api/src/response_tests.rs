@@ -45,6 +45,7 @@ fn a_listing_names_its_workspace_and_its_reviews() {
                     dismissed: 0,
                 },
                 running: Some(2),
+                checkout: Some("feature-x".to_owned()),
             }],
             unreadable: vec![Unreadable {
                 id: "R-0000000".to_owned(),
@@ -55,14 +56,16 @@ fn a_listing_names_its_workspace_and_its_reviews() {
             r#"{"workspace":"jp","reviews":[{"id":"R-1h4k2m9","title":"Notes","status":"open","#,
             r#""author":"Jane Doe <jane@example.com>","created_at":"2026-11-17T10:00:00Z","#,
             r#""files":["docs/notes.md"],"latest":3,"base":1,"#,
-            r#""comments":{"draft":1,"open":2,"resolved":0},"running":2}],"#,
+            r#""comments":{"draft":1,"open":2,"resolved":0},"running":2,"#,
+            r#""checkout":"feature-x"}],"#,
             r#""unreadable":[{"id":"R-0000000","error":"review.json: EOF"}]}"#,
         ),
     );
 }
 
-/// A poll by a caller holding the revision carries no review, and still says
-/// who runs a pass, whether the files changed, and which profiles there are.
+/// Polling with the current revision omits the review body while still
+/// reporting any active run, working-tree changes, configured profiles, and
+/// checkout status.
 #[test]
 fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
     pinned(
@@ -82,6 +85,11 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
                 label: "RFD review".to_owned(),
                 default: true,
             }],
+            checkout: Some(Checkout {
+                name: "feature-x".to_owned(),
+                here: true,
+                removed: false,
+            }),
             review: None,
         },
         concat!(
@@ -89,7 +97,8 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
             r#""running":{"kind":"pass","number":2,"conversation":"jp-c17629384710","#,
             r#""stoppable":true},"#,
             r#""working_tree_changed":false,"#,
-            r#""profiles":[{"name":"rfd","label":"RFD review","default":true}]}"#,
+            r#""profiles":[{"name":"rfd","label":"RFD review","default":true}],"#,
+            r#""checkout":{"name":"feature-x","here":true}}"#,
         ),
     );
     pinned(
@@ -100,11 +109,56 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
             working_tree_changed: true,
             missing: vec!["docs/gone.md".to_owned()],
             profiles: vec![],
+            checkout: None,
             review: None,
         },
         concat!(
             r#"{"workspace":"jp","revision":4,"running":null,"working_tree_changed":true,"#,
             r#""missing":["docs/gone.md"]}"#,
+        ),
+    );
+    pinned(
+        &DetailReply {
+            workspace: "jp".to_owned(),
+            revision: 4,
+            running: None,
+            working_tree_changed: false,
+            missing: vec![],
+            profiles: vec![],
+            checkout: Some(Checkout {
+                name: "old-branch".to_owned(),
+                here: false,
+                removed: true,
+            }),
+            review: None,
+        },
+        concat!(
+            r#"{"workspace":"jp","revision":4,"running":null,"working_tree_changed":false,"#,
+            r#""checkout":{"name":"old-branch","here":false,"removed":true}}"#,
+        ),
+    );
+}
+
+#[test]
+fn the_checkouts_are_listed_by_key_and_name() {
+    pinned(
+        &CheckoutListing {
+            checkouts: vec![
+                ListedCheckout {
+                    key: "3fa9c1d27b604e18".to_owned(),
+                    name: "main".to_owned(),
+                    here: true,
+                },
+                ListedCheckout {
+                    key: "b81e07c45a92df36".to_owned(),
+                    name: "feature-x".to_owned(),
+                    here: false,
+                },
+            ],
+        },
+        concat!(
+            r#"{"checkouts":[{"key":"3fa9c1d27b604e18","name":"main","here":true},"#,
+            r#"{"key":"b81e07c45a92df36","name":"feature-x"}]}"#,
         ),
     );
 }

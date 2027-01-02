@@ -1,5 +1,6 @@
 use std::fs::{self, File};
 
+use camino::Utf8PathBuf;
 use camino_tempfile::Utf8TempDir;
 use jp_plugin::message::{OutputFormat, PathsInfo, WorkspaceInfo};
 use pretty_assertions::assert_eq;
@@ -7,12 +8,14 @@ use serde_json::json;
 
 use super::*;
 use crate::{
+    checkout::Checkout,
     delegation::{Answer, NewDelegation},
     model::{Comment, Refusal, Reply, Status},
     pass::NewPass,
     snapshot,
     store::Serving,
     suggestion::Suggestion,
+    tests::test_support::{OTHER_KEY, ROOT_KEY},
 };
 
 /// What the file under review holds.
@@ -29,10 +32,16 @@ const CONVERSATION: &str = "jp-c17629384710";
 /// the way the process running a pass does, is kept.
 fn reviewed() -> (Utf8TempDir, ReviewId, File) {
     let root = Utf8TempDir::new().unwrap();
-    fs::create_dir_all(root.path().join("docs")).unwrap();
-    fs::write(root.path().join("docs/a.md"), SOURCE).unwrap();
-
     let store = Store::new(root.path().join(".user/review"));
+    let (id, pass) = reviewed_in(root.path(), &store, None);
+
+    (root, id, pass)
+}
+
+fn reviewed_in(root: &Utf8Path, store: &Store, checkout: Option<&Checkout>) -> (ReviewId, File) {
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::write(root.join("docs/a.md"), SOURCE).unwrap();
+
     let at = now();
     let mut review = Review::new(
         "Review".to_owned(),
@@ -40,9 +49,10 @@ fn reviewed() -> (Utf8TempDir, ReviewId, File) {
         at,
         vec!["docs/a.md".to_owned()],
     );
-    let contents = snapshot::working_tree(root.path(), &review.paths).unwrap();
+    let contents = snapshot::working_tree(root, &review.paths).unwrap();
     let (files, _) = snapshot::manifest(contents, &Options::default().generated());
     review.record(files, None, at);
+    review.checkout = checkout.cloned();
     let id = store.create(&review, &[SOURCE]).unwrap();
 
     store
@@ -80,10 +90,14 @@ fn reviewed() -> (Utf8TempDir, ReviewId, File) {
         .unwrap();
     let pass = store.lock_pass(id).unwrap().unwrap();
 
-    (root, id, pass)
+    (id, pass)
 }
 
 fn init(root: &Utf8Path, options: Value) -> InitMessage {
+    init_storing(root, &root.join(".user"), options)
+}
+
+fn init_storing(root: &Utf8Path, user: &Utf8Path, options: Value) -> InitMessage {
     let Value::Object(options) = options else {
         panic!("options are an object");
     };
@@ -92,12 +106,12 @@ fn init(root: &Utf8Path, options: Value) -> InitMessage {
         version: jp_plugin::PROTOCOL_VERSION,
         workspace: WorkspaceInfo {
             root: root.to_path_buf(),
-            root_key: "3fa9c1d27b604e18".to_owned(),
+            root_key: ROOT_KEY.to_owned(),
             storage: root.join(".jp"),
             id: "test".to_owned(),
         },
         paths: PathsInfo {
-            user_workspace: Some(root.join(".user")),
+            user_workspace: Some(user.to_owned()),
             ..PathsInfo::default()
         },
         config: json!({}),
@@ -157,6 +171,152 @@ fn stored(root: &Utf8Path, id: ReviewId) -> Review {
 
 fn comment_of(review: &Review, number: u32) -> &Comment {
     review.comment(number).unwrap()
+}
+
+fn checkouts() -> (Utf8TempDir, Utf8PathBuf, Utf8PathBuf, Store) {
+    let tmp = Utf8TempDir::new().unwrap();
+    let main = tmp.path().join("main");
+    let feature = tmp.path().join("feature");
+    let store = Store::new(tmp.path().join("user/review"));
+
+    (tmp, main, feature, store)
+}
+
+#[test]
+fn every_tool_refuses_a_review_from_another_checkout() {
+    let (tmp, main, feature, store) = checkouts();
+    let recorded = Checkout {
+        key: OTHER_KEY.to_owned(),
+        name: "feature".to_owned(),
+    };
+    let (id, _pass) = reviewed_in(&feature, &store, Some(&recorded));
+    fs::create_dir_all(main.join("docs")).unwrap();
+    fs::write(main.join("docs/a.md"), "# Title\n\nAnother text.\n").unwrap();
+    // `review_rename` checks that its destination exists before it reads the
+    // review.
+    fs::write(main.join("docs/b.md"), "# Title\n\nAnother text.\n").unwrap();
+    let before = store.peek(id).unwrap();
+    let init = init_storing(&main, &tmp.path().join("user"), json!({}));
+    let from_main = |name: &str, arguments: Value| {
+        run(
+            &init,
+            &call(name, arguments, CONVERSATION),
+            &Options::default(),
+        )
+    };
+    let refused = error(&format!(
+        "{id} belongs to checkout `feature`, but this turn is running in checkout `main`. Files \
+         in `main` are not under review; run passes for {id} from `feature`."
+    ));
+    let comment = format!("{id}#1");
+
+    assert_eq!(
+        from_main(
+            "reply",
+            json!({ "comment": comment, "verdict": "accept", "body": "Fixed.", "lines": "3" })
+        ),
+        refused
+    );
+    assert_eq!(
+        from_main("apply", json!({ "comments": [comment] })),
+        refused
+    );
+    assert_eq!(
+        from_main(
+            "comment",
+            json!({ "review": id.to_string(), "path": "docs/a.md", "lines": "3", "body": "Note." })
+        ),
+        refused
+    );
+    assert_eq!(
+        from_main("move", json!({ "comment": comment, "lines": "1" })),
+        refused
+    );
+    assert_eq!(
+        from_main(
+            "rename",
+            json!({ "review": id.to_string(), "from": "docs/a.md", "to": "docs/b.md" })
+        ),
+        refused
+    );
+    assert_eq!(
+        from_main(
+            "propose",
+            json!({ "review": id.to_string(), "body": "A finding." })
+        ),
+        refused
+    );
+    assert_eq!(
+        from_main(
+            "propose",
+            json!({ "review": id.to_string(), "comment": comment, "body": "A reply." })
+        ),
+        refused
+    );
+    assert_eq!(
+        from_main("show", json!({ "review": id.to_string() })),
+        refused
+    );
+    assert_eq!(
+        from_main("diff", json!({ "review": id.to_string() })),
+        refused
+    );
+
+    assert_eq!(store.peek(id).unwrap(), before);
+    assert_eq!(
+        fs::read_to_string(main.join("docs/a.md")).unwrap(),
+        "# Title\n\nAnother text.\n"
+    );
+}
+
+#[test]
+fn tool_accepts_a_review_from_the_same_checkout() {
+    let (tmp, main, _feature, store) = checkouts();
+    let recorded = Checkout {
+        key: ROOT_KEY.to_owned(),
+        name: "main".to_owned(),
+    };
+    let (id, _pass) = reviewed_in(&main, &store, Some(&recorded));
+    let init = init_storing(&main, &tmp.path().join("user"), json!({}));
+
+    let outcome = run(
+        &init,
+        &call(
+            "reply",
+            json!({ "comment": format!("{id}#1"), "verdict": "decline", "body": "It is." }),
+            CONVERSATION,
+        ),
+        &Options::default(),
+    );
+
+    assert_eq!(outcome, success(&format!("Replied to {id}#1, decline.")));
+}
+
+#[test]
+fn a_review_started_by_a_tool_records_the_checkout_of_its_turn() {
+    let (tmp, main, _feature, store) = checkouts();
+    fs::create_dir_all(main.join("docs")).unwrap();
+    fs::write(main.join("docs/a.md"), SOURCE).unwrap();
+    let init = init_storing(&main, &tmp.path().join("user"), json!({}));
+
+    let outcome = run(
+        &init,
+        &call("start", json!({ "files": ["docs/a.md"] }), CONVERSATION),
+        &Options::default(),
+    );
+
+    assert!(matches!(outcome, Outcome::Success { .. }), "{outcome:?}");
+    let started = store.list().unwrap();
+    assert_eq!(
+        started
+            .into_iter()
+            .map(|entry| entry.review.unwrap().checkout)
+            .collect::<Vec<_>>(),
+        [Some(Checkout {
+            key: ROOT_KEY.to_owned(),
+            name: "main".to_owned(),
+        })]
+    );
 }
 
 #[test]

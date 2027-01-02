@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     anchor::{Anchor, Target},
+    checkout::Checkout,
     delegation::{Delegations, Proposal, Proposed},
     id::{CommentRef, ReviewId},
     moves::Move,
@@ -71,6 +72,12 @@ pub struct Review {
     /// named files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comparison: Option<ComparisonRef>,
+
+    /// Checkout the review belongs to.
+    /// `None` in a checkout-local store or for reviews without a recorded
+    /// checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<Checkout>,
 
     pub versions: Vec<Version>,
 
@@ -526,6 +533,7 @@ impl Review {
             paths,
             renames: vec![],
             comparison: None,
+            checkout: None,
             versions: vec![],
             comments: vec![],
             last_comment: 0,

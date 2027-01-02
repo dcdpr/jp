@@ -12,18 +12,20 @@ fn pinned<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: 
 }
 
 #[test]
-fn a_new_review_names_its_files_and_maybe_a_title() {
+fn a_new_review_names_its_files_and_maybe_a_title_and_a_checkout() {
     pinned(
         &NewReview {
             files: vec!["docs/a.md".to_owned()],
             title: Some("Notes".to_owned()),
+            checkout: Some("b81e07c45a92df36".to_owned()),
         },
-        r#"{"files":["docs/a.md"],"title":"Notes"}"#,
+        r#"{"files":["docs/a.md"],"title":"Notes","checkout":"b81e07c45a92df36"}"#,
     );
     pinned(
         &NewReview {
             files: vec!["docs/a.md".to_owned()],
             title: None,
+            checkout: None,
         },
         r#"{"files":["docs/a.md"]}"#,
     );

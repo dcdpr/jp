@@ -313,6 +313,61 @@ fn the_header_names_what_the_page_shows_in_full_and_in_short() {
     );
 }
 
+fn checkout_named(name: &str, here: bool, removed: bool) -> Checkout {
+    Checkout {
+        name: name.to_owned(),
+        here,
+        removed,
+    }
+}
+
+#[test]
+fn a_review_names_its_checkout() {
+    assert_eq!(checkout(&checkout_named("notes", true, false)), "in notes");
+    assert_eq!(
+        checkout(&checkout_named("feature", false, false)),
+        "in feature"
+    );
+    assert_eq!(
+        checkout(&checkout_named("feature", false, true)),
+        "in feature (removed)"
+    );
+}
+
+#[test]
+fn the_start_form_lists_a_checkout_by_the_name_of_its_directory() {
+    let listed = |here: bool| ListedCheckout {
+        key: "b81e07c45a92df36".to_owned(),
+        name: "feature".to_owned(),
+        here,
+    };
+
+    assert_eq!(checkout_choice(&listed(false)), "feature");
+    assert_eq!(checkout_choice(&listed(true)), "feature (server checkout)");
+}
+
+#[test]
+fn run_unavailable_reason_explains_foreign_and_removed_checkouts() {
+    assert_eq!(
+        run_unavailable_reason(&checkout_named("notes", true, false), "R-1h4k2m9"),
+        None
+    );
+    assert_eq!(
+        run_unavailable_reason(&checkout_named("feature", false, false), "R-1h4k2m9").as_deref(),
+        Some(
+            "Passes and delegated reviews must start from checkout feature. Run `jp review submit \
+             R-1h4k2m9` from that checkout."
+        )
+    );
+    assert_eq!(
+        run_unavailable_reason(&checkout_named("feature", false, true), "R-1h4k2m9").as_deref(),
+        Some(
+            "Checkout feature no longer exists. Run `jp review submit R-1h4k2m9` from another \
+             checkout to adopt this review."
+        )
+    );
+}
+
 #[test]
 fn the_send_button_says_what_it_sends() {
     assert_eq!(send(0), ("Send".to_owned(), "Send".to_owned()));

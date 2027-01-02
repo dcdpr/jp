@@ -85,6 +85,11 @@ pub struct Summary {
     /// The number of the pass running on the review, if one is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub running: Option<u32>,
+
+    /// Directory name of the checkout the review belongs to; omitted when the
+    /// review does not record a checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<String>,
 }
 
 /// How many of a review's comments stand where.
@@ -146,10 +151,60 @@ pub struct DetailReply {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<Profile>,
 
+    /// Checkout the review belongs to; omitted when the review does not record
+    /// a checkout.
+    ///
+    /// Included on every poll because removing a checkout does not change the
+    /// review revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<Checkout>,
+
     /// Review detail; omitted when the caller already holds the current
     /// revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Detail>,
+}
+
+/// Checkout a review belongs to: the workspace copy (such as a git worktree)
+/// whose files are reviewed and edited by passes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checkout {
+    /// Directory name of the checkout.
+    pub name: String,
+
+    /// Whether the server runs in this checkout.
+    ///
+    /// The server starts passes and delegated reviews only for reviews
+    /// belonging to its own checkout.
+    pub here: bool,
+
+    /// Whether the checkout no longer exists on disk, leaving the review files
+    /// unreadable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+}
+
+/// Response body for `GET /api/checkouts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckoutListing {
+    /// Workspace checkouts available for starting a new review.
+    pub checkouts: Vec<ListedCheckout>,
+}
+
+/// Workspace checkout available for starting a new review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedCheckout {
+    /// Opaque checkout key passed as `checkout` to `POST /api/reviews`.
+    /// Intended for server identification only, not for display.
+    pub key: String,
+
+    /// Directory name of the checkout, displayed to the user.
+    pub name: String,
+
+    /// Whether the server runs in this checkout.
+    /// Used as the default checkout when `POST /api/reviews` omits `checkout`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub here: bool,
 }
 
 /// Active pass or delegated review on a review.

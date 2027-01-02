@@ -15,12 +15,20 @@
 //!
 //! [`progress`] implements endpoints for recording approvals and read progress,
 //! and [`renames`] implements the endpoint for recording tracked-file renames.
+//!
+//! The server handles reviews across all checkouts of the workspace.
+//! Endpoints that read or write review files operate on the review's own
+//! checkout ([`Context::checkout_root`]), and expose checkouts by directory
+//! name rather than filesystem path ([`checkouts`]).
 
+pub(crate) mod checkouts;
 pub(crate) mod progress;
 pub(crate) mod renames;
 
+use std::sync::Arc;
+
 use axum::http::StatusCode;
-use camino::{Utf8Path, Utf8PathBuf};
+use camino::Utf8Path;
 use chrono::{DateTime, Utc};
 use doc::{author, heading::headings};
 use jp_plugin::message::OutputFormat;
@@ -35,6 +43,7 @@ use serde_json::Value;
 
 use crate::{
     anchor::{Anchor, Target},
+    checkout::{self, Checkouts},
     cmd::{self, Context, Subject, load, to_json},
     comments, delegate,
     delegation::Answer,
@@ -53,32 +62,37 @@ use crate::{
 
 /// Shared workspace state for HTTP API handlers.
 pub(crate) struct Workspace {
-    pub root: Utf8PathBuf,
-
-    /// Root key identifying `root` in host requests.
-    pub root_key: String,
     pub config: Value,
     pub options: Options,
     pub store: Store,
+
+    /// Workspace checkouts viewed from the server's checkout; shared across
+    /// server config reloads so cached checkout lookups persist across
+    /// requests.
+    pub checkouts: Arc<Checkouts<'static>>,
 }
 
 impl Workspace {
-    /// The workspace's name: its root directory's, or the whole root when that
-    /// has none.
-    pub(crate) fn name(&self) -> &str {
-        self.root.file_name().unwrap_or(self.root.as_str())
+    /// Root directory of the checkout the server runs in.
+    pub(crate) fn root(&self) -> &Utf8Path {
+        &self.checkouts.here().root
     }
 
-    /// Build a command [`Context`] rooted at the workspace root with JSON
+    /// Directory name of the checkout the server runs in.
+    pub(crate) fn name(&self) -> &str {
+        &self.checkouts.here().checkout.name
+    }
+
+    /// Build a command [`Context`] rooted at the server's checkout, with JSON
     /// output.
     pub(crate) fn context(&self) -> Context<'_> {
         Context {
-            root: self.root.clone(),
-            root_key: self.root_key.clone(),
-            cwd: self.root.clone(),
+            root: self.root().to_owned(),
+            cwd: self.root().to_owned(),
             config: &self.config,
             options: &self.options,
             store: self.store.clone(),
+            checkouts: &self.checkouts,
             format: OutputFormat::Json,
         }
     }
@@ -333,29 +347,35 @@ pub(crate) fn list(workspace: &Workspace) -> Result<Reply, ApiError> {
     })
 }
 
-/// `POST /api/reviews`: start a review of the files `request` names.
+/// `POST /api/reviews`: start a review of the files in `request`, in the
+/// requested checkout or in the server's checkout when omitted.
+///
+/// File paths are resolved relative to the target checkout root.
 pub(crate) fn create(ctx: &Context<'_>, request: &NewReview) -> Result<Reply, ApiError> {
     if request.files.is_empty() {
         return Err(ApiError::invalid("A review needs at least one file."));
     }
-    let paths = cmd::resolve_files(ctx, &request.files).map_err(ApiError::invalid)?;
+    let target = checkouts::target(ctx.checkouts, request.checkout.as_deref())?;
+    let paths = cmd::resolve_files_in(&target.root, &target.root, &request.files)
+        .map_err(ApiError::invalid)?;
     // The base command is the configured one: a request naming a command to
     // run would run whatever any caller reaching the port asked for.
     let subject = Subject::Files {
         paths: &paths,
         base: ctx.options.base.as_deref(),
     };
-    let (id, review) = cmd::create(ctx, subject, request.title.as_deref(), None)?;
+    let (id, review) = cmd::create(ctx, &target, subject, request.title.as_deref(), None)?;
 
     Reply::new(StatusCode::CREATED, &view::summary(id, &review))
 }
 
-/// `GET /api/reviews/{id}`: return the running pass or delegated review,
-/// whether the working tree changed since the latest version, the profiles a
-/// delegated review can run under, and (unless `query.revision` is current) the
-/// review with its comments projected into `query.version`.
+/// `GET /api/reviews/{id}`: return the active run, whether the review
+/// checkout's working tree changed since the latest version, missing tracked
+/// files, available delegated review profiles, the review's checkout status,
+/// and (unless `query.revision` is current) the review with comments projected
+/// into `query.version`.
 ///
-/// `here` is the run this server runs for `id`, if any.
+/// `here` is the run owned by this server for `id`, if any.
 pub(crate) fn detail(
     workspace: &Workspace,
     id: ReviewId,
@@ -372,16 +392,23 @@ pub(crate) fn detail(
         Texts::default()
     };
     let running = running(&review, here);
-    // A running pass records the files when it ends, and a file that can't be
-    // read can't be what a version holds.
-    let tree = Tree::new(&workspace.root, &workspace.options, store.dir());
-    let working_tree_changed = running.is_none() && tree.changed(&review).unwrap_or(true);
+    let owner = workspace.checkouts.owner(review.checkout.as_ref())?;
+    // A running pass records files when it finishes, and an unreadable file
+    // counts as changed. A removed checkout has no files to record, and none to
+    // report missing.
+    let root = workspace.checkouts.root_of(&owner).ok();
+    // The server only holds its own checkout's options, which may define a
+    // foreign review's comparison differently.
+    let tree = root
+        .filter(|_| checkout::comparison_configured_elsewhere(&review, &owner).is_none())
+        .map(|root| Tree::new(root, &workspace.options, store.dir()));
+    let working_tree_changed =
+        running.is_none() && tree.is_some_and(|tree| tree.changed(&review).unwrap_or(true));
     // Suppress missing-file warnings during an active pass, which may be
     // mid-rename.
-    let missing = if running.is_none() {
-        snapshot::missing(&workspace.root, &review.paths)
-    } else {
-        vec![]
+    let missing = match root {
+        Some(root) if running.is_none() => snapshot::missing(root, &review.paths),
+        _ => vec![],
     };
 
     Reply::new(StatusCode::OK, &DetailReply {
@@ -391,6 +418,7 @@ pub(crate) fn detail(
         working_tree_changed,
         missing,
         profiles: workspace.options.profiles(),
+        checkout: checkouts::view(&workspace.checkouts, owner),
         review: changed.then(|| view::detail(id, &review, shown, &texts)),
     })
 }
@@ -706,10 +734,11 @@ pub(crate) fn resolve(store: &Store, comment: CommentRef) -> Result<Reply, ApiEr
 }
 
 /// `POST /api/reviews/{id}/comments/{n}/apply`: apply the comment's pending
-/// suggestion to its file and resolve the comment.
+/// suggestion to its file in the review's checkout and resolve the comment.
 pub(crate) fn apply_suggestion(ctx: &Context<'_>, comment: CommentRef) -> Result<Reply, ApiError> {
     exists(&ctx.store, comment.review)?;
-    suggested::apply(&ctx.store, &ctx.tree(), comment)?;
+    let root = ctx.checkout_root(comment.review)?;
+    suggested::apply(&ctx.store, &ctx.tree_in(&root), comment)?;
 
     Ok(Reply {
         status: StatusCode::OK,
@@ -744,8 +773,8 @@ pub(crate) fn reopen_comment(store: &Store, comment: CommentRef) -> Result<Reply
     })
 }
 
-/// `POST /api/reviews/{id}/versions`: record what the working tree holds of the
-/// review's files as a new version, when it differs from the latest.
+/// `POST /api/reviews/{id}/versions`: snapshot the review checkout's working
+/// tree as a new version when tracked files differ from the latest version.
 ///
 /// Refused while a pass runs, in this process or another: the version recorded
 /// when the pass ends is the one holding the files.
@@ -757,6 +786,7 @@ pub(crate) fn record(ctx: &Context<'_>, id: ReviewId) -> Result<Reply, ApiError>
         .store
         .lock_pass(id)?
         .ok_or_else(|| ApiError::conflict(submit::held(id)))?;
+    let checkout_root = ctx.checkout_root(id)?;
     let at = now();
 
     let (version, recorded) = ctx.store.update(id, |review, blobs| {
@@ -767,7 +797,8 @@ pub(crate) fn record(ctx: &Context<'_>, id: ReviewId) -> Result<Reply, ApiError>
         review.passes.interrupt(at);
         review.delegations.interrupt(at);
         let latest = review.latest().map(|latest| latest.number);
-        let version = ctx.tree().record(review, blobs, at).map_err(|error| {
+        let tree = ctx.tree_in(&checkout_root);
+        let version = tree.record(review, blobs, at).map_err(|error| {
             ApiError::conflict(format!("The working tree can't be recorded: {error}"))
         })?;
 

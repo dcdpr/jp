@@ -518,6 +518,73 @@ If a workspace has no user-local storage directory and `dir` is unset, commands
 fail with an error instructing the user to set
 `plugins.command.review.options.dir`.
 
+#### Checkouts
+
+The default store is located by workspace ID, so every checkout of a workspace
+(such as each git worktree of a repository) shares the same store.
+Each review belongs to the checkout it was started in and records that checkout
+in the `checkout` field of `review.json`:
+
+```json
+{ "key": "3fa9c1d27b604e18", "name": "feature-x" }
+```
+
+`key` is the host's opaque checkout identifier (`root_key` in [RFD 114]), and
+`name` is the checkout directory name, used for display even after the checkout
+is removed.
+The record stores no filesystem path.
+When a command or the server needs files from a different checkout, it resolves
+`key` through the host's `list_roots` request.
+
+- **Files.** File reads, snapshots, and edits target the review's checkout
+  regardless of which checkout the command or server runs in.
+  This covers the working-tree notice, missing-file warnings, `POST
+  /api/reviews/{id}/versions`, `--at`, applying a suggestion, and recording a
+  rename.
+- **Comparison reviews.** Each checkout configures the commands behind a
+  comparison name, and a command or server holds only its own checkout's
+  options, so a comparison review's working tree is read only from that
+  checkout.
+  From another checkout, the working-tree notice is not shown, and `POST
+  /api/reviews/{id}/versions`, `--at`, applying a suggestion, and recording a
+  rename are refused with an error naming the review's checkout.
+  Stored versions stay readable and commentable from every checkout.
+- **Passes and delegated reviews.** Turns run in the invoking process's
+  checkout, so `submit`, `delegate`, and the server refuse reviews belonging to
+  another checkout.
+  The process acquires the review's `.pass` lock before checking ownership.
+- **Tool calls.** `review_*` tool calls run in their turn's checkout.
+  Every tool except `review_start` refuses a review belonging to another
+  checkout, because the turn read and edited files from a different checkout.
+- **Removed checkouts.** Reviews whose checkout no longer exists remain readable
+  and commentable, and no version of their files is recorded.
+  This includes the checkout a running server was started in, and a checkout
+  removed while a pass runs in it: the pass records its outcome without a
+  version.
+  `POST /api/reviews` refuses to start a review in a removed checkout.
+  Running `jp review submit` or `jp review delegate` from another checkout
+  adopts the review into that checkout; the server leaves removed checkouts
+  unchanged.
+- **Reviews without a `checkout` field** are adopted by the checkout of the next
+  pass or delegated review.
+- **Adoption** is written in the same update as the pass or delegated review
+  being started.
+  If starting the pass or delegated review is refused (for example, a `submit`
+  with nothing to send), the review's checkout remains unchanged.
+- **Checkout-local stores** (a relative `dir` that resolves inside the checkout)
+  belong to a single checkout and omit the `checkout` field.
+  The default store and an absolute `dir` name the same directory from every
+  checkout, so those stores are shared and record checkouts, even when the
+  directory lies inside one checkout.
+
+Messages the review engine writes, whether stored in a review, sent over HTTP,
+or returned to the assistant, do not include the filesystem path of a checkout
+or of the store.
+They identify files by their path relative to the checkout root and checkouts by
+their directory name.
+The error output of a configured `base` or comparison command is passed through
+as the command printed it, so it can contain such a path.
+
 ### Passes and the Conversation
 
 `submit` sends the review's pending input: its draft comments and replies, and
@@ -844,7 +911,8 @@ connection to the host so it can start turns with `query` and stop them with
 | Endpoint                                                           | Description                                                                                   |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | `GET /api/reviews`                                                 | List all reviews.                                                                             |
-| `POST /api/reviews`                                                | Create a new review.                                                                          |
+| `GET /api/checkouts`                                               | List workspace checkouts available for starting a review.                                     |
+| `POST /api/reviews`                                                | Create a new review in the requested checkout, or in the server's checkout when omitted.      |
 | `GET /api/reviews/{id}?revision=N&version=V`                       | Return the review if its revision exceeds `N` (or empty if unchanged) and active-pass status. |
 | `POST /api/reviews/{id}/versions`                                  | Record the working tree as a new version when it differs from the latest.                     |
 | `GET /api/reviews/{id}/versions/{n}/file?path=P&format=html\|text` | Return a file at version `n`, either rendered with `md-html` or as raw text.                  |
@@ -871,6 +939,16 @@ connection to the host so it can start turns with `query` and stop them with
 
 The browser UI routes (`/`, `/reviews/{id}`, and `/ui/...`) are described in
 [RFD 140].
+
+One server handles reviews across all checkouts of the workspace
+([Store](#store)).
+`GET /api/checkouts` lists each checkout by opaque `key` and directory name, and
+`POST /api/reviews` accepts that key as `checkout` to create a review (and run
+any configured `base` command) in that checkout.
+`GET /api/reviews` includes each review's checkout name, and `GET
+/api/reviews/{id}` reports whether the review belongs to the server's checkout,
+which is the only checkout for which the server starts passes and delegated
+reviews.
 
 Browser clients track state changes by polling `GET /api/reviews/{id}` with
 their last seen `revision`.
@@ -1284,6 +1362,7 @@ Depends on Phases 2 and 3.
 [Plannotator]: https://plannotator.ai/
 [RFD 072]: 072-command-plugin-system.md
 [RFD 076]: 076-tool-access-grants.md
+[RFD 114]: 114-plugin-workspace-scope-and-addressing.md
 [RFD 116]: 116-shareable-rfd-ticket-and-site-tooling.md
 [RFD 124]: 124-source-mapped-markdown-rendering.md
 [RFD 140]: 140-browser-frontend-for-the-review-engine.md

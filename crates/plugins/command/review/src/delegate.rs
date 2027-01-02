@@ -4,8 +4,9 @@
 //! A delegated review holds the review's `.pass` lock ([`Store::lock_pass`])
 //! from before it is recorded until its outcome is, as a pass does:
 //!
-//! 1. Record the working tree as a new version when it changed, then the
-//!    delegated review against the latest version.
+//! 1. Claim the review for the current checkout ([`Context::claim`]), snapshot
+//!    the working tree (if changed), and record the delegated review against
+//!    the latest version.
 //! 2. Send a `query` to the host with its message ([`crate::prompt`]), in its
 //!    profile's conversation, or a new one for the profile's first run.
 //! 3. Print each proposal as the delegate's `review_propose` calls store it.
@@ -15,8 +16,6 @@
 //!
 //! [`Store::lock_pass`]: crate::store::Store::lock_pass
 
-use std::io::{BufRead, Write};
-
 use chrono::{DateTime, Utc};
 use doc::author;
 use jp_plugin::message::QueryRequest;
@@ -24,6 +23,7 @@ use serde::Serialize;
 
 use crate::{
     Output,
+    checkout::{Checkout, RemovedPolicy},
     cmd::{Context, json, load},
     delegation::{Answer, Delegation, NewDelegation},
     id::{CommentRef, ReviewId},
@@ -34,6 +34,7 @@ use crate::{
     render,
     store::now,
     submit::{self, Ending, Out, Run},
+    wire::{HostIo, Wire},
 };
 
 /// The correlation id a delegated review's `query` goes out with.
@@ -60,22 +61,24 @@ impl Request {
     }
 }
 
-/// Run a delegated review of the review `id`, printing its proposals as they
-/// are stored, and say how it went.
+/// Run a delegated review of review `id`, printing proposals as they are
+/// stored, and return the summary output.
 ///
-/// The host's messages arrive on `stdin`, and this plugin's go out on `stdout`.
+/// The turn runs in the current checkout; refuses reviews belonging to another
+/// existing checkout, and adopts reviews with no recorded checkout or whose
+/// checkout was removed.
+/// Host protocol messages are exchanged over `wire`.
 pub(crate) fn delegate(
     ctx: &Context<'_>,
     id: ReviewId,
     request: &Request,
-    stdin: &mut impl BufRead,
-    stdout: &mut (impl Write + Send),
+    wire: &Wire<'_>,
 ) -> Result<Output, String> {
     let (name, profile) = ctx.options.profile(request.profile.as_deref())?;
     let _pass = ctx.store.lock_pass(id)?.ok_or_else(|| submit::held(id))?;
-    let (number, review) = start(ctx, id, &name, request.message.clone())?;
+    let adopt = ctx.claim(id, RemovedPolicy::Adopt)?;
+    let (number, review) = start(ctx, id, &name, request.message.clone(), adopt)?;
 
-    let out = Out::new(stdout);
     let ending = match message(ctx, id, &review, number) {
         Ok(content) => {
             let query = query(
@@ -87,6 +90,9 @@ pub(crate) fn delegate(
                 QUERY_ID.to_owned(),
                 content,
             );
+            let mut host = wire.lock();
+            let HostIo { stdin, stdout } = &mut *host;
+            let out = Out::new(stdout);
             submit::converse(ctx, id, Run::Delegation(number), &query, stdin, &out)
         }
         Err(error) => Ending::failed(error),
@@ -102,11 +108,14 @@ pub(crate) fn delegate(
 ///
 /// The caller holds the review's `.pass` lock, so a pass or delegated review an
 /// earlier process left without an outcome is recorded as interrupted first.
+/// If `adopt` is `Some`, records that checkout in the same store update as the
+/// delegated review so a refused start leaves checkout ownership unchanged.
 pub(crate) fn start(
     ctx: &Context<'_>,
     id: ReviewId,
     name: &str,
     message: Option<String>,
+    adopt: Option<Checkout>,
 ) -> Result<(u32, Review), Failure> {
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
@@ -115,6 +124,9 @@ pub(crate) fn start(
         review
             .writable()
             .map_err(|refusal| Failure::Refused(id, refusal))?;
+        if let Some(checkout) = adopt {
+            review.checkout = Some(checkout);
+        }
         review.passes.interrupt(at);
         review.delegations.interrupt(at);
         let version = ctx.tree().record(review, blobs, at)?;
@@ -176,7 +188,7 @@ pub(crate) fn query(
 
     QueryRequest {
         id: Some(query),
-        root_key: ctx.root_key.clone(),
+        root_key: ctx.checkouts.here().checkout.key.clone(),
         new: conversation.is_none(),
         title: conversation
             .is_none()

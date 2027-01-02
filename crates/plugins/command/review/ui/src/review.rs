@@ -6,8 +6,8 @@
 //! When a pass this page watched ends, the page switches to what that pass
 //! changed, unless the reviewer is commenting on something.
 //!
-//! - `header` is the top bar: what the page shows, and sending to the
-//!   assistant.
+//! - `header` is the top bar, and `controls` renders its pass, delegation,
+//!   stop, and reopen buttons.
 //! - `outline` is the file's sections, beside the file on a screen wide enough.
 //! - `file` is the file, or what changed in it.
 //! - `thread` is what sits in the file's text under a passage: the thread of
@@ -20,6 +20,7 @@
 //!   the reader's selections and clicks in the file.
 //! - `rename` renders the form to record a moved file's new path.
 
+mod controls;
 mod file;
 mod header;
 mod outline;
@@ -30,7 +31,8 @@ mod thread;
 mod write;
 
 use jp_review_api::{
-    Change, Detail, DetailReply, DiffView, FileDiff, FileReply, Profile, Running, resolve_path,
+    Change, Checkout, Detail, DetailReply, DiffView, FileDiff, FileReply, Profile, Running,
+    resolve_path,
 };
 use leptos_dom::helpers::request_animation_frame;
 use reactive_graph::{
@@ -88,6 +90,9 @@ struct Status {
     /// The profiles a delegated review can run under, as the server is
     /// configured now.
     profiles: Vec<Profile>,
+
+    /// Checkout the review belongs to, when recorded.
+    checkout: Option<Checkout>,
 }
 
 /// What the review page holds, every part of it a reactive handle.
@@ -423,6 +428,7 @@ async fn read(
         working_tree_changed: reply.working_tree_changed,
         missing: reply.missing,
         profiles: reply.profiles,
+        checkout: reply.checkout,
     }));
     page.error.set(None);
 

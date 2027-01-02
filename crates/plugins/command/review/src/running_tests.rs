@@ -3,6 +3,7 @@ use std::{
     io::{self, BufReader},
 };
 
+use camino::Utf8Path;
 use camino_tempfile::Utf8TempDir;
 use jp_plugin::message::{
     ErrorResponse, InterruptAction, InterruptRequest, QueryCompleteResponse, QueryOutcome,
@@ -15,17 +16,21 @@ use tokio::sync::watch;
 
 use super::*;
 use crate::{
+    checkout::{Checkout, Checkouts, LiveCheckout, NoHostRoots, Roots, StoreScope},
     model::{Reply as Answered, Role, Verdict},
     options::Options,
     pass::{Ended, Outcome, Pass},
     store::{Store, now},
-    tests::test_support::{CONVERSATION, Host, ROOT_KEY, Written, eventually, within},
+    tests::test_support::{
+        CONVERSATION, Host, MockRoots, OTHER_KEY, ROOT_KEY, Written, eventually, live_checkout,
+        within,
+    },
 };
 
 /// A review of `docs/a.md` with one draft comment, and the passes of a server
 /// whose host the test plays.
 struct Fixture {
-    _root: Utf8TempDir,
+    _tmp: Utf8TempDir,
     id: ReviewId,
     store: Store,
     workspace: Arc<Workspace>,
@@ -36,20 +41,55 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
-    let root = Utf8TempDir::new().unwrap();
-    fs::create_dir_all(root.path().join("docs")).unwrap();
-    fs::write(root.path().join("docs/a.md"), "# Title\n\nFirst line.\n").unwrap();
+    let tmp = Utf8TempDir::new().unwrap();
+    let root = tmp.path().to_owned();
+    let store = Store::new(root.join(".user/review"));
+
+    fixture_in(tmp, &root, store, Options::default(), Box::new(NoHostRoots))
+}
+
+/// Fixture running in `main` with a second checkout `feature`, a shared
+/// user-local store, and an `rfd` delegation profile.
+fn shared_fixture() -> (Fixture, LiveCheckout, Arc<MockRoots>) {
+    let tmp = Utf8TempDir::new().unwrap();
+    let main = tmp.path().join("main");
+    let feature = live_checkout(OTHER_KEY, &tmp.path().join("feature"));
+    fs::create_dir(&feature.root).unwrap();
+    let listed = MockRoots::of(vec![live_checkout(ROOT_KEY, &main), feature.clone()]);
+    let store = Store::new(tmp.path().join("user/review"));
+    let Value::Object(options) = json!({ "delegate": { "profiles": { "rfd": {} } } }) else {
+        panic!("options are an object");
+    };
+    let options = Options::read(&options).unwrap();
+    let fixture = fixture_in(tmp, &main, store, options, Box::new(Arc::clone(&listed)));
+
+    (fixture, feature, listed)
+}
+
+fn fixture_in(
+    tmp: Utf8TempDir,
+    root: &Utf8Path,
+    store: Store,
+    options: Options,
+    roots: Box<dyn Roots>,
+) -> Fixture {
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::write(root.join("docs/a.md"), "# Title\n\nFirst line.\n").unwrap();
     let workspace = Arc::new(Workspace {
-        root: root.path().to_owned(),
-        root_key: ROOT_KEY.to_owned(),
         config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
-        options: Options::default(),
-        store: Store::new(root.path().join(".user/review")),
+        options,
+        checkouts: Arc::new(Checkouts::new(
+            live_checkout(ROOT_KEY, root),
+            StoreScope::of(None, root, &store),
+            roots,
+        )),
+        store,
     });
 
     let reply = api::create(&workspace.context(), &NewReview {
         files: vec!["docs/a.md".to_owned()],
         title: None,
+        checkout: None,
     })
     .unwrap();
     let id: ReviewId = serde_json::from_str::<Value>(&reply.json).unwrap()["id"]
@@ -66,7 +106,7 @@ fn fixture() -> Fixture {
     let shutdown = client.listen(BufReader::new(reader)).unwrap();
 
     Fixture {
-        _root: root,
+        _tmp: tmp,
         id,
         store: workspace.store.clone(),
         workspace,
@@ -91,6 +131,19 @@ impl Fixture {
         );
 
         tokio::spawn(async move { passes.start(workspace, request).await })
+    }
+
+    fn set_checkout(&self, checkout: Option<Checkout>) {
+        self.store
+            .update(self.id, |review, _| {
+                review.checkout = checkout;
+                Ok::<_, String>(())
+            })
+            .unwrap();
+    }
+
+    fn checkout(&self) -> Option<Checkout> {
+        self.store.peek(self.id).unwrap().checkout
     }
 
     /// How pass 1 ended, once its outcome is recorded.
@@ -404,4 +457,122 @@ async fn a_pass_records_the_closing_message_of_its_turn() {
         (ended.outcome, ended.answer.as_deref()),
         (Outcome::Completed, Some("Shortened the title."))
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_for_a_review_of_another_checkout_is_refused_and_leaves_no_lock() {
+    let (f, feature, _listed) = shared_fixture();
+    f.set_checkout(Some(feature.checkout.clone()));
+
+    let refused = within(f.start(Some(CONVERSATION))).await.unwrap();
+
+    assert_eq!(
+        refused,
+        Err(ApiError::conflict(format!(
+            "{} belongs to checkout `feature`. Run its passes and delegated reviews from that \
+             checkout.",
+            f.id
+        )))
+    );
+    assert_eq!(f.written.queries(), [] as [QueryRequest; 0]);
+    assert_eq!(f.store.peek(f.id).unwrap().passes.list, [] as [Pass; 0]);
+    assert_eq!(f.checkout(), Some(feature.checkout));
+    assert!(f.store.lock_pass(f.id).unwrap().is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delegated_review_of_a_review_of_another_checkout_is_refused() {
+    let (f, feature, _listed) = shared_fixture();
+    f.set_checkout(Some(feature.checkout.clone()));
+    let request = delegate::Request::new(Some("rfd".to_owned()), None);
+
+    let refused = within(f.passes.delegate(Arc::clone(&f.workspace), f.id, request)).await;
+
+    assert_eq!(
+        refused,
+        Err(ApiError::conflict(format!(
+            "{} belongs to checkout `feature`. Run its passes and delegated reviews from that \
+             checkout.",
+            f.id
+        )))
+    );
+    assert_eq!(f.written.queries(), [] as [QueryRequest; 0]);
+    assert!(f.store.lock_pass(f.id).unwrap().is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_for_a_review_of_a_removed_checkout_is_refused_by_the_server() {
+    let (f, feature, listed) = shared_fixture();
+    f.set_checkout(Some(feature.checkout.clone()));
+    fs::remove_dir(&feature.root).unwrap();
+    listed.set(vec![live_checkout(ROOT_KEY, f.workspace.root())]);
+
+    let refused = within(f.start(Some(CONVERSATION))).await.unwrap();
+
+    assert_eq!(
+        refused,
+        Err(ApiError::conflict(format!(
+            "{id} belongs to checkout `feature`, which no longer exists. Run `jp review submit \
+             {id}` from another checkout to adopt it.",
+            id = f.id
+        )))
+    );
+    assert_eq!(f.written.queries(), [] as [QueryRequest; 0]);
+    assert_eq!(f.checkout(), Some(feature.checkout));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_pass_leaves_a_review_without_a_checkout_unchanged() {
+    let (f, _feature, _listed) = shared_fixture();
+    f.set_checkout(None);
+    api::close(&f.store, f.id).unwrap();
+
+    let refused = within(f.start(Some(CONVERSATION))).await.unwrap();
+
+    assert_eq!(
+        refused,
+        Err(ApiError::conflict(format!("{} is closed.", f.id)))
+    );
+    assert_eq!(f.checkout(), None);
+    assert_eq!(f.written.queries(), [] as [QueryRequest; 0]);
+}
+
+/// A server outlives the worktree it was started in, and no turn can run in a
+/// directory that is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_is_refused_once_the_checkout_of_the_server_is_removed() {
+    let (f, _feature, _listed) = shared_fixture();
+    fs::remove_dir_all(f.workspace.root()).unwrap();
+
+    let refused = within(f.start(Some(CONVERSATION))).await.unwrap();
+
+    assert_eq!(
+        refused,
+        Err(ApiError::conflict(format!(
+            "{id} belongs to checkout `main`, which no longer exists. Run `jp review submit {id}` \
+             from another checkout to adopt it.",
+            id = f.id
+        )))
+    );
+    assert_eq!(f.written.queries(), [] as [QueryRequest; 0]);
+    assert_eq!(f.store.peek(f.id).unwrap().passes.list, [] as [Pass; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_adopts_a_review_without_a_checkout() {
+    let (f, _feature, listed) = shared_fixture();
+    f.set_checkout(None);
+
+    within(f.start(Some(CONVERSATION))).await.unwrap().unwrap();
+    let query = f.written.first_query().await;
+
+    assert_eq!(
+        f.checkout(),
+        Some(Checkout {
+            key: ROOT_KEY.to_owned(),
+            name: "main".to_owned(),
+        })
+    );
+    assert_eq!(query.root_key, ROOT_KEY);
+    assert_eq!(listed.request_count(), 0);
 }

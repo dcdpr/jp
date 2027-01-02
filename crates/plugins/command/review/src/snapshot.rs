@@ -119,7 +119,11 @@ impl<'a> Tree<'a> {
     }
 
     /// Capture the current working tree without mutating `review`.
+    ///
+    /// Returns an error when the root is not a directory, so the files of a
+    /// removed checkout are not captured as deleted.
     fn capture(&self, review: &Review) -> Result<Capture, String> {
+        ensure_exists(self.root)?;
         let Some(compared) = &review.comparison else {
             return self.capture_named_files(review);
         };
@@ -448,20 +452,35 @@ pub fn missing(root: &Utf8Path, paths: &[String]) -> Vec<String> {
 }
 
 /// Read each path in `paths` (relative to `root`) from the working tree.
+///
+/// Returns an error when `root` is not a directory, so the files of a removed
+/// checkout are not read as deleted.
+/// Errors report the tracked relative path rather than the checkout path.
 pub fn working_tree(root: &Utf8Path, paths: &[String]) -> Result<Contents, String> {
+    ensure_exists(root)?;
+
     paths
         .iter()
-        .map(|path| Ok((path.clone(), read_optional_file(&root.join(path))?)))
+        .map(|path| Ok((path.clone(), read_optional_file(root, path)?)))
         .collect()
 }
 
-/// Read `path` as UTF-8 text, a SHA-256-hashed binary entry, or
-/// [`Side::Absent`] if missing.
-fn read_optional_file(path: &Utf8Path) -> Result<Side, String> {
-    match fs::read(path) {
+/// Return an error unless the checkout root `root` is a directory.
+fn ensure_exists(root: &Utf8Path) -> Result<(), String> {
+    if root.is_dir() {
+        return Ok(());
+    }
+
+    Err("The checkout directory no longer exists.".to_owned())
+}
+
+/// Read `path` (relative to `root`) as UTF-8 text, a SHA-256-hashed binary
+/// entry, or [`Side::Absent`] if missing.
+fn read_optional_file(root: &Utf8Path, path: &str) -> Result<Side, String> {
+    match fs::read(root.join(path)) {
         Ok(bytes) => Ok(side_from_bytes(bytes)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Side::Absent),
-        Err(error) => Err(format!("{path}: {error}")),
+        Err(error) => Err(format!("Cannot read {path}: {error}")),
     }
 }
 

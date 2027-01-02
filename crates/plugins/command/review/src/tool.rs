@@ -15,6 +15,11 @@
 //! `review_show` and `review_diff` read a review, from its conversation or one
 //! its delegated reviews run in.
 //!
+//! Tool calls run in the turn's checkout.
+//! Every tool except `review_start` refuses a review belonging to another
+//! checkout ([`ensure_same_checkout`]), because the files read and edited by
+//! the turn do not match the review's checkout.
+//!
 //! When the review store is inside the workspace root, filesystem access checks
 //! are enforced against [`ToolCall::access`]; stores in user-local data outside
 //! the workspace root are accessed directly.
@@ -30,6 +35,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     anchor::{Anchor, Target},
+    checkout::{Checkouts, LiveCheckout, NoHostRoots, StoreScope},
     cmd::{self, Context, Subject},
     comments,
     id::{CommentRef, ReviewId},
@@ -103,29 +109,50 @@ fn answer(init: &InitMessage, call: &ToolCall, options: &Options) -> Result<Stri
     let root = init.workspace.root.as_path();
     let dir = options.store_dir(root, init.paths.user_workspace.as_deref())?;
     check_access(&policy, call, root, &dir)?;
+    // Tool calls have no host stdio channel for listing checkouts, and only
+    // need to compare their own checkout key against the review's recorded key.
+    let store = Store::new(dir);
+    let scope = StoreScope::of(options.dir.as_deref(), root, &store);
+    let checkouts = Checkouts::new(LiveCheckout::from_init(init), scope, Box::new(NoHostRoots));
     if call.name == "start" {
-        return start(init, call, options, &policy, &arguments(&call.arguments)?);
+        let ctx = Context::at_root(init, options, store, &checkouts);
+        return start(&ctx, call, &policy, &arguments(&call.arguments)?);
     }
     if call.name == "rename" {
-        let args = arguments(&call.arguments)?;
-        return renames::rename(init, call, options, &policy, &args);
+        let ctx = Context::at_root(init, options, store, &checkouts);
+        return renames::rename(&ctx, call, &policy, &arguments(&call.arguments)?);
     }
 
     let writer = Writer {
         root,
-        store: Store::new(dir),
+        store,
         options,
         conversation: &call.conversation,
+        checkouts: &checkouts,
     };
-    match call.name.as_str() {
-        "reply" => writer.reply(arguments(&call.arguments)?),
-        "apply" => writer.apply(&policy, &arguments(&call.arguments)?),
-        "propose" => writer.propose(arguments(&call.arguments)?),
-        "show" => writer.show(&arguments(&call.arguments)?),
-        "diff" => writer.diff(&arguments(&call.arguments)?),
-        "move" => writer.move_comment(arguments(&call.arguments)?),
-        _ => writer.comment(arguments(&call.arguments)?),
-    }
+
+    writer.answer(call, &policy)
+}
+
+/// Return an error if `review` belongs to a checkout other than
+/// `checkouts.here()`.
+///
+/// Reviews without a recorded checkout are accepted.
+fn ensure_same_checkout(
+    checkouts: &Checkouts<'_>,
+    review: &Review,
+    id: ReviewId,
+) -> Result<(), String> {
+    let Some(other) = checkouts.other_checkout(review.checkout.as_ref()) else {
+        return Ok(());
+    };
+
+    let here = &checkouts.here().checkout.name;
+    let expected = &other.name;
+    Err(format!(
+        "{id} belongs to checkout `{expected}`, but this turn is running in checkout `{here}`. \
+         Files in `{here}` are not under review; run passes for {id} from `{expected}`."
+    ))
 }
 
 /// Refuse a call whose access policy doesn't let it write to the review store,
@@ -171,10 +198,10 @@ fn check_access(
 ///
 /// File paths are resolved relative to the workspace root and must be readable
 /// under the tool call's access policy.
+/// The review is assigned to the checkout the turn runs in.
 fn start(
-    init: &InitMessage,
+    ctx: &Context<'_>,
     call: &ToolCall,
-    options: &Options,
     policy: &ToolContext,
     args: &StartArguments,
 ) -> Result<String, String> {
@@ -191,8 +218,7 @@ fn start(
         return Err("`files` names no file to review.".to_owned());
     }
 
-    let ctx = Context::at_root(init, options)?;
-    let paths = cmd::resolve_files(&ctx, &args.files)?;
+    let paths = cmd::resolve_files(ctx, &args.files)?;
     for path in &paths {
         policy
             .check_read(Utf8Path::new(path))
@@ -201,10 +227,11 @@ fn start(
 
     let subject = Subject::Files {
         paths: &paths,
-        base: options.base.as_deref(),
+        base: ctx.options.base.as_deref(),
     };
     let (id, review) = cmd::create(
-        &ctx,
+        ctx,
+        ctx.checkouts.here(),
         subject,
         args.title.as_deref(),
         Some(&call.conversation),
@@ -462,7 +489,8 @@ struct CommentArguments {
 
 /// What a call writes with: the review store, and who it writes as.
 struct Writer<'a> {
-    /// The workspace root, which a review's file paths are relative to.
+    /// Root directory of the turn's checkout; review file paths are relative to
+    /// it.
     root: &'a Utf8Path,
 
     store: Store,
@@ -470,12 +498,33 @@ struct Writer<'a> {
 
     /// The conversation the call comes from, as JP prints it.
     conversation: &'a str,
+
+    checkouts: &'a Checkouts<'a>,
 }
 
 impl Writer<'_> {
     /// Return a [`Tree`] handle for snapshotting working-tree files.
     fn tree(&self) -> Tree<'_> {
         Tree::new(self.root, self.options, self.store.dir())
+    }
+
+    /// Dispatch `call` to the matching review tool handler under `policy`.
+    fn answer(&self, call: &ToolCall, policy: &ToolContext) -> Result<String, String> {
+        match call.name.as_str() {
+            "reply" => self.reply(arguments(&call.arguments)?),
+            "apply" => self.apply(policy, &arguments(&call.arguments)?),
+            "propose" => self.propose(arguments(&call.arguments)?),
+            "show" => self.show(&arguments(&call.arguments)?),
+            "diff" => self.diff(&arguments(&call.arguments)?),
+            "move" => self.move_comment(arguments(&call.arguments)?),
+            _ => self.comment(arguments(&call.arguments)?),
+        }
+    }
+
+    /// Return an error if `review` belongs to a different checkout from the
+    /// turn's checkout ([`ensure_same_checkout`]).
+    fn ensure_same_checkout(&self, review: &Review, id: ReviewId) -> Result<(), String> {
+        ensure_same_checkout(self.checkouts, review, id)
     }
 
     /// Record the assistant's reply to a comment.
@@ -495,6 +544,7 @@ impl Writer<'_> {
 
         let id = comment.review;
         let anchor = self.store.update(id, |review, blobs| {
+            self.ensure_same_checkout(review, id)?;
             admit(review, id, self.conversation)?;
             let anchor = place
                 .map(|place| self.place_at(review, blobs, comment, place, at))
@@ -584,6 +634,7 @@ impl Writer<'_> {
 
         let id = comment.review;
         let (moved, anchor) = self.store.update(id, |review, blobs| {
+            self.ensure_same_checkout(review, id)?;
             admit(review, id, self.conversation)?;
             let anchor = self.place_at(review, blobs, comment, place, at)?;
             let moved = review
@@ -616,6 +667,7 @@ impl Writer<'_> {
         let at = now();
 
         let (number, anchor) = self.store.update(id, |review, blobs| {
+            self.ensure_same_checkout(review, id)?;
             admit(review, id, self.conversation)?;
             review.writable().map_err(|refusal| refusal.message(id))?;
             let version = self.tree().record(review, blobs, at)?;
@@ -665,6 +717,7 @@ impl Writer<'_> {
         let at = now();
 
         let (number, anchor) = self.store.update(id, |review, blobs| {
+            self.ensure_same_checkout(review, id)?;
             let (delegation, version, profile) = review
                 .delegations
                 .proposing(self.conversation)
@@ -727,6 +780,7 @@ impl Writer<'_> {
         let at = now();
 
         let number = self.store.update(id, |review, _| {
+            self.ensure_same_checkout(review, id)?;
             let (delegation, profile) = review
                 .delegations
                 .proposing(self.conversation)
@@ -843,6 +897,7 @@ impl Writer<'_> {
     /// nothing, and the next writer records it as interrupted.
     fn readable(&self, id: ReviewId) -> Result<Review, String> {
         let review = self.store.peek(id)?;
+        self.ensure_same_checkout(&review, id)?;
         if review.passes.admits(self.conversation)
             || review.delegations.delegates_in(self.conversation)
         {

@@ -1,4 +1,7 @@
-use std::fs::{self, File};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+};
 
 use camino_tempfile::Utf8TempDir;
 use jp_review_api::{ReadQuery, RenameRequest};
@@ -6,14 +9,19 @@ use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use super::{
+    checkouts::list as checkouts_of,
     progress::{approve, read_until, unapprove, unread},
     renames::rename,
     *,
 };
 use crate::{
+    checkout::{LiveCheckout, NoHostRoots, Roots, StoreScope},
     model::{self, Verdict},
     pass::{Ended, NewPass, Outcome},
     store::hash_bytes,
+    tests::test_support::{
+        MockRoots, OTHER_KEY, ROOT_KEY, commit, git, git_options, init_repository, live_checkout,
+    },
 };
 
 /// What `docs/a.md` holds when a test starts.
@@ -27,15 +35,52 @@ fn workspace() -> (Utf8TempDir, Workspace) {
     fs::create_dir_all(root.join("docs")).unwrap();
     fs::write(root.join("docs/a.md"), MARKDOWN).unwrap();
     fs::write(root.join("docs/b.txt"), "plain <text>\n").unwrap();
+    let store = Store::new(root.join(".user/review"));
     let workspace = Workspace {
-        store: Store::new(root.join(".user/review")),
-        root,
-        root_key: "3fa9c1d27b604e18".to_owned(),
+        checkouts: Arc::new(Checkouts::new(
+            live_checkout(ROOT_KEY, &root),
+            StoreScope::CheckoutLocal,
+            Box::new(NoHostRoots),
+        )),
+        store,
         config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
         options: Options::default(),
     };
 
     (tmp, workspace)
+}
+
+/// Two checkouts (`notes` and `feature`) sharing a user-local review store.
+///
+/// Returns workspaces for the server running in `notes` and a command running
+/// in `feature`, plus the shared mock host roots registry.
+fn checkouts() -> (Utf8TempDir, Workspace, Workspace, Arc<MockRoots>) {
+    let tmp = Utf8TempDir::new().unwrap();
+    let notes = tmp.path().join("notes");
+    let feature = tmp.path().join("feature");
+    for root in [&notes, &feature] {
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("docs/a.md"), MARKDOWN).unwrap();
+        fs::write(root.join("docs/b.txt"), "plain <text>\n").unwrap();
+    }
+    let store = Store::new(tmp.path().join("user/review"));
+    let listed = MockRoots::of(vec![
+        live_checkout(ROOT_KEY, &notes),
+        live_checkout(OTHER_KEY, &feature),
+    ]);
+    let seen_from = |here: LiveCheckout, roots: Box<dyn Roots>| Workspace {
+        checkouts: Arc::new(Checkouts::new(here, StoreScope::Shared, roots)),
+        store: store.clone(),
+        config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
+        options: Options::default(),
+    };
+    let server = seen_from(
+        live_checkout(ROOT_KEY, &notes),
+        Box::new(Arc::clone(&listed)),
+    );
+    let command = seen_from(live_checkout(OTHER_KEY, &feature), Box::new(NoHostRoots));
+
+    (tmp, server, command, listed)
 }
 
 fn body(reply: &Reply) -> Value {
@@ -47,6 +92,7 @@ fn started(workspace: &Workspace) -> ReviewId {
     let reply = create(&workspace.context(), &NewReview {
         files: vec!["docs/a.md".to_owned(), "docs/b.txt".to_owned()],
         title: None,
+        checkout: None,
     })
     .unwrap();
 
@@ -58,7 +104,7 @@ fn record_tree(workspace: &Workspace, id: ReviewId) {
     workspace
         .store
         .update(id, |review, blobs| {
-            Tree::new(&workspace.root, &workspace.options, workspace.store.dir())
+            Tree::new(workspace.root(), &workspace.options, workspace.store.dir())
                 .record(review, blobs, now())
                 .map(drop)
         })
@@ -119,6 +165,7 @@ fn creating_a_review_answers_its_summary() {
     let reply = create(&workspace.context(), &NewReview {
         files: vec!["docs/a.md".to_owned(), "./docs/a.md".to_owned()],
         title: Some(" The title ".to_owned()),
+        checkout: None,
     })
     .unwrap();
 
@@ -137,6 +184,7 @@ fn a_review_needs_files_inside_the_workspace() {
         create(&workspace.context(), &NewReview {
             files: files.iter().map(|file| (*file).to_owned()).collect(),
             title: None,
+            checkout: None,
         })
         .unwrap_err()
     };
@@ -161,11 +209,12 @@ fn a_review_needs_files_inside_the_workspace() {
 fn a_binary_file_is_recorded_by_its_hash_and_commented_on_as_a_whole() {
     let (_tmp, workspace) = workspace();
     let logo = [0x89, 0x50, 0xff, 0xfe];
-    fs::write(workspace.root.join("docs/logo.png"), logo).unwrap();
+    fs::write(workspace.root().join("docs/logo.png"), logo).unwrap();
     let ctx = workspace.context();
     let created = create(&ctx, &NewReview {
         files: vec!["docs/logo.png".to_owned()],
         title: None,
+        checkout: None,
     })
     .unwrap();
     let id: ReviewId = body(&created)["id"].as_str().unwrap().parse().unwrap();
@@ -220,7 +269,7 @@ fn the_list_holds_every_review_and_those_that_cant_be_read() {
     let broken = started(&workspace);
     fs::write(
         workspace
-            .root
+            .root()
             .join(".user/review")
             .join(broken.as_str())
             .join("review.json"),
@@ -291,7 +340,7 @@ fn the_review_says_whether_the_working_tree_changed_since_the_latest_version() {
     };
     assert_eq!(polled(), json!(false));
 
-    fs::write(workspace.root.join("docs/b.txt"), "edited\n").unwrap();
+    fs::write(workspace.root().join("docs/b.txt"), "edited\n").unwrap();
     assert_eq!(polled(), json!(true));
 
     let pass = send(&workspace, id);
@@ -324,7 +373,7 @@ fn the_working_tree_is_recorded_as_a_version_when_it_changed() {
         )
     );
 
-    fs::write(workspace.root.join("docs/a.md"), "# Title\n").unwrap();
+    fs::write(workspace.root().join("docs/a.md"), "# Title\n").unwrap();
     let recorded = record(&workspace.context(), id).unwrap();
     assert_eq!(
         (recorded.status, body(&recorded)),
@@ -342,7 +391,7 @@ fn recording_the_working_tree_settles_a_pass_whose_process_is_gone() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
     drop(send(&workspace, id));
-    fs::write(workspace.root.join("docs/a.md"), "# Title\n").unwrap();
+    fs::write(workspace.root().join("docs/a.md"), "# Title\n").unwrap();
 
     let recorded = record(&workspace.context(), id).unwrap();
 
@@ -366,7 +415,7 @@ fn recording_the_working_tree_settles_a_pass_whose_process_is_gone() {
 fn the_working_tree_is_not_recorded_while_a_pass_runs() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
-    fs::write(workspace.root.join("docs/a.md"), "# Title\n").unwrap();
+    fs::write(workspace.root().join("docs/a.md"), "# Title\n").unwrap();
     let pass = send(&workspace, id);
 
     assert_eq!(
@@ -396,6 +445,390 @@ fn the_running_pass_says_whether_this_server_runs_it() {
         elsewhere["running"],
         json!({ "kind": "pass", "number": 1, "stoppable": false })
     );
+}
+
+#[test]
+fn a_review_names_the_checkout_it_was_started_in() {
+    let (_tmp, server, command, listed) = checkouts();
+    let created = create(&server.context(), &NewReview {
+        files: vec!["docs/a.md".to_owned()],
+        title: None,
+        checkout: None,
+    })
+    .unwrap();
+    let here: ReviewId = body(&created)["id"].as_str().unwrap().parse().unwrap();
+    let there = started(&command);
+
+    let listing = body(&list(&server).unwrap());
+    let of_here = body(&detail(&server, here, &DetailQuery::default(), None).unwrap());
+    let of_there = body(&detail(&server, there, &DetailQuery::default(), None).unwrap());
+
+    assert_eq!(body(&created)["checkout"], "notes");
+    assert_eq!(
+        (
+            listing["reviews"][0]["checkout"].clone(),
+            listing["reviews"][1]["checkout"].clone()
+        ),
+        (json!("notes"), json!("feature"))
+    );
+    assert_eq!(
+        of_here["checkout"],
+        json!({ "name": "notes", "here": true })
+    );
+    assert_eq!(
+        of_there["checkout"],
+        json!({ "name": "feature", "here": false })
+    );
+    assert_eq!(
+        listed.request_count(),
+        1,
+        "only the foreign checkout should query the host"
+    );
+}
+
+#[test]
+fn the_checkouts_a_review_can_start_in_are_listed_by_key_and_name() {
+    let (_tmp, server, _command, _listed) = checkouts();
+
+    let reply = checkouts_of(&server).unwrap();
+
+    assert_eq!(
+        (reply.status, body(&reply)),
+        (
+            StatusCode::OK,
+            json!({
+                "checkouts": [
+                    { "key": ROOT_KEY, "name": "notes", "here": true },
+                    { "key": OTHER_KEY, "name": "feature" }
+                ]
+            })
+        )
+    );
+}
+
+#[test]
+fn a_review_is_started_in_the_checkout_the_request_names() {
+    let (_tmp, server, command, _listed) = checkouts();
+    fs::write(command.root().join("docs/only.md"), "Only in feature.\n").unwrap();
+    let start_in = |checkout: Option<&str>| {
+        create(&server.context(), &NewReview {
+            files: vec!["docs/only.md".to_owned()],
+            title: None,
+            checkout: checkout.map(ToOwned::to_owned),
+        })
+    };
+
+    let here = start_in(None);
+    let unknown = start_in(Some("0000000000000000"));
+    let there = start_in(Some(OTHER_KEY)).unwrap();
+
+    assert_eq!(here, Err(ApiError::invalid("No file at docs/only.md.")));
+    assert_eq!(
+        unknown,
+        Err(ApiError::invalid(
+            "Unknown checkout `0000000000000000`. List available checkouts with `GET \
+             /api/checkouts`."
+        ))
+    );
+    assert_eq!(there.status, StatusCode::CREATED);
+    assert_eq!(body(&there)["checkout"], "feature");
+    let id: ReviewId = body(&there)["id"].as_str().unwrap().parse().unwrap();
+    let held = file(&server.store, id, 1, &FileQuery {
+        path: "docs/only.md".to_owned(),
+        format: Format::Text,
+    })
+    .unwrap();
+    assert_eq!(body(&held)["source"], "Only in feature.\n");
+    assert_eq!(
+        body(&detail(&server, id, &DetailQuery::default(), None).unwrap())["checkout"],
+        json!({ "name": "feature", "here": false })
+    );
+}
+
+/// The host lists the server's checkout for as long as the server runs, whether
+/// or not its directory still exists.
+#[test]
+fn a_review_is_not_started_in_a_removed_checkout() {
+    let (_tmp, server, _command, _listed) = checkouts();
+    fs::remove_dir_all(server.root()).unwrap();
+    let start_in = |checkout: Option<&str>| {
+        create(&server.context(), &NewReview {
+            files: vec!["docs/a.md".to_owned()],
+            title: None,
+            checkout: checkout.map(ToOwned::to_owned),
+        })
+    };
+    let removed = || {
+        Err(ApiError::conflict(
+            "Checkout `notes` no longer exists. Start the review in another checkout.",
+        ))
+    };
+
+    let by_default = start_in(None);
+    let by_key = start_in(Some(ROOT_KEY));
+    let elsewhere = start_in(Some(OTHER_KEY)).unwrap();
+
+    assert_eq!(by_default, removed());
+    assert_eq!(by_key, removed());
+    assert_eq!(elsewhere.status, StatusCode::CREATED);
+    assert_eq!(body(&elsewhere)["checkout"], "feature");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_base_of_a_review_started_in_another_checkout_is_read_there() {
+    let (_tmp, mut server, command, _listed) = checkouts();
+    fs::write(command.root().join("docs/only.md"), "Only in feature.\n").unwrap();
+    server.options.base = Some(vec!["cat".to_owned(), "./{path}".to_owned()]);
+
+    let reply = create(&server.context(), &NewReview {
+        files: vec!["docs/only.md".to_owned()],
+        title: None,
+        checkout: Some(OTHER_KEY.to_owned()),
+    })
+    .unwrap();
+
+    let id: ReviewId = body(&reply)["id"].as_str().unwrap().parse().unwrap();
+    let base = file(&server.store, id, 1, &FileQuery {
+        path: "docs/only.md".to_owned(),
+        format: Format::Text,
+    })
+    .unwrap();
+    assert_eq!(body(&reply)["base"], 1);
+    assert_eq!(body(&base)["source"], "Only in feature.\n");
+}
+
+#[test]
+fn a_store_inside_the_checkout_starts_reviews_there_alone() {
+    let (_tmp, workspace) = workspace();
+
+    let listed = checkouts_of(&workspace).unwrap();
+    let elsewhere = create(&workspace.context(), &NewReview {
+        files: vec!["docs/a.md".to_owned()],
+        title: None,
+        checkout: Some(OTHER_KEY.to_owned()),
+    });
+
+    assert_eq!(
+        body(&listed),
+        json!({ "checkouts": [{ "key": ROOT_KEY, "name": "notes", "here": true }] })
+    );
+    assert_eq!(
+        elsewhere,
+        Err(ApiError::invalid(format!(
+            "Unknown checkout `{OTHER_KEY}`. List available checkouts with `GET /api/checkouts`."
+        )))
+    );
+}
+
+#[test]
+fn the_working_tree_of_a_review_is_the_one_of_its_checkout() {
+    let (_tmp, server, command, listed) = checkouts();
+    let id = started(&command);
+    let changed = || {
+        body(&detail(&server, id, &DetailQuery::default(), None).unwrap())["working_tree_changed"]
+            .clone()
+    };
+
+    fs::write(server.root().join("docs/a.md"), "# In notes\n").unwrap();
+    let after_notes = changed();
+    fs::write(command.root().join("docs/a.md"), "# In feature\n").unwrap();
+    let after_feature = changed();
+
+    assert_eq!((after_notes, after_feature), (json!(false), json!(true)));
+    assert_eq!(
+        listed.request_count(),
+        1,
+        "the host should be queried once for `feature`"
+    );
+}
+
+#[test]
+fn the_working_tree_is_recorded_from_the_checkout_of_the_review() {
+    let (_tmp, server, command, _listed) = checkouts();
+    let id = started(&command);
+
+    fs::write(server.root().join("docs/a.md"), "# In notes\n").unwrap();
+    let unchanged = record(&server.context(), id).unwrap();
+    fs::write(command.root().join("docs/a.md"), "# In feature\n").unwrap();
+    let recorded = record(&server.context(), id).unwrap();
+
+    assert_eq!(
+        (unchanged.status, body(&unchanged)),
+        (
+            StatusCode::OK,
+            json!({ "review": id.to_string(), "version": 1, "recorded": false })
+        )
+    );
+    assert_eq!(
+        (recorded.status, body(&recorded)),
+        (
+            StatusCode::CREATED,
+            json!({ "review": id.to_string(), "version": 2, "recorded": true })
+        )
+    );
+    let held = file(&server.store, id, 2, &FileQuery {
+        path: "docs/a.md".to_owned(),
+        format: Format::Text,
+    })
+    .unwrap();
+    assert_eq!(body(&held)["source"], "# In feature\n");
+}
+
+/// `feature` compares its branch with `main`, and `notes` defines the same
+/// comparison name as the uncommitted changes.
+/// Snapshotting `feature` with the definition of `notes` would record a version
+/// in which `a.md` left the review.
+#[test]
+fn a_comparison_review_of_another_checkout_is_not_snapshotted_by_the_server() {
+    let tmp = Utf8TempDir::new().unwrap();
+    let notes = tmp.path().join("notes");
+    let feature = tmp.path().join("feature");
+    fs::create_dir(&notes).unwrap();
+    fs::create_dir(&feature).unwrap();
+    init_repository(&feature);
+    fs::write(feature.join("a.md"), "one\ntwo\n").unwrap();
+    commit(&feature);
+    git(&feature, &["checkout", "--quiet", "-b", "topic"]);
+    fs::write(feature.join("a.md"), "one\nTWO\n").unwrap();
+    commit(&feature);
+    let mut redefined = git_options();
+    let uncommitted = redefined["comparisons"]["uncommitted"]["diff"].clone();
+    redefined["comparisons"]["branch"]["diff"] = uncommitted;
+    let store = Store::new(tmp.path().join("user/review"));
+    let listed = MockRoots::of(vec![
+        live_checkout(ROOT_KEY, &notes),
+        live_checkout(OTHER_KEY, &feature),
+    ]);
+    let seen_from = |here: LiveCheckout, roots: Box<dyn Roots>, options: Options| Workspace {
+        checkouts: Arc::new(Checkouts::new(here, StoreScope::Shared, roots)),
+        store: store.clone(),
+        config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
+        options,
+    };
+    let server = seen_from(
+        live_checkout(ROOT_KEY, &notes),
+        Box::new(listed),
+        Options::read(&redefined).unwrap(),
+    );
+    let command = seen_from(
+        live_checkout(OTHER_KEY, &feature),
+        Box::new(NoHostRoots),
+        Options::read(&git_options()).unwrap(),
+    );
+    let ctx = command.context();
+    let subject = Subject::Comparison {
+        name: Some("branch"),
+        args: &BTreeMap::new(),
+    };
+    let (id, _) = cmd::create(&ctx, ctx.checkouts.here(), subject, None, None).unwrap();
+
+    let polled = body(&detail(&server, id, &DetailQuery::default(), None).unwrap());
+    let from_notes = record(&server.context(), id);
+    let versions = server.store.peek(id).unwrap().versions.len();
+    let from_feature = record(&command.context(), id).unwrap();
+
+    assert_eq!(
+        polled["checkout"],
+        json!({ "name": "feature", "here": false })
+    );
+    assert_eq!(
+        polled["working_tree_changed"], false,
+        "the server holds no definition of the comparison to snapshot with"
+    );
+    assert_eq!(
+        from_notes,
+        Err(ApiError::conflict(format!(
+            "{id} belongs to checkout `feature`, which configures its `branch` comparison, so its \
+             working tree can only be read from that checkout."
+        )))
+    );
+    assert_eq!(versions, 2, "no version should be recorded");
+    assert_eq!(
+        (from_feature.status, body(&from_feature)),
+        (
+            StatusCode::OK,
+            json!({ "review": id.to_string(), "version": 2, "recorded": false })
+        )
+    );
+}
+
+#[test]
+fn a_review_of_a_removed_checkout_is_read_and_commented_on_but_not_recorded() {
+    let (_tmp, server, command, listed) = checkouts();
+    let id = started(&command);
+    fs::remove_dir_all(command.root()).unwrap();
+    listed.set(vec![live_checkout(ROOT_KEY, server.root())]);
+
+    let polled = body(&detail(&server, id, &DetailQuery::default(), None).unwrap());
+    let commented = comment(
+        &server.context(),
+        id,
+        new_comment(
+            &json!({ "path": "docs/a.md", "version": 1, "range": "3" }),
+            "Still wrong.",
+        ),
+    )
+    .unwrap();
+    let recorded = record(&server.context(), id);
+
+    assert_eq!(polled["review"]["id"], id.to_string());
+    assert_eq!(
+        polled["checkout"],
+        json!({ "name": "feature", "here": false, "removed": true })
+    );
+    assert_eq!(
+        polled["working_tree_changed"], false,
+        "a removed checkout has no files to record"
+    );
+    assert_eq!(commented.status, StatusCode::CREATED);
+    assert_eq!(
+        recorded,
+        Err(ApiError::conflict(format!(
+            "{id} belongs to checkout `feature`, which no longer exists, so its files cannot be \
+             read. Run `jp review submit {id}` from another checkout to adopt it."
+        )))
+    );
+}
+
+/// A server can outlive the worktree it was started in; stored versions remain
+/// readable, and no snapshot with every file deleted is recorded.
+#[test]
+fn a_review_of_a_removed_server_checkout_is_read_but_not_recorded() {
+    let (_tmp, server, _command, listed) = checkouts();
+    let id = started(&server);
+    fs::remove_dir_all(server.root()).unwrap();
+
+    let polled = body(&detail(&server, id, &DetailQuery::default(), None).unwrap());
+    let held = file(&server.store, id, 1, &FileQuery {
+        path: "docs/a.md".to_owned(),
+        format: Format::Text,
+    })
+    .unwrap();
+    let recorded = record(&server.context(), id);
+
+    assert_eq!(
+        polled["checkout"],
+        json!({ "name": "notes", "here": false, "removed": true })
+    );
+    assert_eq!(
+        polled["working_tree_changed"], false,
+        "a removed checkout has no files to record"
+    );
+    assert_eq!(body(&held)["source"], MARKDOWN);
+    assert_eq!(
+        recorded,
+        Err(ApiError::conflict(format!(
+            "{id} belongs to checkout `notes`, which no longer exists, so its files cannot be \
+             read. Run `jp review submit {id}` from another checkout to adopt it."
+        )))
+    );
+    assert_eq!(
+        server.store.peek(id).unwrap().versions.len(),
+        1,
+        "no version should be recorded"
+    );
+    assert_eq!(listed.request_count(), 0);
 }
 
 #[test]
@@ -493,7 +926,7 @@ fn a_file_as_text_carries_only_its_source() {
 fn a_file_the_review_doesnt_track_or_the_version_lacks_is_not_found() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
-    fs::remove_file(workspace.root.join("docs/b.txt")).unwrap();
+    fs::remove_file(workspace.root().join("docs/b.txt")).unwrap();
     record_tree(&workspace, id);
     let text = |path: &str| FileQuery {
         path: path.to_owned(),
@@ -516,8 +949,8 @@ fn a_file_the_review_doesnt_track_or_the_version_lacks_is_not_found() {
 fn a_diff_can_be_of_one_file() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
-    fs::write(workspace.root.join("docs/a.md"), "# Title\n").unwrap();
-    fs::write(workspace.root.join("docs/b.txt"), "changed\n").unwrap();
+    fs::write(workspace.root().join("docs/a.md"), "# Title\n").unwrap();
+    fs::write(workspace.root().join("docs/b.txt"), "changed\n").unwrap();
     record_tree(&workspace, id);
 
     let both = body(&diff(&workspace.store, id, &DiffQuery::default()).unwrap());
@@ -547,8 +980,8 @@ fn a_diff_can_be_of_one_file() {
 fn a_diff_places_what_changed_in_the_later_version() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
-    fs::write(workspace.root.join("docs/a.md"), "# Title\n").unwrap();
-    fs::write(workspace.root.join("docs/b.txt"), "changed\n").unwrap();
+    fs::write(workspace.root().join("docs/a.md"), "# Title\n").unwrap();
+    fs::write(workspace.root().join("docs/b.txt"), "changed\n").unwrap();
     record_tree(&workspace, id);
 
     let changes = body(&diff(&workspace.store, id, &DiffQuery::default()).unwrap());
@@ -589,7 +1022,7 @@ fn a_diff_can_be_of_what_a_pass_changed() {
         )))
     );
 
-    fs::write(workspace.root.join("docs/b.txt"), "changed\n").unwrap();
+    fs::write(workspace.root().join("docs/b.txt"), "changed\n").unwrap();
     record_tree(&workspace, id);
     workspace
         .store
@@ -1030,7 +1463,7 @@ fn an_approval_is_outdated_once_a_line_of_its_passage_changes() {
     .unwrap();
 
     fs::write(
-        workspace.root.join("docs/a.md"),
+        workspace.root().join("docs/a.md"),
         "# Title\n\nFirst line, changed.\nSecond line.\n",
     )
     .unwrap();
@@ -1075,7 +1508,7 @@ fn rewritten_by_a_pass(after: &str) -> (Utf8TempDir, Workspace, ReviewId) {
     )
     .unwrap();
     let pass = send(&workspace, id);
-    fs::write(workspace.root.join("docs/a.md"), after).unwrap();
+    fs::write(workspace.root().join("docs/a.md"), after).unwrap();
     record_tree(&workspace, id);
     workspace
         .store
@@ -1129,7 +1562,7 @@ fn a_comment_on_a_table_cell_survives_the_table_being_padded_again() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
     fs::write(
-        workspace.root.join("docs/a.md"),
+        workspace.root().join("docs/a.md"),
         "| a | x |\n| - | - |\n| b | y |\n",
     )
     .unwrap();
@@ -1144,7 +1577,7 @@ fn a_comment_on_a_table_cell_survives_the_table_being_padded_again() {
     )
     .unwrap();
     fs::write(
-        workspace.root.join("docs/a.md"),
+        workspace.root().join("docs/a.md"),
         "| a   | x |\n| --- | - |\n| bcd | y |\n",
     )
     .unwrap();
@@ -1250,7 +1683,7 @@ fn an_approval_holds_again_once_its_passage_is_restored() {
     )
     .unwrap();
     fs::write(
-        workspace.root.join("docs/a.md"),
+        workspace.root().join("docs/a.md"),
         "# Title\n\nFirst line, changed.\nSecond line.\n",
     )
     .unwrap();
@@ -1260,7 +1693,7 @@ fn an_approval_holds_again_once_its_passage_is_restored() {
         true
     );
 
-    fs::write(workspace.root.join("docs/a.md"), MARKDOWN).unwrap();
+    fs::write(workspace.root().join("docs/a.md"), MARKDOWN).unwrap();
     record_tree(&workspace, id);
 
     assert_eq!(
@@ -1345,7 +1778,7 @@ fn a_file_is_read_through_the_last_line_of_a_range() {
     );
 
     fs::write(
-        workspace.root.join("docs/a.md"),
+        workspace.root().join("docs/a.md"),
         format!("Intro.\n{MARKDOWN}"),
     )
     .unwrap();
@@ -1529,8 +1962,8 @@ fn moved_file_reported_missing_until_rename_recorded() {
     let on_line_3 = json!({ "version": 1, "path": "docs/a.md", "range": "3" });
     comment(&ctx, id, new_comment(&on_line_3, "Name it.")).unwrap();
     fs::rename(
-        workspace.root.join("docs/a.md"),
-        workspace.root.join("docs/c.md"),
+        workspace.root().join("docs/a.md"),
+        workspace.root().join("docs/c.md"),
     )
     .unwrap();
     let polled = || body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
@@ -1559,12 +1992,41 @@ fn moved_file_reported_missing_until_rename_recorded() {
     );
 }
 
+/// The server's checkout keeps `docs/a.md` and has no `docs/c.md`, so reading
+/// its files would report nothing missing and refuse the rename.
+#[test]
+fn missing_files_and_renames_are_read_from_the_checkout_of_the_review() {
+    let (_tmp, server, command, _listed) = checkouts();
+    let id = started(&command);
+    fs::rename(
+        command.root().join("docs/a.md"),
+        command.root().join("docs/c.md"),
+    )
+    .unwrap();
+    let polled = || body(&detail(&server, id, &DetailQuery::default(), None).unwrap());
+
+    let before = polled();
+    let reply = rename(&server.context(), id, &rename_a_to_c()).unwrap();
+    let after = polled();
+
+    assert_eq!(before["missing"], json!(["docs/a.md"]));
+    assert_eq!(
+        (reply.status, body(&reply)),
+        (
+            StatusCode::CREATED,
+            json!({ "review": id.to_string(), "from": "docs/a.md", "to": "docs/c.md", "version": 2 })
+        )
+    );
+    assert_eq!(after.get("missing"), None);
+    assert_eq!(after["review"]["files"], json!(["docs/c.md", "docs/b.txt"]));
+}
+
 #[test]
 fn missing_file_suppressed_while_pass_runs() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
     let pass = send(&workspace, id);
-    fs::remove_file(workspace.root.join("docs/a.md")).unwrap();
+    fs::remove_file(workspace.root().join("docs/a.md")).unwrap();
 
     let polled = body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
 
@@ -1577,8 +2039,8 @@ fn former_path_resolves_in_file_endpoint() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
     fs::rename(
-        workspace.root.join("docs/a.md"),
-        workspace.root.join("docs/c.md"),
+        workspace.root().join("docs/a.md"),
+        workspace.root().join("docs/c.md"),
     )
     .unwrap();
     rename(&workspace.context(), id, &rename_a_to_c()).unwrap();
@@ -1620,7 +2082,7 @@ fn rename_refusals_return_expected_statuses_and_leave_review_unchanged() {
         asked("docs/a.md", "../c.md"),
         Err(ApiError::invalid("../c.md is outside the workspace."))
     );
-    fs::write(workspace.root.join("docs/c.md"), MARKDOWN).unwrap();
+    fs::write(workspace.root().join("docs/c.md"), MARKDOWN).unwrap();
     assert_eq!(
         asked("docs/a.md", "docs/c.md"),
         Err(ApiError::conflict(

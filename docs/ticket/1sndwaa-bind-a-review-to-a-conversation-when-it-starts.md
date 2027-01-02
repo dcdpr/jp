@@ -81,8 +81,8 @@ the other two are.
   Bound to a working conversation, that is the whole tool set of its persona;
   T-1hetcnt is the way out.
 
-- Until T-1sndsgh, the server has to run in the checkout the review was started
-  in.
+- The server reads review files from the review's own checkout (T-1sndsgh), and
+  starts passes only for the server's checkout until T-2agkffj.
 
 - A pass that ran without the review tools looks like one that answered in
   prose; T-1sndsgg reports it.

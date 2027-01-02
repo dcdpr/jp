@@ -6,7 +6,10 @@
 //! Because CLI line and column arguments refer to the current working tree,
 //! commands that anchor a comment to a file first snapshot the working tree as
 //! a new version if any tracked file has changed.
+//! Snapshots read from the review's own checkout ([`Context::checkout_root`]),
+//! even when the command runs in a different checkout.
 
+use camino::Utf8Path;
 use chrono::{DateTime, Utc};
 use doc::author;
 use jp_review_api::{Resolved, Withdrawal};
@@ -37,10 +40,11 @@ pub(crate) fn comment(
 ) -> Result<Output, String> {
     let author = author::resolve(&ctx.root, ctx.config)?;
     let written = now();
+    let tree = at.map(|_| ctx.checkout_root(id)).transpose()?;
 
     let number = ctx.store.update(id, |review, blobs| {
         review.writable().map_err(|refusal| refusal.message(id))?;
-        let anchor = anchor_at(ctx, review, blobs, at, written)?;
+        let anchor = anchor_at(ctx, review, blobs, at.zip(tree.as_deref()), written)?;
         review
             .add_comment(NewComment {
                 role: Role::Reviewer,
@@ -65,16 +69,16 @@ pub(crate) fn comment(
 }
 
 /// Resolve `--at` to an [`Anchor`]: the review as a whole in the latest version
-/// when `at` is `None`, or the specified file/range in a current working-tree
-/// snapshot.
+/// when `at` is `None`, or the specified file/range in a current snapshot of
+/// the working tree at the provided checkout root.
 pub(crate) fn anchor_at(
     ctx: &Context<'_>,
     review: &mut Review,
     blobs: &Blobs,
-    at: Option<&str>,
+    at: Option<(&str, &Utf8Path)>,
     now: DateTime<Utc>,
 ) -> Result<Anchor, String> {
-    let Some(at) = at else {
+    let Some((at, checkout_root)) = at else {
         let version = review
             .latest()
             .map(|latest| latest.number)
@@ -85,7 +89,9 @@ pub(crate) fn anchor_at(
         });
     };
 
-    let version = ctx.tree().record(review, blobs, now)?;
+    let version = ctx.tree_in(checkout_root).record(review, blobs, now)?;
+    // Resolve user-typed paths against the invoking checkout; tracked paths are
+    // identical relative to every checkout root.
     let (root, cwd) = ctx.bases();
     let files = paths_in_version(review, version);
     let (path, range) = anchor::place(at, &files, |typed| {
@@ -174,12 +180,14 @@ pub(crate) fn edit(
     body: Option<String>,
 ) -> Result<Output, String> {
     let written = now();
+    let tree = at.map(|_| ctx.checkout_root(comment.review)).transpose()?;
     let edited = ctx.store.update(comment.review, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| refusal.message(comment.review))?;
         let anchor = at
-            .map(|at| anchor_at(ctx, review, blobs, Some(at), written))
+            .zip(tree.as_deref())
+            .map(|place| anchor_at(ctx, review, blobs, Some(place), written))
             .transpose()?;
         // The command acts on the comment as it is, whichever draft it holds.
         let edit = Edit {
@@ -213,11 +221,12 @@ pub(crate) fn move_comment(
 ) -> Result<Output, String> {
     let author = author::resolve(&ctx.root, ctx.config)?;
     let written = now();
+    let tree = ctx.checkout_root(comment.review)?;
     let moved = ctx.store.update(comment.review, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| refusal.message(comment.review))?;
-        let to = anchor_at(ctx, review, blobs, Some(at), written)?;
+        let to = anchor_at(ctx, review, blobs, Some((at, &tree)), written)?;
         review
             .move_comment(comment.number, to, (Role::Reviewer, author), written)
             .map_err(|refusal| refusal.message(comment.review))

@@ -14,9 +14,10 @@ use crate::{
 };
 
 /// `POST /api/reviews/{id}/renames`: record that tracked file `request.from`
-/// moved to `request.to` and snapshot the working tree as a new version.
+/// moved to `request.to` in the review's checkout and snapshot that checkout's
+/// working tree as a new version.
 ///
-/// Both paths are relative to the workspace root.
+/// Both paths are relative to the checkout root.
 pub(crate) fn rename(
     ctx: &Context<'_>,
     id: ReviewId,
@@ -25,11 +26,13 @@ pub(crate) fn rename(
     exists(&ctx.store, id)?;
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
+    let checkout_root = ctx.checkout_root(id)?;
 
     let renamed = ctx.store.update(id, |review, blobs| {
         renaming::record(ctx, id, review, blobs, RenameParams {
             from: &request.from,
             to: &request.to,
+            checkout_root: &checkout_root,
             role: Role::Reviewer,
             author,
             at,

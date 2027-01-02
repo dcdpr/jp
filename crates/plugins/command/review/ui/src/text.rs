@@ -2,8 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use jp_review_api::{
-    Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Suggestion,
-    Version, line_ending_notes,
+    Checkout, Counts, Delegation, Ended, ListedCheckout, Move, Pass, Proposal, Replaced, Role,
+    RunKind, Running, Suggestion, Version, line_ending_notes,
 };
 
 use crate::{lines::Lines, route::Showing};
@@ -286,6 +286,51 @@ pub fn replies(count: usize) -> String {
     }
 
     format!("{count} replies")
+}
+
+/// Format the review's checkout label for the header (`in feature` or `in
+/// feature (removed)`).
+#[must_use]
+pub fn checkout(checkout: &Checkout) -> String {
+    if checkout.removed {
+        return format!("in {} (removed)", checkout.name);
+    }
+
+    format!("in {}", checkout.name)
+}
+
+/// Format a checkout option for the start-review form (`feature` or `feature
+/// (server checkout)`).
+#[must_use]
+pub fn checkout_choice(checkout: &ListedCheckout) -> String {
+    if checkout.here {
+        return format!("{} (server checkout)", checkout.name);
+    }
+
+    checkout.name.clone()
+}
+
+/// Return the tooltip explaining why this server cannot run passes or delegated
+/// reviews for review `id` in `checkout`, or `None` when `checkout.here` is
+/// `true`.
+#[must_use]
+pub fn run_unavailable_reason(checkout: &Checkout, id: &str) -> Option<String> {
+    if checkout.here {
+        return None;
+    }
+    let name = &checkout.name;
+
+    Some(if checkout.removed {
+        format!(
+            "Checkout {name} no longer exists. Run `jp review submit {id}` from another checkout \
+             to adopt this review."
+        )
+    } else {
+        format!(
+            "Passes and delegated reviews must start from checkout {name}. Run `jp review submit \
+             {id}` from that checkout."
+        )
+    })
 }
 
 /// Format the disabled Send button label when `count` proposals are pending,
