@@ -21,8 +21,8 @@ An unknown key still fails the load, and [RFD 164] changes that.
 - [ ] Fail on unknown keys with an error that names every unknown key in the
       source, not only the first.
 - [ ] Fail on a retired key with an error that names its replacement.
-- [ ] Have the walk remove a table that held nothing but removed keys, and keep
-      a table written as `{}`.
+- [ ] Prune tables left empty after removing unknown keys, while preserving
+      explicitly written `{}` tables.
       This holds for every source the walk reads, stored configs included.
 - [ ] Deserialize a source that has no unknown keys from its text, so that a
       type error keeps its line and column.

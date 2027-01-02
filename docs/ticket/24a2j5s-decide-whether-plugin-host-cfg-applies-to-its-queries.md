@@ -1,4 +1,4 @@
-# Decide whether a plugin host's --cfg applies to its queries
+# Decide whether plugin host --cfg applies to its queries
 
 - **Status**: Todo
 - **Authors**: jp
@@ -18,33 +18,33 @@ it starts on a plugin's behalf.
 `crates/jp_cli/src/cmd/plugin/dispatch.rs` resolves configuration in three
 places, and they disagree:
 
-| Path                                              | Files and env | Host's invocation `--cfg` | Request's `cfg` |
-| ------------------------------------------------- | ------------- | ------------------------- | --------------- |
-| `read_config` with `reload` (`reload_config`)     | yes           | yes                       | n/a             |
-| A new conversation (`new_conversation_config`)    | yes           | no                        | yes             |
-| A continuing conversation (`conversation_config`) | yes           | no                        | yes             |
+| Path                                              | Files and env | Host invocation `--cfg` | Request `cfg` |
+| ------------------------------------------------- | ------------- | ----------------------- | ------------- |
+| `read_config` with `reload` (`reload_config`)     | yes           | yes                     | n/a           |
+| A new conversation (`new_conversation_config`)    | yes           | no                      | yes           |
+| A continuing conversation (`conversation_config`) | yes           | no                      | yes           |
 
-So a plugin that reads the configuration back sees the host's flags, while the
+So a plugin that reads the configuration back sees the host flags, while the
 queries it starts do not.
 Once `config.unknown_fields` exists (RFD 164), a host started with `--cfg
-config.unknown_fields.default=error` reports an unknown key in a request's `cfg`
+config.unknown_fields.default=error` reports an unknown key in a request `cfg`
 as a notice instead of rejecting it.
 
 ## Options
 
-- **Apply the host's `--cfg` under each request's `cfg`, for every setting.**
-  The queries then match `read_config` and `jp query`.
-  The host's reset keywords come along: a host started with `--cfg WORKSPACE`
+- **Apply the host `--cfg` under each request `cfg`, for every setting.** The
+  queries then match `read_config` and `jp query`.
+  The host reset keywords come along: a host started with `--cfg WORKSPACE`
   would drop the conversation layer of every conversation it continues, and
   `--cfg NONE` would start each query from program defaults.
   Those would need either a defined meaning here or to be refused for a plugin
   host.
-- **Apply only the host's run settings (RFD 163).** The policy then holds
-  without changing which model or other values a query runs with.
+- **Apply only the host run settings (RFD 163).** The policy then holds without
+  changing which model or other values a query runs with.
   It makes run settings behave differently from every other setting on this
   path.
 - **Keep the current behavior, and document it.** A plugin chooses the
-  configuration of the queries it starts; the host's flags configure only the
+  configuration of the queries it starts; the host flags configure only the
   host.
   `reload_config` would then arguably drop the invocation flags too, so a plugin
   reads what its queries run with.

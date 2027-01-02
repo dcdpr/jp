@@ -208,8 +208,8 @@ do not affect `--cfg <name>` lookups within the same invocation.
 
 > [!TIP]
 > [RFD 163] renames the field to `config.load_paths` and applies it in load
-> order, so a `--cfg` file or assignment adds directories for the names after
-> it.
+> order, so a `--cfg` file or assignment adds search directories for later
+> `--cfg <name>` lookups.
 
 ## Full load sequence
 

@@ -17,11 +17,11 @@ A schema query would answer them directly, for users and assistants.
 ## Proposal
 
 - `jp config schema [PATH] [--depth N]` prints the schema at and below `PATH`:
-  each field's shape, the first line of its doc, and its default, down to `N`
-  levels (default 2).
+  the shape of each field, the first line of its documentation, and its default,
+  down to `N` levels (default 2).
   The data is `AppConfig::schema()`, which the schema walk of RFD 162 reads.
 - `--shape union` (or similar) lists only fields that accept more than one form,
-  with each form's shape, such as a string or a table.
+  with the shape of each form, such as a string or a table.
 - A local `jp_config_schema(path, depth)` tool wraps the command, so an
   assistant can ask without reading source.
   Its default depth keeps the output small enough for a context window.

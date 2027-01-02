@@ -202,7 +202,7 @@ jp q --cfg=NONE --cfg=mre
 
 > [!TIP]
 > [RFD 163] applies `config.load_paths` in load order, so a file or assignment
-> after `NONE` can set the search directories for the names after it.
+> after `NONE` sets the search directories for later `--cfg <name>` lookups.
 
 More examples:
 

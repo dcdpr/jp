@@ -13,9 +13,8 @@
 Whether a configuration key is known depends on the configuration schema and the
 key, and on nothing else.
 One walk of the input against the schema makes that decision for every
-configuration source, and removes unknown keys before typed code reads the
-value.
-For every path the schema names, a dotted assignment (`--cfg a.b.c=v` or
+configuration source, and removes unknown keys before typed parsing runs.
+For every path defined in the schema, a dotted assignment (`--cfg a.b.c=v` or
 `JP_CFG_A_B_C=v`) resolves to the same configuration as the same table in a
 config file.
 
@@ -28,22 +27,22 @@ environment variables, the configuration block of a query draft, and the config
 stored with a conversation.
 Which keys those sources accept is decided in three places:
 
-| Source                                                                            | Decided by                                                                                                                | An unknown key           |
+| Source                                                                            | Decided by                                                                                                                | Unknown key behavior     |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | A config file, a file passed to `--cfg`, the configuration block of a query draft | serde: every `#[derive(Config)]` type rejects unknown fields unless it is marked `allow_unknown_fields`                   | Fails the whole load     |
 | A `--cfg` assignment or JSON object, a `JP_CFG_*` variable                        | The match arms of about 90 `AssignKeyValue::assign` implementations, and serde for a value that a type deserializes whole | Fails with `unknown key` |
-| A stored conversation config                                                      | A walk of the raw value against the `AppConfig` schema in `jp_conversation::compat`, before typed parsing                 | Is removed and logged    |
+| A stored conversation config                                                      | A walk of the raw value against the `AppConfig` schema in `jp_conversation::compat`, before typed parsing                 | Removed and logged       |
 
-The schema and both parsers are derived from the same Rust types, so the three
+The schema and both parsers are derived from the same Rust types, so they
 usually agree.
-Nothing makes them agree, and the `assign` arms differ from the other two in two
-ways.
+Nothing enforces agreement, and the `assign` implementations differ from serde
+and the schema walk in two ways.
 
-### An assignment depends on the value it lands on
+### Assignment validity depends on the existing value
 
 `--cfg conversation.labels.stage.run=allow` fails with `unknown key` when an
 earlier layer wrote the label as `stage = "review"` or as a list, because the
-arm for a string or list label has no `run`.
+match arm for a string or list label does not handle `run`.
 The same table in a later config file is accepted:
 
 ```toml
@@ -54,8 +53,8 @@ run = "allow"
 `provider` assigned to a model written as an alias, a field assigned to a prompt
 section written as a string, and a field assigned to an example written as a
 string all fail the same way.
-In each case the schema names the key, and whether `assign` accepts it depends
-on what an earlier layer happened to write.
+In each case the schema defines the key, yet whether `assign` accepts it depends
+on the form written by an earlier layer.
 
 ### An environment key is split by the code that consumes it
 
@@ -63,8 +62,8 @@ An environment variable separates path segments with `_`, which also occurs
 inside names.
 Each `assign` arm splits the key as it consumes it, and a map takes its entry
 name up to the first `_`.
-`JP_CFG_CONVERSATION_TOOLS_FS_READ_FILE_ENABLE=false` therefore reads `fs` as
-the tool name and fails on `read_file_enable` (T-1z6a7kx).
+As a result, `JP_CFG_CONVERSATION_TOOLS_FS_READ_FILE_ENABLE=false` parses `fs`
+as the tool name and fails on `read_file_enable` (T-1z6a7kx).
 
 The test
 `every_key_is_assigned_the_same_from_the_environment_and_the_command_line`
@@ -78,14 +77,14 @@ entry.
 `plugins.command.*.shutdown_timeout_secs`.
 Each source treats the old key differently:
 
-| Source                                      | The old key                                                                                                |
+| Source                                      | Handling of the old key                                                                                    |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | A config file                               | Fails as an unknown field, with no mention of the new path                                                 |
 | A `--cfg` assignment or `JP_CFG_*` variable | Fails with ``moved to `plugins.command.*.shutdown_timeout_secs` ``, from a match arm kept for the old name |
-| A stored conversation config                | Is moved to the new path, from a list of renamed keys in `jp_conversation::compat`                         |
+| A stored conversation config                | Moved to the new path, from a list of renamed keys in `jp_conversation::compat`                            |
 
-The list in `jp_conversation::compat` names two renamed keys, and only this one
-has a match arm.
+The list in `jp_conversation::compat` contains two renamed keys, and only
+`plugins.shutdown_timeout_secs` has an `assign` match arm.
 
 ### What relaxing unknown keys cost without this rule
 
@@ -102,23 +101,22 @@ Three review rounds produced 17 findings.
 Ten of them have one of three causes, and all three causes come from asking
 typed code which keys are unknown:
 
-| Cause                                                             | Findings | Example                                                                                                                                                     |
-| ----------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Whether a key is unknown depends on the value it lands on         | 2        | An MCP server stored in a conversation with the stdio transport dropped an assigned `url` as unknown, without a report.                                     |
-| Two detectors and two parsers have to agree                       | 5        | A JSON `--cfg` value holding a `{ value, strategy }` wrapper beside `"*"` defaults reported a known key as unknown.                                         |
-| An ignored key still has an effect through the table that held it | 3        | `--cfg assistant.model.parameters.reasoning.exlcude=true` over `reasoning = "off"` switched reasoning to its table form, although its only key was ignored. |
+| Cause                                                         | Findings | Example                                                                                                                                                     |
+| ------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Whether a key is unknown depends on the existing value        | 2        | An MCP server stored in a conversation with the stdio transport dropped an assigned `url` as unknown, without a report.                                     |
+| Two detectors and two parsers have to agree                   | 5        | A JSON `--cfg` value holding a `{ value, strategy }` wrapper beside `"*"` defaults reported a known key as unknown.                                         |
+| An ignored key still takes effect through its enclosing table | 3        | `--cfg assistant.model.parameters.reasoning.exlcude=true` over `reasoning = "off"` switched reasoning to its table form, although its only key was ignored. |
 
 Each finding has a local fix, and each round of fixes was followed by more
 findings with the same causes.
 
 Stored conversation configs do not have these problems.
 `jp_conversation::compat` walks the stored value against the schema, removes
-what the schema does not name, and only then runs typed code.
+keys not in the schema, and only then deserializes into typed structs.
 
 ### What this decision excludes
 
-- **What JP does with an unknown key it has found**: fail, report it, or ignore
-  it.
+- **Unknown-key policy.** Whether JP fails, reports, or ignores an unknown key.
 - **Free-form values.** Tool `options`, plugin `options`, and provider
   parameters have no schema to walk or to split an environment key by
   (T-1z6a7kx, T-222tnmg).
@@ -131,18 +129,18 @@ what the schema does not name, and only then runs typed code.
 
 ### The schema decides which keys are known
 
-1. **Known is a function of the schema and the input.** Whether a key is known
-   never depends on the value the key is assigned into: a short form or a table,
-   or which variant of a setting a conversation stores.
-2. **Unknown keys are removed before typed code runs.** A table left empty by
-   the removal is removed with them, so an ignored key has no effect through the
-   table it was written in.
-   A table written as `{}` stays.
+1. **Validity depends only on the schema and the key.** Whether a key is known
+   never depends on the existing value being updated, such as whether an earlier
+   layer used a short form or a table, or which variant a conversation stores.
+2. **Unknown keys are removed before typed parsing runs.** Any table left empty
+   after unknown keys are removed is pruned as well, so an ignored key has no
+   side effect through its enclosing table.
+   An explicitly written `{}` table is preserved.
 3. **Typed code does not report unknown keys.** Deserializers and `assign`
-   implementations receive only keys the schema names.
-   A known key that `assign` cannot place is an error.
-   It is either a bug, or a key that belongs to another form of the value, such
-   as `url` assigned to an MCP server that uses the stdio transport.
+   implementations receive only keys defined in the schema.
+   A known key that `assign` cannot apply is an error: either a bug, or a key
+   valid only for a different variant (such as `url` assigned to an MCP server
+   using the stdio transport).
 4. **An environment key is resolved to path segments by the schema.** This
    happens once, before the key is assigned.
 
@@ -150,42 +148,40 @@ The rules cover every source: config files, files passed to `--cfg`, `--cfg`
 assignments and JSON objects, `JP_CFG_*` variables, the configuration block of a
 query draft, and stored conversation configs.
 
-Under these rules alone, an unknown key fails the command, as it does without
-them.
+Under this decision alone, unknown keys still fail the command.
 
 > [!TIP]
-> [RFD 164] decides what JP does with an unknown key.
-> It is ignored with a notice by default, and `config.unknown_fields` changes
-> the action for every key or per path.
+> [RFD 164] defines the unknown-key policy.
+> Unknown keys are ignored with a notice by default, and `config.unknown_fields`
+> changes the action globally or per path.
 
 ### Retired keys
 
-A key that JP accepted before, and that has since moved or been removed, is
-**retired**.
-Retired keys are kept in one list beside the schema.
-Each entry names the old path and what replaces it: the path the key moved to,
-or what to do now that the key is gone.
+A key that has been moved or removed is **retired**.
+Retired keys live in a single registry beside the schema.
+Each entry records the old path and its replacement, or migration guidance when
+the key was removed.
 
-The walk gives one of three answers for a key: known, retired, or unknown.
-A path the schema names is known, whatever the list says.
-An environment variable name that reads as a known path is that path, even when
-another reading of the name is retired.
+The schema walk classifies each key as known, retired, or unknown.
+Any path defined in the schema is known, even if the retired list also contains
+it.
+An environment variable name that resolves to a known path takes that path, even
+when another segmentation matches a retired key.
 
-| Where the key is                                                                                                           | A retired key                                                                                                  |
-| -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Anything a user writes: a config file, a `--cfg` argument, a `JP_CFG_*` variable, the configuration block of a query draft | Is an error that names the replacement                                                                         |
-| A stored conversation config                                                                                               | Is moved to its new path, or dropped when the stored config has no place for it. The conversation still loads. |
+| Source                                                                                                                     | Retired key handling                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| User-authored input: a config file, a `--cfg` argument, a `JP_CFG_*` variable, or the configuration block of a query draft | Fails with an error naming the replacement                                                        |
+| A stored conversation config                                                                                               | Migrated to its new path, or dropped if no replacement path exists. The conversation still loads. |
 
-The error does not depend on what JP does with unknown keys.
-JP can be lenient about an unknown key because it cannot know what the key
-means.
-It knows what a retired key meant, and that skipping the key changes the
-configuration.
+This error applies regardless of the unknown-key policy.
+JP can skip an unknown key because it may come from a newer version.
+For a retired key, JP knows the key is obsolete and that silently skipping it
+would change the intended configuration.
 
 ### A dotted assignment equals the same table in a file
 
-For every path the schema names, every value `v` that path accepts, and every
-configuration `base`:
+For every path defined in the schema, every value `v` that path accepts, and
+every configuration `base`:
 
 ```text
 assign(base, "a.b.c", v) == merge(base, { a: { b: { c: v } } })
@@ -199,24 +195,24 @@ An assignment operator also chooses how a list, map, or merged string combines
 with `base`, which a file chooses with `{ value, strategy }`.
 `=` on a list replaces the list, for example, where a plain list in a file uses
 the default strategy of its field.
-The law compares an assignment with the file that states the strategy the
-assignment applies.
+The law compares each assignment against a file table using the same merge
+strategy.
 
-Two kinds of difference are allowed, and no others:
+Two categories of exception are allowed, and no others:
 
-1. **A key that describes the config file declaring it has no assignment form.**
-   `extends` names files relative to the file that declares it.
-2. **An assignment can state an operation that a file cannot.** `key:=null`
-   clears a value that an earlier layer set, and `list.0.field=v` edits one
-   element of a list.
+1. **File-scoped keys have no assignment form.** For example, `extends` resolves
+   paths relative to the file that declares it.
+2. **Assignments support operations that config files cannot express.** For
+   example, `key:=null` clears a value from an earlier layer, and
+   `list.0.field=v` updates a single list element.
 
-Each instance is listed beside the test of this law, under its kind.
-Any other difference is a bug, and allowing a third kind means amending this
-RFD.
+Every exception is listed beside the law test under one of these two categories.
+Any other difference is a bug, and adding a third category requires amending
+this RFD.
 
 > [!TIP]
-> [RFD 163] gives the keys of the first kind a type of their own, and says for
-> each where it can be written.
+> [RFD 163] moves file-scoped and run-level keys into a dedicated type and
+> specifies where each key can appear.
 
 ## Consequences
 
@@ -225,30 +221,31 @@ RFD.
 - **One detector.** The schema walk that reads stored configs is the detector
   for every source.
   A file is parsed to a raw value, walked, and then deserialized.
-  A dotted key is resolved against the schema, and dropped before `assign` when
-  the schema does not name it.
-- **Config types are strict in serde.** Typed code sees only known keys, so a
-  deserializer that meets a key it does not accept has found a parser that
-  disagrees with the schema, and fails.
+  A dotted key is resolved against the schema and filtered out before `assign`
+  runs when it is not in the schema.
+- **Config types are strict in serde.** Typed deserializers receive only known
+  keys, so an unexpected key signals a mismatch between serde and the schema and
+  fails deserialization.
 - **`assign` takes no collector for unknown keys.** An arm that matches nothing
   returns an error.
-- **One list of retired keys.** It replaces the match arms kept for old names
-  and the list of renamed keys in `jp_conversation::compat`.
-  A config file that uses an old key is told where the key went.
+- **One registry of retired keys.** It replaces the match arms kept for old
+  names and the list of renamed keys in `jp_conversation::compat`.
+  A config file using a retired key fails with an error naming its replacement.
 - **An assignment onto a short form switches it to the table.** `--cfg
   conversation.labels.stage.run=allow` over `stage = "review"` gives the
   configuration the file table gives.
   T-239zx0a decides whether the value of the short form is kept; the law
   requires a file and an assignment to agree either way.
-- **Hand-written implementations describe every key.** A type with its own
-  `Deserialize` or `Schematic` implementation names every key it accepts in its
-  schema, because a key the schema omits is removed before the parser sees it.
-- **The law has a test.** It covers every path the schema names, including a key
-  inside a map entry and both forms of a setting that takes a short form or a
-  table, written as a file table, a dotted `--cfg` key, and a `JP_CFG_*`
+- **Hand-written implementations describe every key.** A type with a custom
+  `Deserialize` or `Schematic` implementation must declare every key it accepts
+  in its schema, because omitted keys are removed before deserialization.
+- **The law has a test.** It covers every path defined in the schema, including
+  keys inside map entries and both forms of settings that accept a short form or
+  a table, written as a file table, a dotted `--cfg` key, and a `JP_CFG_*`
   variable.
-- **A difference outside the two kinds is a bug.** T-239zx0a lists the ones
-  known for settings that take a short form or a table.
+- **Any difference outside the two exception categories is a bug.** T-239zx0a
+  tracks the known discrepancies for settings that accept either a short form or
+  a table.
 
 The three causes in
 [Context](#what-relaxing-unknown-keys-cost-without-this-rule) map onto the
@@ -264,22 +261,23 @@ The work is tracked in [T-2cmt3a8], with one child ticket per step.
   drops valid configuration, where before it only produced wrong documentation.
   The risk moves to whoever writes a `Schematic` implementation by hand.
 - **A type error loses its position in a file that has unknown keys.** That file
-  is deserialized from the cleaned value, which has no lines or columns.
-  A file without unknown keys is deserialized from its text.
-- **A union the walk cannot tell apart is not cleaned.** The walk picks a union
-  variant by its tag or by the JSON shape of the value, and leaves the value
-  alone when two variants could hold it.
-  Strict types then fail on a misspelled key inside such a value, where rule 2
-  would have removed it.
-  A test lists these unions from the schema, so that adding one is a visible
-  change.
+  is deserialized from the cleaned intermediate value, which has no line or
+  column numbers.
+  Files without unknown keys are deserialized directly from source text.
+- **Ambiguous unions are not cleaned.** The walk selects a union variant by its
+  tag or JSON shape and skips the value when multiple variants match.
+  Strict deserialization then fails on a misspelled key inside that value
+  instead of removing it under rule 2.
+  A test enumerates these ambiguous unions from the schema so adding one is
+  caught in review.
 - **Resolving environment keys by schema is the riskiest change.** It replaces
   the per-arm splitting for every variable at once.
   The guard is
   `every_key_is_assigned_the_same_from_the_environment_and_the_command_line`,
   extended to keys inside map entries.
-- **The list of retired keys only grows.** An entry can go once no config file
-  or stored conversation is expected to hold the key, and nothing measures that.
+- **The retired-keys registry only grows.** An entry can only be removed once no
+  config files or stored conversations still use the key, which JP cannot
+  measure.
 
 ## Alternatives
 
@@ -290,14 +288,14 @@ The work is tracked in [T-2cmt3a8], with one child ticket per step.
 returns success, and a value deserialized whole is walked against the schema of
 its type.
 It makes about 90 implementations a second detector beside the schema walk, and
-each one decides what is unknown from the value in front of it.
+each one decides what is unknown from the current runtime value.
 The ten findings in Context came from this design, and only review finds the
 next one.
 
-### A trait per config type that declares its unknown-key behaviour
+### A trait per config type that declares its unknown-key behavior
 
-Each config type would implement a trait that says which keys it knows and what
-happens to the rest.
+Each config type would implement a trait declaring its known keys and
+unknown-key handling.
 Each type already declares its keys in its schema, which describes flattened
 maps and tagged unions and can carry a marker for anything else a walk needs.
 The trait would be a third declaration per type that has to agree with serde and
@@ -315,10 +313,10 @@ the number of places that have to agree stays the same.
 
 ### Refuse each moved key where it is read
 
-A key that moves gets an error in whichever loader someone remembers to change.
-That is how the match arm and the list in `jp_conversation::compat` came to
-cover different sources, and why a config file that uses an old key is not told
-where the key went.
+Each moved key gets a custom error only in whichever loader is updated.
+That split caused the `assign` match arm and `jp_conversation::compat` to cover
+different sources, and left config files reporting a generic unknown-field error
+instead of the new key path.
 
 Treating a moved key as an unknown key is worse once unknown keys can be
 skipped.

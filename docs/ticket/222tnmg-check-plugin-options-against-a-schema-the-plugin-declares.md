@@ -15,7 +15,7 @@
 Under RFD 164, JP checks its own configuration keys against
 `config.unknown_fields`: unrecognized keys are rejected, reported on stderr, or
 ignored according to `default` and per-path `overrides`.
-A command plugin's `plugins.command.<name>.options` table sits outside that
+The `plugins.command.<name>.options` table of a command plugin sits outside that
 check.
 JP's schema models it as a map of unknown values, passes it to the plugin in
 `init.options`, and does not inspect it.
@@ -35,8 +35,8 @@ Under that RFD, each plugin handles misspelled options on its own:
   `config.unknown_fields` says.
   `jp ticket check` and `jp wiki check` report those fields as problems.
 
-With `default = "error"`, a misspelled option therefore does not stop a plugin
-command.
+As a result, with `default = "error"`, a misspelled option does not stop a
+plugin command.
 Only the `check` commands catch it, and only for vocabulary fields.
 
 ## Proposal
@@ -62,8 +62,8 @@ schema.
 `jp ticket check` and `jp wiki check` continue reporting unrecognized vocabulary
 fields regardless of `config.unknown_fields`.
 A plugin that reads the options of another plugin (`jp rfd` reading the ticket
-vocabulary, `jp wiki` reading the RFD and ticket directories) relies on the
-host's check of those options.
+vocabulary, `jp wiki` reading the RFD and ticket directories) relies on the host
+checking those options.
 
 Plugins that declare no schema keep their options opaque.
 

@@ -10,8 +10,8 @@
 - **Label**: relevant-rfd=163
 - **Label**: type=pre-rfd
 
-Let one config file hold several named configurations, each loadable with
-`--cfg` as if it were a file of its own.
+Allow one config file to define several named configurations, each loadable with
+`--cfg` like a standalone file.
 
 ## Problem
 
@@ -43,9 +43,9 @@ id = "anthropic/claude-haiku-5-5"
 parameters.reasoning = "off"
 ```
 
-`jp -c alias/opus-high` looks for `alias/opus-high.toml` as it does now, and
-also for `alias.toml` declaring a block named `opus-high`.
-The block applies exactly as that file would.
+`jp -c alias/opus-high` checks both `alias/opus-high.toml` and a block named
+`opus-high` in `alias.toml`.
+The block applies identically to a standalone file.
 
 This models the file loading system in the config tree once, at the root,
 instead of in every feature that wants named variants.

@@ -36,8 +36,8 @@ entry in their private config.
 Higher-precedence config can override merged field values, but cannot skip an
 extended source when loading an entry.
 When an extended source sets multiple fields, such as tool configuration and
-prompt sections, overriding individual fields after the merge leaves the rest of
-the settings of that source in place.
+prompt sections, overriding individual fields after the merge leaves the other
+settings from that source in place.
 
 Exclusion must operate at the source level and scope to a specific entry.
 `jp q -c dev` skips `web-access.toml` while loading `dev`, whereas `jp q -c dev
@@ -154,7 +154,7 @@ patches do not, because the wrong order fails differently.
 A name that is looked up before its directory is added is not found, and the
 command stops.
 An entry that is loaded before its patch, as in `jp q -c dev -c my-patches`,
-loads unpatched, and nothing says so.
+loads unpatched without warning.
 
 Under `--cfg NONE`, no implicitly loaded file is read, so no patch applies.
 

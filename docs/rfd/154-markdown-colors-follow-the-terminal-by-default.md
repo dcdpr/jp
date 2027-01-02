@@ -170,11 +170,11 @@ rather than an explicit user choice, and migrating it would pin a theme on
 conversations that never requested one.
 
 > [!TIP]
-> [RFD 162] makes a removed key a retired key.
-> A config file, `--cfg` argument, or `JP_CFG_*` variable that names one fails
-> with an error that points at `code_block.theme`, whatever JP does with unknown
-> keys.
-> A stored conversation still drops the removed keys.
+> [RFD 162] treats removed keys as retired keys.
+> Any config file, `--cfg` argument, or `JP_CFG_*` variable that sets a retired
+> key fails with an error pointing to `code_block.theme`, regardless of how JP
+> handles unknown keys.
+> Stored conversations still drop the removed keys.
 
 Removed keys in config deltas are dropped as well.
 Until [RFD 141] removes config-file gap-filling, a delta can contain values

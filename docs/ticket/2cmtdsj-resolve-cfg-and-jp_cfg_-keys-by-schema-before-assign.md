@@ -20,12 +20,12 @@ segments against the schema, once, before `assign` runs.
       `fs_read_file` and the field `enable`.
       Fail when a name has two readings, and name both.
       This is the typed-map half of T-1z6a7kx.
-- [ ] Read a variable name as a known path when it has one, even when another
-      reading of the name is retired.
+- [ ] Resolve an environment variable name to a known path when one exists, even
+      if another segmentation matches a retired key.
 - [ ] Walk a JSON `--cfg` object, and a JSON value assigned to a key, with the
       walk a config file goes through.
-- [ ] Fail on a key the schema does not name before `assign` runs, and on a
-      retired key with its replacement.
+- [ ] Fail before `assign` runs on any key not in the schema, and fail on
+      retired keys with their replacement.
       Remove `moved_key` and the match arm kept for
       `plugins.shutdown_timeout_secs`.
 - [ ] Keep an `assign` arm that matches nothing an error.

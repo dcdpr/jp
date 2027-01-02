@@ -24,13 +24,14 @@ retired keys.
 - [ ] Move `RENAMED_KEYS` into `jp_config` as the list of retired keys.
       Each entry names the old path and what replaces it: the path the key moved
       to, or what to do now that the key is gone.
-- [ ] Have the walk answer known, retired, or unknown for a key.
-      A path the schema names is known, whatever the list says.
+- [ ] Classify each key as known, retired, or unknown during the walk.
+      Any path defined in the schema is known, even if the retired list also
+      contains it.
 - [ ] Read stored configs in `jp_conversation::compat` through both.
       A retired key is moved to its new path, or dropped when the stored config
       has no place for it.
 
-This changes no behaviour and can be merged on its own.
+This changes no behavior and can be merged on its own.
 T-2cmtdsh and T-2cmtdsj depend on it.
 
 The branch of PR #1462 has a version of the moved walk to start from, in

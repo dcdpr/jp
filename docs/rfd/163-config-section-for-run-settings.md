@@ -15,11 +15,11 @@
 Settings that describe how one run of JP reads its configuration move into one
 `config` section: `extends` becomes `config.extends`, `inherit` becomes
 `config.inherit`, and `config_load_paths` becomes `config.load_paths`.
-These run settings are a type of their own, separate from the configuration a
+These run settings live in their own type, separate from the configuration a
 conversation stores, so no conversation can hold them.
-A `--cfg` file or assignment can add search directories for the names after it,
-and a config file can no longer reset the configuration loaded before it ([RFD
-038]).
+A `--cfg` file or assignment can add search directories for later `--cfg <name>`
+lookups, and `loader.reset` is removed so a config file cannot reset the
+configuration loaded before it ([RFD 038]).
 
 ## Motivation
 
@@ -28,14 +28,14 @@ and a config file can no longer reset the configuration loaded before it ([RFD
 Every `base_config.json` holds `extends`, `inherit`, and `config_load_paths`.
 The stored base config is the whole resolved `AppConfig`, and those three are
 fields of it.
-`--cfg WORKSPACE` on an existing conversation writes whichever of the three the
-config files set into the event stream, and a turn whose `--cfg` arguments
-change `config_load_paths` records it in a config delta.
+`--cfg WORKSPACE` on an existing conversation writes any of those three fields
+set in config files into the event stream, and a turn whose `--cfg` arguments
+change `config_load_paths` records the field in a config delta.
 
 None of the three means anything in a conversation.
 `extends` names paths relative to the file that declared it, and those files are
 already merged by the time a config exists.
-`inherit` has already stopped the files after the one that declared it.
+`inherit` has already stopped implicit loading of subsequent files.
 `config_load_paths` is read once per run from the config files and the
 environment ([RFD 079]), never from a conversation.
 
@@ -72,11 +72,12 @@ long as these settings are fields of the type a conversation stores.
 | `config_load_paths` | Document root | Accepted                    | Base config, `WORKSPACE` resets, deltas |
 | `loader.reset`      | `[loader]`    | Refused as an unknown key   | Never                                   |
 
-`config_load_paths` is accepted from both sources, and only one of them has an
-effect.
-From the environment it is part of the config that names are looked up in.
-From `--cfg` it cannot affect name lookups in the same run ([RFD 079]), whether
-it is assigned or set in a file passed to `--cfg`:
+`config_load_paths` is accepted from both `--cfg` and `JP_CFG_*`, but only the
+environment variable has an effect.
+From `JP_CFG_*`, it is included in the base config used for `--cfg <name>`
+lookups.
+From `--cfg`, it cannot affect `--cfg <name>` lookups in the same run ([RFD
+079]), whether assigned directly or set in a file passed to `--cfg`:
 
 ```sh
 jp q -c team-paths -c dev
@@ -87,7 +88,8 @@ fails with `Config file not found: dev`.
 The plugin `list_configs` request lists names from the resolved config of the
 host, `--cfg` included, so it lists names that a lookup does not find.
 
-`inherit` in a file passed to `--cfg` has no effect either, and nothing says so.
+`inherit` in a file passed to `--cfg` has no effect either, and JP emits no
+warning.
 
 ### `loader.reset` resets more than its file says
 
@@ -103,17 +105,14 @@ nothing shows it:
 - **A glob or brace pattern resets in file order.** With `--cfg
   'entries/{a,b}.toml'`, a reset in `b.toml` discards `a.toml`.
 - **It rewrites a conversation.** Continuing a conversation with a file that
-  resets records a `Reset` event, which drops the values the conversation stored
-  for good.
-  The user typed a file name.
+  sets `loader.reset` records a `Reset` event, permanently dropping the
+  conversation's stored config even though the user only passed a file name.
 - **It is silent where it does not apply.** A `[loader]` section in
-  `.jp/config.toml` or a `.jp.toml` file does nothing and says nothing.
-- **It discards run settings.** A file-declared reset is `NONE` at the position
-  of the file, so everything resolved before it goes, including a setting that
-  says how the run treats the rest of its configuration (T-1j1mmpq proposes
-  one).
-  A file named on the command line would replace the policy of the workspace
-  without the command line saying so.
+  `.jp/config.toml` or a `.jp.toml` file has no effect and emits no warning.
+- **It discards run settings.** A file-declared reset acts as `NONE` at the
+  position of the file, so everything resolved before it is discarded, including
+  run-level settings such as the unknown-key policy proposed in T-1j1mmpq.
+  Passing a file on the command line silently replaces the workspace policy.
 
 ## Design
 
@@ -142,7 +141,8 @@ A **run setting** describes how one run of JP reads its configuration.
 
 No run setting is written to a conversation: not to its base config, not to a
 config delta, and not by a `WORKSPACE` reset.
-`jp config set --id` and the configuration block of a query draft refuse one:
+`jp config set --id` and the configuration block of a query draft reject run
+settings:
 
 ```text
 "config.extends" is a run setting and cannot be stored in a conversation
@@ -158,23 +158,22 @@ conversation still reads.
 
 ### Where a run setting can be written
 
-What a run setting describes decides where it can be written:
+The scope of a run setting determines where it can be written:
 
-| Run setting         | Describes                                                                                                        | Can be written in                                               |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `config.extends`    | The file that declares it, and which files merge before or after it                                              | Any config file                                                 |
-| `config.inherit`    | The place of the declaring file among the implicitly loaded files, where `false` stops implicit loading after it | An implicitly loaded file, or a file that one of them extends   |
-| `config.load_paths` | The run, and which directories `--cfg <name>` searches                                                           | Any config file, a `JP_CFG_*` variable, or a `--cfg` assignment |
+| Run setting         | Scope                                                            | Can be written in                                               |
+| ------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------- |
+| `config.extends`    | Files merged before or after the declaring file                  | Any config file                                                 |
+| `config.inherit`    | Whether implicit file loading continues after the declaring file | An implicitly loaded file, or a file that one of them extends   |
+| `config.load_paths` | Search directories for `--cfg <name>` lookups during the run     | Any config file, a `JP_CFG_*` variable, or a `--cfg` assignment |
 
 `jp config set` writes a run setting when its target is a config file.
 
-A run setting written where it does not apply is never dropped without a
-message:
+A run setting placed where it does not apply is never silently ignored:
 
 | Written as                                                                                                    | Result                                                                     |
 | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `config.extends` or `config.inherit` in a `--cfg` assignment, a `--cfg` JSON object, or a `JP_CFG_*` variable | The command fails with `config.inherit: can only be set in a config file`. |
-| `config.inherit` in a file passed to `--cfg`, or in a file that one extends                                   | The file loads, and JP names the setting and the file once on stderr.      |
+| `config.inherit` in a file passed to `--cfg`, or in a file that one extends                                   | The file loads, and JP warns once on stderr, naming the setting and file.  |
 
 ```text
 Ignoring `config.inherit` in .jp/config/dev.toml, because the file was loaded with `--cfg`.
@@ -186,14 +185,14 @@ A file still loads because it is written once and read by others, and the person
 running the command is often not the one who can edit it.
 
 `config.extends` and `config.inherit` describe the file that declares them,
-which is the first kind of difference [RFD 162] allows between an assignment and
-a file.
+which falls under the first exception category in [RFD 162] (file-scoped keys
+have no assignment form).
 
 `config.inherit = false` stops every implicitly loaded file after the one that
 declares it.
 In the user-global file, that includes the workspace config.
-The order is intended: a file that sets it says "this file is mine, and nothing
-after it overrides it".
+The order is intentional: a file setting `config.inherit = false` prevents later
+implicit files from overriding it.
 
 > [!TIP]
 > [RFD 164] adds `config.unknown_fields`, which also describes the run and can
@@ -219,18 +218,19 @@ jp q --cfg dev --cfg ./team-paths.toml
 The last command fails with `Config file not found: dev`.
 The wrong order is an error and never a silent difference.
 
-| Case                                                                                                          | Directories                                                                                   |
-| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| One `--cfg` argument that resolves to several files (a name found in several config roots, a glob, or braces) | The files are found together, and the directories they add apply to the arguments after them. |
-| `--cfg WORKSPACE`                                                                                             | Back to what the implicitly loaded files and `JP_CFG_*` variables set.                        |
-| `--cfg NONE`                                                                                                  | Empty, as the next section describes.                                                         |
-| The plugin `list_configs` request                                                                             | The names that the first name in the `cfg` list of a plugin request would find.               |
+| Case                                                                                                          | Directories                                                                                     |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| One `--cfg` argument that resolves to several files (a name found in several config roots, a glob, or braces) | All matched files resolve together; directories they add apply to subsequent `--cfg` arguments. |
+| `--cfg WORKSPACE`                                                                                             | Restored to the directories set by implicitly loaded files and `JP_CFG_*` variables.            |
+| `--cfg NONE`                                                                                                  | Cleared (empty), as described below.                                                            |
+| The plugin `list_configs` request                                                                             | The search directories active at the start of a plugin request's `cfg` list.                    |
 
 ### `NONE` is a clean slate
 
 `--cfg NONE` reads no implicitly loaded config file and no `JP_CFG_*` variable,
 so no run setting from them applies either, `config.load_paths` included.
-`--cfg NONE --cfg dev` therefore has no directories to find `dev` in.
+As a result, `--cfg NONE --cfg dev` has no search directories in which to find
+`dev`.
 To run with the configuration of one file alone, name the file by its path:
 
 ```sh
@@ -239,8 +239,8 @@ jp q --cfg NONE --cfg ./minimal.toml
 
 The `config.extends` of that file is still followed, because it belongs to the
 file.
-A file or assignment after `NONE` sets `config.load_paths` for the names after
-it, as anywhere in the `--cfg` list:
+A file or assignment after `NONE` sets `config.load_paths` for later `--cfg
+<name>` lookups, just like anywhere else in the `--cfg` list:
 
 ```sh
 jp q --cfg NONE --cfg ./paths.toml --cfg dev
@@ -270,28 +270,28 @@ Run settings are a separate type in `jp_config`:
 ```rust
 /// How one run of JP reads its configuration.
 ///
-/// Not part of `AppConfig`, so code that stores or replays the config of a
-/// conversation cannot hold it.
+/// Separate from `AppConfig` so code that stores or replays conversation
+/// configuration cannot hold run settings.
 pub struct RunConfig {
     /// Files merged before or after the file that declares them.
-    /// The list of each file applies to that file alone.
+    /// Each file's list applies only to that file.
     pub extends: Vec<ExtendingRelativePath>,
 
-    /// `false` stops implicit loading after the file that declares it.
+    /// When `false`, stops implicit loading after the declaring file.
     pub inherit: bool,
 
-    /// Directories searched for `--cfg <name>`.
-    /// Accumulated in load order, and read at each name lookup.
+    /// Search directories for `--cfg <name>` lookups.
+    /// Accumulated in load order and read at each lookup.
     pub load_paths: Vec<RelativePathBuf>,
 }
 ```
 
 A config file is a document with two parts: the `config` table, and every other
 key.
-`jp_config::util` splits the raw document into the two when it reads the file,
-once, and parses each part as its own type.
-A `--cfg` assignment or a `JP_CFG_*` variable goes to one part or the other by
-whether its key starts with `config`.
+`jp_config::util` splits the raw document into the `config` table and the
+remaining keys once on read, and parses each part into its own type.
+A `--cfg` assignment or `JP_CFG_*` variable routes to `RunConfig` if its key
+starts with `config`, and to `AppConfig` otherwise.
 
 | Type        | Held by                                                                                                                                                         |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -311,8 +311,8 @@ settings.
 
 ### Migration
 
-The root-level `extends`, `inherit`, and `config_load_paths` are retired keys
-([RFD 162]), as `loader.reset` is.
+Root-level `extends`, `inherit`, and `config_load_paths` are retired keys ([RFD
+162]), along with `loader.reset`.
 A config file, `--cfg` argument, or `JP_CFG_*` variable that uses one fails, and
 the error names the replacement:
 
@@ -327,7 +327,7 @@ configuration it meant to discard.
 
 `JP_CFG_CONFIG_LOAD_PATHS` spells both the retired `config_load_paths` and
 `config.load_paths`.
-It is read as `config.load_paths` ([RFD 162]), so the variable keeps working.
+It resolves to `config.load_paths` ([RFD 162]), so the variable keeps working.
 
 A stored conversation config needs no migration.
 The three root-level fields are dropped when it is read, because a conversation
@@ -350,17 +350,17 @@ A block definition is a run setting by the rule above, since only the values a
 - **`inherit` cannot be assigned.** `--cfg inherit=false` and `JP_CFG_INHERIT`
   fail, where both were accepted without effect.
 - **Order matters for `config.load_paths`.** A file or assignment that adds a
-  directory has to come before the name it helps find.
-  A user who gets the order wrong sees only that the name was not found.
+  directory must precede any `--cfg <name>` lookup that depends on it.
+  If the order is reversed, the user sees only a file-not-found error.
 - **A file cannot declare itself a clean baseline.** This gives up the fourth
   workflow [RFD 038] lists.
-  The command line has to say `--cfg NONE` each time, and because `NONE` also
-  empties `config.load_paths`, such a file is named by its path.
+  The command line must pass `--cfg NONE` each time, and because `NONE` clears
+  `config.load_paths`, the file must be referenced by path.
 - **The type split reaches every reader of the removed fields.** These are the
   file loader, the pipeline, the schema root, `jp config show`, and the config
   sent to plugins.
-  A plugin outside this repository that reads `extends`, `inherit`, or
-  `config_load_paths` from `init` stops finding them.
+  A third-party plugin that expects `extends`, `inherit`, or `config_load_paths`
+  in `init` will not receive them.
   No plugin in the repository reads them.
 
 ## Alternatives
@@ -384,9 +384,9 @@ sections that both mean configuration management.
 
 A `config` section in which nothing can be assigned has no per-setting rule to
 learn.
-It rules out adding a search directory for one run, and a run setting that needs
-a one-run override from `--cfg` or a variable set in CI, which the unknown-key
-policy of T-1j1mmpq does.
+It rules out adding a search directory for one run, and rules out run settings
+that need one-off overrides from `--cfg` or CI environment variables, such as
+the unknown-key policy in T-1j1mmpq.
 
 ### Read `config.load_paths` once
 
@@ -397,7 +397,7 @@ would fail.
 The order of `--cfg` arguments would then never matter for a lookup.
 `--cfg` arguments already apply from left to right ([RFD 008]), and a name that
 comes before its directory fails with an error, so a fixed list avoids little.
-It refuses a command that reads naturally, `jp q -c team-paths -c dev`.
+It rejects natural invocations like `jp q -c team-paths -c dev`.
 
 ### Apply `config.inherit` in the `--cfg` list
 
@@ -426,12 +426,13 @@ nothing in a file would show which keys a conversation ignores.
 
 ### Store run settings in conversations like any other field
 
-A conversation would store run settings and fix them at creation, as it does
+A conversation would store run settings and pin them at creation, as it does
 every other value, and `--cfg WORKSPACE` would refresh them.
-That they would be fixed is not a cost, because it is how conversations work.
-The cost that stands is that a conversation committed to Git would carry the run
-settings of one person to another person, on whatever JP version that person
-runs.
+Pinning values at creation is normal for conversations, not a drawback in
+itself.
+The actual problem is that a conversation committed to Git would carry one
+contributor's run settings to other contributors running different setups or JP
+versions.
 A setting that describes one run of one installation should not travel with a
 conversation.
 
@@ -461,12 +462,12 @@ The reset would still be declared in one place and take effect in another, and
 
 ## Risks and Open Questions
 
-### Narrowed `--cfg` sources
+### Scoped `--cfg` sources
 
-[RFD 142] lets a `--cfg` source be narrowed to one config path, as in `--cfg
+[RFD 142] lets a `--cfg` source be scoped to one config path, as in `--cfg
 dev:conversation.tools`.
-Whether the `config.load_paths` of a narrowed file applies to the names after it
-is for that RFD to say.
+Whether `config.load_paths` from a scoped file applies to subsequent `--cfg
+<name>` lookups is left to [RFD 142].
 
 ### The name `RunConfig`
 
@@ -490,12 +491,12 @@ retire `loader.reset`.
 Stored `Reset` events keep replaying.
 Depends on the list of retired keys from [RFD 162], and on no other phase.
 
-### Phase 2: Say where the three fields can be written
+### Phase 2: Enforce where the three fields can be written
 
 Refuse `extends` and `inherit` from `--cfg` and `JP_CFG_*` with the file-only
 error, and print the notice for `inherit` in a file loaded with `--cfg`.
-Let `jp config set` write all three fields to a config file, and refuse them
-with `--id`.
+Allow `jp config set` to write all three fields to a config file, and reject
+them with `--id`.
 Can be merged on its own.
 
 ### Phase 3: Split run settings into their own type
@@ -512,11 +513,11 @@ Depends on phases 1 and 2.
 
 ### Phase 4: Apply `load_paths` in load order
 
-Carry the directories through the walk of the `--cfg` list, so that a file or
-assignment adds directories for the names after it, and reset them on
+Carry `load_paths` while walking the `--cfg` list so a file or assignment adds
+search directories for later `--cfg <name>` lookups, resetting them on
 `WORKSPACE` and `NONE`.
-List the names for `list_configs` from the directories a plugin request starts
-with.
+Resolve `list_configs` from the search directories active at the start of a
+plugin request.
 Depends on phase 3.
 
 ### Phase 5: Move the keys under `[config]`

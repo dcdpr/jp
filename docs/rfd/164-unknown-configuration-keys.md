@@ -26,8 +26,8 @@ jp query --cfg editor.cdm=vim "..."
 ```
 
 This fails with `editor.cdm: unknown key`.
-A config file behaves the same way: one key that this build of JP does not know,
-in any config file, fails the load and every command with it.
+A config file behaves the same way: one key that the running version of JP does
+not recognize, in any config file, fails the load and every command with it.
 A workspace config is committed and shared by people on different versions of
 JP, so a key added for a newer version stops `jp` for everyone who has not
 upgraded.
@@ -45,10 +45,10 @@ The label vocabulary that `jp ticket` and `jp wiki` read from their options
 rejects unknown fields as well, so a new vocabulary field breaks every plugin
 binary built before it.
 
-[PR #1462] built most of the behaviour described here, with each `assign`
+[PR #1462] built most of the behavior described here, with each `assign`
 implementation reporting the keys it does not recognize.
-Its review led to [RFD 162], and this RFD describes that behaviour on top of
-that decision.
+Its review led to [RFD 162], and this RFD describes that behavior on top of that
+decision.
 
 Five findings were open when that review stopped.
 One is about where the setting is stored, and [RFD 163] covers it.
@@ -93,21 +93,21 @@ default = "notify"   # "error" | "notify" | "ignore"
 "conversation.tools.*.sandbox" = "ignore"
 ```
 
-| Action   | On stderr                           | The command          |
+| Action   | On stderr                           | Command outcome      |
 | -------- | ----------------------------------- | -------------------- |
 | `error`  | Every rejected key, with its source | Fails before it runs |
 | `notify` | One line per key                    | Runs                 |
 | `ignore` | Nothing                             | Runs                 |
 
-`default` is `notify` unless a configuration sets it.
-JP logs every unknown key at `warn`, whatever its action.
+The default is `notify`.
+JP logs every unknown key at `warn`, regardless of the configured action.
 
 The setting governs unknown keys only.
-A retired key ([RFD 162]) fails whatever the setting says.
+A retired key ([RFD 162]) always fails, regardless of `config.unknown_fields`.
 
-With `error`, a configuration that uses a field from a newer JP fails in an
-older one unless an override relaxes that field.
-The documentation of the setting says so.
+Setting `default = "error"` causes a configuration using a field from a newer
+version of JP to fail in older versions unless an override relaxes that path.
+The setting's documentation notes this trade-off.
 
 ### A run setting read after the last source
 
@@ -133,8 +133,8 @@ JP reads this setting once, after the last source.
 The value it has then governs every unknown key of the run, including a key in a
 source that was read before the setting was written, and a key in the
 configuration block of a query draft.
-A `--cfg` argument can therefore relax a strict workspace file, and a variable
-set in CI can hold every config file to `error`.
+As a result, a `--cfg` argument can relax a strict workspace file, and a CI
+environment variable can enforce `error` across every config file.
 
 ### Overrides
 
@@ -154,7 +154,7 @@ A shared file can use `conversation.tools.<name>.sandbox` from a newer JP and
 stay loadable in older ones with the override above, while `default` stays
 `error`.
 
-Three details keep one override enough for one key:
+Three details ensure a single override suffices for a key:
 
 - **Quoting.** `"providers.llm" = "ignore"` and the unquoted `providers.llm =
   "ignore"`, which TOML parses as nested tables, mean the same.
@@ -162,12 +162,12 @@ Three details keep one override enough for one key:
   the `value` segment, so an override covers a map or list written either way.
 - **Typos.** An `error` entry whose path names no known field prints `Unknown
   override: config.unknown_fields.overrides."conversation.tols"`.
-  `notify` and `ignore` entries are not checked, because naming keys that this
-  JP does not know is what they are for.
+  `notify` and `ignore` entries are not checked, because they are meant to match
+  keys this version of JP does not know.
 
 ### Keys rejected by default
 
-| Path                                               | A misspelled key there                                                |
+| Path                                               | Risk of a misspelled key                                              |
 | -------------------------------------------------- | --------------------------------------------------------------------- |
 | `plugins.command.<name>` and `plugins.command.'*'` | Leaves a plugin under a weaker `run` policy, or its binary unverified |
 | `providers.mcp.<name>`                             | Leaves a server binary unverified                                     |
@@ -218,9 +218,9 @@ have no schema to be split by and stay as they are (T-1z6a7kx).
 
 ### Commands, the editor, and plugin hosts
 
-| Place                                    | Behaviour                                                                                                                                                                                                            |
+| Place                                    | Behavior                                                                                                                                                                                                             |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `jp config set`                          | Refuses an unknown key at every setting, so it never reports success for a key it did not write.                                                                                                                     |
+| `jp config set`                          | Rejects unknown keys regardless of `config.unknown_fields`, so it never reports success for a key it did not write.                                                                                                  |
 | The configuration block of a query draft | Checked like a config file. A rejected key reopens the editor with the reason, and a notified key is named after the editor closes. A saved draft that holds an unknown key is shown as written when it is reopened. |
 | A plugin host                            | A notified key is printed once per process, however often the host reloads its configuration. A rejected key fails that reload, and the host keeps the configuration it had.                                         |
 | A query started by a plugin              | Checked under the setting from the config files, the environment, and the `cfg` list of the request.                                                                                                                 |
@@ -262,20 +262,19 @@ config file, --cfg file, draft block ---- parse -----------+
 ```
 
 The step returns the cleaned value and the unknown paths with their source.
-A `--cfg` or `JP_CFG_*` key is resolved against the schema first, and dropped
-before `assign` when the schema does not name it.
+A `--cfg` or `JP_CFG_*` key is resolved against the schema first, and skipped
+before `assign` when it is not in the schema.
 
 JP checks the collected paths against the setting once, after every source is
 read and before the command runs.
 The configuration block of a query draft and the `cfg` list of a plugin request
 are checked when they arrive.
 
-Applying a `--cfg` argument reports nothing.
-Whether a key is known does not depend on the configuration the argument is
-applied to ([RFD 162]), so each argument is cleaned once, when the pipeline
-resolves it.
-The pipeline applies `--cfg` as [RFD 079] describes, with no further application
-to find unknown keys and no report to discard.
+Applying a `--cfg` argument does not report unknown keys.
+Because key validity does not depend on the target configuration ([RFD 162]),
+each argument is cleaned once when the pipeline resolves it.
+The pipeline then applies `--cfg` as [RFD 079] describes, without re-checking
+for unknown keys.
 
 The setting is a run setting with a type of its own ([RFD 163]), so resolving it
 needs no application config.
@@ -304,14 +303,14 @@ For the label vocabulary of `jp ticket` and `jp wiki`, this replaces failing on
 the field.
 `jp ticket check` and `jp wiki check` report unrecognized vocabulary fields as
 problems, so CI stays strict.
-A tool call skips and logs like any other plugin command, and nothing about the
-field goes to the assistant.
+A plugin tool call skips and logs unrecognized option fields like any other
+plugin command, without surfacing them to the assistant.
 
 ## Drawbacks
 
 - **A misspelled key can weaken a rule.** Tool settings, access rules, and
   compaction policy tables take `default`, so a typo in one of them is skipped
-  with a notice where it failed the load before.
+  with a notice instead of failing the load.
   A workspace that wants those strict sets `default = "error"` or an override
   such as `"conversation.tools" = "error"`.
 - **A notice repeats on every run.** A shared file that uses a newer key prints
@@ -398,10 +397,10 @@ options (T-222tnmg).
 
 ## Risks and Open Questions
 
-### Unions the walk cannot tell apart
+### Ambiguous unions
 
-A misspelled key inside a union that the walk skips is a hard error whatever the
-setting says ([RFD 162]).
+A misspelled key inside an ambiguous union skipped by the walk is a hard error
+regardless of `config.unknown_fields` ([RFD 162]).
 How many such unions the configuration has is not counted yet.
 The test that RFD 162 adds lists them.
 
@@ -466,8 +465,8 @@ Document the setting in `docs/configuration.md`, including what `error` costs.
 - [RFD 079]: config sources and load order.
 - [RFD 162]: the schema decides which config keys are known.
 - [RFD 163]: the `config` section for run settings.
-- [PR #1462]: an earlier implementation, most of whose user-facing behaviour
-  this RFD keeps.
+- [PR #1462]: an earlier implementation, most of whose user-facing behavior this
+  RFD keeps.
 - T-1j1mmpq: the ticket this RFD answers.
 - T-1z6a7kx: `JP_CFG_*` keys inside maps and free-form values.
 - T-222tnmg: a schema for plugin options.

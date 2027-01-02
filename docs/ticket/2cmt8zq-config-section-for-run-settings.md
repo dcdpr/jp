@@ -25,19 +25,19 @@ Tracking ticket for [RFD 163].
       each raw document in the file loader, and removes the fields from
       `AppConfig`.
       Name lookup and `list_configs` read `load_paths` from run settings, the
-      JSON Schema, `jp init` and `jp config show` use the whole document, and
+      JSON Schema, `jp init`, and `jp config show` use the whole document, and
       `LOAD_TIME_ONLY` and its guards are deleted.
       Adds a stored-config fixture test.
       Depends on phases 1 and 2.
 - [ ] **Apply `load_paths` in load order**: A `--cfg` file or assignment adds
-      search directories for the names after it, and `WORKSPACE` and `NONE`
-      reset them.
+      search directories for later `--cfg <name>` lookups, and `WORKSPACE` and
+      `NONE` reset them.
       `list_configs` lists names from the directories a plugin request starts
       with.
       Depends on phase 3.
 - [ ] **Move the keys under `[config]`**: Renames the three keys, retires the
       old names, and adds the refusal message for conversations.
-      Updates JP's own config files, `docs/configuration.md` and RFD 079.
+      Updates JP's own config files, `docs/configuration.md`, and RFD 079.
       Depends on phase 3.
 
 [RFD 163]: ../rfd/163-config-section-for-run-settings.md

@@ -1,4 +1,4 @@
-# A plugin's tool-call failure is reported as a lost call
+# Plugin tool-call failures are reported as lost calls
 
 - **Status**: Todo
 - **Authors**: jp
@@ -52,8 +52,8 @@ and the model's message describes a lost call rather than a failed tool.
 
 ## Scope
 
-Every `ToolError` returned during execution takes this path, not only a plugin's
-failing `exit`: a plugin that breaks the protocol or exits without an outcome,
+Every `ToolError` returned during execution takes this path, not only a failing
+plugin `exit`: a plugin that breaks the protocol or exits without an outcome,
 and likely a local tool whose command cannot start.
 The other variants have not been checked individually.
 
@@ -70,7 +70,7 @@ is unaffected and keeps the "may have run" response.
   Whether it can state that the tool did not execute depends on the failure: a
   command that never started did not run, whereas a plugin that exited with an
   error may have.
-- Keep the internal failure reason out of the assistant's response.
+- Keep the internal failure reason out of the assistant response.
   A plugin exits with a failure code for errors the assistant cannot resolve,
   and reports actionable errors via `tool_outcome`.
 
@@ -81,5 +81,5 @@ is unaffected and keeps the "may have run" response.
 - A builtin tool that panics after acting still records the "may have run"
   response (`a_call_lost_after_release_is_not_reported_as_unexecuted`).
 
-Related: T-222tnmg (keeps a plugin's configuration problems out of tool calls
+Related: T-222tnmg (keeps plugin configuration errors out of tool calls
 altogether), RFD 072 (tool calls through command plugins).
