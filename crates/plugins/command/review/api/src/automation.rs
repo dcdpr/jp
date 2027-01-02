@@ -1,12 +1,11 @@
-//! Automated reviews: rounds of a delegated review followed by a pass, which
-//! run without the reviewer until a stop rule ends them.
+//! Automated review records and completion summaries.
 //!
-//! A **round** is one delegated review, followed by one pass that sends what
-//! the delegated review proposed.
-//! [`Automation`] records an automated review's settings, the runs it started,
-//! the run it waits to start, and why it ended ([`Reason`]).
-//! [`Automation::summary`] says how an ended one went, for the terminal and the
-//! browser alike.
+//! An automated review runs rounds of one delegated review followed by one pass
+//! without waiting on the reviewer between rounds, until a stop rule ends it.
+//! [`Automation`] records the settings, started runs, scheduled next run, and
+//! end reason ([`Reason`]).
+//! [`Automation::summary`] formats the end summary for both the terminal and
+//! the browser.
 
 use std::fmt;
 
@@ -15,8 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::response::RunKind;
 
-/// An automated review, stored in `review.json` and returned in review detail
-/// responses.
+/// An automated review record, stored in `review.json` and returned in review
+/// detail responses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Automation {
     pub number: u32,
@@ -25,36 +24,36 @@ pub struct Automation {
     pub author: String,
     pub created_at: DateTime<Utc>,
 
-    /// Profile its delegated reviews run under.
+    /// Delegated review profile name.
     pub profile: String,
 
-    /// Number of rounds it runs at most.
+    /// Maximum number of rounds.
     pub max_rounds: u32,
 
-    /// Whether the assistant may reply `escalate` in its passes.
+    /// Whether the assistant may reply with `escalate` during passes.
     pub escalate: bool,
 
-    /// Latest version when it started.
+    /// Latest file version when the automated review started.
     pub version: u32,
 
-    /// Every pass and delegated review it started, in the order they started.
+    /// Passes and delegated reviews started by this automated review, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<AutomationRun>,
 
-    /// The run it waits to start; `None` while a run is running, and once it
-    /// ended.
+    /// Scheduled next run; `None` while a run is active or after the automated
+    /// review ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<NextRun>,
 
-    /// Why it ended; `None` while it runs.
+    /// End record; `None` while the automated review is active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<AutomationEnded>,
 }
 
-/// A pass or delegated review an automated review started.
+/// A pass or delegated review started by an automated review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutomationRun {
-    /// The round the run belongs to, counted from 1.
+    /// 1-based round number.
     pub round: u32,
     pub kind: RunKind,
 
@@ -62,34 +61,34 @@ pub struct AutomationRun {
     pub number: u32,
 }
 
-/// The run an automated review waits to start.
+/// The next run scheduled for an automated review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NextRun {
     pub round: u32,
     pub kind: RunKind,
 
-    /// When the run starts.
+    /// Scheduled start time.
     pub at: DateTime<Utc>,
 }
 
-/// How an automated review ended.
+/// End state of an automated review.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutomationEnded {
     pub reason: Reason,
     pub at: DateTime<Utc>,
 
-    /// Latest version when it ended; absent when that isn't known.
+    /// Latest file version when the automated review ended, if known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<u32>,
 
-    /// The comments the reason is about, by number: the escalated ones for
-    /// [`Reason::Escalated`], and the ones left without a reply for
+    /// Comment numbers associated with `reason`: escalated comments for
+    /// [`Reason::Escalated`], or unanswered comments for
     /// [`Reason::Unanswered`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<u32>,
 
-    /// Why a run couldn't start, for [`Reason::RunFailed`]; a run that started
-    /// records its own error.
+    /// Failure message when a run could not start ([`Reason::RunFailed`]); runs
+    /// that started record their own error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -98,32 +97,32 @@ pub struct AutomationEnded {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
-    /// A delegated review proposed nothing, and nothing waited on the
+    /// A delegated review proposed no comments, and no comments awaited the
     /// assistant.
     NothingProposed,
 
-    /// Every verdict in the passes of two rounds in a row was `decline`.
+    /// Every assistant verdict in two consecutive rounds was `decline`.
     DeclinedTwice,
 
-    /// The last allowed round ended.
+    /// The automated review completed its maximum number of rounds.
     MaxRounds,
 
     /// The assistant replied `escalate` to a comment.
     Escalated,
 
-    /// The reviewer cancelled a wait, or stopped a run it started.
+    /// The reviewer cancelled a countdown or stopped an active run.
     Cancelled,
 
-    /// A pass or delegated review it did not start was recorded.
+    /// An external pass or delegated review was recorded.
     Superseded,
 
-    /// A run ended other than `completed`, or couldn't start.
+    /// A run did not complete or could not start.
     RunFailed,
 
-    /// A pass left a comment it sent without a reply.
+    /// A pass left at least one sent comment without an assistant reply.
     Unanswered,
 
-    /// The process driving it exited, or shut down.
+    /// The driving process exited or shut down.
     Interrupted,
 }
 
@@ -144,16 +143,15 @@ impl fmt::Display for Reason {
 }
 
 impl AutomationRun {
-    /// What the run is called in the middle of a sentence: `pass 3`, or
-    /// `delegated review 2`.
+    /// Lowercase display name for this run (e.g. `pass 3` or `delegated review
+    /// 2`).
     #[must_use]
     pub fn name(&self) -> String {
         run_name(self.kind, self.number)
     }
 }
 
-/// What a run of `kind` numbered `number` is called in the middle of a
-/// sentence: `pass 3`, or `delegated review 2`.
+/// Lowercase display name for a run (e.g. `pass 3` or `delegated review 2`).
 #[must_use]
 pub fn run_name(kind: RunKind, number: u32) -> String {
     match kind {
@@ -163,16 +161,14 @@ pub fn run_name(kind: RunKind, number: u32) -> String {
 }
 
 impl Automation {
-    /// The number of rounds it started.
+    /// Number of rounds started by this automated review.
     #[must_use]
     pub fn rounds(&self) -> u32 {
         self.runs.iter().map(|run| run.round).max().unwrap_or(0)
     }
 
-    /// The versions it changed the files between: the one it started with, and
-    /// the latest when it ended.
-    ///
-    /// `None` while it runs, and when the version it ended with isn't known.
+    /// Version range `[start, end]` spanning this automated review, or `None`
+    /// while active or if the end version is unknown.
     #[must_use]
     pub fn span(&self) -> Option<[u32; 2]> {
         let to = self.ended.as_ref()?.version?;
@@ -180,36 +176,37 @@ impl Automation {
         Some([self.version, to])
     }
 
-    /// The latest run of `kind` it started.
+    /// Most recent run of `kind` started by this automated review.
     fn latest(&self, kind: RunKind) -> Option<&AutomationRun> {
         self.runs.iter().rev().find(|run| run.kind == kind)
     }
 
-    /// How it went, once it ended: `Automated review 1 ended after 2 rounds:
-    /// delegated review 3 proposed nothing.`
+    /// Human-readable summary of how this automated review ended (e.g.
+    /// `Automated review 1 ended after 2 rounds: delegated review 3 proposed
+    /// nothing.`), or `None` while active.
     #[must_use]
     pub fn summary(&self) -> Option<String> {
-        let why = self.why()?;
+        let reason = self.end_reason_phrase()?;
         let rounds = match self.rounds() {
             1 => "1 round".to_owned(),
             rounds => format!("{rounds} rounds"),
         };
 
         Some(format!(
-            "Automated review {} ended after {rounds}: {why}.",
+            "Automated review {} ended after {rounds}: {reason}.",
             self.number
         ))
     }
 
-    /// Why it ended, as the end of a sentence without its period: `delegated
-    /// review 3 proposed nothing`; `None` while it runs.
+    /// End reason formatted as a trailing clause without a trailing period
+    /// (e.g. `delegated review 3 proposed nothing`), or `None` while active.
     #[must_use]
-    pub fn why(&self) -> Option<String> {
+    pub fn end_reason_phrase(&self) -> Option<String> {
         let ended = self.ended.as_ref()?;
         let last = self.runs.last().map(AutomationRun::name);
         let pass = self.latest(RunKind::Pass).map(AutomationRun::name);
         let delegation = self.latest(RunKind::Delegation).map(AutomationRun::name);
-        let comments = numbered(&ended.comments);
+        let comments = format_comment_numbers(&ended.comments);
 
         Some(match ended.reason {
             Reason::NothingProposed => format!(
@@ -220,31 +217,29 @@ impl Automation {
                 "the assistant declined every comment two rounds in a row".to_owned()
             }
             Reason::MaxRounds => match self.max_rounds {
-                1 => "it reached its limit of 1 round".to_owned(),
-                max => format!("it reached its limit of {max} rounds"),
+                1 => "reached the limit of 1 round".to_owned(),
+                max => format!("reached the limit of {max} rounds"),
             },
             Reason::Escalated => format!("the assistant escalated {comments} to the reviewer"),
-            Reason::Cancelled => "the reviewer stopped it".to_owned(),
-            Reason::Superseded => {
-                "a pass or delegated review it did not start was recorded".to_owned()
-            }
+            Reason::Cancelled => "stopped by the reviewer".to_owned(),
+            Reason::Superseded => "an external pass or delegated review was recorded".to_owned(),
             Reason::RunFailed => match (&ended.error, last) {
-                (Some(error), _) => format!("a run couldn't start: {error}"),
-                (None, Some(run)) => format!("{run} didn't complete"),
-                (None, None) => "a run didn't complete".to_owned(),
+                (Some(error), _) => format!("failed to start a run: {error}"),
+                (None, Some(run)) => format!("{run} did not complete"),
+                (None, None) => "a run did not complete".to_owned(),
             },
             Reason::Unanswered => format!(
                 "{} left {comments} without a reply",
                 pass.unwrap_or_else(|| "a pass".to_owned())
             ),
-            Reason::Interrupted => "the process running it exited".to_owned(),
+            Reason::Interrupted => "the driving process exited".to_owned(),
         })
     }
 }
 
-/// Comment `numbers` as a sentence names them: `#4`, `#4 and #5`, or `#4, #5,
-/// and #6`; `a comment` when there are none.
-fn numbered(numbers: &[u32]) -> String {
+/// Format comment `numbers` as a prose list (`#4`, `#4 and #5`, `#4, #5, and
+/// #6`), or `a comment` when empty.
+fn format_comment_numbers(numbers: &[u32]) -> String {
     let named: Vec<String> = numbers.iter().map(|number| format!("#{number}")).collect();
     match named.as_slice() {
         [] => "a comment".to_owned(),

@@ -15,13 +15,10 @@ fn at(minute: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2027, 1, 4, 10, minute, 0).unwrap()
 }
 
-/// The time every step is asked at, and no wait before a run.
 fn step_now(review: &Review) -> Step {
     step(review, 1, at(30), Duration::zero())
 }
 
-/// A review of one file with one version, and automated review 1 of at most
-/// `max_rounds` rounds recorded on it.
 fn automated(max_rounds: u32, escalate: bool) -> Review {
     let mut review = Review::new("Review of a.md".to_owned(), JANE.to_owned(), at(0), vec![
         "a.md".to_owned(),
@@ -62,7 +59,6 @@ fn ended(outcome: Outcome) -> Ended {
     }
 }
 
-/// Record a delegated review started by `started`, returning its number.
 fn delegate(review: &mut Review, started: Option<RoundRef>) -> u32 {
     let number = review
         .delegate(NewDelegation {
@@ -79,8 +75,6 @@ fn delegate(review: &mut Review, started: Option<RoundRef>) -> u32 {
     number
 }
 
-/// Propose a comment on the review from the running delegated review
-/// `delegation`, returning its number.
 fn propose(review: &mut Review, delegation: u32) -> u32 {
     review
         .propose(delegation, NewComment {
@@ -100,8 +94,6 @@ fn propose(review: &mut Review, delegation: u32) -> u32 {
         .unwrap()
 }
 
-/// Run the delegated review of `in_round` to completion, with one proposal per
-/// entry of `proposals`, and refer them, returning the proposals' numbers.
 fn delegated(review: &mut Review, in_round: u32, proposals: usize) -> Vec<u32> {
     let delegation = delegate(review, Some(round_of(in_round)));
     let numbers = (0..proposals)
@@ -115,7 +107,6 @@ fn delegated(review: &mut Review, in_round: u32, proposals: usize) -> Vec<u32> {
     numbers
 }
 
-/// Record a pass started by `started`, returning its number.
 fn submit(review: &mut Review, started: Option<RoundRef>) -> u32 {
     let number = review
         .submit(NewPass {
@@ -133,8 +124,6 @@ fn submit(review: &mut Review, started: Option<RoundRef>) -> u32 {
     number
 }
 
-/// The assistant's reply to comment `number` with `verdict`, during the pass
-/// running.
 fn answer(review: &mut Review, number: u32, verdict: Verdict) -> Result<(), Refusal> {
     review.answer(number, Reply {
         role: Role::Assistant,
@@ -150,8 +139,6 @@ fn answer(review: &mut Review, number: u32, verdict: Verdict) -> Result<(), Refu
     })
 }
 
-/// Run the pass of `in_round` to completion, replying `verdict` to each of
-/// `comments`.
 fn passed(review: &mut Review, in_round: u32, comments: &[u32], verdict: Verdict) -> u32 {
     let pass = submit(review, Some(round_of(in_round)));
     for number in comments {
@@ -495,7 +482,7 @@ fn superseded_ends_it_when_a_run_it_did_not_start_is_recorded() {
         kind: RunKind::Delegation,
         number: 1,
     }]);
-    assert_eq!(review.automations.of(RunKind::Pass, pass), None);
+    assert_eq!(review.automations.for_run(RunKind::Pass, pass), None);
 
     let mut review = automated(10, true);
     delegate(&mut review, None);
@@ -567,12 +554,12 @@ fn the_runs_of_an_automated_review_name_their_rounds() {
     assert_eq!(
         review
             .automations
-            .of(RunKind::Pass, 1)
+            .for_run(RunKind::Pass, 1)
             .map(|(found, round)| (found.number, round)),
         Some((1, 1))
     );
-    assert_eq!(review.upcoming(RunKind::Pass), 2);
-    assert_eq!(review.upcoming(RunKind::Delegation), 3);
+    assert_eq!(review.next_run_number(RunKind::Pass), 2);
+    assert_eq!(review.next_run_number(RunKind::Delegation), 3);
 }
 
 /// Starting follows the rule sending a pass does: not while a turn runs or

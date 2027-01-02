@@ -222,7 +222,6 @@ fn a_stop_may_name_its_pass() {
     pinned(&AnswerRequest::default(), "{}");
 }
 
-/// An automated review names settings: a profile, numbers, and booleans.
 #[test]
 fn an_automation_request_names_its_settings() {
     pinned(&AutomationRequest::default(), "{}");

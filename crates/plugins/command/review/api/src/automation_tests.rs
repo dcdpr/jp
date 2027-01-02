@@ -14,8 +14,6 @@ fn run(round: u32, kind: RunKind, number: u32) -> AutomationRun {
     }
 }
 
-/// Automated review 1, which started at version 4 and has run delegated review
-/// 2 and pass 3 in round 1.
 fn automation() -> Automation {
     Automation {
         number: 1,
@@ -127,7 +125,7 @@ fn each_reason_reads_as_the_end_of_a_sentence() {
             }),
             ..automation()
         }
-        .why()
+        .end_reason_phrase()
         .unwrap()
     };
 
@@ -141,7 +139,7 @@ fn each_reason_reads_as_the_end_of_a_sentence() {
     );
     assert_eq!(
         why(Reason::MaxRounds, vec![], None),
-        "it reached its limit of 10 rounds"
+        "reached the limit of 10 rounds"
     );
     assert_eq!(
         why(Reason::Escalated, vec![4, 5, 6], None),
@@ -149,19 +147,19 @@ fn each_reason_reads_as_the_end_of_a_sentence() {
     );
     assert_eq!(
         why(Reason::Cancelled, vec![], None),
-        "the reviewer stopped it"
+        "stopped by the reviewer"
     );
     assert_eq!(
         why(Reason::Superseded, vec![], None),
-        "a pass or delegated review it did not start was recorded"
+        "an external pass or delegated review was recorded"
     );
     assert_eq!(
         why(Reason::RunFailed, vec![], None),
-        "pass 3 didn't complete"
+        "pass 3 did not complete"
     );
     assert_eq!(
         why(Reason::RunFailed, vec![], Some("R-1h4k2m9 is closed.")),
-        "a run couldn't start: R-1h4k2m9 is closed."
+        "failed to start a run: R-1h4k2m9 is closed."
     );
     assert_eq!(
         why(Reason::Unanswered, vec![4], None),
@@ -169,7 +167,7 @@ fn each_reason_reads_as_the_end_of_a_sentence() {
     );
     assert_eq!(
         why(Reason::Interrupted, vec![], None),
-        "the process running it exited"
+        "the driving process exited"
     );
 }
 
@@ -183,13 +181,13 @@ fn an_automation_that_ran_one_round_of_one_says_so() {
 
     assert_eq!(
         done.summary().as_deref(),
-        Some("Automated review 1 ended after 1 round: it reached its limit of 1 round.")
+        Some("Automated review 1 ended after 1 round: reached the limit of 1 round.")
     );
 }
 
 #[test]
 fn an_automation_that_started_no_run_counts_no_rounds() {
-    let stillborn = Automation {
+    let unstarted = Automation {
         runs: vec![],
         ended: Some(AutomationEnded {
             version: None,
@@ -199,11 +197,11 @@ fn an_automation_that_started_no_run_counts_no_rounds() {
         ..automation()
     };
 
-    assert_eq!(stillborn.rounds(), 0);
-    assert_eq!(stillborn.span(), None);
+    assert_eq!(unstarted.rounds(), 0);
+    assert_eq!(unstarted.span(), None);
     assert_eq!(
-        stillborn.summary().as_deref(),
-        Some("Automated review 1 ended after 0 rounds: a run couldn't start: no profile.")
+        unstarted.summary().as_deref(),
+        Some("Automated review 1 ended after 0 rounds: failed to start a run: no profile.")
     );
 }
 

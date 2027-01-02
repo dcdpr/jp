@@ -11,8 +11,8 @@
 //! anything else is written under the button that opened the composer: the top
 //! bar's, which sends a pass, or the comments', which adds a comment.
 //! [`crate::layout::site`] says which, and [`at`] draws the composer there.
-//! The fields that turn a delegated review into an automated one are
-//! [`crate::automating`]'s.
+//! Automated review fields in the delegation composer are rendered by
+//! [`crate::automating`].
 //!
 //! The active composer draft is persisted in the tab's `sessionStorage` as the
 //! user types so that an iOS tab reload restores it and submits against the
@@ -123,8 +123,8 @@ pub(crate) struct Compose {
 
     pub saving: RwSignal<bool>,
 
-    /// How many proposals wait for the reviewer's answer, as the page last read
-    /// the review; an automated review can't start while any does.
+    /// Number of pending proposals awaiting the reviewer's answer; automated
+    /// reviews cannot start while this is non-zero.
     pub proposals: Memo<usize>,
 
     /// Changed to ask the page to poll at once.
@@ -612,7 +612,7 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
     let in_file = site == Site::File;
     let asking = asking(compose);
     let title = title(compose);
-    let saves = saves(compose);
+    let saves = save_label(compose);
     let suggest = suggest(compose, kind, asking);
     let ask = matches!(kind, Kind::Comment { .. } | Kind::Edit { .. }).then(|| question(compose));
     let discard = move || widget::action(Tone::Quiet, "Discard", move || compose.close());
@@ -687,7 +687,7 @@ fn title(compose: Compose) -> Memo<String> {
 
 /// Reactive label of the button that saves the open draft, updating when the
 /// draft turns into one that starts an automated review.
-fn saves(compose: Compose) -> Memo<&'static str> {
+fn save_label(compose: Compose) -> Memo<&'static str> {
     Memo::new(move |_| {
         compose
             .draft
@@ -860,9 +860,10 @@ fn share(compose: Compose) -> impl RenderHtml {
     ))
 }
 
-/// Whether a referral keeps the assistant from editing files: checked, the next
-/// pass asks the assistant to evaluate the proposal and suggest a change;
-/// unchecked, the assistant edits the files for a finding it agrees with.
+/// Render the **Evaluate only** checkbox for referral drafts.
+///
+/// Checked by default so the assistant suggests changes without editing files;
+/// unchecking sets `draft.edit = true`.
 fn evaluate_only(compose: Compose) -> impl RenderHtml {
     label().class(widget::CHECK).child((
         input()

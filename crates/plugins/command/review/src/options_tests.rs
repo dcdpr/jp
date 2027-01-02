@@ -144,9 +144,6 @@ fn a_default_naming_no_profile_is_refused() {
     );
 }
 
-/// An automated review runs ten rounds at most, waits five seconds before each
-/// run after the first, and lets the assistant escalate, unless `automate` says
-/// otherwise.
 #[test]
 fn an_automated_review_runs_with_the_automate_options() {
     let unset = Options::default();
@@ -177,9 +174,9 @@ fn an_automated_review_runs_with_the_automate_options() {
 fn an_automated_review_of_no_rounds_is_refused() {
     assert_eq!(
         Options::read(&options(json!({ "automate": { "max_rounds": 0 } }))).unwrap_err(),
-        "`plugins.command.review.options.automate.max_rounds` must allow at least one round."
+        "`plugins.command.review.options.automate.max_rounds` must be at least 1."
     );
-    assert_eq!(max_rounds(1), Ok(1));
+    assert_eq!(validate_max_rounds(1), Ok(1));
 }
 
 /// `localhost` is the most common way to name loopback.

@@ -30,11 +30,12 @@
 //! [`Store::update`] mark the pass `interrupted`.
 //!
 //! The process driving an automated review holds an exclusive lock on
-//! `.automation` ([`Store::lock_automation`]) for as long as it drives: the
-//! `.pass` lock is free between the runs of an automated review, so it can't
-//! tell one that waits from one its process left behind.
-//! An automated review without an end whose `.automation` lock is free is
-//! marked `interrupted` the same way.
+//! `.automation` ([`Store::lock_automation`]) for the duration of the automated
+//! review.
+//! Because `.pass` is released between runs, `.automation` distinguishes a
+//! waiting automated review from an abandoned one.
+//! An unfinished automated review whose `.automation` lock is free is marked
+//! `interrupted`.
 //!
 //! The `jp review serve` serving the store holds `.serve.lock` while it runs
 //! ([`Store::claim_server`]), and writes the address it serves at to `.serve`.
@@ -66,8 +67,7 @@ const LOCK_FILE: &str = ".lock";
 /// directory.
 const PASS_FILE: &str = ".pass";
 
-/// The file the process driving a review's automated review holds locked,
-/// inside its directory.
+/// Lock file held by the process driving an automated review.
 const AUTOMATION_FILE: &str = ".automation";
 
 /// What a new `review.json` is written to before it replaces the old one.
@@ -136,8 +136,8 @@ impl Store {
             .collect())
     }
 
-    /// The review `id`, with any pass, delegated review, or automated review
-    /// left by a process that is gone recorded as interrupted.
+    /// Read review `id`, marking any unfinished pass, delegated review, or
+    /// automated review left by an exited process as `interrupted`.
     pub fn read(&self, id: ReviewId) -> Result<Review, String> {
         let review = self.peek(id)?;
         let left = review.passes.running().is_some()
@@ -173,11 +173,10 @@ impl Store {
         lock::try_exclusive(&dir.join(PASS_FILE)).map_err(|error| format!("{dir}: {error}"))
     }
 
-    /// Take the lock the process driving an automated review of the review `id`
-    /// holds, until the returned [`File`] is dropped.
+    /// Acquire an exclusive non-blocking lock on the review's `.automation`
+    /// file, held until the returned [`File`] is dropped.
     ///
-    /// `None`, without waiting, while another process holds it: a review runs
-    /// one automated review at a time.
+    /// Returns `Ok(None)` if another process already holds the lock.
     pub fn lock_automation(&self, id: ReviewId) -> Result<Option<File>, String> {
         let dir = self.dir.join(id.as_str());
         self.peek(id)?;
@@ -185,10 +184,11 @@ impl Store {
         lock::try_exclusive(&dir.join(AUTOMATION_FILE)).map_err(|error| format!("{dir}: {error}"))
     }
 
-    /// Record as interrupted what a process that is gone left of the review
-    /// `id`, returning whether anything was: a pass or delegated review without
-    /// an outcome when no process holds the review's `.pass` lock, and an
-    /// automated review without an end when none holds its `.automation` lock.
+    /// Mark unfinished runs left by exited processes as `interrupted`,
+    /// returning whether any state changed.
+    ///
+    /// Checks `.pass` for active passes or delegated reviews and `.automation`
+    /// for active automated reviews.
     fn settle(&self, id: ReviewId) -> Result<bool, String> {
         let dir = self.dir.join(id.as_str());
         let free = |file: &str| {

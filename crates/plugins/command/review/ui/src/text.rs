@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use jp_review_api::{
     Automation, Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running,
-    Suggestion, Upcoming, Version, line_ending_notes,
+    Suggestion, UpcomingRun, Version, line_ending_notes,
 };
 
 use crate::{lines::Lines, route::Showing};
@@ -255,10 +255,10 @@ pub fn running(running: &Running) -> String {
     format!("{name} running in another process")
 }
 
-/// The run an automated review waits to start, as the header counts down to it,
-/// in full and for a narrow screen: `Pass 3 starts in 5s` and `Pass 3 in 5s`.
+/// Format the countdown label for an upcoming automated review run in wide and
+/// compact forms (e.g. `Pass 3 starts in 5s` and `Pass 3 in 5s`).
 #[must_use]
-pub fn upcoming(next: &Upcoming) -> (String, String) {
+pub fn upcoming(next: &UpcomingRun) -> (String, String) {
     let (wide, narrow) = match next.kind {
         RunKind::Pass => ("Pass", "Pass"),
         RunKind::Delegation => ("Delegated review", "Review"),
@@ -271,8 +271,7 @@ pub fn upcoming(next: &Upcoming) -> (String, String) {
     )
 }
 
-/// Where an automated review stands, as the comments say it: how it ended, or
-/// the round it is in while it runs.
+/// Format the status or completion summary for an automated review.
 #[must_use]
 pub fn automation(automation: &Automation) -> String {
     if let Some(summary) = automation.summary() {
@@ -288,15 +287,15 @@ pub fn automation(automation: &Automation) -> String {
     }
 }
 
-/// Why an automated review can't start while `count` proposals wait for the
-/// reviewer's answer.
+/// Explain why an automated review cannot start while `count` proposals await
+/// the reviewer's answer.
 #[must_use]
 pub fn automation_blocked(count: usize) -> String {
     if count == 1 {
-        return "Answer the 1 proposal that waits before starting an automated review.".to_owned();
+        return "Answer the waiting proposal before starting an automated review.".to_owned();
     }
 
-    format!("Answer the {count} proposals that wait before starting an automated review.")
+    format!("Answer all {count} waiting proposals before starting an automated review.")
 }
 
 /// How many proposals the comments list waits on the reader: `1 proposal
@@ -374,7 +373,7 @@ pub fn proposed(proposal: &Proposal, reply_to: Option<u32>) -> String {
         proposal.shared,
     ) {
         (Some(_), ..) => "endorsed by you".to_owned(),
-        (None, Some(_), ..) => referred(proposal),
+        (None, Some(_), ..) => referred_status(proposal),
         (None, None, Some(_), true) => "dismissed by you and shown to the assistant".to_owned(),
         (None, None, Some(_), false) => "dismissed by you".to_owned(),
         (None, None, None, _) => "waiting for your answer".to_owned(),
@@ -383,9 +382,8 @@ pub fn proposed(proposal: &Proposal, reply_to: Option<u32>) -> String {
     format!("{from}, {answered}")
 }
 
-/// Who referred `proposal` to the assistant, and whether the assistant may edit
-/// files for it.
-fn referred(proposal: &Proposal) -> String {
+/// Format the referrer and edit permission clause for a referred proposal.
+fn referred_status(proposal: &Proposal) -> String {
     match (proposal.automation, proposal.edit) {
         (Some(number), _) => {
             format!("referred by automated review {number} to the assistant, unread by you")

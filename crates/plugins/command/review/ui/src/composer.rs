@@ -50,33 +50,30 @@ pub struct Draft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
 
-    /// For a referral: let the assistant edit files for the proposal when it
-    /// agrees with it, instead of only evaluating it.
+    /// For referrals, allow the assistant to edit files when it agrees with the
+    /// proposal instead of only evaluating it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edit: bool,
 
-    /// Whether the draft starts an automated review, and what that runs with.
-    ///
-    /// Present (`Some`) only for a draft of [`Kind::Delegate`], on a server
-    /// that runs automated reviews.
+    /// Automated review settings for [`Kind::Delegate`] drafts when the server
+    /// supports automated reviews; `None` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub automation: Option<Settings>,
+    pub automation: Option<AutomationSettings>,
 }
 
-/// The settings of the automated review a delegated review's draft can start,
-/// as the composer holds them.
+/// Automated review settings held inside a [`Kind::Delegate`] composer draft.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Settings {
-    /// Whether the draft starts an automated review, under the draft's profile,
-    /// in place of one delegated review.
+pub struct AutomationSettings {
+    /// Whether submitting the draft starts an automated review instead of a
+    /// single delegated review.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub automated: bool,
 
-    /// The number of rounds it runs at most; `0` while the field holds no
-    /// number.
+    /// Maximum number of rounds (`0` while the numeric input is empty or
+    /// invalid).
     pub max_rounds: u32,
 
-    /// Whether the assistant may escalate a comment to the reviewer.
+    /// Whether the assistant may escalate comments to the reviewer.
     pub escalate: bool,
 }
 
@@ -332,12 +329,10 @@ impl Draft {
         matches!(self.kind, Kind::Comment { .. } | Kind::Edit { .. }) && self.replacement.is_none()
     }
 
-    /// A message for a delegated review under the profile `profile`, which
-    /// reads as `label`.
+    /// Create a delegation draft for `profile` (displayed as `label`).
     ///
-    /// With `automate`, what an automated review runs with unless the draft
-    /// says otherwise, the draft can start an automated review in its place; a
-    /// server that runs none names none.
+    /// When `automate` is `Some`, enables the automated review toggle
+    /// initialized from the server defaults.
     #[must_use]
     pub fn delegate(profile: String, label: String, automate: Option<AutomateDefaults>) -> Self {
         Self {
@@ -348,7 +343,7 @@ impl Draft {
             question: false,
             conversation: None,
             edit: false,
-            automation: automate.map(|defaults| Settings {
+            automation: automate.map(|defaults| AutomationSettings {
                 automated: false,
                 max_rounds: defaults.max_rounds,
                 escalate: defaults.escalate,
@@ -356,8 +351,7 @@ impl Draft {
         }
     }
 
-    /// Whether the draft starts an automated review, in place of one delegated
-    /// review.
+    /// Return whether submitting this draft starts an automated review.
     #[must_use]
     pub fn automated(&self) -> bool {
         self.automation
@@ -365,7 +359,7 @@ impl Draft {
             .is_some_and(|settings| settings.automated)
     }
 
-    /// The label of the button that saves the draft.
+    /// Return the submit button label for this draft.
     #[must_use]
     pub fn save(&self) -> &'static str {
         if self.automated() {
@@ -603,9 +597,10 @@ pub fn call(id: &str, draft: &Draft) -> Call {
             message: Some(body).filter(|body| !body.trim().is_empty()),
             conversation: conversation(draft).map(ToOwned::to_owned),
         }),
-        Kind::Delegate { profile, .. } if draft.automated() => {
-            Call::post(client::automations_url(id), &automation(draft, profile))
-        }
+        Kind::Delegate { profile, .. } if draft.automated() => Call::post(
+            client::automations_url(id),
+            &automation_request(draft, profile),
+        ),
         Kind::Delegate { profile, .. } => {
             Call::post(client::delegations_url(id), &DelegationRequest {
                 profile: Some(profile.clone()),
@@ -615,10 +610,8 @@ pub fn call(id: &str, draft: &Draft) -> Call {
     }
 }
 
-/// The request that starts the automated review `draft` sets up under
-/// `profile`: its settings, and the message to the delegate when one was
-/// written.
-fn automation(draft: &Draft, profile: &str) -> AutomationRequest {
+/// Build the [`AutomationRequest`] payload from a delegation draft.
+fn automation_request(draft: &Draft, profile: &str) -> AutomationRequest {
     let settings = draft.automation.as_ref();
 
     AutomationRequest {

@@ -26,8 +26,8 @@
 //! next pass, referring sends it for the assistant to evaluate, or to act on
 //! when the referral allows edits, and dismissing omits it from passes unless
 //! the reviewer shares it.
-//! An automated review ([`crate::automation`]) refers the proposals of its
-//! delegated reviews itself, with edits allowed.
+//! An automated review ([`crate::automation`]) refers its delegated review
+//! proposals automatically with edits allowed.
 //! It takes the review's `.pass` lock all the same, so a pass and a delegated
 //! review never run at once.
 
@@ -107,13 +107,13 @@ pub struct Proposal {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shared: bool,
 
-    /// Whether a referred proposal lets the assistant edit files for it when it
-    /// agrees, instead of only evaluating it.
+    /// Whether a referred proposal allows the assistant to edit files instead
+    /// of only evaluating it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edit: bool,
 
-    /// The automated review that referred the proposal, unread by the reviewer;
-    /// `None` when the reviewer answered it.
+    /// Automated review number that referred this proposal unread; `None` when
+    /// answered by the reviewer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automation: Option<u32>,
 
@@ -168,9 +168,8 @@ pub enum Answer {
     Endorse,
 
     /// The reviewer has not judged the finding.
-    /// The next pass sends it for the assistant to evaluate and propose a
-    /// change without editing any files; with `edit`, the assistant edits the
-    /// files for it when it agrees.
+    /// The next pass sends it for the assistant to evaluate without editing
+    /// files, or to edit files when `edit` is `true`.
     Refer { edit: bool },
 
     /// The reviewer disagrees; `share` sends it with the next pass all the
@@ -187,8 +186,8 @@ pub struct NewDelegation {
     pub version: u32,
     pub message: Option<String>,
 
-    /// The round of an automated review that starts it; `None` when the
-    /// reviewer does.
+    /// Automated review round that started this delegated review, or `None`
+    /// when started by the reviewer.
     pub round: Option<RoundRef>,
 }
 
@@ -275,8 +274,8 @@ impl Review {
     ///
     /// It runs in the conversation its profile's earlier runs did, or a new
     /// one, and only while no pass or other delegated review runs.
-    /// One the reviewer starts while an automated review waits ends that
-    /// automated review as superseded.
+    /// A delegated review started by the reviewer while an automated review is
+    /// waiting ends that automated review as superseded.
     pub fn delegate(&mut self, new: NewDelegation) -> Result<u32, Refusal> {
         self.writable()?;
         self.idle()?;

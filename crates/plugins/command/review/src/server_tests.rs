@@ -858,7 +858,7 @@ async fn an_automated_review_is_started_watched_and_stopped() {
     assert!(
         query
             .content
-            .contains("This delegated review is round 1 of at most 3 of automated review 1.")
+            .contains("This delegated review is round 1 of at most 3 in automated review 1.")
     );
     assert_eq!(
         watched["automation"],
@@ -880,7 +880,8 @@ async fn an_automated_review_is_started_watched_and_stopped() {
             400,
             json!({
                 "error":
-                    "Name one thing to stop: a pass, a delegated review, or an automated review."
+                    "Specify only one target to stop: a pass, a delegated review, or an automated \
+                     review."
             })
         )
     );

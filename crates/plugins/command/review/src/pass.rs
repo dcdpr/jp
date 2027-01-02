@@ -196,8 +196,8 @@ pub struct NewPass {
     /// one when the review has none, when absent.
     pub conversation: Option<String>,
 
-    /// The round of an automated review that starts it; `None` when the
-    /// reviewer does.
+    /// Automated review round that started this pass, or `None` when started by
+    /// the reviewer.
     pub round: Option<RoundRef>,
 }
 
@@ -365,8 +365,8 @@ impl Review {
     /// A pass needs a comment to send or a message, runs only while no other
     /// pass or delegated review runs, and is refused while proposals wait: it
     /// would send them under the reviewer's name unread.
-    /// One the reviewer sends while an automated review waits ends that
-    /// automated review as superseded.
+    /// A pass started by the reviewer while an automated review is waiting ends
+    /// that automated review as superseded.
     pub fn submit(&mut self, new: NewPass) -> Result<u32, Refusal> {
         self.writable()?;
         self.idle()?;
@@ -405,9 +405,9 @@ impl Review {
         Ok(number)
     }
 
-    /// Record that pass `number` sends `comments`, and reports the moves and
-    /// the suggestions answered that no pass has told the assistant of,
-    /// returning the comments the pass lists: each thread once, in order.
+    /// Record that pass `number` sends `comments` along with unreported moves
+    /// and suggestion responses, returning the deduplicated, sorted comment
+    /// numbers.
     fn send(&mut self, comments: Vec<u32>, number: u32) -> Result<Vec<u32>, Refusal> {
         // Passes that ended before running a turn never delivered their move
         // notes; re-report them in this pass.

@@ -27,35 +27,34 @@ until the delegate proposes nothing, the assistant declines everything twice in
 a row, a round limit is reached, the assistant escalates, or the reviewer stops
 it.
 
-- **Automated review**: a sequence of rounds the reviewer starts once, recorded
-  with its settings, its runs, and the reason it ended.
-- **Round**: one delegated review, followed by one pass that sends what the
-  delegated review proposed.
+- **Automated review**: a sequence of rounds started by the reviewer, recorded
+  with its settings, runs, and end reason.
+- **Round**: one delegated review followed by one pass that sends its referred
+  proposals.
 
 ## How it works when done
 
 In the browser:
 
-1. The composer **Review with…** opens has a checkbox **Automated review**,
-   unchecked by default.
-   Checking it shows the maximum number of rounds and a checkbox **Let the
-   assistant escalate to me**, and renames **Start** to **Start automated
+1. The composer opened by **Review with…** has an **Automated review**
+   checkbox, unchecked by default.
+   Checking it reveals the **Maximum rounds** input and an **Allow the assistant
+   to escalate to me** checkbox, and renames **Start** to **Start automated
    review**.
-   While proposals wait it is disabled and says why.
-2. Starting runs the delegated review of round 1 at once.
+   While proposals are waiting, the checkbox is disabled with an explanation.
+2. Starting runs round 1's delegated review immediately.
    Proposals appear as the delegate writes them.
 3. When the delegated review ends, its proposals are referred with edits
-   allowed, and the header shows `Pass 3 starts in 5s` with **Cancel**.
+   allowed, and the header displays `Pass 3 starts in 5s` with **Cancel**.
 4. The pass runs, and the replies and edits appear as they do for any pass.
 5. The same countdown runs before the next delegated review, and so on.
-6. When the automated review ends, the comments panel says why, and the "What
-   changed" group of the header picker has an entry `Automated review 1` for
-   the diff from its first version to its last.
+6. When the automated review ends, the comments panel displays why, and the
+   "What changed" group of the header picker includes `Automated review 1` for
+   the diff from its start version to its end version.
 
-The reviewer can start an automated review at any point in a review, and any
-number of them, one at a time.
-Each one counts its rounds from 1.
-Comments the reviewer drafted before starting go out with the first pass.
+The reviewer can run multiple automated reviews over the life of a review, one
+at a time, each numbering its rounds from 1.
+Comments drafted by the reviewer before starting go out with the first pass.
 
 From the terminal:
 
@@ -88,37 +87,37 @@ Versions 4 to 6: `jp review diff R-1h4k2m9 --from 4 --to 6`.
   not read them.
 - **Escalation is a verdict**, not a tool, so a setting of one automated review
   does not stay enabled in the conversation afterwards.
-- **A request names settings, never configurations**: a profile name, numbers,
-  and booleans, the rule `api::pass_request` applies to passes.
-- **Starting is refused while proposals wait** or a pass or delegated review
-  runs, the rule **Send** follows.
+- **A request names settings, never raw config overlays**: a profile name,
+  numbers, and booleans, matching the restriction `api::pass_request` applies to
+  passes.
+- **Starting is refused while proposals wait** or while a pass or delegated
+  review is running, matching **Send**.
 
 ## Refer with edits allowed
 
-Referring a proposal gains a flag that says whether the assistant may edit files
-for it:
+Referring a proposal gains a flag controlling whether the assistant may edit
+files for it:
 
-| Refer         | The assistant                                            | Used by                         |
-| ------------- | -------------------------------------------------------- | ------------------------------- |
-| without edits | evaluates and replies `decline` or `suggest`, as now     | the reviewer, by default        |
-| with edits    | judges the finding and edits when it agrees, any verdict | automated reviews, the reviewer |
+| Refer         | Assistant behavior                                        | Used by                         |
+| ------------- | --------------------------------------------------------- | ------------------------------- |
+| without edits | evaluates and replies `decline` or `suggest`              | the reviewer, by default        |
+| with edits    | judges the finding and edits when it agrees (any verdict) | automated reviews, the reviewer |
 
-- `Answer::Refer` carries the flag, as `Answer::Dismiss` carries `share`, and
-  the `Proposal` records it, with the number of the automated review that
-  referred it when one did.
-- `jp review refer --edit`, and `edit` in the bodies of the two refer endpoints.
-- In the browser, the composer of **Refer** and **Refer all** has a checkbox,
-  checked by default, that keeps the assistant from editing.
-  Unchecking it refers with edits.
-- The pass message heading says who referred the comment: the reviewer, or
+- `Answer::Refer` carries `edit` (mirroring `share` on `Answer::Dismiss`), and
+  `Proposal` records `edit` along with the automated review number when referred
+  by an automated review.
+- `jp review refer --edit`, and `edit` in the bodies of both refer endpoints.
+- In the browser, the composer for **Refer** and **Refer all** has an **Evaluate
+  only** checkbox, checked by default; unchecking it refers with edits allowed.
+- The pass message heading identifies who referred the comment: the reviewer, or
   `automated review 1, unread by the reviewer`.
-  The line under it that forbids edits (`REFERRED_INSTRUCTION` in `prompt.rs`)
-  gets a counterpart that allows them.
-  It is written in the message because `review.toml` belongs to the workspace,
-  and an older copy tells the assistant not to edit for any referred comment.
-- `review_apply` applies a suggestion referred with edits without waiting for
-  the assistant to reply first.
-- The paragraph on referred comments in `config/review.toml` describes both.
+  The line under it embeds an edits-allowed counterpart to
+  `REFERRED_INSTRUCTION` (`prompt.rs`) so older workspace copies of
+  `review.toml` cannot block edits on referred comments.
+- `review_apply` applies a suggestion referred with edits without requiring a
+  prior evaluation reply.
+- The paragraph on referred comments in `config/review.toml` describes both
+  modes.
 
 ## The record
 
@@ -162,17 +161,17 @@ for it:
 
 ## Stop rules
 
-| Reason             | When                                                                     |
-| ------------------ | ------------------------------------------------------------------------ |
-| `nothing_proposed` | A delegated review proposed nothing, and nothing waits on the assistant. |
-| `declined_twice`   | Every verdict in the passes of two rounds in a row is `decline`.         |
-| `max_rounds`       | The last allowed round ended.                                            |
-| `escalated`        | The assistant replied `escalate` to a comment.                           |
-| `cancelled`        | The reviewer cancelled the countdown, or stopped a run it started.       |
-| `superseded`       | A pass or delegated review it did not start was recorded during a wait.  |
-| `run_failed`       | A run ended other than `completed`.                                      |
-| `unanswered`       | A pass left a comment it sent without a reply.                           |
-| `interrupted`      | The server shut down, or the driving process exited.                     |
+| Reason             | When                                                                      |
+| ------------------ | ------------------------------------------------------------------------- |
+| `nothing_proposed` | A delegated review proposed nothing, and no comments await the assistant. |
+| `declined_twice`   | Every assistant verdict in two consecutive rounds is `decline`.           |
+| `max_rounds`       | The maximum number of rounds completed.                                   |
+| `escalated`        | The assistant replied `escalate` to a comment.                            |
+| `cancelled`        | The reviewer cancelled the countdown or stopped an active run.            |
+| `superseded`       | An external pass or delegated review was recorded during a wait.          |
+| `run_failed`       | A run did not complete or could not start.                                |
+| `unanswered`       | A pass left at least one sent comment without an assistant reply.         |
+| `interrupted`      | The server shut down or the driving process exited.                       |
 
 `declined_twice` gives the delegate one round to argue: the assistant declines
 everything, the delegate may reply in the threads, and the automated review ends
@@ -214,24 +213,24 @@ It makes no change to the files.
 - A wait precedes every run after the first, including the pass of round 1,
   since that is the last moment before files are edited.
 - `POST /api/reviews/{id}/stop` gains `automation`.
-  It ends the automated review during a wait, and stops the running run first
-  when there is one.
+  It ends the automated review during a wait, or stops the active run first when
+  one is in flight.
   Stopping that run by its own number ends the automated review as well.
-- Ctrl-C does the same where `jp review automate` runs.
-- On shutdown the server stops the run as it does now, and ends the automated
+- Ctrl-C applies the same behavior where `jp review automate` runs.
+- On shutdown, the server stops any active run and marks each driven automated
   review as `interrupted`.
 
 ## Configuration
 
 ```toml
 [plugins.command.review.options.automate]
-# Rounds an automated review runs at most. 10 by default.
+# Maximum number of rounds. Defaults to 10.
 max_rounds = 10
 
-# Seconds it waits before each run after the first. 5 by default.
+# Delay in seconds before each run after the first. Defaults to 5.
 delay_secs = 5
 
-# Whether the assistant may escalate to the reviewer. true by default.
+# Whether the assistant may escalate comments to the reviewer. Defaults to true.
 escalate = true
 ```
 
@@ -241,13 +240,13 @@ The profile defaults to `delegate.default`.
 
 ## Surfaces
 
-| Operation            | CLI                                                           | Browser                     | HTTP                                 |
-| -------------------- | ------------------------------------------------------------- | --------------------------- | ------------------------------------ |
-| Start                | `automate ID [--profile] [--max-rounds] [--no-escalate] [-m]` | **Review with…**, checkbox  | `POST /api/reviews/{id}/automations` |
-| Stop                 | Ctrl-C where it runs                                          | **Cancel**, **Stop**        | `POST /api/reviews/{id}/stop`        |
-| Read how it went     | `show`                                                        | the comments panel          | `GET /api/reviews/{id}`              |
-| Diff what it changed | `diff --from N --to M`, which it prints when it ends          | the header picker           | the existing diff endpoint           |
-| Refer with edits     | `refer --edit`                                                | the checkbox on **Refer**   | `edit` on the refer bodies           |
+| Operation            | CLI                                                           | Browser                    | HTTP                                 |
+| -------------------- | ------------------------------------------------------------- | -------------------------- | ------------------------------------ |
+| Start                | `automate ID [--profile] [--max-rounds] [--no-escalate] [-m]` | **Review with…**, checkbox | `POST /api/reviews/{id}/automations` |
+| Stop                 | Ctrl-C where it runs                                          | **Cancel**, **Stop**       | `POST /api/reviews/{id}/stop`        |
+| Read how it went     | `show`                                                        | the comments panel         | `GET /api/reviews/{id}`              |
+| Diff what it changed | `diff --from N --to M`, which it prints when it ends          | the header picker          | the existing diff endpoint           |
+| Refer with edits     | `refer --edit`                                                | the checkbox on **Refer**  | `edit` on the refer bodies           |
 
 `-m` is a message to the delegate, sent with the delegated review of round 1.
 `GET /api/reviews/{id}` lists automated reviews beside passes and delegated

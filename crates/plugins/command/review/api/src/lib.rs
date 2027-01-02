@@ -17,8 +17,8 @@
 //!   both the terminal and browser.
 //! - [`rename`] defines tracked-file rename records and resolves former file
 //!   paths to their current tracked paths.
-//! - [`automation`] defines the record of an automated review, and says how an
-//!   ended one went.
+//! - [`automation`] defines automated review records and formats completion
+//!   summaries.
 //!
 //! Identifiers travel as the text `jp review` prints: `R-1h4k2m9` for a review,
 //! `R-1h4k2m9#2` for a comment, and `jp-c17629384710` for a conversation.

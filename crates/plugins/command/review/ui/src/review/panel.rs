@@ -168,9 +168,8 @@ fn settle(page: Page) -> Option<impl RenderHtml> {
     )
 }
 
-/// The automated reviews so far: where the latest stands, or why it ended, with
-/// a link to what it changed, and the ones before it folded away; nothing for a
-/// review that has had none.
+/// Render automated review summaries in the comments panel: the latest
+/// automated review expanded, with earlier ones collapsed beneath it.
 fn automations(page: Page) -> Option<impl RenderHtml> {
     let view = page.view.get();
     let automations: Vec<Automation> = page.review.with(|review| {
@@ -178,7 +177,7 @@ fn automations(page: Page) -> Option<impl RenderHtml> {
             .as_ref()
             .map_or_default(|review| review.automations.clone())
     });
-    let changed = layout::automated(&automations);
+    let changed = layout::changed_automations(&automations);
     let (last, earlier) = automations.split_last()?;
 
     let earlier = (!earlier.is_empty()).then(|| {
@@ -199,9 +198,8 @@ fn automations(page: Page) -> Option<impl RenderHtml> {
     Some((automation_outcome(page, &view, last, &changed), earlier))
 }
 
-/// Where `automation` stands, or why it ended, under a heading naming it, with
-/// a link to what it changed when it is among `changed`, the automated reviews
-/// that changed the files ([`layout::automated`]).
+/// Render one automated review summary card, including a "What changed" link
+/// when `automation` appears in `changed` ([`layout::changed_automations`]).
 fn automation_outcome(
     page: Page,
     view: &ReviewView,

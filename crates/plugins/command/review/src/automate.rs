@@ -1,27 +1,23 @@
-//! `jp review automate`: start an automated review and drive it until a stop
-//! rule ends it.
+//! `jp review automate`: CLI driver for automated reviews.
 //!
-//! The rules are [`automation::step`]'s; this module does what each step says:
+//! Uses [`automation::step`] to determine each next action:
 //!
-//! 1. Take the review's `.automation` lock ([`Store::lock_automation`]), held
-//!    for as long as the command drives, and record the automated review
-//!    ([`begin`]).
-//! 2. Run the delegated review of a round the way `jp review delegate` does,
-//!    and its pass the way `jp review submit` does, each under the review's
-//!    `.pass` lock.
-//! 3. Refer what a delegated review proposed, with edits allowed ([`refer`]).
-//! 4. Before each run after the first, record the run as the next one
-//!    ([`schedule`]) and wait until it is due.
-//! 5. Record why the automated review ended ([`end`]).
+//! 1. Acquire the review `.automation` lock ([`Store::lock_automation`]) for
+//!    the lifetime of the automated review and record its start ([`begin`]).
+//! 2. Run each round's delegated review (`jp review delegate`) and pass (`jp
+//!    review submit`), each under the review `.pass` lock.
+//! 3. Refer pending proposals unread with edits allowed ([`refer`]).
+//! 4. Before each run after the first, record the scheduled run ([`schedule`])
+//!    and wait until it is due.
+//! 5. Record the end reason ([`end`]).
 //!
-//! Ctrl-C reaches the command as the host's `shutdown`: during a wait it ends
-//! the automated review at once, and during a run it stops the run's turn
+//! Ctrl-C arrives as a host `shutdown` message: during a wait it ends the
+//! automated review immediately; during a run it interrupts the active turn
 //! first.
-//! Either way the automated review ends as `cancelled`.
+//! In both cases the automated review ends as `cancelled`.
 //!
 //! [`begin`], [`refer`], [`schedule`], and [`end`] are shared with `jp review
-//! serve` ([`crate::running`]), which drives an automated review the same way
-//! on a task of its own.
+//! serve` ([`crate::running`]), which runs the same loop in a background task.
 //!
 //! [`Store::lock_automation`]: crate::store::Store::lock_automation
 
@@ -49,25 +45,23 @@ use crate::{
     submit::{self, Ending, Incoming, Out},
 };
 
-/// What starting an automated review asks for.
+/// Parameters for starting an automated review.
 ///
-/// It names settings, never configurations: a profile, numbers, and booleans.
-/// What is `None` takes its default from
-/// `plugins.command.review.options.automate`.
+/// Specifies settings rather than raw config overlays.
+/// Omitted fields default to `plugins.command.review.options.automate`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Request {
-    /// The profile the delegated reviews run under; the default one when
-    /// `None`.
+    /// Delegated review profile name; uses the default profile when `None`.
     pub profile: Option<String>,
 
-    /// The number of rounds to run at most.
+    /// Maximum number of rounds.
     pub max_rounds: Option<u32>,
 
     /// Whether the assistant may reply `escalate`.
     pub escalate: Option<bool>,
 
-    /// A message to the delegate, sent with the delegated review of round 1; a
-    /// message holding only whitespace is none.
+    /// Optional instructions for the delegate, sent with round 1.
+    /// Whitespace-only strings are normalized to `None`.
     pub message: Option<String>,
 }
 
@@ -89,25 +83,22 @@ impl Request {
     }
 }
 
-/// Why an automated review of the review `id` can't be driven from here:
-/// another process drives one.
+/// Conflict message returned when another process holds the review
+/// `.automation` lock.
 pub(crate) fn held(id: ReviewId) -> String {
     format!("An automated review of {id} is running; stop it where it runs.")
 }
 
-/// How long an automated review waits before each run after the first, as the
-/// options of `ctx` say.
+/// Configured delay before each run after the first.
 pub(crate) fn delay(ctx: &Context<'_>) -> Duration {
     Duration::seconds(i64::from(ctx.options.automate.delay_secs))
 }
 
-/// Record the working tree as a new version when it changed since the latest
-/// one, then record the automated review `request` asks for, returning its
-/// number and the review.
+/// Snapshot any working-tree changes as a new version and record a new
+/// automated review, returning its number and updated review state.
 ///
-/// The caller holds the review's `.automation` lock, so an automated review an
-/// earlier process left without an end is recorded as interrupted first: that
-/// process is gone.
+/// The caller must hold the review `.automation` lock; any unfinished automated
+/// review left by an exited process is marked `interrupted` first.
 pub(crate) fn begin(
     ctx: &Context<'_>,
     id: ReviewId,
@@ -118,8 +109,9 @@ pub(crate) fn begin(
         .profile(request.profile.as_deref())
         .map_err(Failure::Invalid)?;
     let defaults = ctx.options.automate;
-    let max_rounds = options::max_rounds(request.max_rounds.unwrap_or(defaults.max_rounds))
-        .map_err(|problem| Failure::Invalid(format!("The number of rounds {problem}.")))?;
+    let max_rounds =
+        options::validate_max_rounds(request.max_rounds.unwrap_or(defaults.max_rounds))
+            .map_err(|problem| Failure::Invalid(format!("Maximum rounds {problem}.")))?;
     let escalate = request.escalate.unwrap_or(defaults.escalate);
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
@@ -146,11 +138,11 @@ pub(crate) fn begin(
     })
 }
 
-/// Refer the proposals waiting in the review `id` to the assistant, with edits
-/// allowed, on behalf of automated review `number`.
+/// Refer all pending proposals unread with edits allowed on behalf of automated
+/// review `number`.
 ///
-/// Does nothing when that automated review ended meanwhile, which the next step
-/// finds.
+/// No-op if the automated review has already ended; the next
+/// [`automation::step`] call observes the ended state.
 pub(crate) fn refer(ctx: &Context<'_>, id: ReviewId, number: u32) -> Result<(), String> {
     let at = now();
 
@@ -161,11 +153,10 @@ pub(crate) fn refer(ctx: &Context<'_>, id: ReviewId, number: u32) -> Result<(), 
         })
 }
 
-/// Record `next` as the run automated review `number` of the review `id` waits
-/// to start.
+/// Record `next` as the scheduled next run for automated review `number`.
 ///
-/// Does nothing when that automated review ended meanwhile, which the next step
-/// finds.
+/// No-op if the automated review has already ended; the next
+/// [`automation::step`] call observes the ended state.
 pub(crate) fn schedule(
     ctx: &Context<'_>,
     id: ReviewId,
@@ -179,11 +170,10 @@ pub(crate) fn schedule(
         })
 }
 
-/// End automated review `number` of the review `id` for `reason`, which is
-/// about `comments`, with `error` saying why a run couldn't start, returning
-/// the updated review.
+/// Record the end of automated review `number` with `reason`, associated
+/// `comments`, and optional startup `error`, returning the updated review.
 ///
-/// One that ended already keeps the reason it ended for.
+/// Preserves the existing end record if the automated review already ended.
 pub(crate) fn end(
     ctx: &Context<'_>,
     id: ReviewId,
@@ -200,10 +190,10 @@ pub(crate) fn end(
     })
 }
 
-/// Start an automated review of the review `id`, run its rounds until a stop
-/// rule ends it, and say how it went.
+/// Run an automated review on `id` until a stop rule ends it and return the
+/// command output.
 ///
-/// The host's messages arrive on `stdin`, and this plugin's go out on `stdout`.
+/// Reads host messages from `stdin` and writes plugin messages to `stdout`.
 pub(crate) fn automate(
     ctx: &Context<'_>,
     id: ReviewId,
@@ -232,8 +222,8 @@ pub(crate) fn automate(
     let review = match driver.drive() {
         Ok(review) => review,
         Err(error) => {
-            // Whatever kept a step from being done may keep this from being
-            // recorded too; the next reader then records it as interrupted.
+            // If writing the end record also fails, the next reader marks it
+            // interrupted once the `.automation` lock is released.
             let why = Some(error.clone());
             drop(end(ctx, id, number, Reason::Interrupted, vec![], why));
             return Err(error);
@@ -243,32 +233,27 @@ pub(crate) fn automate(
     report(ctx, id, &review, number)
 }
 
-/// The command driving one automated review.
+/// CLI loop driving a single automated review.
 struct Driver<'a, 'o, W> {
     ctx: &'a Context<'a>,
     id: ReviewId,
-
-    /// The automated review's number.
     number: u32,
-
     inbox: Inbox,
     out: &'a Out<'o, W>,
 
-    /// The message to the delegate, until the delegated review of round 1 takes
-    /// it.
+    /// Instructions for the delegate, consumed by round 1.
     message: Option<String>,
 
-    /// The run the command said it waits for, which it doesn't name again when
-    /// the run starts.
+    /// Run already announced by a countdown line, so `run()` does not repeat
+    /// the header.
     announced: Option<(u32, RunKind)>,
 
-    /// Whether the command prints text, rather than one JSON record at the end.
+    /// Whether to stream text progress rather than emit a single JSON object.
     text: bool,
 }
 
 impl<W: Write + Send> Driver<'_, '_, W> {
-    /// Do what each step says until the automated review has ended, returning
-    /// the review as it stands then.
+    /// Execute steps from [`automation::step`] until the automated review ends.
     fn drive(&mut self) -> Result<Review, String> {
         loop {
             let review = self.ctx.store.peek(self.id)?;
@@ -280,16 +265,14 @@ impl<W: Write + Send> Driver<'_, '_, W> {
                 Step::Stop { reason, comments } => {
                     return end(self.ctx, self.id, self.number, reason, comments, None);
                 }
-                Step::Nothing => return self.settled(review),
+                Step::Nothing => return self.ensure_ended(review),
             }
         }
     }
 
-    /// The review once no step is left: the automated review ended.
-    ///
-    /// A run it started that never recorded how it ended would leave it without
-    /// a step and without an end, so it is ended as interrupted.
-    fn settled(&self, review: Review) -> Result<Review, String> {
+    /// Return `review` once no step remains, marking the automated review as
+    /// `interrupted` if an unfinished run left it without an end record.
+    fn ensure_ended(&self, review: Review) -> Result<Review, String> {
         let ended = review
             .automations
             .get(self.number)
@@ -305,15 +288,14 @@ impl<W: Write + Send> Driver<'_, '_, W> {
         end(self.ctx, self.id, self.number, reason, vec![], error)
     }
 
-    /// Run the run of `kind` in `round`, naming it first unless the wait for it
-    /// did.
+    /// Execute the run of `kind` in `round`, printing its header unless already
+    /// announced by the preceding countdown.
     ///
-    /// A run the host's `shutdown` stopped ends the automated review as
-    /// cancelled, and one that couldn't start, or record how it ended, as
-    /// failed.
+    /// Ends the automated review as `cancelled` on host shutdown, or as
+    /// `run_failed` if starting or finishing the run fails.
     fn run(&mut self, review: &Review, round: u32, kind: RunKind) -> Result<(), String> {
         if self.text && self.announced != Some((round, kind)) {
-            let name = run_name(kind, review.upcoming(kind));
+            let name = run_name(kind, review.next_run_number(kind));
             self.out.say(&format!("Round {round}: {name}.\n"));
         }
         let started = RoundRef {
@@ -334,8 +316,8 @@ impl<W: Write + Send> Driver<'_, '_, W> {
         Ok(())
     }
 
-    /// Run the delegated review `started` starts, under the automated review's
-    /// profile, holding the review's `.pass` lock.
+    /// Run a delegated review for `started` under the configured profile while
+    /// holding the review `.pass` lock.
     fn delegate(&mut self, review: &Review, started: RoundRef) -> Result<(), String> {
         let (ctx, id) = (self.ctx, self.id);
         let named = review
@@ -358,8 +340,8 @@ impl<W: Write + Send> Driver<'_, '_, W> {
         Ok(())
     }
 
-    /// Run the pass `started` starts, which sends every comment waiting on the
-    /// assistant, holding the review's `.pass` lock.
+    /// Run a pass for `started` sending all pending comments while holding the
+    /// review `.pass` lock.
     fn pass(&mut self, started: RoundRef) -> Result<(), String> {
         let (ctx, id) = (self.ctx, self.id);
         let request = submit::Request::in_round(id, started);
@@ -377,11 +359,10 @@ impl<W: Write + Send> Driver<'_, '_, W> {
         Ok(())
     }
 
-    /// Wait until `next` is due, recording it and saying so first when the
-    /// review doesn't hold it yet.
+    /// Schedule `next` if not already recorded and wait until `next.at`.
     ///
-    /// The host's `shutdown` ends the automated review as cancelled, and a host
-    /// that went away as interrupted.
+    /// Ends the automated review as `cancelled` on host shutdown or as
+    /// `interrupted` if the host disconnects.
     fn wait(&mut self, review: &Review, next: NextRun) -> Result<(), String> {
         let recorded = review
             .automations
@@ -396,54 +377,55 @@ impl<W: Write + Send> Driver<'_, '_, W> {
             self.out.say(&format!(
                 "Round {}: {} starts in {}s. Ctrl-C stops the automated review.\n",
                 next.round,
-                run_name(next.kind, review.upcoming(next.kind)),
+                run_name(next.kind, review.next_run_number(next.kind)),
                 delay(self.ctx).num_seconds()
             ));
         }
 
         match self.inbox.wait_until(next.at) {
-            Waited::Due => {}
-            Waited::Stopped => drop(self.end(Reason::Cancelled, None)?),
-            Waited::Gone(error) => drop(self.end(Reason::Interrupted, Some(error))?),
+            WaitOutcome::Due => {}
+            WaitOutcome::Stopped => drop(self.end(Reason::Cancelled, None)?),
+            WaitOutcome::Disconnected(error) => {
+                drop(self.end(Reason::Interrupted, Some(error))?);
+            }
         }
 
         Ok(())
     }
 }
 
-/// How a wait for a run ended.
+/// Outcome of waiting for a scheduled run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Waited {
-    /// The run is due.
+enum WaitOutcome {
+    /// The scheduled start time was reached.
     Due,
 
-    /// The host asked the plugin to stop.
+    /// The host sent a `shutdown` message.
     Stopped,
 
-    /// The host went away, as this says.
-    Gone(String),
+    /// Reading from the host failed or hit EOF.
+    Disconnected(String),
 }
 
-/// The host's messages, read on a thread of their own, so a wait for a run ends
-/// when the host asks the plugin to stop.
+/// Background reader for host messages on `stdin`, enabling timed waits that
+/// wake immediately on `shutdown`.
 ///
-/// A message is read only once it is asked for: what the host sends is answered
-/// in the order the command gets to it.
+/// Reads on demand so unread messages remain buffered until requested.
 struct Inbox {
-    /// Asks the reading thread for the next message.
+    /// Signals the reader thread to read the next message from `stdin`.
     wanted: Sender<()>,
 
     messages: Receiver<Result<HostToPlugin, String>>,
 
-    /// Whether a message was asked for that hasn't arrived.
+    /// Whether a read request is currently in flight on the reader thread.
     asked: bool,
 
-    /// Whether the host asked the plugin to stop.
+    /// Whether the host has sent a `shutdown` message.
     stopped: bool,
 }
 
 impl Inbox {
-    /// Read the host's messages from `stdin`, each when it is asked for.
+    /// Spawn a background reader for host messages on `stdin`.
     fn new(stdin: impl BufRead + Send + 'static) -> Self {
         let (wanted, wants) = mpsc::channel::<()>();
         let (deliver, messages) = mpsc::channel();
@@ -451,10 +433,9 @@ impl Inbox {
             let mut stdin = stdin;
             while wants.recv().is_ok() {
                 let message = stdio::read(&mut stdin, BINARY);
-                let gone = message.is_err();
-                // A receiver that is gone has no use for what is read next,
-                // and a host that is gone sends nothing more.
-                if deliver.send(message).is_err() || gone {
+                let disconnected = message.is_err();
+                // Stop reading if the receiver dropped or the host disconnected.
+                if deliver.send(message).is_err() || disconnected {
                     break;
                 }
             }
@@ -468,12 +449,13 @@ impl Inbox {
         }
     }
 
-    /// The host's next message, waiting at most `timeout` for it, or for as
-    /// long as it takes when `None`; `None` when none arrived in time.
+    /// Read the next host message, waiting up to `timeout` (or indefinitely
+    /// when `None`).
+    /// Returns `None` on timeout.
     fn next_within(&mut self, timeout: Option<Timeout>) -> Option<Result<HostToPlugin, String>> {
-        let gone = || Some(Err("the host closed the connection".to_owned()));
+        let disconnected = || Some(Err("the host closed the connection".to_owned()));
         if !self.asked && self.wanted.send(()).is_err() {
-            return gone();
+            return disconnected();
         }
         self.asked = true;
 
@@ -491,24 +473,22 @@ impl Inbox {
                 Some(message)
             }
             Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => gone(),
+            Err(RecvTimeoutError::Disconnected) => disconnected(),
         }
     }
 
-    /// Wait until `due`, or until the host asks the plugin to stop or goes
-    /// away.
+    /// Wait until `due`, or until the host sends `shutdown` or disconnects.
     ///
-    /// Anything else the host sends meanwhile answers nothing the command
-    /// asked, and is dropped.
-    fn wait_until(&mut self, due: DateTime<Utc>) -> Waited {
+    /// Discards any unexpected host messages arriving during the wait.
+    fn wait_until(&mut self, due: DateTime<Utc>) -> WaitOutcome {
         loop {
             let Ok(left) = (due - Utc::now()).to_std() else {
-                return Waited::Due;
+                return WaitOutcome::Due;
             };
             match self.next_within(Some(left)) {
-                None => return Waited::Due,
-                Some(Ok(HostToPlugin::Shutdown)) => return Waited::Stopped,
-                Some(Err(error)) => return Waited::Gone(error),
+                None => return WaitOutcome::Due,
+                Some(Ok(HostToPlugin::Shutdown)) => return WaitOutcome::Stopped,
+                Some(Err(error)) => return WaitOutcome::Disconnected(error),
                 Some(Ok(_)) => {}
             }
         }
@@ -522,15 +502,15 @@ impl Incoming for Inbox {
     }
 }
 
-/// What the command prints once the automated review has ended: how it went and
-/// what it changed, or a record under `jp -F json`, and an error when a run
-/// failed or the host went away.
+/// Format final command output for automated review `number`: text summary or
+/// JSON record, with a non-zero failure message if a run failed or the host
+/// disconnected.
 fn report(ctx: &Context<'_>, id: ReviewId, review: &Review, number: u32) -> Result<Output, String> {
     let automation = review
         .automations
         .get(number)
         .ok_or_else(|| format!("{id} has no automated review {number}."))?;
-    let failed = failure(review, number);
+    let failed = failure_message(review, number);
 
     let mut output = if ctx.format.is_json() {
         json(&AutomationReply {
@@ -538,7 +518,7 @@ fn report(ctx: &Context<'_>, id: ReviewId, review: &Review, number: u32) -> Resu
             automation: automation.clone(),
         })?
     } else if failed.is_some() {
-        // The failure says how it ended.
+        // The failure message already includes the end summary.
         Output::default()
     } else {
         Output::from(render::automation_end(&id.to_string(), automation))
@@ -548,10 +528,10 @@ fn report(ctx: &Context<'_>, id: ReviewId, review: &Review, number: u32) -> Resu
     Ok(output)
 }
 
-/// The error automated review `number` of `review` ends the command with: how
-/// it ended, when a run failed or the process driving it lost its host, with
-/// what the run that failed says went wrong.
-fn failure(review: &Review, number: u32) -> Option<String> {
+/// Return the command failure message if automated review `number` ended with
+/// [`Reason::RunFailed`] or [`Reason::Interrupted`], appending the last run's
+/// error when present.
+fn failure_message(review: &Review, number: u32) -> Option<String> {
     let automation = review.automations.get(number)?;
     let ended = automation.ended.as_ref()?;
     if !matches!(ended.reason, Reason::RunFailed | Reason::Interrupted) {

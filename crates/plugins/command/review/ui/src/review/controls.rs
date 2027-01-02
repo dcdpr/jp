@@ -1,8 +1,6 @@
-//! The top bar's controls: starting a delegated review, which its composer can
-//! turn into an automated one, sending the comments that wait to the assistant,
-//! stopping the pass or delegated review the server runs, cancelling the
-//! automated review it drives while that waits, and opening a closed review
-//! again.
+//! Top-bar action controls: starting a delegated or automated review, sending
+//! pending comments, stopping an active run, cancelling a waiting automated
+//! review, and reopening a closed review.
 
 use std::iter;
 
@@ -22,15 +20,12 @@ use crate::{
     widget::{self, Tone},
 };
 
-/// The top bar's controls: starting a delegated review and sending the comments
-/// that wait to the assistant, or stopping the pass or delegated review this
-/// server runs, or cancelling the automated review it drives while that waits;
-/// and opening a closed review again.
+/// Render top-bar controls for starting runs, sending passes, stopping active
+/// work, cancelling waiting automated reviews, or reopening a closed review.
 ///
-/// While a pass or delegated review runs, neither is started: the two hold the
-/// same lock.
-/// While an automated review runs, nothing is started either: a pass or
-/// delegated review the reviewer started would end it.
+/// Starting new passes or delegated reviews is hidden while a run or automated
+/// review is active: runs share the `.pass` lock, and starting a manual run
+/// would supersede an active automated review.
 pub(super) fn controls(page: Page) -> impl RenderHtml {
     move || {
         if !write::writable(page) {
@@ -116,11 +111,10 @@ fn send(page: Page) -> AnyView {
     .into_any()
 }
 
-/// What starts a delegated review: a button for the one profile configured, or
-/// a picker of several; nothing when none is.
+/// Render the delegated review trigger (a single button for one profile, or a
+/// profile picker for multiple), or `None` if no profiles are configured.
 ///
-/// The composer it opens can start an automated review in the delegated
-/// review's place, when the server says what an automated review runs with.
+/// Passes the server's automated review defaults to the composer when present.
 fn delegate(page: Page) -> Option<AnyView> {
     let (profiles, defaults) = page.status.with(|status| {
         let status = status.as_ref()?;
@@ -201,8 +195,8 @@ fn stop(page: Page, running: &Running) {
     write::write(page, Call::post(client::stop_url(&id), &request));
 }
 
-/// End the automated review `number` while it waits to start its next run; the
-/// server ends nothing when another runs by then.
+/// Cancel waiting automated review `number`; no-op on the server if a different
+/// automated review is running.
 fn cancel(page: Page, number: u32) {
     let id = page.compose().id.get_value();
     let request = StopRequest {

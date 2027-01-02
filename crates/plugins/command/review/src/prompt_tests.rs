@@ -587,20 +587,24 @@ fn the_blobs_read_place_what_was_approved_and_read() {
     assert_eq!(read.into_iter().collect::<Vec<_>>(), ["first", "second"]);
 }
 
-/// A message counts out the rounds left once three or fewer are, and says which
-/// round is the last.
 #[test]
 fn the_last_rounds_are_counted_down() {
-    assert_eq!(remaining(4), None);
-    assert_eq!(remaining(3), Some("Three rounds remain after this one."));
-    assert_eq!(remaining(2), Some("Two rounds remain after this one."));
-    assert_eq!(remaining(1), Some("One round remains after this one."));
-    assert_eq!(remaining(0), Some("This is the last round."));
+    assert_eq!(rounds_remaining_notice(4), None);
+    assert_eq!(
+        rounds_remaining_notice(3),
+        Some("Three rounds remain after this one.")
+    );
+    assert_eq!(
+        rounds_remaining_notice(2),
+        Some("Two rounds remain after this one.")
+    );
+    assert_eq!(
+        rounds_remaining_notice(1),
+        Some("One round remains after this one.")
+    );
+    assert_eq!(rounds_remaining_notice(0), Some("This is the last round."));
 }
 
-/// A pass of an automated review that keeps the assistant from escalating says
-/// so, in the message itself, and a pass the reviewer sent says nothing of
-/// automated reviews.
 #[test]
 fn a_pass_of_an_automated_review_says_whether_the_assistant_may_escalate() {
     let mut review = Review::new(
@@ -634,15 +638,15 @@ fn a_pass_of_an_automated_review_says_whether_the_assistant_may_escalate() {
         .unwrap();
 
     assert_eq!(
-        automated(&review, RunKind::Pass, 1),
-        "\n## Automated review\n\nThis pass is round 2 of at most 2 of automated review 1. The \
-         reviewer reads nothing between rounds: the comments a delegated review proposed were \
-         referred to you unread, with edits allowed.\n\nThe verdict `escalate` is not available \
-         in this automated review; reply `ask` to a comment that needs the reviewer.\n\nThis is \
-         the last round.\n"
+        automated_section(&review, RunKind::Pass, 1),
+        "\n## Automated review\n\nThis pass is round 2 of at most 2 in automated review 1. The \
+         reviewer does not read between rounds: the comments proposed by the delegated review \
+         were referred to you unread, with edits allowed.\n\nThe verdict `escalate` is not \
+         available in this automated review; reply `ask` to any comment that needs the \
+         reviewer.\n\nThis is the last round.\n"
     );
-    assert_eq!(automated(&first_pass(), RunKind::Pass, 1), "");
-    assert_eq!(automated(&review, RunKind::Delegation, 1), "");
+    assert_eq!(automated_section(&first_pass(), RunKind::Pass, 1), "");
+    assert_eq!(automated_section(&review, RunKind::Delegation, 1), "");
 }
 
 #[test]

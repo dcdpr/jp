@@ -5,7 +5,6 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 
-/// The host's messages, one JSON value a line, as the plugin reads them.
 fn lines(messages: &[HostToPlugin]) -> Cursor<Vec<u8>> {
     let mut text = String::new();
     for message in messages {
@@ -23,7 +22,6 @@ fn created() -> HostToPlugin {
     })
 }
 
-/// A minute from now: long enough that a wait for it only ends early.
 fn in_a_minute() -> DateTime<Utc> {
     Utc::now() + Duration::seconds(60)
 }
@@ -50,7 +48,7 @@ fn a_message_of_whitespace_is_none() {
 fn a_wait_ends_at_once_when_the_host_asks_to_stop() {
     let mut inbox = Inbox::new(lines(&[HostToPlugin::Shutdown]));
 
-    assert_eq!(inbox.wait_until(in_a_minute()), Waited::Stopped);
+    assert_eq!(inbox.wait_until(in_a_minute()), WaitOutcome::Stopped);
     assert!(inbox.stopped);
 }
 
@@ -60,7 +58,7 @@ fn a_wait_ends_at_once_when_the_host_asks_to_stop() {
 fn a_wait_drops_what_else_the_host_sends() {
     let mut inbox = Inbox::new(lines(&[created(), HostToPlugin::Shutdown]));
 
-    assert_eq!(inbox.wait_until(in_a_minute()), Waited::Stopped);
+    assert_eq!(inbox.wait_until(in_a_minute()), WaitOutcome::Stopped);
 }
 
 #[test]
@@ -69,7 +67,7 @@ fn a_wait_ends_when_the_host_goes_away() {
 
     let waited = inbox.wait_until(in_a_minute());
 
-    assert!(matches!(waited, Waited::Gone(_)), "{waited:?}");
+    assert!(matches!(waited, WaitOutcome::Disconnected(_)), "{waited:?}");
     assert!(!inbox.stopped);
 }
 
@@ -80,7 +78,7 @@ fn a_run_that_is_due_is_not_waited_for() {
 
     assert_eq!(
         inbox.wait_until(Utc::now() - Duration::seconds(1)),
-        Waited::Due
+        WaitOutcome::Due
     );
     assert!(!inbox.stopped);
     assert!(!inbox.asked);
@@ -96,7 +94,7 @@ fn a_wait_that_runs_out_leaves_the_next_message_to_be_read() {
 
     assert_eq!(
         inbox.wait_until(Utc::now() + Duration::milliseconds(50)),
-        Waited::Due
+        WaitOutcome::Due
     );
     assert!(inbox.asked);
 

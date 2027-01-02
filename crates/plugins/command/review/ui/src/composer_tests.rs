@@ -80,14 +80,11 @@ fn a_delegated_review_starts_under_its_profile() {
     );
 }
 
-/// What an automated review runs with unless the draft says otherwise.
 const DEFAULTS: AutomateDefaults = AutomateDefaults {
     max_rounds: 10,
     escalate: true,
 };
 
-/// A delegated review's draft, on a server that runs automated reviews, with
-/// the box that starts one checked or not.
 fn delegating(automated: bool) -> Draft {
     let mut draft = Draft::delegate("rfd".to_owned(), "RFD review".to_owned(), Some(DEFAULTS));
     if let Some(settings) = &mut draft.automation {
@@ -105,7 +102,7 @@ fn a_delegated_review_starts_alone_unless_it_is_automated() {
 
     assert_eq!(
         draft.automation,
-        Some(Settings {
+        Some(AutomationSettings {
             automated: false,
             max_rounds: 10,
             escalate: true,
@@ -127,7 +124,7 @@ fn an_automated_review_starts_under_the_profile_with_its_settings() {
     let opened = delegating(true);
     let changed = Draft {
         body: " Look at the flags. ".to_owned(),
-        automation: Some(Settings {
+        automation: Some(AutomationSettings {
             automated: true,
             max_rounds: 3,
             escalate: false,
@@ -159,7 +156,7 @@ fn an_automated_review_starts_under_the_profile_with_its_settings() {
 #[test]
 fn an_automated_review_needs_a_round() {
     let no_rounds = |automated| Draft {
-        automation: Some(Settings {
+        automation: Some(AutomationSettings {
             automated,
             max_rounds: 0,
             escalate: true,

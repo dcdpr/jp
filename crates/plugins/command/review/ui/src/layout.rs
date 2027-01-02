@@ -32,8 +32,8 @@
 //! that changed since are listed with the comments ([`changed_since`]), and a
 //! line across the text says how far the file was read ([`read_line`]).
 //!
-//! What an automated review changed is offered as a changes view of its own
-//! ([`automated`]).
+//! Automated reviews that modified files appear as selectable diffs in the view
+//! picker ([`changed_automations`]).
 
 use std::ops::RangeInclusive;
 
@@ -519,14 +519,10 @@ pub fn site(kind: &Kind, in_file: bool, wide: bool) -> Site {
     }
 }
 
-/// The automated reviews among `automations` that changed the files, each by
-/// its number, with the two versions it changed them between: the one it
-/// started with, and the latest when it ended.
-///
-/// One that runs, or ended with the files as it found them, has no changes to
-/// show.
+/// Return `(number, [from, to])` for each finished automated review that
+/// changed files between its start and end versions.
 #[must_use]
-pub fn automated(automations: &[Automation]) -> Vec<(u32, [u32; 2])> {
+pub fn changed_automations(automations: &[Automation]) -> Vec<(u32, [u32; 2])> {
     automations
         .iter()
         .filter_map(|automation| Some((automation.number, automation.span()?)))

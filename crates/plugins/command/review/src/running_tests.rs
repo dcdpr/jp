@@ -506,15 +506,15 @@ impl Fixture {
         .await;
     }
 
-    /// Wait until the server has let go of the automated review, and check that
-    /// it let go of the review's `.automation` lock with it.
-    async fn let_go(&self) {
+    /// Wait until the server stops driving the automated review and releases
+    /// the `.automation` lock.
+    async fn assert_released(&self) {
         let (passes, id) = (Arc::clone(&self.passes), self.id);
         eventually(move || passes.driving(id).is_none()).await;
 
         assert!(
             self.store.lock_automation(self.id).unwrap().is_some(),
-            ".automation is let go"
+            ".automation lock should be released"
         );
     }
 }
@@ -566,7 +566,7 @@ async fn an_automated_review_is_driven_until_nothing_is_proposed() {
     );
     let review = f.store.peek(f.id).unwrap();
     assert_eq!(review.passes.get(1).unwrap().comments, [1, 2]);
-    f.let_go().await;
+    f.assert_released().await;
 }
 
 /// Cancelling the countdown ends the automated review before the pass starts,
@@ -588,7 +588,7 @@ async fn stopping_a_waiting_automated_review_ends_it_as_cancelled() {
     let review = f.store.peek(f.id).unwrap();
     assert_eq!(review.passes.list, [] as [Pass; 0]);
     assert_eq!(f.written.queries().len(), 1);
-    f.let_go().await;
+    f.assert_released().await;
 }
 
 /// Ending an automated review while a run of its own is in flight stops the run
@@ -629,7 +629,7 @@ async fn stopping_an_automated_review_stops_its_run_first() {
         Some(Outcome::Stopped)
     );
     assert_eq!(f.written.queries().len(), 1);
-    f.let_go().await;
+    f.assert_released().await;
 }
 
 /// Stopping a run by its own number ends the automated review that started it
@@ -697,7 +697,7 @@ async fn a_pass_sent_during_a_wait_supersedes_the_automated_review() {
         f.automation().ended.map(|ended| ended.reason),
         Some(Reason::Superseded)
     );
-    f.let_go().await;
+    f.assert_released().await;
     assert_eq!(f.passes.running(f.id), Some(Run::Pass(1)));
     assert_eq!(f.written.interrupts(), [] as [InterruptRequest; 0]);
 }
@@ -739,7 +739,7 @@ async fn a_run_the_host_refuses_ends_the_automated_review() {
     assert_eq!((ended.reason, ended.error), (Reason::RunFailed, None));
     assert_eq!(
         automation.summary().as_deref(),
-        Some("Automated review 1 ended after 1 round: delegated review 1 didn't complete.")
+        Some("Automated review 1 ended after 1 round: delegated review 1 did not complete.")
     );
     let review = f.store.peek(f.id).unwrap();
     assert_eq!(
@@ -750,7 +750,7 @@ async fn a_run_the_host_refuses_ends_the_automated_review() {
             .and_then(|ended| ended.error.as_deref()),
         Some("unknown configuration `review/delegate`")
     );
-    f.let_go().await;
+    f.assert_released().await;
 }
 
 /// A run that can't be recorded, here because another process holds the
@@ -779,7 +779,7 @@ async fn a_run_that_cant_be_recorded_ends_the_automated_review() {
     assert_eq!(automation.runs, []);
     assert_eq!(f.written.queries(), [] as [QueryRequest; 0]);
     drop(held);
-    f.let_go().await;
+    f.assert_released().await;
 }
 
 /// What a request to stop finds, for each thing it can name and each thing the
@@ -793,38 +793,50 @@ fn a_stop_finds_what_it_names_among_what_runs() {
     let automation = |number| Some(Target::Automation(number));
 
     // Nothing runs.
-    assert_eq!(stop_of(None, None, None), Stop::None);
-    assert_eq!(stop_of(None, None, run(pass)), Stop::None);
-    assert_eq!(stop_of(None, None, automation(1)), Stop::None);
+    assert_eq!(resolve_stop(None, None, None), Stop::None);
+    assert_eq!(resolve_stop(None, None, run(pass)), Stop::None);
+    assert_eq!(resolve_stop(None, None, automation(1)), Stop::None);
     // A run the reviewer started.
-    assert_eq!(stop_of(reviewers, None, None), Stop::Stopping(pass));
-    assert_eq!(stop_of(reviewers, None, run(pass)), Stop::Stopping(pass));
-    assert_eq!(stop_of(reviewers, None, run(Run::Pass(2))), Stop::Other {
-        running: Target::Run(pass),
-        asked: Target::Run(Run::Pass(2)),
-    });
-    assert_eq!(stop_of(reviewers, None, automation(1)), Stop::Other {
+    assert_eq!(resolve_stop(reviewers, None, None), Stop::Stopping(pass));
+    assert_eq!(
+        resolve_stop(reviewers, None, run(pass)),
+        Stop::Stopping(pass)
+    );
+    assert_eq!(
+        resolve_stop(reviewers, None, run(Run::Pass(2))),
+        Stop::Other {
+            running: Target::Run(pass),
+            asked: Target::Run(Run::Pass(2)),
+        }
+    );
+    assert_eq!(resolve_stop(reviewers, None, automation(1)), Stop::Other {
         running: Target::Run(pass),
         asked: Target::Automation(1),
     });
     // An automated review that waits.
-    assert_eq!(stop_of(None, Some(1), None), Stop::Ending(1));
-    assert_eq!(stop_of(None, Some(1), automation(1)), Stop::Ending(1));
-    assert_eq!(stop_of(None, Some(1), automation(2)), Stop::Other {
+    assert_eq!(resolve_stop(None, Some(1), None), Stop::Ending(1));
+    assert_eq!(resolve_stop(None, Some(1), automation(1)), Stop::Ending(1));
+    assert_eq!(resolve_stop(None, Some(1), automation(2)), Stop::Other {
         running: Target::Automation(1),
         asked: Target::Automation(2),
     });
-    assert_eq!(stop_of(None, Some(1), run(pass)), Stop::Other {
+    assert_eq!(resolve_stop(None, Some(1), run(pass)), Stop::Other {
         running: Target::Automation(1),
         asked: Target::Run(pass),
     });
     // An automated review whose run is in flight.
-    assert_eq!(stop_of(own, Some(1), None), Stop::Stopping(pass));
-    assert_eq!(stop_of(own, Some(1), run(pass)), Stop::Stopping(pass));
-    assert_eq!(stop_of(own, Some(1), automation(1)), Stop::Stopping(pass));
-    // A run that superseded the automated review, whose task hasn't let go
-    // yet: ending the automated review leaves the run alone.
-    assert_eq!(stop_of(reviewers, Some(1), automation(1)), Stop::Ending(1));
+    assert_eq!(resolve_stop(own, Some(1), None), Stop::Stopping(pass));
+    assert_eq!(resolve_stop(own, Some(1), run(pass)), Stop::Stopping(pass));
+    assert_eq!(
+        resolve_stop(own, Some(1), automation(1)),
+        Stop::Stopping(pass)
+    );
+    // A run that superseded the automated review before its task finishes:
+    // ending the automated review leaves the run untouched.
+    assert_eq!(
+        resolve_stop(reviewers, Some(1), automation(1)),
+        Stop::Ending(1)
+    );
 }
 
 /// The host reports the last thing the assistant said, and the pass keeps it.

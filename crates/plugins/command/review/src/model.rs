@@ -300,7 +300,7 @@ pub enum Refusal {
     /// proposes nothing.
     NotDelegating(u32),
 
-    /// An automated review stands in the way, or can't do what was asked.
+    /// Refusal caused by automated review state or escalation rules.
     Automation(AutomationRefusal),
 
     /// Number of pending proposals awaiting the reviewer's answer.
@@ -688,8 +688,8 @@ impl Review {
     ///
     /// A reply to the reviewer's comment carries a verdict, and one to the
     /// assistant's own comment carries none.
-    /// The verdict `escalate` is refused outside a pass an automated review
-    /// started ([`Review::may_escalate`]).
+    /// The verdict `escalate` is refused outside an automated review pass with
+    /// escalation enabled ([`Review::may_escalate`]).
     pub fn answer(&mut self, number: u32, mut reply: Reply) -> Result<(), Refusal> {
         self.writable()?;
         if reply.body.trim().is_empty() {
@@ -823,9 +823,7 @@ impl Review {
 
     /// Close the review, returning `false` when it was closed already.
     ///
-    /// Refused while a pass or delegated review runs, since its turn could no
-    /// longer write to the review, and while an automated review does, since
-    /// its next run couldn't start.
+    /// Refused while a pass, delegated review, or automated review is running.
     pub fn close(&mut self, at: DateTime<Utc>) -> Result<bool, Refusal> {
         if self.closed_at.is_some() {
             return Ok(false);

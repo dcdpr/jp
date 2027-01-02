@@ -1,13 +1,12 @@
-//! The fields of the composer that turn a delegated review into an automated
-//! one: a checkbox, and under it, once checked, what an automated review does,
-//! the rounds it runs at most, and whether the assistant may escalate a comment
-//! to the reviewer.
+//! Automated review controls rendered inside the delegated review composer: an
+//! **Automated review** toggle, a short explanation, a maximum rounds input,
+//! and an escalation toggle.
 //!
-//! The composer draws them over the message to the delegate, for a draft of
-//! [`Kind::Delegate`] on a server that runs automated reviews, and the draft
-//! holds what they say ([`crate::composer::Settings`]).
-//! While proposals wait for the reviewer's answer the checkbox is disabled and
-//! says why: an automated review can't start then, and a delegated review can.
+//! Shown above the delegate instructions field for [`Kind::Delegate`] drafts
+//! when the server supports automated reviews.
+//! Draft settings are stored in [`crate::composer::AutomationSettings`].
+//! While proposals await the reviewer's answer, the toggle is disabled with a
+//! note explaining why.
 
 use leptos_dom::helpers::{event_target_checked, event_target_value};
 use reactive_graph::{computed::Memo, effect::Effect, prelude::*};
@@ -22,17 +21,16 @@ use web_sys::KeyboardEvent;
 
 use crate::{
     compose::{Compose, save_on_enter},
-    composer::{Draft, Kind, Settings},
+    composer::{AutomationSettings, Draft, Kind},
     text, widget,
 };
 
-/// What an automated review does that a delegated review doesn't, under the
-/// checkbox that starts one.
-const EXPLAINED: &str = "Refers each proposal to the assistant unread, with edits allowed, and \
-                         reviews again, until nothing is proposed.";
+/// Help text shown under the **Automated review** checkbox when enabled.
+const AUTOMATION_DESCRIPTION: &str = "Refers each proposal to the assistant unread with edits \
+                                      allowed, repeating until no new proposals are made.";
 
-/// The fields that turn the draft of `kind` into one that starts an automated
-/// review; nothing for a draft that can't start one.
+/// Render automated review controls for a [`Kind::Delegate`] draft when the
+/// server supports automated reviews; returns `None` otherwise.
 pub(crate) fn settings(compose: Compose, kind: &Kind) -> Option<impl RenderHtml + use<>> {
     let offered = compose.draft.with_untracked(|draft| {
         draft
@@ -48,11 +46,11 @@ pub(crate) fn settings(compose: Compose, kind: &Kind) -> Option<impl RenderHtml 
             .draft
             .with(|draft| draft.as_ref().is_some_and(Draft::automated))
     });
-    // Proposals that come to wait while the box is checked uncheck it: what
-    // the button starts is what the box says.
+    // Uncheck the toggle if proposals arrive while it is checked so the submit
+    // button always matches the checkbox state.
     Effect::new(move |_| {
         if compose.proposals.get() > 0 && automated.get() {
-            set(compose, |settings| settings.automated = false);
+            update_settings(compose, |settings| settings.automated = false);
         }
     });
 
@@ -63,8 +61,8 @@ pub(crate) fn settings(compose: Compose, kind: &Kind) -> Option<impl RenderHtml 
     }))
 }
 
-/// Change the settings of the automated review the open draft can start.
-fn set(compose: Compose, change: impl FnOnce(&mut Settings)) {
+/// Apply `change` to the active draft's automated review settings.
+fn update_settings(compose: Compose, change: impl FnOnce(&mut AutomationSettings)) {
     compose.draft.update(|draft| {
         if let Some(settings) = draft.as_mut().and_then(|draft| draft.automation.as_mut()) {
             change(settings);
@@ -72,12 +70,10 @@ fn set(compose: Compose, change: impl FnOnce(&mut Settings)) {
     });
 }
 
-/// The checkbox that makes the draft start an automated review, checked while
-/// `automated` says it does, over what that means once it is; or, while
-/// proposals wait, disabled over why.
+/// Render the **Automated review** checkbox and its status or explanation note.
 ///
-/// Unchecked, it is one row: on a phone the composer opens with the keyboard
-/// up, and a taller one would push its button out of view.
+/// Kept to a single row while unchecked so the submit button stays visible on
+/// mobile viewports when the on-screen keyboard is open.
 fn toggle(compose: Compose, automated: Memo<bool>) -> impl RenderHtml {
     let blocked = move || compose.proposals.get() > 0;
 
@@ -89,13 +85,13 @@ fn toggle(compose: Compose, automated: Memo<bool>) -> impl RenderHtml {
                 .prop("disabled", move || compose.saving.get() || blocked())
                 .on(ev::change, move |event| {
                     let checked = event_target_checked(&event);
-                    set(compose, |settings| settings.automated = checked);
+                    update_settings(compose, |settings| settings.automated = checked);
                 }),
             span().child("Automated review"),
         )),
         move || {
             let note = match compose.proposals.get() {
-                0 if automated.get() => Some(EXPLAINED.to_owned()),
+                0 if automated.get() => Some(AUTOMATION_DESCRIPTION.to_owned()),
                 0 => None,
                 waiting => Some(text::automation_blocked(waiting)),
             };
@@ -105,13 +101,12 @@ fn toggle(compose: Compose, automated: Memo<bool>) -> impl RenderHtml {
     ))
 }
 
-/// The number of rounds the automated review runs at most.
+/// Render the maximum rounds numeric input.
 ///
-/// A field that holds no number reads as no rounds, which the draft refuses to
-/// start with.
+/// An empty or unparseable input stores `0`, which fails draft validation.
 fn rounds(compose: Compose) -> impl RenderHtml {
     label().class(widget::FIELD).child((
-        span().child("Rounds at most"),
+        span().child("Maximum rounds"),
         input()
             .class(widget::INPUT)
             .attr("type", "number")
@@ -133,13 +128,13 @@ fn rounds(compose: Compose) -> impl RenderHtml {
             })
             .on(ev::input, move |event| {
                 let rounds = event_target_value(&event).trim().parse().unwrap_or(0);
-                set(compose, |settings| settings.max_rounds = rounds);
+                update_settings(compose, |settings| settings.max_rounds = rounds);
             }),
     ))
 }
 
-/// Whether the assistant may escalate a comment to the reviewer, which ends the
-/// automated review.
+/// Render the checkbox controlling whether the assistant may escalate comments
+/// to the reviewer.
 fn escalate(compose: Compose) -> impl RenderHtml {
     label().class(widget::CHECK).child((
         input()
@@ -155,8 +150,8 @@ fn escalate(compose: Compose) -> impl RenderHtml {
             .prop("disabled", move || compose.saving.get())
             .on(ev::change, move |event| {
                 let checked = event_target_checked(&event);
-                set(compose, |settings| settings.escalate = checked);
+                update_settings(compose, |settings| settings.escalate = checked);
             }),
-        span().child("Let the assistant escalate to me"),
+        span().child("Allow the assistant to escalate to me"),
     ))
 }

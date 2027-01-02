@@ -136,34 +136,34 @@ fn the_runs_of_an_automated_review_are_told_so_in_their_messages() {
         queries[0].content,
         format!(
             "# Review {id}, delegated review 1 (rfd)\n\nLook at the lines.\n\n## Automated \
-             review\n\nThis delegated review is round 1 of at most 5 of automated review 1. The \
-             reviewer reads nothing between rounds: your proposals go to the assistant unread, \
-             and the assistant may edit the files for them.\n\n## docs/a.md (version 1)\n\n```\n1 \
-             | # Title\n2 |\n3 | First line.\n4 | Second line.\n```\n"
+             review\n\nThis delegated review is round 1 of at most 5 in automated review 1. The \
+             reviewer does not read between rounds: your proposals go to the assistant unread, \
+             and the assistant may edit files to address them.\n\n## docs/a.md (version \
+             1)\n\n```\n1 | # Title\n2 |\n3 | First line.\n4 | Second line.\n```\n"
         )
     );
     assert_eq!(
         queries[1].content,
         format!(
-            "# Review {id}, pass 1\n\n## Automated review\n\nThis pass is round 1 of at most 5 of \
-             automated review 1. The reviewer reads nothing between rounds: the comments a \
-             delegated review proposed were referred to you unread, with edits allowed.\n\nYou \
-             may reply `escalate` to a comment that is too significant to settle without the \
-             reviewer. It makes no change to the files: the automated review ends when this pass \
-             does, and the comment waits for the reviewer. Answer the other comments as \
-             usual.\n\n## docs/a.md (version 1)\n\n```\n1 | # Title\n2 |\n3 | First line.\n4 | \
-             Second line.\n```\n\n## Comments\n\n### {id}#1 at docs/a.md:3:1-3:6, by rfd's \
-             delegated review, referred by automated review 1, unread by the reviewer\n\nThe \
-             reviewer has not judged this finding and does not stand behind it. Judge it on its \
-             merits: when it holds, edit the files for it and reply with the verdict that fits; \
-             when it doesn't, decline and say why.\n\n> First\n\nName it.\n"
+            "# Review {id}, pass 1\n\n## Automated review\n\nThis pass is round 1 of at most 5 in \
+             automated review 1. The reviewer does not read between rounds: the comments proposed \
+             by the delegated review were referred to you unread, with edits allowed.\n\nYou may \
+             reply `escalate` to a comment that is too significant to settle without the \
+             reviewer. Do not edit files for an escalated comment: the automated review ends when \
+             this pass finishes, and the comment waits for the reviewer. Answer all other \
+             comments as usual.\n\n## docs/a.md (version 1)\n\n```\n1 | # Title\n2 |\n3 | First \
+             line.\n4 | Second line.\n```\n\n## Comments\n\n### {id}#1 at docs/a.md:3:1-3:6, by \
+             rfd's delegated review, referred by automated review 1, unread by the \
+             reviewer\n\nThe reviewer has not judged this finding and does not stand behind it. \
+             Judge it on its merits: when it holds, edit the files for it and reply with the \
+             appropriate verdict; otherwise, decline and explain why.\n\n> First\n\nName it.\n"
         )
     );
     // The delegate's message goes with the delegated review of round 1 alone.
     assert!(
         queries[2].content.starts_with(&format!(
             "# Review {id}, delegated review 2 (rfd)\n\n## Automated review\n\nThis delegated \
-             review is round 2 of at most 5 of automated review 1."
+             review is round 2 of at most 5 in automated review 1."
         )),
         "{}",
         queries[2].content
@@ -225,8 +225,8 @@ fn stopping_during_a_wait_ends_it_before_the_pass_starts() {
         ran.text,
         "Automated review 1: up to 10 rounds, the assistant may escalate.\nRound 1: delegated \
          review 1.\n#1  proposed  docs/a.md:3:1-3:6: Name it.\nRound 1: pass 1 starts in 60s. \
-         Ctrl-C stops the automated review.\nAutomated review 1 ended after 1 round: the reviewer \
-         stopped it.\nNo file changed.\n"
+         Ctrl-C stops the automated review.\nAutomated review 1 ended after 1 round: stopped by \
+         the reviewer.\nNo file changed.\n"
     );
 
     let stored = stored(root.path(), &id);
@@ -307,7 +307,7 @@ fn a_wait_that_runs_out_starts_the_next_run() {
         "Automated review 1: up to 1 round, the assistant may escalate.\nRound 1: delegated \
          review 1.\n#1  proposed  docs/a.md:3:1-3:6: Name it.\nRound 1: pass 1 starts in 1s. \
          Ctrl-C stops the automated review.\n#1  decline   It is named.\nAutomated review 1 ended \
-         after 1 round: it reached its limit of 1 round.\nNo file changed.\n"
+         after 1 round: reached the limit of 1 round.\nNo file changed.\n"
     );
     // The last round says so.
     let pass = messages
@@ -395,9 +395,8 @@ fn escalate_is_refused_in_a_pass_the_reviewer_sent() {
             assert_eq!(
                 outcome.outcome["message"],
                 format!(
-                    "{review}#1 can't be escalated: the verdict `escalate` is for a pass an \
-                     automated review started, when that automated review lets you escalate. \
-                     Reply `ask` instead."
+                    "{review}#1 cannot be escalated: the verdict `escalate` is only allowed in an \
+                     automated review pass with escalation enabled. Reply `ask` instead."
                 )
             );
         })),
@@ -429,7 +428,7 @@ fn a_run_that_fails_ends_the_command_with_its_error() {
         (
             1,
             Some(
-                "Automated review 1 ended after 1 round: delegated review 1 didn't complete. the \
+                "Automated review 1 ended after 1 round: delegated review 1 did not complete. the \
                  provider is down"
             )
         )
@@ -527,10 +526,7 @@ fn an_automated_review_needs_a_round_and_a_profile() {
 
     assert_eq!(
         (no_rounds.code, no_rounds.reason.as_deref()),
-        (
-            1,
-            Some("The number of rounds must allow at least one round.")
-        )
+        (1, Some("Maximum rounds must be at least 1."))
     );
     assert_eq!(no_profile.code, 1);
     assert!(
@@ -611,7 +607,7 @@ fn an_automated_review_left_by_a_gone_process_is_recorded_as_interrupted() {
     );
     assert!(
         left.contains(
-            "Automated review 1 ended after 0 rounds: the process running it exited.\nNo file \
+            "Automated review 1 ended after 0 rounds: the driving process exited.\nNo file \
              changed.\n"
         ),
         "{left}"

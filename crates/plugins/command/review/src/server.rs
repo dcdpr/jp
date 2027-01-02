@@ -62,7 +62,7 @@ use serde_json::{Map, Value};
 use tokio::{sync::watch, time};
 
 use crate::{
-    api::{self, ApiError, Here, Reply, Workspace},
+    api::{self, ApiError, LocalRuns, Reply, Workspace},
     browser::Browser,
     id::{CommentRef, ReviewId},
     options::{Options, Overrides},
@@ -722,7 +722,7 @@ async fn detail(
     let answer = async {
         let id = api::review_id(&id)?;
         let asked = query(asked)?;
-        let here = Here {
+        let here = LocalRuns {
             run: server.passes.running(id),
             automation: server.passes.driving(id),
         };

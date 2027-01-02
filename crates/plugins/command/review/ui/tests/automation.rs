@@ -32,26 +32,27 @@ wasm_bindgen_test_configure!(run_in_browser);
 
 const ID: &str = "R-1h4k2m9";
 
-/// Where the automated review the mocked server holds stands.
+/// State of the mocked automated review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
-    /// None was started.
+    /// No automated review has started.
     Idle,
 
-    /// One waits to start its first pass, after `POST /automations`.
+    /// Automated review is waiting to start its first pass after `POST
+    /// /automations`.
     Waiting,
 
-    /// It was cancelled, after `POST /stop`.
+    /// Automated review was cancelled via `POST /stop`.
     Cancelled,
 }
 
 thread_local! {
     static STAGE: Cell<Stage> = const { Cell::new(Stage::Idle) };
 
-    /// Whether the review holds a proposal that waits for an answer.
+    /// Whether the review has a pending proposal awaiting an answer.
     static PROPOSED: Cell<bool> = const { Cell::new(false) };
 
-    /// The path and body of each `POST` the page sent.
+    /// Recorded `(path, body)` pairs for each `POST` request sent by the page.
     static POSTS: RefCell<Vec<(String, String)>> = const { RefCell::new(vec![]) };
 }
 
@@ -258,9 +259,8 @@ fn button(within: &Element, label: &str) -> Option<HtmlElement> {
 /// document without the stylesheet.
 const REVIEW_WITH: &str = "Review with RFD reviewReview";
 
-/// Mount the UI on the review's page in a container of its own, over a mocked
-/// server that holds no automated review, and a waiting proposal when
-/// `proposed` says so; returns once the button that opens the composer shows.
+/// Mount the UI for the review page over the mocked server, optionally seeding
+/// a pending proposal, and wait until the delegation button appears.
 async fn opened(proposed: bool) -> (Element, Mounted) {
     STAGE.set(Stage::Idle);
     PROPOSED.set(proposed);
@@ -351,9 +351,9 @@ async fn an_automated_review_is_started_counted_down_to_and_cancelled() {
     assert_eq!(rounds.value(), "10", "the server's default");
     assert!(escalate.checked(), "the server's default");
     assert_eq!(texts(&dialog, "p"), ["Refers each proposal to the \
-                                      assistant unread, with edits \
-                                      allowed, and reviews again, until \
-                                      nothing is proposed."]);
+                                      assistant unread with edits \
+                                      allowed, repeating until no new \
+                                      proposals are made."]);
     assert_eq!(button(&dialog, "Start"), None);
 
     type_into(&rounds, "3");
@@ -400,7 +400,7 @@ async fn an_automated_review_is_started_counted_down_to_and_cancelled() {
 
     until("the comments to say how it ended", || {
         texts(&container, "aside section p")
-            == ["Automated review 1 ended after 1 round: the reviewer stopped it."]
+            == ["Automated review 1 ended after 1 round: stopped by the reviewer."]
     })
     .await;
     assert_eq!(texts(&container, "[role=status] span"), [] as [&str; 0]);
@@ -443,9 +443,9 @@ async fn an_automated_review_is_not_offered_while_a_proposal_waits() {
     let automated = checkboxes(&dialog).remove(0);
     assert!(automated.disabled());
     assert!(!automated.checked());
-    assert_eq!(texts(&dialog, "p"), ["Answer the 1 proposal that waits \
-                                      before starting an automated \
-                                      review."]);
+    assert_eq!(texts(&dialog, "p"), [
+        "Answer the waiting proposal before starting an automated review."
+    ]);
     assert!(button(&dialog, "Start").is_some());
 
     drop(mounted);

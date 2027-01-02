@@ -146,12 +146,12 @@ pub struct DetailReply {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<Profile>,
 
-    /// The automated review running on the review, if one is.
+    /// Active automated review on this review, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub automation: Option<Automating>,
+    pub automation: Option<ActiveAutomation>,
 
-    /// What an automated review runs with unless its request says otherwise,
-    /// from `plugins.command.review.options.automate`.
+    /// Default automated review settings from
+    /// `plugins.command.review.options.automate`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automate: Option<AutomateDefaults>,
 
@@ -161,36 +161,35 @@ pub struct DetailReply {
     pub review: Option<Detail>,
 }
 
-/// The automated review running on a review.
+/// Active automated review on a review.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Automating {
-    /// Automated review number.
+pub struct ActiveAutomation {
     pub number: u32,
 
-    /// Whether this server drives it and can end it via `POST
+    /// Whether this server drives the automated review and can end it via `POST
     /// /api/reviews/{id}/stop`.
     pub stoppable: bool,
 
-    /// The run it waits to start; absent while a run of it is running.
+    /// Scheduled next run; omitted while a run is active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next: Option<Upcoming>,
+    pub next: Option<UpcomingRun>,
 }
 
-/// The run an automated review waits to start, as the server's clock counts
-/// down to it.
+/// Next run scheduled by an automated review, with the server countdown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Upcoming {
+pub struct UpcomingRun {
     pub round: u32,
     pub kind: RunKind,
 
-    /// The number the pass or delegated review takes when it starts.
+    /// Number assigned to the pass or delegated review when it starts.
     pub number: u32,
 
-    /// Seconds until it starts, by the server's clock; `0` once it is due.
+    /// Seconds until the run starts according to the server clock (`0` once
+    /// due).
     pub in_secs: u64,
 }
 
-/// What an automated review runs with unless its request says otherwise.
+/// Default settings for starting an automated review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutomateDefaults {
     pub max_rounds: u32,
@@ -259,7 +258,7 @@ pub struct Detail {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delegations: Vec<Delegation>,
 
-    /// Every automated review, in the order they were started.
+    /// Automated reviews on this review, in start order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub automations: Vec<Automation>,
 
@@ -545,13 +544,13 @@ pub struct Proposal {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shared: bool,
 
-    /// Whether a referred proposal lets the assistant edit files for it when it
-    /// agrees, instead of only evaluating it.
+    /// Whether a referred proposal allows the assistant to edit files instead
+    /// of only evaluating it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edit: bool,
 
-    /// The automated review that referred the proposal, unread by the reviewer;
-    /// `None` when the reviewer answered it.
+    /// Automated review number that referred this proposal unread; `None` when
+    /// answered by the reviewer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automation: Option<u32>,
 }
@@ -1003,8 +1002,7 @@ pub struct DelegationStarted {
 }
 
 /// Response body for `POST /api/reviews/{id}/automations`, and for `POST
-/// /api/reviews/{id}/stop` when it ends an automated review: the automated
-/// review as recorded.
+/// /api/reviews/{id}/stop` when ending a waiting automated review.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutomationReply {
     pub review: String,
@@ -1118,8 +1116,7 @@ pub enum Verdict {
     Answered,
     /// Suggests a change for the reviewer to apply, without making it.
     Suggest,
-    /// Leaves the point to the reviewer, which ends the automated review the
-    /// pass belongs to.
+    /// Defers the comment to the reviewer and ends the active automated review.
     Escalate,
 }
 

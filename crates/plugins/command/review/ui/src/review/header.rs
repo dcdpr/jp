@@ -149,11 +149,13 @@ fn showing(page: Page) -> Option<impl RenderHtml> {
     })
 }
 
-/// What `view`, which compares two versions, shows: what one of `automations`
-/// changed, when the two versions are the ones it changed the files between.
+/// Resolve a two-version comparison `view` to [`Showing::Automation`] when its
+/// span matches one of `automations`, falling back to [`Showing::Compare`].
 fn compared(view: &ReviewView, automations: &[Automation]) -> Showing {
     view.changes
-        .and_then(|changes| Showing::of_automation(changes.span, &layout::automated(automations)))
+        .and_then(|changes| {
+            Showing::of_automation(changes.span, &layout::changed_automations(automations))
+        })
         .unwrap_or(Showing::Compare)
 }
 
@@ -188,7 +190,7 @@ fn offered(review: &Detail, latest: u32) -> Vec<Choice> {
             label: text::pass(pass),
             group: "What changed",
         });
-    let automations = layout::automated(&review.automations)
+    let automations = layout::changed_automations(&review.automations)
         .into_iter()
         .rev()
         .map(|(number, [from, to])| Choice {
@@ -209,8 +211,8 @@ fn offered(review: &Detail, latest: u32) -> Vec<Choice> {
         .collect()
 }
 
-/// That a pass or a delegated review runs, and where; or, while an automated
-/// review waits, the run it waits to start and the seconds left until it does.
+/// Render the status badge for an active pass/delegated review or the countdown
+/// to an automated review's scheduled next run.
 fn running(page: Page) -> Option<impl RenderHtml> {
     let (running, upcoming) = page.status.with(|status| {
         let status = status.as_ref()?;

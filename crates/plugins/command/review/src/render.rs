@@ -59,8 +59,8 @@ fn counts(counts: &Counts) -> String {
     format!(" ({})", parts.join(", "))
 }
 
-/// A review, the closing message of each of its passes, how each of its
-/// automated reviews went, and its comments, as `jp review show` prints them.
+/// Format the review detail, closing messages, automated review summaries, and
+/// comments for `jp review show`.
 pub(crate) fn detail(detail: &Detail) -> String {
     let head = &detail.head;
     let mut out = format!("# {}: {}\n\n", head.id, head.title);
@@ -87,7 +87,7 @@ pub(crate) fn detail(detail: &Detail) -> String {
     if !detail.automations.is_empty() {
         out.push_str(&format!(
             "- **Automated reviews**: {}\n",
-            automations(&detail.automations)
+            automation_list(&detail.automations)
         ));
     }
 
@@ -107,7 +107,7 @@ pub(crate) fn detail(detail: &Detail) -> String {
         ));
     }
     for automation in &detail.automations {
-        out.push_str(&automated(&head.id, automation));
+        out.push_str(&automation_section(&head.id, automation));
     }
     out.push_str(&progress(detail));
     for view in &detail.comments {
@@ -173,9 +173,9 @@ fn delegations(delegations: &[DelegationView]) -> String {
         .join(", ")
 }
 
-/// Each automated review's number and how it ended: `1 nothing_proposed, 2
-/// running`.
-fn automations(automations: &[Automation]) -> String {
+/// Format automated review numbers and states (e.g. `1 nothing_proposed, 2
+/// running`).
+fn automation_list(automations: &[Automation]) -> String {
     automations
         .iter()
         .map(|automation| match &automation.ended {
@@ -186,20 +186,19 @@ fn automations(automations: &[Automation]) -> String {
         .join(", ")
 }
 
-/// How an automated review of the review `id` went, under a heading naming it:
-/// its settings, the runs of each round, and how it ended or what it waits for.
-fn automated(id: &str, automation: &Automation) -> String {
+/// Format an automated review section with its settings, rounds, and status.
+fn automation_section(id: &str, automation: &Automation) -> String {
     format!(
         "\n## Automated review {}\n\n{}{}{}",
         automation.number,
         automation_start(automation),
-        rounds(automation),
+        automation_rounds(automation),
         automation_state(id, automation)
     )
 }
 
-/// The settings an automated review runs with: `Automated review 1: up to 5
-/// rounds, the assistant may escalate.`
+/// Format the opening line for an automated review (e.g. `Automated review 1:
+/// up to 5 rounds, the assistant may escalate.`).
 pub(crate) fn automation_start(automation: &Automation) -> String {
     let escalate = if automation.escalate {
         "the assistant may escalate"
@@ -218,9 +217,9 @@ pub(crate) fn automation_start(automation: &Automation) -> String {
     )
 }
 
-/// The runs of each round an automated review started, a line per round: `Round
-/// 1: delegated review 2, pass 3.`
-fn rounds(automation: &Automation) -> String {
+/// Format the runs in each round of an automated review, one line per round
+/// (e.g. `Round 1: delegated review 2, pass 3.`).
+fn automation_rounds(automation: &Automation) -> String {
     let mut out = String::new();
     for round in 1..=automation.rounds() {
         let runs: Vec<String> = automation
@@ -235,8 +234,7 @@ fn rounds(automation: &Automation) -> String {
     out
 }
 
-/// Where an automated review of the review `id` stands: how it ended and what
-/// it changed ([`automation_end`]), or the run it waits to start.
+/// Format the current status or completion summary for an automated review.
 fn automation_state(id: &str, automation: &Automation) -> String {
     if automation.ended.is_some() {
         return automation_end(id, automation);
@@ -248,19 +246,14 @@ fn automation_state(id: &str, automation: &Automation) -> String {
                 RunKind::Pass => "pass",
                 RunKind::Delegation => "delegated review",
             };
-            format!(
-                "Round {}: its {run} starts at {}.\n",
-                next.round,
-                time(next.at)
-            )
+            format!("Round {}: {run} starts at {}.\n", next.round, time(next.at))
         }
         None => "Running.\n".to_owned(),
     }
 }
 
-/// How an automated review of the review `id` ended, and the versions it
-/// changed the files between, with the command that shows the change; nothing
-/// for one that runs.
+/// Format the completion summary and diff command for a finished automated
+/// review, or an empty string if still active.
 pub(crate) fn automation_end(id: &str, automation: &Automation) -> String {
     let Some(summary) = automation.summary() else {
         return String::new();
@@ -346,7 +339,7 @@ fn proposal_line(proposal: &ProposalView, reply_to: Option<u32>) -> String {
         proposal.shared,
     ) {
         (Some(_), ..) => ", endorsed by the reviewer".to_owned(),
-        (None, Some(_), ..) => referred(proposal),
+        (None, Some(_), ..) => referred_status(proposal),
         (None, None, Some(_), true) => {
             ", dismissed by the reviewer and shared with the assistant".to_owned()
         }
@@ -361,9 +354,8 @@ fn proposal_line(proposal: &ProposalView, reply_to: Option<u32>) -> String {
     )
 }
 
-/// Who referred `proposal` to the assistant, and whether the assistant may edit
-/// files for it.
-fn referred(proposal: &ProposalView) -> String {
+/// Format the referrer and edit permission clause for a referred proposal.
+fn referred_status(proposal: &ProposalView) -> String {
     match (proposal.automation, proposal.edit) {
         (Some(number), _) => format!(
             ", referred by automated review {number} to the assistant, unread by the reviewer"

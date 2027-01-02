@@ -736,8 +736,6 @@ fn a_wide_screen_opens_the_composer_under_the_button_that_asked_for_it() {
     assert_eq!(site(&range("b.md", 2), false, true), Site::Comments);
 }
 
-/// An automated review numbered `number` that started at version 2 and ended
-/// with `ended` the latest; one that runs when `ended` is `None`.
 fn automation(number: u32, ended: Option<u32>) -> Automation {
     let at = "2026-12-08T10:00:00Z".parse().unwrap();
 
@@ -772,8 +770,8 @@ fn the_automated_reviews_that_changed_the_files_name_their_versions() {
         automation(3, None),
     ];
 
-    assert_eq!(automated(&automations), [(2, [2, 5])]);
-    assert_eq!(automated(&[]), []);
+    assert_eq!(changed_automations(&automations), [(2, [2, 5])]);
+    assert_eq!(changed_automations(&[]), []);
 }
 
 #[test]

@@ -68,8 +68,8 @@ pub(crate) struct Request {
     /// Configurations to run the turn under, after the `cfg` option's.
     pub cfg: Vec<String>,
 
-    /// The round of an automated review that starts the pass; `None` when the
-    /// reviewer does.
+    /// Automated review round that started this pass, or `None` when started by
+    /// the reviewer.
     pub round: Option<RoundRef>,
 }
 
@@ -94,9 +94,8 @@ impl Request {
         }
     }
 
-    /// The pass `round` of an automated review starts on the review `id`: it
-    /// sends every comment waiting on the assistant, in the review's
-    /// conversation, under the configured `cfg` alone.
+    /// Build a pass request for an automated review round, sending all pending
+    /// comments in the review conversation under the configured `cfg`.
     pub(crate) fn in_round(id: ReviewId, round: RoundRef) -> Self {
         Self {
             round: Some(round),
@@ -131,12 +130,11 @@ pub(crate) fn submit(
     report(ctx, request.id, &review, number)
 }
 
-/// The turn of pass `number` of `review`, recorded for `request`, and the query
-/// that asks the host for it.
+/// Build the [`Turn`] and [`QueryRequest`] for pass `number`.
 ///
 /// # Errors
 ///
-/// Why the pass's message can't be written.
+/// Returns an error if the pass prompt cannot be built.
 pub(crate) fn turn<'a>(
     ctx: &'a Context<'_>,
     request: &Request,
@@ -163,9 +161,9 @@ pub(crate) fn turn<'a>(
     ))
 }
 
-/// Where a command reads the host's messages from.
+/// Source of incoming host messages for a running turn.
 pub(crate) trait Incoming {
-    /// The host's next message, or why there is none.
+    /// Read the next host message or return an error if the stream fails.
     fn receive(&mut self) -> Result<HostToPlugin, String>;
 }
 
@@ -245,8 +243,7 @@ pub(crate) fn start(ctx: &Context<'_>, request: &Request) -> Result<(u32, Review
 }
 
 impl<'a> Turn<'a> {
-    /// The turn of `run` of the review `id`, which `query` asks the host for;
-    /// the command says which conversation it runs in.
+    /// Create a turn runner that announces the conversation it runs in.
     pub(crate) fn announced(
         ctx: &'a Context<'_>,
         id: ReviewId,
@@ -265,8 +262,8 @@ impl<'a> Turn<'a> {
         }
     }
 
-    /// This turn, leaving the conversation it runs in unsaid: the command names
-    /// the run in its own words.
+    /// Suppress the conversation announcement line so the caller can format its
+    /// own run header.
     pub(crate) fn unannounced(self) -> Self {
         Self {
             announce: false,
@@ -274,8 +271,8 @@ impl<'a> Turn<'a> {
         }
     }
 
-    /// Ask the host to run `query`, the turn's, and wait for it to end,
-    /// printing what the turn writes to the store meanwhile.
+    /// Send `query` to the host and wait for the turn to complete, streaming
+    /// store updates to `out` while it runs.
     pub(crate) fn converse<W: Write + Send>(
         self,
         query: &QueryRequest,
@@ -501,7 +498,7 @@ pub(crate) struct Turn<'a> {
     /// Whether the command prints text, rather than one JSON record at the end.
     text: bool,
 
-    /// Whether the command says which conversation the turn runs in.
+    /// Whether to print the conversation announcement line for this turn.
     announce: bool,
 }
 

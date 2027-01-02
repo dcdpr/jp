@@ -83,15 +83,14 @@ pub enum Showing {
     /// What changed between two versions.
     Compare,
 
-    /// What the automated review `number` changed: from the version it started
-    /// with, `from`, to the latest when it ended, `to`.
+    /// Changes produced by automated review `number`, from start version `from`
+    /// to end version `to`.
     Automation { number: u32, from: u32, to: u32 },
 }
 
 impl Showing {
-    /// The value of the picker's option for this: `latest`, `v3`, `p2`,
-    /// `compare`, or `a1-4-6` for what automated review 1 changed from version
-    /// 4 to version 6.
+    /// Picker option value (`latest`, `v3`, `p2`, `compare`, or `a1-4-6` for
+    /// automated review 1 spanning versions 4 to 6).
     #[must_use]
     pub fn value(self) -> String {
         match self {
@@ -134,9 +133,9 @@ impl Showing {
         }
     }
 
-    /// What comparing `span` shows when it is what one of `automations`
-    /// changed, each an automated review's number and the two versions it
-    /// changed the files between; `None` for any other span.
+    /// Match `span` against `(number, [from, to])` pairs from
+    /// [`crate::layout::changed_automations`], returning
+    /// [`Showing::Automation`] when it matches.
     #[must_use]
     pub fn of_automation(span: Span, automations: &[(u32, [u32; 2])]) -> Option<Self> {
         let Span::Versions {
@@ -260,9 +259,9 @@ impl ReviewView {
 
     /// What the view shows of its file.
     ///
-    /// Two versions compared read as [`Showing::Compare`]: the view doesn't
-    /// know whether an automated review changed the files between them, which
-    /// [`Showing::of_automation`] says.
+    /// Two-version comparisons return [`Showing::Compare`]; use
+    /// [`Showing::of_automation`] to recognize an automated review's version
+    /// span.
     #[must_use]
     pub fn showing(&self) -> Showing {
         match (self.changes.map(|changes| changes.span), self.version) {

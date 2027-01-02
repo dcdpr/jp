@@ -73,11 +73,10 @@ const DEFAULT_PROPOSAL_CHARS: usize = 2000;
 /// Default port for `jp review serve`.
 const DEFAULT_PORT: u16 = 3001;
 
-/// Default number of rounds an automated review runs at most.
+/// Default maximum number of rounds for an automated review.
 const DEFAULT_MAX_ROUNDS: u32 = 10;
 
-/// Default number of seconds an automated review waits before each run after
-/// the first.
+/// Default delay in seconds before each automated review run after the first.
 const DEFAULT_DELAY_SECS: u32 = 5;
 
 /// Config path of the options a pass forwards to its turn.
@@ -111,8 +110,7 @@ pub(crate) struct Options {
     /// The `delegate` section: the profiles delegated reviews run under.
     pub delegate: Delegate,
 
-    /// The `automate` section: what an automated review runs with unless the
-    /// request starting it says otherwise.
+    /// Default settings for automated reviews (`automate` section).
     pub automate: Automate,
 
     /// Default comparison name used when `--compare` is passed without a name.
@@ -155,18 +153,17 @@ pub(crate) struct Comparison {
     pub args: BTreeMap<String, String>,
 }
 
-/// What an automated review runs with, from `automate`.
+/// Default settings for automated reviews, read from `automate`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Automate {
-    /// Rounds an automated review runs at most, unless its request names
-    /// another number.
+    /// Maximum number of rounds unless overridden by the request.
     pub max_rounds: u32,
 
-    /// Seconds an automated review waits before each run after the first.
+    /// Delay in seconds before each run after the first.
     pub delay_secs: u32,
 
-    /// Whether the assistant may escalate to the reviewer, unless its request
-    /// says otherwise.
+    /// Whether the assistant may escalate comments to the reviewer unless
+    /// overridden by the request.
     pub escalate: bool,
 }
 
@@ -262,7 +259,7 @@ struct Raw {
     automate: RawAutomate,
 }
 
-/// The `automate` section as the configuration writes it.
+/// Raw `automate` configuration section as deserialized from TOML/JSON.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct RawAutomate {
@@ -696,29 +693,28 @@ fn max_chars(raw: Option<usize>, key: &str, default: usize) -> Result<usize, Str
     }
 }
 
-/// The `automate` section, with its defaults for what is unset: at least one
-/// round.
+/// Resolve the `automate` section, applying defaults and validating that
+/// `max_rounds` is at least 1.
 fn automate(raw: &RawAutomate) -> Result<Automate, String> {
     let defaults = Automate::default();
 
     Ok(Automate {
-        max_rounds: max_rounds(raw.max_rounds.unwrap_or(defaults.max_rounds))
+        max_rounds: validate_max_rounds(raw.max_rounds.unwrap_or(defaults.max_rounds))
             .map_err(|problem| format!("`{OPTIONS_KEY}.automate.max_rounds` {problem}."))?,
         delay_secs: raw.delay_secs.unwrap_or(defaults.delay_secs),
         escalate: raw.escalate.unwrap_or(defaults.escalate),
     })
 }
 
-/// `rounds` as the number of rounds an automated review runs at most: at least
-/// one.
+/// Validate that `rounds` is at least 1.
 ///
 /// # Errors
 ///
-/// What is wrong with `rounds`, as a fragment for a message that names where it
-/// came from.
-pub(crate) fn max_rounds(rounds: u32) -> Result<u32, String> {
+/// Returns a message fragment suitable for appending to a setting name or CLI
+/// flag description.
+pub(crate) fn validate_max_rounds(rounds: u32) -> Result<u32, String> {
     if rounds == 0 {
-        return Err("must allow at least one round".to_owned());
+        return Err("must be at least 1".to_owned());
     }
 
     Ok(rounds)

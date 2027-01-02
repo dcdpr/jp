@@ -1,16 +1,14 @@
-//! Automated reviews driven by `jp review serve`.
+//! Background automated review driver for `jp review serve`.
 //!
-//! [`Passes::automate`] takes the review's `.automation` lock, records the
-//! automated review, and leaves a task driving it: the task asks
-//! [`automation::step`] what to do next, runs each run the way
-//! [`Passes::start`] and [`Passes::delegate`] run one, waits before each run
-//! after the first, and records why the automated review ended.
-//! It holds the `.automation` lock until then.
+//! [`Passes::automate`] acquires the review `.automation` lock, records the
+//! automated review, and spawns a task that loops over [`automation::step`],
+//! starts runs via [`Passes::start`] and [`Passes::delegate`], waits between
+//! runs, and records the end reason before releasing the `.automation` lock.
 //!
-//! [`Passes::stop`] asks the task to end the automated review as cancelled, and
-//! [`Passes::stop_all`], on shutdown, as interrupted.
-//! Either way the task records the end once the run in flight, if there is one,
-//! has recorded how it ended.
+//! [`Passes::stop`] cancels a driven automated review as `cancelled`, and
+//! [`Passes::stop_all`] ends it as `interrupted` on server shutdown.
+//! In both cases the driving task waits for any active run to record its
+//! outcome before recording the end of the automated review.
 
 use std::{fs::File, ops::ControlFlow, sync::Arc, time::Duration};
 
@@ -31,25 +29,25 @@ use crate::{
     submit,
 };
 
-/// How long a request that ends a waiting automated review waits for the end to
-/// be recorded before it answers.
-const ENDING: Duration = Duration::from_secs(10);
+/// Maximum time `POST /api/reviews/{id}/stop` waits for a cancelled automated
+/// review to record its end before returning.
+const END_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// An automated review this server drives.
-pub(super) struct Driving {
+/// Handle stored in `Flights` for an automated review driven by this server.
+pub(super) struct AutomationHandle {
     number: u32,
 
-    /// Tells the driving task to end the automated review, and why.
+    /// Signals the driving task to stop with a reason.
     cancel: watch::Sender<Option<Reason>>,
 }
 
-impl Driving {
+impl AutomationHandle {
     pub(super) fn number(&self) -> u32 {
         self.number
     }
 
-    /// Ask the driving task to end the automated review for `reason`; the first
-    /// reason asked for stands.
+    /// Signal the driving task to end with `reason`; keeps the first reason
+    /// recorded if called more than once.
     pub(super) fn cancel(&self, reason: Reason) {
         self.cancel.send_if_modified(|asked| {
             let first = asked.is_none();
@@ -61,49 +59,44 @@ impl Driving {
     }
 }
 
-/// What the task driving an automated review holds.
-struct Driven {
+/// State owned by the background task driving an automated review.
+struct AutomationTask {
     workspace: Arc<Workspace>,
     id: ReviewId,
-
-    /// The automated review's number.
     number: u32,
 
-    /// The message to the delegate, until the delegated review of round 1 takes
-    /// it.
+    /// Optional instructions for the delegate, consumed by round 1.
     message: Option<String>,
 
-    /// Says when the automated review is asked to end, and why.
+    /// Cancellation signal from [`AutomationHandle::cancel`].
     cancel: watch::Receiver<Option<Reason>>,
 
-    /// The review's `.automation` lock, held until the task is done.
+    /// Exclusive `.automation` lock held for the lifetime of the task.
     owner: File,
 }
 
-/// What an automated review does next.
-struct Next {
+/// Next step and snapshot metadata read from the review store.
+struct NextStep {
     step: Step,
-
-    /// The profile its delegated reviews run under.
     profile: String,
-
-    /// The number of runs it has started.
     runs: usize,
 }
 
 impl Passes {
-    /// The number of the automated review this server drives for the review
-    /// `id`, if it drives one.
+    /// Return the automated review number driven by this server for `id`, if
+    /// any.
     pub(crate) fn driving(&self, id: ReviewId) -> Option<u32> {
-        lock(&self.flights).driving.get(&id).map(Driving::number)
+        lock(&self.flights)
+            .driving
+            .get(&id)
+            .map(AutomationHandle::number)
     }
 
-    /// Start the automated review `request` asks for on the review `id` under
-    /// `workspace`'s configuration: record it, and leave a task driving it.
+    /// Record and start driving an automated review for `id`.
     ///
-    /// Returns once it is recorded; the delegated review of its first round
-    /// starts right after.
-    /// Refused once the server is shutting down.
+    /// Returns `202 Accepted` once recorded; round 1's delegated review begins
+    /// asynchronously.
+    /// Refused while the server is shutting down.
     pub(crate) async fn automate(
         self: &Arc<Self>,
         workspace: Arc<Workspace>,
@@ -116,9 +109,9 @@ impl Passes {
 
         let recording = Arc::clone(&workspace);
         let message = request.message.clone();
-        let (held, number) = blocking(move || open(&recording, id, &request)).await?;
+        let (held, number) = blocking(move || begin_automation(&recording, id, &request)).await?;
         let (cancel, cancelled) = watch::channel(None);
-        let driven = Driven {
+        let driven = AutomationTask {
             workspace: Arc::clone(&workspace),
             id,
             number,
@@ -126,9 +119,9 @@ impl Passes {
             cancel: cancelled,
             owner: held,
         };
-        if !self.enlist(id, Driving { number, cancel }) {
+        if !self.register_automation(id, AutomationHandle { number, cancel }) {
             // The server began shutting down while it was recorded.
-            self.conclude(&driven, Reason::Interrupted, vec![], None)
+            self.end_automation(&driven, Reason::Interrupted, vec![], None)
                 .await;
             return Err(shutting_down());
         }
@@ -136,28 +129,28 @@ impl Passes {
         let driver = Arc::clone(self);
         lock(&self.tasks).spawn(async move { driver.drive(driven).await });
 
-        recorded(&workspace, id, number, StatusCode::ACCEPTED).await
+        automation_reply(&workspace, id, number, StatusCode::ACCEPTED).await
     }
 
-    /// Wait until this server no longer drives an automated review of the
-    /// review `id`, for [`ENDING`] at most, and answer with automated review
-    /// `number` as recorded then.
+    /// Wait up to [`END_WAIT_TIMEOUT`] for this server to finish driving the
+    /// automated review for `id`, then return the recorded [`AutomationReply`].
     pub(crate) async fn ended(
         &self,
         workspace: &Arc<Workspace>,
         id: ReviewId,
         number: u32,
     ) -> Result<Reply, ApiError> {
-        let undriven = self.settled(|flights| !flights.driving.contains_key(&id));
-        // An end that takes longer is recorded all the same, after the answer.
-        drop(time::timeout(ENDING, undriven).await);
+        let undriven = self.wait_until(|flights| !flights.driving.contains_key(&id));
+        // If recording takes longer than the timeout, it still completes in the
+        // background after this response returns.
+        drop(time::timeout(END_WAIT_TIMEOUT, undriven).await);
 
-        recorded(workspace, id, number, StatusCode::OK).await
+        automation_reply(workspace, id, number, StatusCode::OK).await
     }
 
-    /// Note `driving` as the automated review driven for the review `id`,
-    /// unless the server is shutting down, returning whether it was.
-    fn enlist(&self, id: ReviewId, driving: Driving) -> bool {
+    /// Register `driving` as the driven automated review for `id`, returning
+    /// `false` if the server is shutting down.
+    fn register_automation(&self, id: ReviewId, driving: AutomationHandle) -> bool {
         let mut flights = lock(&self.flights);
         if flights.stopping {
             return false;
@@ -167,12 +160,12 @@ impl Passes {
         true
     }
 
-    /// Drive the automated review `driven` holds until it has ended, then let
-    /// go of it and of the review's `.automation` lock.
-    async fn drive(self: Arc<Self>, mut driven: Driven) {
+    /// Drive `driven` until it ends, then unregister it and release the
+    /// `.automation` lock.
+    async fn drive(self: Arc<Self>, mut driven: AutomationTask) {
         while self.advance(&mut driven).await.is_continue() {}
 
-        let Driven {
+        let AutomationTask {
             id, number, owner, ..
         } = driven;
         lock(&self.flights).driving.remove(&id);
@@ -188,23 +181,23 @@ impl Passes {
         );
     }
 
-    /// Do the next step of the automated review `driven` holds; `Break` once it
-    /// has ended.
+    /// Execute one iteration of the automated review loop, returning `Break`
+    /// once the automated review ends.
     ///
-    /// One asked to end does so once the run of its own in flight, which is
-    /// asked to stop, has recorded how it ended.
-    async fn advance(self: &Arc<Self>, driven: &mut Driven) -> ControlFlow<()> {
+    /// On cancellation, interrupts any active run started by this automated
+    /// review and waits for it to record its outcome before ending.
+    async fn advance(self: &Arc<Self>, driven: &mut AutomationTask) -> ControlFlow<()> {
         let (id, number) = (driven.id, driven.number);
         let asked = *driven.cancel.borrow();
         if let Some(reason) = asked {
             if self.halt_run(id, number) {
-                self.landed(id).await;
+                self.wait_for_run_end(id).await;
             }
-            self.conclude(driven, reason, vec![], None).await;
+            self.end_automation(driven, reason, vec![], None).await;
             return ControlFlow::Break(());
         }
 
-        let Next {
+        let NextStep {
             step,
             profile,
             runs,
@@ -213,7 +206,7 @@ impl Passes {
             Ok(None) => return ControlFlow::Break(()),
             Err(error) => {
                 let why = Some(error.message);
-                self.conclude(driven, Reason::Interrupted, vec![], why)
+                self.end_automation(driven, Reason::Interrupted, vec![], why)
                     .await;
                 return ControlFlow::Break(());
             }
@@ -229,30 +222,29 @@ impl Passes {
             }
             Step::Refer => self.refer(driven).await,
             Step::Wait(next) => {
-                pause(driven, next).await;
+                sleep_until_due(driven, next).await;
                 ControlFlow::Continue(())
             }
             Step::Stop { reason, comments } => {
-                self.conclude(driven, reason, comments, None).await;
+                self.end_automation(driven, reason, comments, None).await;
                 ControlFlow::Break(())
             }
-            // A run it started hasn't recorded how it ended.
+            // Wait for an active run started by this automated review to finish.
             Step::Nothing => {
-                self.landed(id).await;
+                self.wait_for_run_end(id).await;
                 ControlFlow::Continue(())
             }
         }
     }
 
-    /// Start the run of `kind` in `round` of the automated review `driven`
-    /// holds, which has started `runs` runs, and wait for the run to record how
-    /// it ended ([`Self::flown`]).
+    /// Launch a run of `kind` in `round` and wait for it to record its outcome
+    /// ([`Self::await_run_completion`]).
     ///
-    /// A delegated review runs under `profile`, and the one of round 1 takes
-    /// the message to the delegate.
+    /// Delegated reviews run under `profile`; round 1 consumes
+    /// `driven.message`.
     async fn start_run(
         self: &Arc<Self>,
-        driven: &mut Driven,
+        driven: &mut AutomationTask,
         kind: RunKind,
         round: u32,
         profile: String,
@@ -275,12 +267,11 @@ impl Passes {
             }
         };
 
-        self.flown(driven, launched, runs).await
+        self.await_run_completion(driven, launched, runs).await
     }
 
-    /// Ask the host to stop the turn of the run automated review `number`
-    /// started for the review `id`, when this server runs one, returning
-    /// whether it does; a request that can't be sent is logged.
+    /// Interrupt the active run for `id` if it was started by automated review
+    /// `number`, returning whether such a run was active.
     fn halt_run(&self, id: ReviewId, number: u32) -> bool {
         let halted = match lock(&self.flights)
             .running
@@ -304,14 +295,14 @@ impl Passes {
         true
     }
 
-    /// What the automated review `driven` holds does next; `None` once it has
-    /// ended.
+    /// Read the review and compute the next [`NextStep`], or `None` once the
+    /// automated review has ended.
     ///
-    /// A wait the review doesn't hold yet is recorded as its next run.
-    async fn next_step(&self, driven: &Driven) -> Result<Option<Next>, ApiError> {
+    /// Records [`Step::Wait`] in the store if it is not already scheduled.
+    async fn next_step(&self, driven: &AutomationTask) -> Result<Option<NextStep>, ApiError> {
         let (workspace, id, number) = (Arc::clone(&driven.workspace), driven.id, driven.number);
-        // Whether a run of the review is in flight, which `Step::Nothing`
-        // waits on; without one, it has nothing to wait for.
+        // Check whether a run is in flight before peeking so `Step::Nothing`
+        // does not wait indefinitely when no run is active.
         let flying = self.running(id).is_some();
 
         blocking(move || {
@@ -336,7 +327,7 @@ impl Passes {
                 )));
             }
 
-            Ok(Some(Next {
+            Ok(Some(NextStep {
                 step,
                 profile: found.profile.clone(),
                 runs: found.runs.len(),
@@ -345,35 +336,34 @@ impl Passes {
         .await
     }
 
-    /// Wait for the run `launched` started to record how it ended.
+    /// Wait for the launched run to finish and record its outcome.
     ///
-    /// A run that was recorded says how it ended itself, which the next step
-    /// reads.
-    /// One that couldn't be recorded, which leaves the automated review
-    /// `driven` holds with the `before` runs it had, ends it as failed, unless
-    /// it is asked to end, which the next step sees to.
-    async fn flown(
+    /// If the run failed before being recorded (leaving the run count at
+    /// `before`) and no cancellation is pending, ends the automated review as
+    /// [`Reason::RunFailed`].
+    async fn await_run_completion(
         &self,
-        driven: &Driven,
+        driven: &AutomationTask,
         launched: Result<Reply, ApiError>,
         before: usize,
     ) -> ControlFlow<()> {
-        self.landed(driven.id).await;
+        self.wait_for_run_end(driven.id).await;
         let Err(error) = launched else {
             return ControlFlow::Continue(());
         };
-        if driven.cancel.borrow().is_some() || self.runs(driven).await > before {
+        if driven.cancel.borrow().is_some() || self.run_count(driven).await > before {
             return ControlFlow::Continue(());
         }
 
         let why = Some(error.message);
-        self.conclude(driven, Reason::RunFailed, vec![], why).await;
+        self.end_automation(driven, Reason::RunFailed, vec![], why)
+            .await;
         ControlFlow::Break(())
     }
 
-    /// The number of runs the automated review `driven` holds has started; none
-    /// when the review can't be read.
-    async fn runs(&self, driven: &Driven) -> usize {
+    /// Return the number of runs recorded for `driven`, or `0` if the review
+    /// cannot be read.
+    async fn run_count(&self, driven: &AutomationTask) -> usize {
         let (workspace, id, number) = (Arc::clone(&driven.workspace), driven.id, driven.number);
         let read = blocking(move || {
             let review = workspace.store.peek(id)?;
@@ -388,9 +378,9 @@ impl Passes {
         read.unwrap_or(0)
     }
 
-    /// Refer the proposals that wait to the assistant, with edits allowed; a
-    /// store that can't be written ends the automated review `driven` holds.
-    async fn refer(&self, driven: &Driven) -> ControlFlow<()> {
+    /// Refer pending proposals unread with edits allowed; ends the automated
+    /// review as [`Reason::Interrupted`] if updating the store fails.
+    async fn refer(&self, driven: &AutomationTask) -> ControlFlow<()> {
         let (workspace, id, number) = (Arc::clone(&driven.workspace), driven.id, driven.number);
         let referred =
             blocking(move || Ok(automate::refer(&workspace.context(), id, number)?)).await;
@@ -399,16 +389,16 @@ impl Passes {
         };
 
         let why = Some(error.message);
-        self.conclude(driven, Reason::Interrupted, vec![], why)
+        self.end_automation(driven, Reason::Interrupted, vec![], why)
             .await;
         ControlFlow::Break(())
     }
 
-    /// Record that the automated review `driven` holds ended for `reason`,
-    /// which is about `comments`, with `error` saying what went wrong.
-    async fn conclude(
+    /// Record the end of `driven` with `reason`, associated `comments`, and
+    /// optional `error`.
+    async fn end_automation(
         &self,
-        driven: &Driven,
+        driven: &AutomationTask,
         reason: Reason,
         comments: Vec<u32>,
         error: Option<String>,
@@ -440,26 +430,24 @@ impl Passes {
     }
 }
 
-/// Wait until `next` is due, or until the automated review `driven` holds is
-/// asked to end.
-async fn pause(driven: &mut Driven, next: NextRun) {
+/// Sleep until `next.at` or until `driven` receives a cancellation signal.
+async fn sleep_until_due(driven: &mut AutomationTask, next: NextRun) {
     let left = (next.at - Utc::now()).to_std().unwrap_or_default();
 
     tokio::select! {
         () = time::sleep(left) => {}
-        // An error means nothing can ask any more, which the task finds out
-        // when it is let go of.
+        // A channel error means the sender was dropped, which the next
+        // iteration handles.
         _ = driven.cancel.changed() => {}
     }
 }
 
-/// Take the review's `.automation` lock and record the automated review
-/// `request` asks for on the review `id`, returning the lock and the automated
-/// review's number.
+/// Acquire the review `.automation` lock and record the new automated review,
+/// returning the lock file and automated review number.
 ///
-/// The profile is the configured one `request` names: a request naming
-/// configurations would run whatever any caller reaching the port asked for.
-fn open(
+/// Uses the configured profile named in `request` so HTTP callers cannot run
+/// arbitrary config overlays.
+fn begin_automation(
     workspace: &Workspace,
     id: ReviewId,
     request: &automate::Request,
@@ -475,9 +463,9 @@ fn open(
     Ok((held, number))
 }
 
-/// Automated review `number` of the review `id`, as recorded, answered with
-/// `status`.
-async fn recorded(
+/// Read automated review `number` and serialize it as an [`AutomationReply`]
+/// with `status`.
+async fn automation_reply(
     workspace: &Arc<Workspace>,
     id: ReviewId,
     number: u32,

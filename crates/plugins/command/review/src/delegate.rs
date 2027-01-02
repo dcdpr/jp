@@ -49,8 +49,8 @@ pub(crate) struct Request {
     /// A message to the delegate; a message holding only whitespace is none.
     pub message: Option<String>,
 
-    /// The round of an automated review that starts it; `None` when the
-    /// reviewer does.
+    /// Automated review round that started this delegated review, or `None`
+    /// when started by the reviewer.
     pub round: Option<RoundRef>,
 }
 
@@ -65,8 +65,7 @@ impl Request {
         }
     }
 
-    /// The delegated review `round` of an automated review starts under
-    /// `profile`, with `message` for the delegate.
+    /// Build a delegated review request for an automated review round.
     pub(crate) fn in_round(profile: String, message: Option<String>, round: RoundRef) -> Self {
         Self {
             round: Some(round),
@@ -100,12 +99,11 @@ pub(crate) fn delegate(
     report(ctx, id, &review, number)
 }
 
-/// The turn of delegated review `number` of `review`, run under `profile`, and
-/// the query that asks the host for it.
+/// Build the [`Turn`] and [`QueryRequest`] for delegated review `number`.
 ///
 /// # Errors
 ///
-/// Why the delegated review's message can't be written.
+/// Returns an error if the delegated review prompt cannot be built.
 pub(crate) fn turn<'a>(
     ctx: &'a Context<'_>,
     id: ReviewId,
@@ -136,7 +134,7 @@ pub(crate) fn turn<'a>(
 ///
 /// The caller holds the review's `.pass` lock, so a pass or delegated review an
 /// earlier process left without an outcome is recorded as interrupted first.
-/// `round` is the round of an automated review that starts it, if one does.
+/// `round` identifies the automated review round that started this run, if any.
 pub(crate) fn start(
     ctx: &Context<'_>,
     id: ReviewId,

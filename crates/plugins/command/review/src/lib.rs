@@ -33,8 +33,7 @@
 //! comments with `review_propose` that the reviewer endorses, refers, or
 //! dismisses (`delegation`, `delegate`).
 //! `jp review automate` runs an automated review: rounds of a delegated review
-//! and a pass that sends what it proposed, until a stop rule ends them
-//! (`automation`, `automate`).
+//! and a pass until a stop rule ends it (`automation`, `automate`).
 //!
 //! See: `docs/rfd/150-delegated-review.md`
 //!
@@ -176,18 +175,18 @@ enum Commands {
     /// keeping proposals already recorded.
     Delegate(DelegateArgs),
 
-    /// Run an automated review: rounds of a delegated review and a pass that
-    /// sends what it proposed, without waiting on you in between.
+    /// Run an automated review of delegated reviews and passes in rounds.
     ///
-    /// Each round runs a delegated review under the profile, refers its
-    /// proposals to the assistant unread, with edits allowed, and sends them in
-    /// a pass; draft comments of yours go out with the first pass.
-    /// It ends when a delegated review proposes nothing, the assistant declines
-    /// everything two rounds in a row, the last round ends, the assistant
-    /// escalates a comment to you, or a run fails.
-    /// Ctrl-C ends it too: at once while it waits before a run, and once the
-    /// run's turn has stopped otherwise.
-    /// Refused while proposals wait to be endorsed, referred, or dismissed.
+    /// Each round runs a delegated review under the selected profile, refers
+    /// its proposals to the assistant unread with edits allowed, and submits a
+    /// pass.
+    /// Any existing draft comments are included in the first pass.
+    ///
+    /// Stops when a delegated review proposes nothing, the assistant declines
+    /// every comment for two consecutive rounds, the round limit is reached,
+    /// the assistant escalates a comment, a run fails, or you press Ctrl-C.
+    /// Refused while proposals are waiting to be endorsed, referred, or
+    /// dismissed.
     Automate(AutomateArgs),
 
     /// Serve the reviews over a JSON HTTP API, for a browser to review files
@@ -487,16 +486,16 @@ enum AnswerCommand {
     /// editing any files.
     /// The assistant answers with a suggested change to apply or reject, or by
     /// describing one; reply in the thread to question either.
-    /// With `--edit`, the assistant edits the files for a finding it agrees
-    /// with, as it does for a comment of yours.
+    /// With `--edit`, the assistant edits files for findings it agrees with, as
+    /// it does for reviewer comments.
     /// If any named proposal cannot be referred, no proposals in that review
     /// are changed.
     Refer {
         #[command(flatten)]
         answer: AnswerArgs,
 
-        /// Let the assistant edit files for the proposals when it agrees with
-        /// them, instead of only evaluating them.
+        /// Allow the assistant to edit files when it agrees with the proposals
+        /// instead of only evaluating them.
         #[arg(long)]
         edit: bool,
     },
@@ -809,30 +808,28 @@ struct AutomateArgs {
     /// Review ID (e.g. `R-1h4k2m9`).
     id: ReviewId,
 
-    /// Profile name from `plugins.command.review.options.delegate.profiles` the
-    /// delegated reviews run under; uses the default profile when omitted.
+    /// Delegated review profile name from
+    /// `plugins.command.review.options.delegate.profiles`; uses the default
+    /// profile when omitted.
     #[arg(long, value_name = "NAME")]
     profile: Option<String>,
 
-    /// Rounds to run at most;
-    /// `plugins.command.review.options.automate.max_rounds`, or 10, when
-    /// omitted.
+    /// Maximum number of rounds; defaults to
+    /// `plugins.command.review.options.automate.max_rounds` (10).
     #[arg(long, value_name = "N")]
     max_rounds: Option<u32>,
 
-    /// Keep the assistant from replying `escalate`, which ends the automated
-    /// review and leaves the comment to you.
+    /// Disallow the assistant from replying `escalate` to end the automated
+    /// review and defer a comment to you.
     #[arg(long)]
     no_escalate: bool,
 
-    /// Optional message to the delegate, sent with the delegated review of
-    /// round 1.
+    /// Optional instructions for the delegate, sent with round 1.
     #[arg(short = 'm', long = "message", value_name = "BODY")]
     message: Option<String>,
 }
 
 impl AutomateArgs {
-    /// The automated review these arguments ask for.
     fn request(self) -> automate::Request {
         automate::Request::new(
             self.profile,

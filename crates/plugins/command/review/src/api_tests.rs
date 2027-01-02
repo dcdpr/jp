@@ -2,7 +2,7 @@ use std::fs::{self, File};
 
 use camino_tempfile::Utf8TempDir;
 use chrono::Duration;
-use jp_review_api::{Automating, ReadQuery, RenameRequest, Upcoming};
+use jp_review_api::{ActiveAutomation, ReadQuery, RenameRequest, UpcomingRun};
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
@@ -244,7 +244,15 @@ fn the_list_holds_every_review_and_those_that_cant_be_read() {
 fn the_review_is_left_out_when_the_caller_has_its_revision() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
-    let first = body(&detail(&workspace, id, &DetailQuery::default(), Here::default()).unwrap());
+    let first = body(
+        &detail(
+            &workspace,
+            id,
+            &DetailQuery::default(),
+            LocalRuns::default(),
+        )
+        .unwrap(),
+    );
     assert_eq!(first["revision"], 1);
     assert_eq!(first["running"], Value::Null);
     assert_eq!(first["review"]["id"], id.to_string());
@@ -256,7 +264,7 @@ fn the_review_is_left_out_when_the_caller_has_its_revision() {
             revision: Some(1),
             version: None,
         },
-        Here::default(),
+        LocalRuns::default(),
     )
     .unwrap();
 
@@ -287,7 +295,7 @@ fn the_review_says_whether_the_working_tree_changed_since_the_latest_version() {
                     revision: Some(1),
                     version: None,
                 },
-                Here::default(),
+                LocalRuns::default(),
             )
             .unwrap(),
         )["working_tree_changed"]
@@ -390,14 +398,21 @@ fn the_running_pass_says_whether_this_server_runs_it() {
     let _pass = send(&workspace, id);
 
     let here = body(
-        &detail(&workspace, id, &DetailQuery::default(), Here {
+        &detail(&workspace, id, &DetailQuery::default(), LocalRuns {
             run: Some(Run::Pass(1)),
             automation: None,
         })
         .unwrap(),
     );
-    let elsewhere =
-        body(&detail(&workspace, id, &DetailQuery::default(), Here::default()).unwrap());
+    let elsewhere = body(
+        &detail(
+            &workspace,
+            id,
+            &DetailQuery::default(),
+            LocalRuns::default(),
+        )
+        .unwrap(),
+    );
 
     assert_eq!(
         here["running"],
@@ -409,9 +424,6 @@ fn the_running_pass_says_whether_this_server_runs_it() {
     );
 }
 
-/// The automated review that waits names the run it waits to start, with the
-/// number that run takes and the seconds left; one this server doesn't drive
-/// can't be stopped here.
 #[test]
 fn the_automated_review_running_names_the_run_it_waits_for() {
     let (_tmp, workspace) = workspace();
@@ -445,11 +457,11 @@ fn the_automated_review_running_names_the_run_it_waits_for() {
     let at = |seconds| due - Duration::seconds(seconds);
 
     assert_eq!(
-        automations::automating(&review, Some(1), at(5)),
-        Some(Automating {
+        automations::active_automation(&review, Some(1), at(5)),
+        Some(ActiveAutomation {
             number: 1,
             stoppable: true,
-            next: Some(Upcoming {
+            next: Some(UpcomingRun {
                 round: 1,
                 kind: RunKind::Pass,
                 number: 1,
@@ -457,13 +469,13 @@ fn the_automated_review_running_names_the_run_it_waits_for() {
             }),
         })
     );
-    // A run that is due starts in no time, and never in less.
+    // Clamp overdue runs to 0 seconds remaining.
     assert_eq!(
-        automations::automating(&review, None, at(-2)),
-        Some(Automating {
+        automations::active_automation(&review, None, at(-2)),
+        Some(ActiveAutomation {
             number: 1,
             stoppable: false,
-            next: Some(Upcoming {
+            next: Some(UpcomingRun {
                 round: 1,
                 kind: RunKind::Pass,
                 number: 1,
@@ -472,7 +484,15 @@ fn the_automated_review_running_names_the_run_it_waits_for() {
         })
     );
 
-    let polled = body(&detail(&workspace, id, &DetailQuery::default(), Here::default()).unwrap());
+    let polled = body(
+        &detail(
+            &workspace,
+            id,
+            &DetailQuery::default(),
+            LocalRuns::default(),
+        )
+        .unwrap(),
+    );
     assert_eq!(polled["automation"]["number"], 1);
     assert_eq!(polled["automation"]["stoppable"], false);
     assert_eq!(polled["review"]["automations"][0]["max_rounds"], 3);
@@ -489,7 +509,12 @@ fn a_review_or_version_that_isnt_there_is_not_found() {
         Err(ApiError::not_found("No review nope."))
     );
     assert_eq!(
-        detail(&workspace, other, &DetailQuery::default(), Here::default()),
+        detail(
+            &workspace,
+            other,
+            &DetailQuery::default(),
+            LocalRuns::default()
+        ),
         Err(ApiError::not_found("No review R-0000000."))
     );
     assert_eq!(
@@ -500,7 +525,7 @@ fn a_review_or_version_that_isnt_there_is_not_found() {
                 revision: None,
                 version: Some(9),
             },
-            Here::default()
+            LocalRuns::default()
         ),
         Err(ApiError::not_found(format!(
             "{id} has no version 9; its latest is 1."
@@ -1039,7 +1064,7 @@ fn place(anchor: &Value) -> AnchorRequest {
 
 /// The review as `GET /api/reviews/{id}` answers it, in its latest version.
 fn shown(workspace: &Workspace, id: ReviewId) -> Value {
-    let reply = detail(workspace, id, &DetailQuery::default(), Here::default()).unwrap();
+    let reply = detail(workspace, id, &DetailQuery::default(), LocalRuns::default()).unwrap();
 
     body(&reply)["review"].clone()
 }
@@ -1613,8 +1638,17 @@ fn moved_file_reported_missing_until_rename_recorded() {
         workspace.root.join("docs/c.md"),
     )
     .unwrap();
-    let polled =
-        || body(&detail(&workspace, id, &DetailQuery::default(), Here::default()).unwrap());
+    let polled = || {
+        body(
+            &detail(
+                &workspace,
+                id,
+                &DetailQuery::default(),
+                LocalRuns::default(),
+            )
+            .unwrap(),
+        )
+    };
 
     let before = polled();
     let reply = rename(&ctx, id, &rename_a_to_c()).unwrap();
@@ -1647,7 +1681,15 @@ fn missing_file_suppressed_while_pass_runs() {
     let pass = send(&workspace, id);
     fs::remove_file(workspace.root.join("docs/a.md")).unwrap();
 
-    let polled = body(&detail(&workspace, id, &DetailQuery::default(), Here::default()).unwrap());
+    let polled = body(
+        &detail(
+            &workspace,
+            id,
+            &DetailQuery::default(),
+            LocalRuns::default(),
+        )
+        .unwrap(),
+    );
 
     assert_eq!(polled.get("missing"), None);
     drop(pass);

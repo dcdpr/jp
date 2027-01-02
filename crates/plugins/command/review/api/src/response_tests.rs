@@ -82,10 +82,10 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
                 label: "RFD review".to_owned(),
                 default: true,
             }],
-            automation: Some(Automating {
+            automation: Some(ActiveAutomation {
                 number: 1,
                 stoppable: true,
-                next: Some(Upcoming {
+                next: Some(UpcomingRun {
                     round: 1,
                     kind: RunKind::Pass,
                     number: 3,

@@ -15,7 +15,8 @@
 //!
 //! [`progress`] implements endpoints for recording approvals and read progress,
 //! [`renames`] implements the endpoint for recording tracked-file renames, and
-//! [`automations`] reads the requests that start and stop an automated review.
+//! [`automations`] parses start/stop requests and builds active automation
+//! status for API responses.
 
 pub(crate) mod automations;
 pub(crate) mod progress;
@@ -340,28 +341,27 @@ pub(crate) fn create(ctx: &Context<'_>, request: &NewReview) -> Result<Reply, Ap
     Reply::new(StatusCode::CREATED, &view::summary(id, &review))
 }
 
-/// What this server runs for a review: a pass or delegated review, and the
-/// automated review it drives.
+/// Runs currently owned by this server process for a review.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct Here {
+pub(crate) struct LocalRuns {
     pub run: Option<Run>,
 
-    /// The number of the automated review this server drives.
+    /// Number of the automated review driven by this server, if any.
     pub automation: Option<u32>,
 }
 
-/// `GET /api/reviews/{id}`: return the running pass or delegated review, the
-/// running automated review and the run it waits to start, whether the working
-/// tree changed since the latest version, the profiles a delegated review can
-/// run under, and (unless `query.revision` is current) the review with its
-/// comments projected into `query.version`.
+/// `GET /api/reviews/{id}`: return the active pass or delegated review, active
+/// automated review and scheduled next run, working-tree status, delegated
+/// review profiles, and (unless `query.revision` is current) the review detail
+/// with comments projected into `query.version`.
 ///
-/// `here` is what this server runs for `id`.
+/// `local` identifies any run and automated review driven by this server for
+/// `id`.
 pub(crate) fn detail(
     workspace: &Workspace,
     id: ReviewId,
     query: &DetailQuery,
-    here: Here,
+    local: LocalRuns,
 ) -> Result<Reply, ApiError> {
     let store = &workspace.store;
     let review = read(store, id)?;
@@ -372,7 +372,7 @@ pub(crate) fn detail(
     } else {
         Texts::default()
     };
-    let running = running(&review, here.run);
+    let running = running(&review, local.run);
     // A running pass records the files when it ends, and a file that can't be
     // read can't be what a version holds.
     let tree = Tree::new(&workspace.root, &workspace.options, store.dir());
@@ -392,7 +392,7 @@ pub(crate) fn detail(
         working_tree_changed,
         missing,
         profiles: workspace.options.profiles(),
-        automation: automations::automating(&review, here.automation, now()),
+        automation: automations::active_automation(&review, local.automation, now()),
         automate: Some(AutomateDefaults {
             max_rounds: workspace.options.automate.max_rounds,
             escalate: workspace.options.automate.escalate,
@@ -792,9 +792,8 @@ pub(crate) fn record(ctx: &Context<'_>, id: ReviewId) -> Result<Reply, ApiError>
     })
 }
 
-/// Why `POST /api/reviews/{id}/stop` stops nothing, when the server runs no
-/// pass or delegated review of the review `id` and drives no automated review
-/// of it: another process does, or none runs.
+/// Return a conflict error for `POST /api/reviews/{id}/stop` when this server
+/// runs no pass, delegated review, or automated review for `id`.
 pub(crate) fn unstoppable(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
     let review = read(store, id)?;
     let run = review
@@ -827,8 +826,7 @@ pub(crate) fn unstoppable(store: &Store, id: ReviewId) -> Result<Reply, ApiError
 /// answer a proposal with `answer` and the optional note in `request`.
 ///
 /// For dismissals, `request.share` sends the proposal to the assistant on the
-/// next pass; for referrals, `request.edit` lets the assistant edit files for
-/// it.
+/// next pass; for referrals, `request.edit` allows the assistant to edit files.
 pub(crate) fn answer(
     ctx: &Context<'_>,
     comment: CommentRef,

@@ -37,16 +37,16 @@
 //! A comment a delegated review proposed says so in its heading, in a pass's
 //! message and a delegated review's alike, with the reviewer's answer: `, by
 //! rfd's delegated review, endorsed by the reviewer`.
-//! A referred one says who referred it: the reviewer, or `automated review 1,
-//! unread by the reviewer`.
+//! Referred comments state who referred them: either the reviewer or `automated
+//! review 1, unread by the reviewer`.
 //! A pass inserts [`REFERRED_INSTRUCTION`] under each referred comment or reply
 //! until the assistant answers it, or [`REFERRED_EDIT_INSTRUCTION`] when the
 //! referral allows edits.
 //!
-//! The message of a run an automated review started says so under `## Automated
-//! review` ([`automated`]): the round it is, that the reviewer reads nothing
-//! between rounds, whether the assistant may reply `escalate`, and how many
-//! rounds remain once three or fewer do.
+//! Runs started by an automated review include a `## Automated review` section
+//! ([`automated_section`]) stating the round number, that the reviewer does not
+//! read between rounds, whether `escalate` is enabled, and the remaining round
+//! count when three or fewer rounds remain.
 //!
 //! A delegated review's message ([`delegation_message`]) opens with `# Review
 //! R-1h4k2m9, delegated review 1 (rfd)`.
@@ -81,17 +81,16 @@ const REFERRED_INSTRUCTION: &str = "The reviewer has not judged this finding and
 /// Instruction included under a comment or reply referred with edits allowed
 /// until the assistant answers it.
 ///
-/// Embedded directly in the pass message because the workspace's `review.toml`
-/// may be an older copy, which tells the assistant not to edit files for any
-/// referred comment.
+/// Embedded directly in the pass message because the workspace `review.toml`
+/// may be an older copy that forbids editing files for all referred comments.
 const REFERRED_EDIT_INSTRUCTION: &str = "The reviewer has not judged this finding and does not \
                                          stand behind it. Judge it on its merits: when it holds, \
-                                         edit the files for it and reply with the verdict that \
-                                         fits; when it doesn't, decline and say why.";
+                                         edit the files for it and reply with the appropriate \
+                                         verdict; otherwise, decline and explain why.";
 
-/// The largest number of rounds left after the current one that a message still
-/// counts out.
-const ROUNDS_COUNTED: u32 = 3;
+/// Threshold of remaining rounds at which the prompt begins displaying a
+/// countdown.
+const MAX_COUNTDOWN_ROUNDS: u32 = 3;
 
 /// The review a message is about, and the version it shows the files in.
 struct Scope<'a> {
@@ -149,7 +148,11 @@ pub(crate) fn message(prompt: &Prompt<'_>) -> String {
     if let Some(message) = &prompt.pass.message {
         out.push_str(&format!("\n{message}\n"));
     }
-    out.push_str(&automated(prompt.review, RunKind::Pass, prompt.pass.number));
+    out.push_str(&automated_section(
+        prompt.review,
+        RunKind::Pass,
+        prompt.pass.number,
+    ));
 
     match prompt.carry {
         Carry::Files => out.push_str(&files(&scope)),
@@ -361,7 +364,12 @@ fn comment(prompt: &Prompt<'_>, found: &Comment) -> String {
 
     let mut out = format!("\n### {}\n", heading(&view, shown, false));
     let (body, unanswered) = found.unanswered();
-    if let Some(instruction) = view.proposal.as_ref().and_then(referred).filter(|_| body) {
+    if let Some(instruction) = view
+        .proposal
+        .as_ref()
+        .and_then(referred_instruction)
+        .filter(|_| body)
+    {
         out.push_str(&format!("\n{instruction}\n"));
     }
     out.push_str(&render::excerpt(&view));
@@ -399,7 +407,7 @@ fn comment(prompt: &Prompt<'_>, found: &Comment) -> String {
             }
         };
         out.push_str(&format!("\n#### {label}\n"));
-        if let Some(instruction) = reply.proposal.as_ref().and_then(referred) {
+        if let Some(instruction) = reply.proposal.as_ref().and_then(referred_instruction) {
             out.push_str(&format!("\n{instruction}\n"));
         }
         out.push_str(&format!("\n{}\n", reply.body));
@@ -408,9 +416,9 @@ fn comment(prompt: &Prompt<'_>, found: &Comment) -> String {
     out
 }
 
-/// The instruction a pass writes under a referred `proposal`: whether the
-/// assistant may edit files for it; `None` for one that wasn't referred.
-fn referred(proposal: &ProposalView) -> Option<&'static str> {
+/// Return the referral instruction for `proposal`, or `None` if it was not
+/// referred.
+fn referred_instruction(proposal: &ProposalView) -> Option<&'static str> {
     proposal.referred_at?;
 
     Some(if proposal.edit {
@@ -420,57 +428,55 @@ fn referred(proposal: &ProposalView) -> Option<&'static str> {
     })
 }
 
-/// The `## Automated review` section of the message of the run of `kind`
-/// numbered `number`; nothing for a run no automated review started.
+/// Render the `## Automated review` section for a run started by an automated
+/// review, or an empty string for a manual run.
 ///
-/// Written in the message itself, which reaches the model whatever the
-/// workspace's `review.toml` and `delegate.toml` say.
-fn automated(review: &Review, kind: RunKind, number: u32) -> String {
-    let Some((automation, round)) = review.automations.of(kind, number) else {
+/// Embedded directly in the prompt so models receive automated review rules
+/// regardless of the workspace `review.toml` and `delegate.toml` versions.
+fn automated_section(review: &Review, kind: RunKind, number: u32) -> String {
+    let Some((automation, round)) = review.automations.for_run(kind, number) else {
         return String::new();
     };
     let (max, name) = (automation.max_rounds, automation.number);
-    let told = match kind {
+    let body = match kind {
         RunKind::Pass => format!(
-            "This pass is round {round} of at most {max} of automated review {name}. The reviewer \
-             reads nothing between rounds: the comments a delegated review proposed were referred \
-             to you unread, with edits allowed.\n\n{}",
-            escalation(automation.escalate)
+            "This pass is round {round} of at most {max} in automated review {name}. The reviewer \
+             does not read between rounds: the comments proposed by the delegated review were \
+             referred to you unread, with edits allowed.\n\n{}",
+            escalation_notice(automation.escalate)
         ),
         RunKind::Delegation => format!(
-            "This delegated review is round {round} of at most {max} of automated review {name}. \
-             The reviewer reads nothing between rounds: your proposals go to the assistant \
-             unread, and the assistant may edit the files for them."
+            "This delegated review is round {round} of at most {max} in automated review {name}. \
+             The reviewer does not read between rounds: your proposals go to the assistant \
+             unread, and the assistant may edit files to address them."
         ),
     };
-    let remaining = remaining(max.saturating_sub(round))
-        .map_or_else(String::new, |remaining| format!("\n\n{remaining}"));
+    let remaining = rounds_remaining_notice(max.saturating_sub(round))
+        .map_or_else(String::new, |notice| format!("\n\n{notice}"));
 
-    format!("\n## Automated review\n\n{told}{remaining}\n")
+    format!("\n## Automated review\n\n{body}{remaining}\n")
 }
 
-/// What a pass of an automated review says about the verdict `escalate`: what
-/// it does when the assistant `may` use it, and that it can't otherwise.
-fn escalation(may: bool) -> &'static str {
-    if may {
+/// Return the escalation instructions for an automated review pass.
+fn escalation_notice(allowed: bool) -> &'static str {
+    if allowed {
         "You may reply `escalate` to a comment that is too significant to settle without the \
-         reviewer. It makes no change to the files: the automated review ends when this pass does, \
-         and the comment waits for the reviewer. Answer the other comments as usual."
+         reviewer. Do not edit files for an escalated comment: the automated review ends when this \
+         pass finishes, and the comment waits for the reviewer. Answer all other comments as usual."
     } else {
-        "The verdict `escalate` is not available in this automated review; reply `ask` to a \
+        "The verdict `escalate` is not available in this automated review; reply `ask` to any \
          comment that needs the reviewer."
     }
 }
 
-/// How many rounds remain after the current one, when `left` is at most
-/// [`ROUNDS_COUNTED`]: `Two rounds remain after this one.`, or that this is the
-/// last round.
-fn remaining(left: u32) -> Option<&'static str> {
+/// Return a remaining-rounds notice when `left` is at most
+/// [`MAX_COUNTDOWN_ROUNDS`].
+fn rounds_remaining_notice(left: u32) -> Option<&'static str> {
     match left {
         0 => Some("This is the last round."),
         1 => Some("One round remains after this one."),
         2 => Some("Two rounds remain after this one."),
-        ROUNDS_COUNTED => Some("Three rounds remain after this one."),
+        MAX_COUNTDOWN_ROUNDS => Some("Three rounds remain after this one."),
         _ => None,
     }
 }
@@ -535,7 +541,7 @@ pub(crate) fn delegation_message(prompt: &DelegationPrompt<'_>) -> String {
     if let Some(message) = &delegation.message {
         out.push_str(&format!("\n{message}\n"));
     }
-    out.push_str(&automated(
+    out.push_str(&automated_section(
         prompt.review,
         RunKind::Delegation,
         delegation.number,
@@ -762,7 +768,7 @@ fn by_delegate(proposal: &ProposalView) -> String {
     format!("by {}'s delegated review, {answer}", proposal.profile)
 }
 
-/// Who referred `proposal`, and whether for evaluation alone.
+/// Format the referrer and edit permission for a referred proposal.
 fn referred_by(proposal: &ProposalView) -> String {
     match (proposal.automation, proposal.edit) {
         (Some(number), _) => {

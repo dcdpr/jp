@@ -1,6 +1,5 @@
-//! HTTP routes that start an automated review ([`crate::automation`]), and stop
-//! what the server runs for a review: a pass, a delegated review, or the
-//! automated review it drives ([`crate::running`]).
+//! HTTP routes for starting automated reviews ([`crate::automation`]) and
+//! stopping active runs or automated reviews ([`crate::running`]).
 
 use std::sync::Arc;
 
@@ -20,7 +19,7 @@ use crate::{
     running::Stop,
 };
 
-/// Build the routes for starting an automated review and for stopping.
+/// Build routes for starting automated reviews and stopping active runs.
 pub(super) fn routes() -> Router<Arc<Server>> {
     Router::new()
         .route("/api/reviews/{id}/automations", post(automate))
@@ -48,10 +47,12 @@ async fn automate(
     server.respond(answer.await)
 }
 
-/// Stop what the request names, or whatever the server runs for the review.
+/// Stop the requested target, or whichever run or automated review this server
+/// is driving for `id`.
 ///
-/// A run asked to stop is answered at once, and records how it ended later; an
-/// automated review that waits is answered once its end is recorded.
+/// Stopping an in-flight run returns `202 Accepted` immediately; stopping a
+/// waiting automated review waits until the end record is written and returns
+/// `200 OK`.
 async fn stop(State(server): State<Arc<Server>>, Path(id): Path<String>, body: Bytes) -> Response {
     let answer = async {
         let id = api::review_id(&id)?;

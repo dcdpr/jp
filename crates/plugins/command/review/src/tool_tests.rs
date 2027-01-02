@@ -1223,10 +1223,9 @@ fn a_suggestion_on_changed_text_is_refused() {
     );
 }
 
-/// A workspace holding `docs/a.md`, and a review of it whose first pass is
-/// running in [`CONVERSATION`] and sends suggestion #1, which replaces `every
-/// interface` with `loopback`: a delegated review proposed it, and the reviewer
-/// referred it, with edits allowed when `edit` says so.
+/// A workspace holding `docs/a.md` with a review whose first pass is running in
+/// [`CONVERSATION`] and sends referred suggestion #1 (`every interface` ->
+/// `loopback`), with edits allowed when `edit` is `true`.
 fn referred(edit: bool) -> (Utf8TempDir, ReviewId, File) {
     let root = Utf8TempDir::new().unwrap();
     fs::create_dir_all(root.path().join("docs")).unwrap();
@@ -1368,8 +1367,6 @@ fn a_referred_suggestion_applies_only_after_it_was_evaluated() {
     );
 }
 
-/// A suggestion referred with edits allowed applies at once: the assistant
-/// judges it as it does a comment of the reviewer's.
 #[test]
 fn a_suggestion_referred_with_edits_applies_without_an_evaluation() {
     let (root, id, _pass) = referred(true);

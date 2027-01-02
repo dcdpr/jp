@@ -338,7 +338,7 @@ fn edit_for(
 /// Proposals referred without edits require an assistant evaluation reply
 /// first, so the suggestion can only be applied after the assistant has replied
 /// and the reviewer responds in the thread.
-/// Proposals referred with edits allowed apply at once.
+/// Proposals referred with edits allowed can be applied immediately.
 fn check_apply_allowed(comment: &Comment) -> Result<(), String> {
     let Some(proposal) = &comment.proposal else {
         return Ok(());

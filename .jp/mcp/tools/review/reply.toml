@@ -19,10 +19,10 @@ A reply to a reviewer comment requires a verdict:
   you reject a requested change.
 - `suggest`: you propose a change for the reviewer to apply instead of editing
   files; pass the replacement text in `suggestion`.
-- `escalate`: the point is too significant to settle without the reviewer, and
-  you made no change. Accepted only in a pass of an automated review whose
-  message says you may escalate; the automated review ends when the pass does,
-  and the comment waits for the reviewer. Anywhere else, reply `ask`.
+- `escalate`: the issue is too significant to settle without the reviewer, and
+  you made no change. Accepted only in an automated review pass where
+  escalation is enabled; the automated review ends when the pass finishes, and
+  the comment waits for the reviewer. Outside such passes, reply `ask`.
 
 Omit `verdict` when replying to a comment you opened yourself.
 
@@ -79,7 +79,7 @@ Answer the reviewer's reply to a comment you opened:
 {"comment": "R-1h4k2m9#4", "body": "Then the heading stays as it is."}
 ```
 
-Leave a comment to the reviewer, in a pass of an automated review that allows it:
+Escalate a comment to the reviewer during an automated review pass with escalation enabled:
 ```json
 {"comment": "R-1h4k2m9#6", "verdict": "escalate", "body": "Dropping the flag breaks scripts that pass it; that is the reviewer's call."}
 ```

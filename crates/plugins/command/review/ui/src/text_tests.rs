@@ -400,23 +400,23 @@ fn an_automated_review_says_where_it_stands_and_how_it_ended() {
 fn an_automated_review_waits_for_the_proposals_to_be_answered() {
     assert_eq!(
         automation_blocked(1),
-        "Answer the 1 proposal that waits before starting an automated review."
+        "Answer the waiting proposal before starting an automated review."
     );
     assert_eq!(
         automation_blocked(3),
-        "Answer the 3 proposals that wait before starting an automated review."
+        "Answer all 3 waiting proposals before starting an automated review."
     );
 }
 
 #[test]
 fn the_countdown_names_the_run_it_waits_for() {
-    let pass = Upcoming {
+    let pass = UpcomingRun {
         round: 1,
         kind: RunKind::Pass,
         number: 3,
         in_secs: 5,
     };
-    let delegation = Upcoming {
+    let delegation = UpcomingRun {
         round: 2,
         kind: RunKind::Delegation,
         number: 2,

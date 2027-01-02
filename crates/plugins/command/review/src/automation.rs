@@ -1,5 +1,4 @@
-//! Automated reviews: rounds of a delegated review followed by a pass, which
-//! run without the reviewer until a stop rule ends them.
+//! Automated review state machine and model transitions.
 //!
 //! [`Automations`] is flattened into [`Review`] in `review.json`:
 //!
@@ -22,22 +21,23 @@
 //! ]
 //! ```
 //!
-//! A round is one delegated review, followed by one pass that sends what the
-//! delegated review proposed.
-//! `runs` lists each run with its round rather than pairing one delegated
-//! review with one pass, so the stop rules read "the passes of a round".
+//! Each round consists of one delegated review followed by one pass that sends
+//! its referred proposals.
+//! `runs` records each run with its round number rather than pairing one
+//! delegated review with one pass, so stop rules inspect all passes in a round.
 //!
-//! [`step`] holds the rules: given the review, it returns what the process
-//! driving an automated review does next.
-//! `jp review automate` ([`crate::automate`]) and `jp review serve`
-//! ([`crate::running`]) both call it, and record what they do through the
-//! transitions on [`Review`] here.
-//! A pass or delegated review says which round started it ([`RoundRef`]) when
-//! it is recorded; one recorded without, while an automated review waits, ends
-//! that automated review as [`Reason::Superseded`].
+//! [`step`] implements the stop rules and returns the next action for the
+//! driving process.
+//! Both `jp review automate` ([`crate::automate`]) and `jp review serve`
+//! ([`crate::running`]) call [`step`] and record transitions through the
+//! methods on [`Review`].
+//! A pass or delegated review records its [`RoundRef`] when started by an
+//! automated review; an external run recorded while an automated review is
+//! waiting ends that automated review as [`Reason::Superseded`].
 //!
-//! The process driving an automated review holds the review's `.automation`
-//! lock ([`crate::store`]), because the `.pass` lock is free between runs.
+//! The driving process holds the review `.automation` lock ([`crate::store`])
+//! for the entire automated review, because the `.pass` lock is released
+//! between runs.
 
 use chrono::{DateTime, Duration, Utc};
 use jp_review_api::RunKind;
@@ -52,25 +52,22 @@ use crate::{
     pass::{Ended, Outcome, Pass},
 };
 
-/// Why an automated review stands in the way of a change, or can't do what was
-/// asked of it.
+/// Refusal caused by automated review state or escalation rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutomationRefusal {
-    /// The automated review with this number has not ended.
+    /// Automated review with this number is still active.
     Running(u32),
 
-    /// The automated review with this number isn't the one running, so it
-    /// starts no run.
+    /// Automated review with this number is not active and cannot start a run.
     NotRunning(u32),
 
-    /// The comment with this number takes no `escalate`: the verdict is for a
-    /// pass an automated review started, when that automated review lets the
-    /// assistant escalate.
+    /// Comment with this number cannot use `escalate` because no active
+    /// automated review pass with escalation enabled is running.
     Escalation(u32),
 }
 
 impl AutomationRefusal {
-    /// The refusal as it reads to the user, about the review `id`.
+    /// Format this refusal for display to the user.
     pub fn message(self, id: ReviewId) -> String {
         match self {
             Self::Running(number) => {
@@ -80,33 +77,30 @@ impl AutomationRefusal {
                 format!("Automated review {number} of {id} is not running.")
             }
             Self::Escalation(number) => format!(
-                "{id}#{number} can't be escalated: the verdict `escalate` is for a pass an \
-                 automated review started, when that automated review lets you escalate. Reply \
-                 `ask` instead."
+                "{id}#{number} cannot be escalated: the verdict `escalate` is only allowed in an \
+                 automated review pass with escalation enabled. Reply `ask` instead."
             ),
         }
     }
 }
 
-/// A review's automated reviews.
+/// Automated reviews recorded on a review.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Automations {
-    /// Every automated review, in the order they were started.
+    /// Automated reviews in start order.
     #[serde(default, rename = "automations", skip_serializing_if = "Vec::is_empty")]
     pub list: Vec<Automation>,
 }
 
-/// The round of an automated review that starts a pass or delegated review.
+/// Identifies the automated review and 1-based round that started a pass or
+/// delegated review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoundRef {
-    /// Automated review number.
     pub automation: u32,
-
-    /// The round, counted from 1.
     pub round: u32,
 }
 
-/// An automated review to record.
+/// Parameters for recording a new automated review.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewAutomation {
     pub author: String,
@@ -115,29 +109,30 @@ pub struct NewAutomation {
     pub max_rounds: u32,
     pub escalate: bool,
 
-    /// The latest version when it starts.
+    /// Latest file version when the automated review starts.
     pub version: u32,
 }
 
-/// What the process driving an automated review does next.
+/// Next action for the process driving an automated review.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
-    /// Run the delegated review of `round`.
+    /// Run the delegated review for `round`.
     Delegate { round: u32 },
 
-    /// Refer the proposals that wait to the assistant, with edits allowed.
+    /// Refer all pending proposals to the assistant with edits allowed.
     Refer,
 
-    /// Run the pass of `round`.
+    /// Run the pass for `round`.
     Pass { round: u32 },
 
-    /// Record this run as the next one, and wait until it is due.
+    /// Record this scheduled run and wait until `NextRun::at`.
     Wait(NextRun),
 
-    /// End the automated review for `reason`, which is about `comments`.
+    /// End the automated review with `reason` and its associated `comments`.
     Stop { reason: Reason, comments: Vec<u32> },
 
-    /// Nothing: the automated review ended, or a run it started has not.
+    /// No action needed: the automated review has ended, or its current run is
+    /// still active.
     Nothing,
 }
 
@@ -151,7 +146,7 @@ impl Step {
 }
 
 impl Automations {
-    /// The automated review that hasn't ended, if one hasn't.
+    /// Return the currently active automated review, if any.
     pub fn running(&self) -> Option<&Automation> {
         self.list.iter().find(|found| found.ended.is_none())
     }
@@ -160,9 +155,9 @@ impl Automations {
         self.list.iter().find(|found| found.number == number)
     }
 
-    /// The automated review that started the run of `kind` numbered `number`,
-    /// and the round the run belongs to.
-    pub fn of(&self, kind: RunKind, number: u32) -> Option<(&Automation, u32)> {
+    /// Return the automated review that started the given run and its round
+    /// number.
+    pub fn for_run(&self, kind: RunKind, number: u32) -> Option<(&Automation, u32)> {
         self.list.iter().find_map(|found| {
             let run = found
                 .runs
@@ -173,8 +168,8 @@ impl Automations {
         })
     }
 
-    /// Record every automated review without an end as interrupted at `at`,
-    /// with `version` the latest then, returning their numbers.
+    /// Mark every unfinished automated review as [`Reason::Interrupted`] at
+    /// `at` with latest `version`, returning their numbers.
     pub fn interrupt(&mut self, at: DateTime<Utc>, version: Option<u32>) -> Vec<u32> {
         let mut interrupted = vec![];
         for found in self.list.iter_mut().filter(|found| found.ended.is_none()) {
@@ -198,11 +193,11 @@ impl Automations {
 }
 
 impl Review {
-    /// Record an automated review, returning its number.
+    /// Record a new automated review and return its number.
     ///
-    /// Refused while a pass, a delegated review, or another automated review
-    /// runs, and while proposals wait: its first pass would send them unread
-    /// under the reviewer's name.
+    /// Refused while a pass, delegated review, or another automated review is
+    /// running, or while proposals are pending (otherwise the first pass would
+    /// send them unread under the reviewer's name).
     pub fn automate(&mut self, new: NewAutomation) -> Result<u32, Refusal> {
         self.writable()?;
         self.idle()?;
@@ -233,7 +228,7 @@ impl Review {
         Ok(number)
     }
 
-    /// Refuse a change while an automated review runs.
+    /// Return an error if an automated review is currently active.
     pub fn unautomated(&self) -> Result<(), Refusal> {
         match self.automations.running() {
             Some(found) => Err(Refusal::Automation(AutomationRefusal::Running(
@@ -243,8 +238,8 @@ impl Review {
         }
     }
 
-    /// Record `next` as the run the running automated review `number` waits to
-    /// start.
+    /// Record `next` as the scheduled next run for active automated review
+    /// `number`.
     pub fn schedule(&mut self, number: u32, next: NextRun) -> Result<(), Refusal> {
         let found = self
             .automations
@@ -256,12 +251,12 @@ impl Review {
         Ok(())
     }
 
-    /// Refer every proposal that waits to the assistant at `at`, with edits
-    /// allowed, on behalf of the running automated review `number`, returning
-    /// their numbers.
+    /// Refer all pending proposals to the assistant at `at`, with edits
+    /// allowed, on behalf of active automated review `number`, returning their
+    /// comment numbers.
     ///
-    /// Each records that the automated review referred it: the reviewer has not
-    /// read it.
+    /// Each proposal records `automation = Some(number)` to indicate the
+    /// reviewer has not read it.
     pub fn refer_unread(&mut self, number: u32, at: DateTime<Utc>) -> Result<Vec<u32>, Refusal> {
         self.automations
             .running()
@@ -279,9 +274,11 @@ impl Review {
         Ok(referred)
     }
 
-    /// End automated review `number` at `at` for `reason`, which is about
-    /// `comments`, with `error` saying why a run couldn't start; `false` when
-    /// it ended already, or there is none.
+    /// End active automated review `number` at `at` with `reason`, associated
+    /// `comments`, and optional startup `error`.
+    ///
+    /// Returns `false` if the automated review does not exist or has already
+    /// ended.
     pub fn end_automation(
         &mut self,
         number: u32,
@@ -310,8 +307,8 @@ impl Review {
         true
     }
 
-    /// Refuse a run `round` starts when its automated review isn't the one
-    /// running: it ended while the run was about to start.
+    /// Verify that `round`'s automated review is still active before recording
+    /// a run on its behalf.
     pub(crate) fn admits_run(&self, round: Option<RoundRef>) -> Result<(), Refusal> {
         let Some(round) = round else {
             return Ok(());
@@ -326,9 +323,9 @@ impl Review {
             )))
     }
 
-    /// Record the run of `kind` numbered `number`, started at `at`, with the
-    /// running automated review: as a run of `round` when that automated review
-    /// started it, and as what superseded it otherwise.
+    /// Associate a newly recorded run with the active automated review, or end
+    /// the automated review as [`Reason::Superseded`] if the run came from
+    /// outside it.
     pub(crate) fn note_run(
         &mut self,
         round: Option<RoundRef>,
@@ -353,20 +350,23 @@ impl Review {
         }
     }
 
-    /// Whether a reply may carry the verdict `escalate`: the pass running was
-    /// started by a running automated review that lets the assistant escalate.
+    /// Return whether an assistant reply may use the `escalate` verdict.
+    ///
+    /// True only when the active pass belongs to an active automated review
+    /// with `escalate` enabled.
     pub fn may_escalate(&self) -> bool {
         let Some(pass) = self.passes.running() else {
             return false;
         };
 
         self.automations
-            .of(RunKind::Pass, pass.number)
+            .for_run(RunKind::Pass, pass.number)
             .is_some_and(|(found, _)| found.ended.is_none() && found.escalate)
     }
 
-    /// The number the next run of `kind` takes when it is recorded.
-    pub fn upcoming(&self, kind: RunKind) -> u32 {
+    /// Return the next sequential number that will be assigned to a new run of
+    /// `kind`.
+    pub fn next_run_number(&self, kind: RunKind) -> u32 {
         let last = match kind {
             RunKind::Pass => self.passes.list.last().map(|pass| pass.number),
             RunKind::Delegation => self.delegations.list.last().map(|found| found.number),
@@ -376,16 +376,16 @@ impl Review {
     }
 }
 
-/// What the process driving automated review `number` of `review` does next, at
-/// `now`, waiting `delay` before each run after the first.
+/// Determine the next [`Step`] for automated review `number` at `now`, waiting
+/// `delay` before each run after the first.
 ///
-/// The stop rules, in the order they are checked once a run ended:
+/// Stop rules are evaluated in this order after a run ends:
 ///
-/// - A run that ended other than `completed` ends it: as
-///   [`Reason::Interrupted`] when the run lost its host, and as
+/// - Any non-`completed` outcome ends the automated review:
+///   [`Reason::Interrupted`] if the run was interrupted, or
 ///   [`Reason::RunFailed`] otherwise.
-/// - After a delegated review: [`Reason::NothingProposed`] when nothing waits
-///   on the assistant.
+/// - After a delegated review: [`Reason::NothingProposed`] when no comments
+///   await the assistant.
 /// - After a pass: [`Reason::Escalated`], [`Reason::Unanswered`],
 ///   [`Reason::DeclinedTwice`], then [`Reason::MaxRounds`].
 pub fn step(review: &Review, number: u32, now: DateTime<Utc>, delay: Duration) -> Step {
@@ -406,7 +406,7 @@ pub fn step(review: &Review, number: u32, now: DateTime<Utc>, delay: Duration) -
     }
 }
 
-/// The step after the delegated review `last` of `automation`.
+/// Compute the next step after delegated review `last` finishes.
 fn after_delegation(
     review: &Review,
     automation: &Automation,
@@ -421,7 +421,7 @@ fn after_delegation(
     let Some(ended) = ended else {
         return Step::Nothing;
     };
-    if let Some(reason) = failure(ended) {
+    if let Some(reason) = failure_reason(ended) {
         return Step::stop(reason);
     }
     if !review.proposals().is_empty() {
@@ -431,10 +431,10 @@ fn after_delegation(
         return Step::stop(Reason::NothingProposed);
     }
 
-    due(automation, last.round, RunKind::Pass, now, delay)
+    schedule_or_run(automation, last.round, RunKind::Pass, now, delay)
 }
 
-/// The step after the pass `last` of `automation`.
+/// Compute the next step after pass `last` finishes.
 fn after_pass(
     review: &Review,
     automation: &Automation,
@@ -448,18 +448,18 @@ fn after_pass(
     let Some(ended) = &pass.ended else {
         return Step::Nothing;
     };
-    if let Some(reason) = failure(ended) {
+    if let Some(reason) = failure_reason(ended) {
         return Step::stop(reason);
     }
 
-    let escalated = escalated(review, pass.number);
+    let escalated = escalated_comments(review, pass.number);
     if !escalated.is_empty() {
         return Step::Stop {
             reason: Reason::Escalated,
             comments: escalated,
         };
     }
-    let unanswered = unanswered(review, pass);
+    let unanswered = unanswered_comments(review, pass);
     if !unanswered.is_empty() {
         return Step::Stop {
             reason: Reason::Unanswered,
@@ -467,8 +467,8 @@ fn after_pass(
         };
     }
     if last.round > 1
-        && declined(review, automation, last.round)
-        && declined(review, automation, last.round - 1)
+        && round_all_declined(review, automation, last.round)
+        && round_all_declined(review, automation, last.round - 1)
     {
         return Step::stop(Reason::DeclinedTwice);
     }
@@ -476,12 +476,11 @@ fn after_pass(
         return Step::stop(Reason::MaxRounds);
     }
 
-    due(automation, last.round + 1, RunKind::Delegation, now, delay)
+    schedule_or_run(automation, last.round + 1, RunKind::Delegation, now, delay)
 }
 
-/// Why a run that `ended` ends its automated review; `None` for a run that
-/// completed.
-fn failure(ended: &Ended) -> Option<Reason> {
+/// Map a non-completed run outcome to the automated review end reason.
+fn failure_reason(ended: &Ended) -> Option<Reason> {
     match ended.outcome {
         Outcome::Completed => None,
         Outcome::Interrupted => Some(Reason::Interrupted),
@@ -489,12 +488,9 @@ fn failure(ended: &Ended) -> Option<Reason> {
     }
 }
 
-/// Run the run of `kind` in `round` of `automation` when it is due at `now`, or
-/// wait for it.
-///
-/// A run is due once the time recorded for it has come, and at once when there
-/// is no `delay`.
-fn due(
+/// Return the run step for `(round, kind)` if it is due at `now` or `delay` is
+/// non-positive; otherwise return [`Step::Wait`].
+fn schedule_or_run(
     automation: &Automation,
     round: u32,
     kind: RunKind,
@@ -518,9 +514,9 @@ fn due(
     }
 }
 
-/// The comments the assistant replied `escalate` to during pass `pass`, by
-/// number.
-fn escalated(review: &Review, pass: u32) -> Vec<u32> {
+/// Return the comment numbers that received an assistant `escalate` reply in
+/// `pass`.
+fn escalated_comments(review: &Review, pass: u32) -> Vec<u32> {
     review
         .comments
         .iter()
@@ -535,9 +531,9 @@ fn escalated(review: &Review, pass: u32) -> Vec<u32> {
         .collect()
 }
 
-/// The comments `pass` sent that are still open without a reply the assistant
-/// wrote during it, by number.
-fn unanswered(review: &Review, pass: &Pass) -> Vec<u32> {
+/// Return the open comment numbers sent in `pass` that have no assistant reply
+/// from `pass`.
+fn unanswered_comments(review: &Review, pass: &Pass) -> Vec<u32> {
     pass.comments
         .iter()
         .filter_map(|number| review.comment(*number).ok())
@@ -552,9 +548,9 @@ fn unanswered(review: &Review, pass: &Pass) -> Vec<u32> {
         .collect()
 }
 
-/// Whether the passes of `round` of `automation` carry a verdict, and every one
-/// they carry is `decline`.
-fn declined(review: &Review, automation: &Automation, round: u32) -> bool {
+/// Return `true` when passes in `round` recorded at least one assistant verdict
+/// and every verdict was `decline`.
+fn round_all_declined(review: &Review, automation: &Automation, round: u32) -> bool {
     let passes: Vec<u32> = automation
         .runs
         .iter()

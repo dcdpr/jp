@@ -388,11 +388,11 @@ fn a_proposal_referred_with_edits_is_sent_for_the_assistant_to_act_on() {
             "\n### {id}#1 at docs/a.md:3:1-3:6, by rfd's delegated review, referred by the \
              reviewer, with edits allowed\n\nThe reviewer has not judged this finding and does \
              not stand behind it. Judge it on its merits: when it holds, edit the files for it \
-             and reply with the verdict that fits; when it doesn't, decline and say why.\n\n> \
+             and reply with the appropriate verdict; otherwise, decline and explain why.\n\n> \
              First\n\nName it.\n\n### {id}#2 on the review, by rfd's delegated review, referred \
              by the reviewer, with edits allowed\n\nThe reviewer has not judged this finding and \
              does not stand behind it. Judge it on its merits: when it holds, edit the files for \
-             it and reply with the verdict that fits; when it doesn't, decline and say \
+             it and reply with the appropriate verdict; otherwise, decline and explain \
              why.\n\nToo short.\n"
         )
     );

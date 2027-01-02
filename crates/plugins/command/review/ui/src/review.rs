@@ -5,8 +5,8 @@
 //! version shown, and pairs that answer with the same version's rendered file.
 //! When a pass this page watched ends, the page switches to what that pass
 //! changed, unless the reviewer is commenting on something.
-//! While an automated review runs, the page polls as often as it does while a
-//! pass runs, which is what counts down to the run it waits to start.
+//! While an automated review is active, the page polls at the active-run
+//! interval so the countdown to the next run updates smoothly.
 //!
 //! - `header` is the top bar: what the page shows, and sending to the
 //!   assistant.
@@ -35,7 +35,7 @@ mod thread;
 mod write;
 
 use jp_review_api::{
-    AutomateDefaults, Automating, Change, Detail, DetailReply, DiffView, FileDiff, FileReply,
+    ActiveAutomation, AutomateDefaults, Change, Detail, DetailReply, DiffView, FileDiff, FileReply,
     Profile, Running, resolve_path,
 };
 use leptos_dom::helpers::request_animation_frame;
@@ -95,11 +95,10 @@ struct Status {
     /// configured now.
     profiles: Vec<Profile>,
 
-    /// The automated review running, and the run it waits to start.
-    automation: Option<Automating>,
+    /// Active automated review and its scheduled next run, if any.
+    automation: Option<ActiveAutomation>,
 
-    /// What an automated review runs with unless the composer says otherwise,
-    /// as the server is configured now.
+    /// Default automated review settings configured on the server.
     automate: Option<AutomateDefaults>,
 }
 
