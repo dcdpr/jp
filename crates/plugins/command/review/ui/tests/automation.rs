@@ -439,7 +439,7 @@ async fn an_automated_review_takes_a_proposal_that_waits() {
     assert_eq!(texts(&dialog, "p"), [concat!(
         "Refers each proposal to the assistant unread with edits allowed, repeating until no ",
         "new proposals are made. Changing the review yourself ends it. The waiting proposal ",
-        "is referred too."
+        "will also be referred."
     )]);
 
     button(&dialog, "Start automated review").unwrap().click();

@@ -5,8 +5,8 @@
 //! Shown above the delegate instructions field for [`Kind::Delegate`] drafts
 //! when the server supports automated reviews.
 //! Draft settings are stored in [`crate::composer::AutomationSettings`].
-//! While proposals await the reviewer's answer, a note says that the automated
-//! review refers them too.
+//! When proposals await the reviewer's answer, the note explains that they will
+//! also be referred.
 
 use leptos_dom::helpers::{event_target_checked, event_target_value};
 use reactive_graph::{computed::Memo, prelude::*};
@@ -64,8 +64,8 @@ fn update_settings(compose: Compose, change: impl FnOnce(&mut AutomationSettings
     });
 }
 
-/// Render the **Automated review** checkbox, and under it while checked what an
-/// automated review does, including with the proposals that wait.
+/// Render the **Automated review** checkbox and, when checked, its description
+/// and any pending-proposal note.
 ///
 /// Kept to a single row while unchecked so the submit button stays visible on
 /// mobile viewports when the on-screen keyboard is open.
@@ -88,7 +88,7 @@ fn toggle(compose: Compose, automated: Memo<bool>) -> impl RenderHtml {
                     0 => AUTOMATION_DESCRIPTION.to_owned(),
                     waiting => format!(
                         "{AUTOMATION_DESCRIPTION} {}",
-                        text::automation_takes(waiting)
+                        text::automation_includes_proposals(waiting)
                     ),
                 };
 

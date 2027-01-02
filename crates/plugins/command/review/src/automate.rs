@@ -89,11 +89,12 @@ pub(crate) fn held(id: ReviewId) -> String {
     format!("An automated review of {id} is running; stop it where it runs.")
 }
 
-/// Longest a driver waits for a scheduled run before it reads the review again.
+/// Maximum time a driver sleeps during a countdown before re-reading the
+/// review.
 ///
-/// A write by another process can end the automated review, and that process
-/// has no way to wake the driver.
-pub(crate) const RECHECK: Timeout = Timeout::from_secs(1);
+/// Another process may end the automated review in the store without being able
+/// to wake the driver directly.
+pub(crate) const RECHECK_INTERVAL: Timeout = Timeout::from_secs(1);
 
 /// Configured delay before each run after the first.
 pub(crate) fn delay(ctx: &Context<'_>) -> Duration {
@@ -366,8 +367,8 @@ impl<W: Write + Send> Driver<'_, '_, W> {
         Ok(())
     }
 
-    /// Schedule `next` if not already recorded and wait until `next.at`, for
-    /// [`RECHECK`] at most.
+    /// Schedule `next` if not already recorded and wait up to
+    /// [`RECHECK_INTERVAL`] toward `next.at`.
     ///
     /// Ends the automated review as `cancelled` on host shutdown or as
     /// `interrupted` if the host disconnects.
@@ -390,9 +391,12 @@ impl<W: Write + Send> Driver<'_, '_, W> {
             ));
         }
 
-        // A wait that ends before the run is due leads back here once the
-        // review is read again, unless the automated review ended meanwhile.
-        match self.inbox.wait_until(next.at.min(Utc::now() + RECHECK)) {
+        // Re-enter the step loop after each slice so external store writes end
+        // the wait promptly.
+        match self
+            .inbox
+            .wait_until(next.at.min(Utc::now() + RECHECK_INTERVAL))
+        {
             WaitOutcome::Due => {}
             WaitOutcome::Stopped => drop(self.end(Reason::Cancelled, None)?),
             WaitOutcome::Disconnected(error) => {

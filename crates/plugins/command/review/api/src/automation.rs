@@ -45,8 +45,8 @@ pub struct Automation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<NextRun>,
 
-    /// Reason the automated review ends with once its active run finishes; set
-    /// when the reviewer changes the review during that run.
+    /// Reason recorded while an active run is in flight (e.g.
+    /// [`Reason::TakenOver`]), applied once that run finishes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ending: Option<Reason>,
 
@@ -119,8 +119,8 @@ pub enum Reason {
     /// The reviewer cancelled a countdown or stopped an active run.
     Cancelled,
 
-    /// The reviewer changed the review: any write of theirs other than stopping
-    /// the automated review.
+    /// The reviewer modified the review (any reviewer write other than stopping
+    /// the automated review).
     TakenOver,
 
     /// A run did not complete or could not start.

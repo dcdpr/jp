@@ -216,8 +216,8 @@ fn stopping_during_a_wait_ends_it_before_the_pass_starts() {
     assert_eq!(stored.get("passes"), None);
     assert_eq!(stored["automations"][0]["ended"]["reason"], "cancelled");
     assert_eq!(stored["automations"][0].get("next"), None);
-    // The proposal it referred waits for the reviewer's answer again, which
-    // holds a pass back as any proposal does.
+    // Unsent referrals revert to pending proposals, which block submitting a
+    // manual pass.
     let shown = run_json(root.path(), &["show", &id]);
     assert_eq!(shown["comments"][0]["status"], "proposed");
     assert_eq!(shown["comments"][0]["proposal"].get("edit"), None);

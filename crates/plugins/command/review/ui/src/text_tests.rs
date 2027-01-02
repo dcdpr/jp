@@ -393,7 +393,7 @@ fn an_automated_review_says_where_it_stands_and_how_it_ended() {
             ending: Some(Reason::TakenOver),
             ..automated(runs.clone(), None)
         }),
-        "Automated review 1 ends when its run has finished: you changed the review."
+        "Automated review 1 will end when the current run finishes: you changed the review."
     );
     assert_eq!(
         automation(&automated(runs.clone(), Some(Reason::NothingProposed))),
@@ -407,10 +407,13 @@ fn an_automated_review_says_where_it_stands_and_how_it_ended() {
 
 #[test]
 fn an_automated_review_takes_the_proposals_that_wait() {
-    assert_eq!(automation_takes(1), "The waiting proposal is referred too.");
     assert_eq!(
-        automation_takes(3),
-        "The 3 waiting proposals are referred too."
+        automation_includes_proposals(1),
+        "The waiting proposal will also be referred."
+    );
+    assert_eq!(
+        automation_includes_proposals(3),
+        "All 3 waiting proposals will also be referred."
     );
 }
 

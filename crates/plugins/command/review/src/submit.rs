@@ -208,8 +208,8 @@ impl Run {
     }
 }
 
-/// Who starts a run: the automated review whose round `round` names, or the
-/// reviewer, whose run ends an automated review that waits.
+/// Return [`Actor::Run`] when `round` belongs to an automated review, or
+/// [`Actor::Reviewer`] for a manual run.
 pub(crate) fn started_by(round: Option<RoundRef>) -> Actor {
     match round {
         Some(_) => Actor::Run,

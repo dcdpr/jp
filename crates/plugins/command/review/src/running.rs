@@ -404,14 +404,15 @@ impl Passes {
 
     /// Register `opened` as active.
     ///
-    /// Refused while the server is shutting down, and when the automated review
-    /// that started the run was asked to stop while the run was being recorded.
-    /// [`Passes::stop`] takes the same lock, so a stop request either finds the
-    /// flight registered here and interrupts it, or is found here before the
-    /// query of the run is sent.
+    /// Returns an error if the server is shutting down or if the automated
+    /// review that started this run was stopped while the run was being
+    /// recorded.
+    /// Because [`Passes::stop`] acquires the same mutex, a stop request either
+    /// finds this flight and interrupts it or is observed here before the query
+    /// is sent.
     ///
     /// If an automated review is driven for `id` and did not start this run,
-    /// wakes its driving task, which finds the automated review ended.
+    /// wakes its driving task so it observes the ended state.
     fn register(&self, id: ReviewId, opened: &Opened) -> Result<(), ApiError> {
         let mut flights = lock(&self.flights);
         if flights.stopping {

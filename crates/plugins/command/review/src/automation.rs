@@ -34,11 +34,11 @@
 //! A pass or delegated review records its [`RoundRef`] when started by an
 //! automated review.
 //!
-//! A write by the reviewer ends a running automated review as
-//! [`Reason::TakenOver`] ([`Review::take_over`]), which [`crate::store`]
-//! applies before every such write.
-//! When an automated review ends, the proposals it referred that no pass sent
-//! wait for the reviewer's answer again.
+//! Any reviewer write ends an active automated review as [`Reason::TakenOver`]
+//! ([`Review::take_over`]), applied by [`crate::store`] before every reviewer
+//! mutation.
+//! When an automated review ends, any proposals it referred that were not sent
+//! in a pass revert to pending proposals for the reviewer to answer.
 //!
 //! The driving process holds the review `.automation` lock ([`crate::store`])
 //! for the entire automated review, because the `.pass` lock is released
@@ -183,8 +183,7 @@ impl Review {
     ///
     /// Refused while a pass, delegated review, or another automated review is
     /// running.
-    /// Proposals waiting for the reviewer's answer are referred with those of
-    /// round 1's delegated review.
+    /// Any pending proposals are referred alongside round 1's delegated review.
     pub fn automate(&mut self, new: NewAutomation) -> Result<u32, Refusal> {
         self.writable()?;
         self.idle()?;
@@ -212,11 +211,11 @@ impl Review {
         Ok(number)
     }
 
-    /// Record that the reviewer changed the review at `at`, which ends a
-    /// running automated review as [`Reason::TakenOver`].
+    /// Record a reviewer write at `at`, ending an active automated review as
+    /// [`Reason::TakenOver`].
     ///
-    /// While a run the automated review started is in flight, the automated
-    /// review ends once that run has recorded its outcome ([`step`]).
+    /// If a run started by the automated review is in flight, marks it to end
+    /// once that run records its outcome ([`step`]).
     pub fn take_over(&mut self, at: DateTime<Utc>) {
         let Some(number) = self.automations.running().map(|found| found.number) else {
             return;
@@ -247,8 +246,8 @@ impl Review {
         unfinished
     }
 
-    /// Whether the latest run automated review `number` started has not
-    /// recorded an outcome.
+    /// Return whether the most recent run started by automated review `number`
+    /// has not yet recorded an outcome.
     fn run_in_flight(&self, number: u32) -> bool {
         let last = self
             .automations
@@ -267,8 +266,8 @@ impl Review {
         })
     }
 
-    /// Return the proposals automated review `number` referred, and no pass
-    /// sent, to waiting for the reviewer's answer.
+    /// Revert proposals referred by automated review `number` that were not
+    /// sent in a pass back to pending proposals.
     fn return_unsent_referrals(&mut self, number: u32) {
         for comment in &mut self.comments {
             if comment.status() != Status::Draft {
@@ -313,8 +312,8 @@ impl Review {
     /// allowed, on behalf of active automated review `number`, returning their
     /// comment numbers.
     ///
-    /// Each proposal records `automation = Some(number)`: the reviewer did not
-    /// answer it.
+    /// Each proposal records `automation = Some(number)` to indicate the
+    /// reviewer did not answer it.
     pub fn refer_unread(&mut self, number: u32, at: DateTime<Utc>) -> Result<Vec<u32>, Refusal> {
         self.automations
             .running()
@@ -335,8 +334,8 @@ impl Review {
     /// End active automated review `number` at `at` with `reason`, associated
     /// `comments`, and optional startup `error`.
     ///
-    /// The proposals it referred that no pass sent wait for the reviewer's
-    /// answer again.
+    /// Reverts any proposals referred by this automated review that were not
+    /// sent in a pass back to pending proposals.
     /// Returns `false` if the automated review does not exist or has already
     /// ended.
     pub fn end_automation(
@@ -446,8 +445,9 @@ impl Review {
 /// - Any non-`completed` outcome ends the automated review:
 ///   [`Reason::Interrupted`] if the run was interrupted, or
 ///   [`Reason::RunFailed`] otherwise.
-/// - A reason recorded while the run was in flight ([`Review::take_over`]).
-///   An ending recorded between runs has ended the automated review already.
+/// - A pending end reason recorded while the run was in flight
+///   ([`Review::take_over`]); changes between runs end the automated review
+///   immediately.
 /// - After a delegated review: [`Reason::NothingProposed`] when no comments
 ///   await the assistant.
 /// - After a pass: [`Reason::Escalated`], [`Reason::Unanswered`],

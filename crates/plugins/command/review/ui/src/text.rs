@@ -280,7 +280,7 @@ pub fn automation(automation: &Automation) -> String {
 
     if automation.ending.is_some() {
         return format!(
-            "Automated review {} ends when its run has finished: you changed the review.",
+            "Automated review {} will end when the current run finishes: you changed the review.",
             automation.number
         );
     }
@@ -294,15 +294,15 @@ pub fn automation(automation: &Automation) -> String {
     }
 }
 
-/// Say that an automated review refers the `count` proposals that await the
-/// reviewer's answer.
+/// Note explaining that `count` pending proposals will also be referred when
+/// the automated review starts.
 #[must_use]
-pub fn automation_takes(count: usize) -> String {
+pub fn automation_includes_proposals(count: usize) -> String {
     if count == 1 {
-        return "The waiting proposal is referred too.".to_owned();
+        return "The waiting proposal will also be referred.".to_owned();
     }
 
-    format!("The {count} waiting proposals are referred too.")
+    format!("All {count} waiting proposals will also be referred.")
 }
 
 /// How many proposals the comments list waits on the reader: `1 proposal

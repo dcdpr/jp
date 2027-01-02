@@ -336,8 +336,7 @@ A review can run multiple automated reviews over its lifetime, one at a time,
 each numbering its rounds from 1.
 Starting an automated review is refused while a pass or delegated review is
 running.
-Proposals that wait for the reviewer's answer are referred with those of round
-1's delegated review.
+Any pending proposals are referred alongside round 1's delegated review.
 
 #### The record
 
@@ -368,8 +367,8 @@ change.
 omitted while a run is active and after the automated review ends.
 `ended.comments` lists the comment numbers associated with the end reason:
 escalated comments or comments left unanswered by a pass.
-`ending` holds the reason to end with once the active run finishes, set when the
-reviewer changes the review during that run.
+`ending` holds the pending end reason recorded while an active run is in flight
+(set when the reviewer modifies the review during that run).
 
 State lives in the store because tool calls and CLI commands run as separate
 processes sharing only the store: `review_reply` checks escalation rules against
@@ -442,36 +441,35 @@ review as `interrupted`.
 
 #### Taking over
 
-The reviewer switches between reviewing by hand and an automated review at any
-time, and neither direction loses a comment or a proposal.
+The reviewer can switch between manual review and an automated review at any
+time without losing comments or proposals.
 
-Any change the reviewer makes to the review ends a running automated review as
-`taken_over`: adding, editing, moving, or resolving a comment, answering a
-proposal, approving a passage, marking a file read, recording a version, or
-starting a pass or a delegated review.
+Any write by the reviewer ends an active automated review as `taken_over`:
+adding, editing, moving, or resolving a comment, answering a proposal, approving
+a passage, marking a file read, recording a version, or starting a pass or
+delegated review.
 Reading the review changes nothing.
-Between runs the automated review ends with that change.
-While one of its runs is in flight, the run finishes and the automated review
-ends then, without starting another.
+Between runs, the automated review ends immediately with that write.
+While a run is in flight, that run finishes and the automated review ends
+afterward without starting another run.
 
-The rule is enforced where reviews are written.
-Every write to the store names who makes it, the reviewer or a run, and a write
-by the reviewer ends the automated review in the same transaction, before the
-change itself.
-No command or endpoint can change a review and leave its automated review
-running, and a version the reviewer's own action records is not counted among
-the automated review's changes.
-A change the review refuses ends it all the same: the reviewer acted, and
-nothing else of the refused change is written.
+This rule is enforced at the store boundary.
+Every store write specifies an actor (`Reviewer` or `Run`), and a reviewer write
+ends any active automated review in the same transaction before applying the
+mutation itself.
+No command or endpoint can modify a review while leaving an automated review
+running, and any version recorded by the reviewer's action is excluded from the
+automated review's version span.
+Even a refused reviewer write ends the automated review (while discarding the
+refused mutation itself).
 
-When an automated review ends for any reason, the proposals it referred that no
-pass sent wait for the reviewer's answer again.
-The reviewer endorses, refers, or dismisses them as any proposal, and **Send**
-is held back until they do.
+When an automated review ends for any reason, any proposals it referred that
+were not sent in a pass revert to pending proposals.
+The reviewer endorses, refers, or dismisses them like any other proposal, and
+**Send** stays disabled until all pending proposals are answered.
 
-The process that drives an automated review learns of a change made by another
-process from the store: while it waits for a run to be due it reads the review
-again every second.
+The driving process detects external writes from other processes by re-reading
+the review every second while waiting for a scheduled run.
 
 ### The delegate's conversation
 

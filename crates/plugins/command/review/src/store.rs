@@ -41,11 +41,11 @@
 //! ([`Store::claim_server`]), and writes the address it serves at to `.serve`.
 //! A store has at most one server, and [`Store::server`] finds it.
 //!
-//! Every write names who makes it ([`Actor`]).
-//! A write by the reviewer ends a running automated review first, in the same
-//! write, so no command or endpoint can change a review and leave its automated
-//! review running.
-//! A write the review refuses ends it too.
+//! Every write specifies its [`Actor`].
+//! A write by [`Actor::Reviewer`] ends any active automated review in the same
+//! transaction so no command or endpoint can mutate a review while leaving its
+//! automated review running.
+//! Even a refused reviewer write ends the automated review.
 
 use std::{
     fs::{self, File},
@@ -191,14 +191,13 @@ impl Store {
         lock::try_exclusive(&dir.join(AUTOMATION_FILE)).map_err(|error| format!("{dir}: {error}"))
     }
 
-    /// Mark what `unfinished` names as `interrupted` when the process that ran
-    /// it exited, returning whether any state changed.
+    /// Mark unfinished runs or automated reviews left by exited processes as
+    /// `interrupted`, returning whether any state changed.
     ///
-    /// A lock is tried only for what is unfinished: `.pass` for a pass or
-    /// delegated review, and `.automation` for an automated review.
-    /// Trying `.pass` while an automated review waits between runs would hold
-    /// it for a moment, in which the run the automated review starts next would
-    /// find it taken.
+    /// Acquires `.pass` only when a pass or delegated review is unfinished, and
+    /// `.automation` only when an automated review is unfinished.
+    /// Probing `.pass` while an automated review is waiting between runs could
+    /// briefly block the next run from acquiring it.
     fn settle(&self, id: ReviewId, unfinished: Unfinished) -> Result<bool, String> {
         let dir = self.dir.join(id.as_str());
         let free = |file: &str, wanted: bool| {
@@ -236,38 +235,33 @@ impl Store {
         }
     }
 
-    /// Apply `change`, made by `by`, to the review `id`, holding the review's
-    /// lock from reading it to writing the result.
+    /// Apply `change` by `actor` to review `id`, holding the review `.lock`
+    /// from read through write.
     ///
-    /// A change by [`Actor::Reviewer`] first ends a running automated review
-    /// ([`Review::take_over`]), in the same write: the version it ended with is
-    /// the latest before `change` records any.
-    /// That ending is written even when `change` fails, since the reviewer
-    /// acted.
+    /// A write by [`Actor::Reviewer`] first ends any active automated review
+    /// ([`Review::take_over`]) in the same transaction, recording the latest
+    /// version before `change` snapshots a new one.
+    /// That takeover is persisted even if `change` returns an error.
     ///
-    /// `change` gets the review as `review.json` holds it, once any pass left
-    /// by a process that is gone is recorded as interrupted, and the blobs to
-    /// write file contents to.
-    /// Nothing `change` did is written when it fails, and nothing at all when
-    /// the review is left as it was; otherwise the review's revision goes up by
-    /// one.
-    /// A failure to read or write the review reaches the caller as an `E` made
-    /// from its message.
+    /// Runs after settling any abandoned passes or automated reviews left by
+    /// exited processes.
+    /// If `change` fails, its mutations are discarded; if nothing changed,
+    /// nothing is written; otherwise the review revision increments by 1.
     pub fn update<T, E: From<String>>(
         &self,
         id: ReviewId,
-        by: Actor,
+        actor: Actor,
         change: impl FnOnce(&mut Review, &Blobs) -> Result<T, E>,
     ) -> Result<T, E> {
         self.read(id)?;
-        self.change(id, by, change)
+        self.change(id, actor, change)
     }
 
-    /// [`Store::update`], leaving a pass without an outcome as it is.
+    /// [`Store::update`] without running abandoned-lock recovery first.
     fn change<T, E: From<String>>(
         &self,
         id: ReviewId,
-        by: Actor,
+        actor: Actor,
         change: impl FnOnce(&mut Review, &Blobs) -> Result<T, E>,
     ) -> Result<T, E> {
         let dir = self.dir.join(id.as_str());
@@ -279,7 +273,7 @@ impl Store {
 
         let mut review = read(&dir, id)?;
         let before = review.clone();
-        if by == Actor::Reviewer {
+        if actor == Actor::Reviewer {
             review.take_over(now());
         }
         let taken_over = (review != before).then(|| review.clone());
@@ -287,8 +281,8 @@ impl Store {
         let value = match change(&mut review, &self.blobs(id)) {
             Ok(value) => value,
             Err(refused) => {
-                // The reviewer acted, which ends the automated review even
-                // though the review takes none of the change itself.
+                // Persist the reviewer takeover even though `change` was
+                // refused, discarding any partial mutations from `change`.
                 if let Some(mut review) = taken_over {
                     review.revision += 1;
                     write(&dir, &review)?;
@@ -305,24 +299,23 @@ impl Store {
     }
 }
 
-/// Who makes a change to a review.
+/// Caller performing a write on a review.
 ///
-/// Every write names one, so no write by the reviewer can leave an automated
-/// review running.
+/// Passed to [`Store::update`] so reviewer writes always end any active
+/// automated review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor {
-    /// The reviewer, through a command or the HTTP API.
+    /// The reviewer, via a CLI command or HTTP API endpoint.
     Reviewer,
 
-    /// A pass, a delegated review, or an automated review: the process that
-    /// drives it, and the tool calls of its model.
+    /// A pass, delegated review, or automated review driver and its model tool
+    /// calls.
     Run,
 }
 
-/// What a review holds without a recorded end.
+/// Tracks which unfinished records need lock checks during recovery.
 #[derive(Debug, Clone, Copy)]
 struct Unfinished {
-    /// A pass or a delegated review.
     run: bool,
     automation: bool,
 }

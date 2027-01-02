@@ -686,8 +686,8 @@ impl Review {
     /// Record the assistant's reply to a sent comment, as part of the pass
     /// running, if one is.
     ///
-    /// A reply to the reviewer's comment carries a verdict, and one to the
-    /// assistant's own comment carries none, or `escalate`.
+    /// A reply to a reviewer comment requires a verdict; a reply to an
+    /// assistant comment omits `verdict` unless escalating (`escalate`).
     /// The verdict `escalate` is refused outside an automated review pass with
     /// escalation enabled ([`Review::may_escalate`]).
     pub fn answer(&mut self, number: u32, mut reply: Reply) -> Result<(), Refusal> {

@@ -312,8 +312,7 @@ fn escalate_is_refused_where_no_automated_review_allows_it() {
         Err(Refusal::Automation(AutomationRefusal::Escalation(1)))
     );
 
-    // A pass the reviewer sends ends the automated review, and takes no
-    // escalation.
+    // A manual pass ends the automated review and disallows escalation.
     let mut taken_over = automated(10, true);
     delegated(&mut taken_over, 1, 1);
     submit(&mut taken_over, None);
@@ -330,8 +329,6 @@ fn escalate_is_refused_where_no_automated_review_allows_it() {
     assert_eq!(answer(&mut allowing, 1, Verdict::Escalate), Ok(()));
 }
 
-/// `escalate` ends the automated review rather than judging the comment, so it
-/// is the one verdict a reply in the assistant's own thread carries.
 #[test]
 fn a_reply_the_delegate_proposed_in_the_assistants_thread_can_be_escalated() {
     let mut review = automated(10, true);
@@ -658,7 +655,7 @@ fn a_write_by_the_reviewer_ends_it_between_runs() {
             error: None,
         })
     );
-    // The proposals it referred, and no pass sent, wait for an answer again.
+    // Unsent referrals revert to pending proposals.
     assert_eq!(review.proposals(), [1, 2]);
     let proposal = review.comment(1).unwrap().proposal.clone().unwrap();
     assert_eq!(
@@ -688,7 +685,7 @@ fn a_write_by_the_reviewer_during_a_run_ends_it_once_the_run_has_ended() {
     assert_eq!(step_now(&review), stop(Reason::TakenOver));
     assert!(review.end_automation(1, Reason::TakenOver, at(21), vec![], None));
     assert_eq!(review.automations.get(1).unwrap().ending, None);
-    // A proposal a pass sent stays as the automated review referred it.
+    // Proposals already sent in a pass keep their automated review attribution.
     let proposal = review.comment(1).unwrap().proposal.clone().unwrap();
     assert_eq!((proposal.edit, proposal.automation), (true, Some(1)));
 }

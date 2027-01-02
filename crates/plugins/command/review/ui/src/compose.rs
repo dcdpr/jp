@@ -123,8 +123,8 @@ pub(crate) struct Compose {
 
     pub saving: RwSignal<bool>,
 
-    /// Number of pending proposals awaiting the reviewer's answer, which an
-    /// automated review refers with its own.
+    /// Number of pending proposals awaiting the reviewer's answer; included
+    /// when an automated review starts.
     pub proposals: Memo<usize>,
 
     /// Changed to ask the page to poll at once.

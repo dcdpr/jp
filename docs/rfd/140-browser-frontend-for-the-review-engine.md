@@ -412,7 +412,8 @@ without waiting on the reviewer between rounds.
   Any instructions entered in the message field apply to round 1's delegated
   review.
 - While proposals are waiting for an answer, the explanation under the checked
-  box says that they go along (`The 2 waiting proposals are referred too.`).
+  box notes that they will be included (`All 2 waiting proposals will also be
+  referred.`).
 - Clicking **Start automated review** sends `POST
   /api/reviews/{id}/automations`, starting round 1's delegated review
   immediately so proposals appear as the delegate files them.
@@ -424,12 +425,12 @@ without waiting on the reviewer between rounds.
   Both controls appear only when this server drives the automated review.
 - While an automated review is active, **Send** and the delegation trigger are
   hidden.
-  Every other action stays available, and any change the reviewer makes ends
-  the automated review as `taken_over` ([RFD 150]): at once during a countdown,
-  and once the run has finished while one is in flight (`Automated review 1 ends
-  when its run has finished: you changed the review.`).
-  The proposals it referred that no pass sent are proposals waiting for an
-  answer again.
+  All other actions stay available, and any write by the reviewer ends the
+  automated review as `taken_over` ([RFD 150]): immediately during a countdown,
+  or once the current run finishes while a run is in flight (`Automated review 1
+  will end when the current run finishes: you changed the review.`).
+  Any proposals referred by the automated review that were not sent in a pass
+  return to pending proposals.
 - The comments panel displays the status of the latest automated review
   (`Automated review 1 is in round 2 of at most 5.`) or its end summary, with
   earlier automated reviews collapsed below it.

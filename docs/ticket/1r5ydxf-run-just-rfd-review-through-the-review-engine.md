@@ -146,13 +146,15 @@ Details a recipe must handle:
 - **Unreviewed edits.** Automated reviews edit the RFD for findings the reviewer
   has not read, so the recipe should make automation opt-in (for example, `just
   rfd-review NNN` for a delegated review and a flag for automation).
-- **Pending proposals block starting.** `jp review automate` is refused while
-  proposals are waiting or while a pass or delegated review is running.
-  A second run on a review with unanswered proposals fails with that refusal,
-  whereas `jp review delegate` succeeds.
+- **Pending proposals are included.** `jp review automate` is refused while a
+  pass or delegated review is running, but accepts pending proposals and refers
+  them alongside round 1.
+  Any proposals it referred that were not sent in a pass revert to pending
+  proposals when the automated review ends.
 - **Exit codes.** `jp review automate` exits non-zero only when a run fails or
   the driving process loses its host.
-  Ending as `escalated`, `max_rounds`, `declined_twice`, or `cancelled` exits 0.
+  Ending as `escalated`, `max_rounds`, `declined_twice`, `taken_over`, or
+  `cancelled` exits 0.
   Use `jp -F json review automate` to inspect `ended.reason` in scripts.
 - **Diff command output.** When finished, it prints `jp review diff ID --from N
   --to M` so the author can inspect all changes.

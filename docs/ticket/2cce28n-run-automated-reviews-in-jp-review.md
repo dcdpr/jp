@@ -41,7 +41,8 @@ In the browser:
    Checking it reveals the **Maximum rounds** input and an **Allow the assistant
    to escalate to me** checkbox, and renames **Start** to **Start automated
    review**.
-   While proposals are waiting, the explanation says that they are referred too.
+   While proposals are waiting, the explanation notes that they will also be
+   referred.
 2. Starting runs round 1's delegated review immediately.
    Proposals appear as the delegate writes them.
 3. When the delegated review ends, its proposals are referred with edits
@@ -90,16 +91,16 @@ Versions 4 to 6: `jp review diff R-1h4k2m9 --from 4 --to 6`.
 - **A request names settings, never raw config overlays**: a profile name,
   numbers, and booleans, matching the restriction `api::pass_request` applies to
   passes.
-- **Starting is refused while a pass or delegated review is running.**
-  Proposals that wait are referred with those of round 1.
-- **A change by the reviewer ends the automated review** (`taken_over`): at once
-  between runs, and once the run in flight has finished otherwise.
-  Every write to the store names who makes it, and a reviewer's write ends the
-  automated review in the same transaction, so no command or endpoint can leave
+- **Starting is refused while a pass or delegated review is running.** Any
+  pending proposals are referred alongside round 1.
+- **Any reviewer write ends the automated review** (`taken_over`): immediately
+  between runs, or once the active run finishes when a run is in flight.
+  Every store write specifies its actor, and reviewer writes end any active
+  automated review in the same transaction so no command or endpoint can leave
   it running.
-  A change the review refuses ends it too.
-- **Ending returns what was not sent.** The proposals an automated review
-  referred that no pass sent wait for the reviewer's answer again.
+  Even a refused reviewer write ends it.
+- **Ending reverts unsent referrals.** Any proposals referred by an automated
+  review that were not sent in a pass revert to pending proposals.
 
 ## Refer with edits allowed
 

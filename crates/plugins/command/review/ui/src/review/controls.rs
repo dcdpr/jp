@@ -24,7 +24,7 @@ use crate::{
 /// work, cancelling waiting automated reviews, or reopening a closed review.
 ///
 /// Starting new passes or delegated reviews is hidden while a run or automated
-/// review is active: runs share the `.pass` lock, and a run the reviewer starts
+/// review is active: runs share the `.pass` lock, and starting a manual run
 /// ends an active automated review.
 pub(super) fn controls(page: Page) -> impl RenderHtml {
     move || {

@@ -432,8 +432,6 @@ fn the_running_pass_says_whether_this_server_runs_it() {
     );
 }
 
-/// Record an automated review of the review `id` that waits until `due` to
-/// start its first pass.
 fn automated_until(workspace: &Workspace, id: ReviewId, due: DateTime<Utc>) {
     workspace
         .store
@@ -460,8 +458,6 @@ fn automated_until(workspace: &Workspace, id: ReviewId, due: DateTime<Utc>) {
         .unwrap();
 }
 
-/// The reviewer's writes reach the store as theirs, so one ends an automated
-/// review that waits, even one the review refuses.
 #[test]
 fn a_change_by_the_reviewer_ends_the_automated_review_that_waits() {
     let (_tmp, workspace) = workspace();
@@ -498,8 +494,8 @@ fn a_change_by_the_reviewer_ends_the_automated_review_that_waits() {
         review: id,
         number: 1,
     };
-    // A draft takes no reply, and the attempt is the reviewer acting all the
-    // same.
+    // Draft comments cannot receive replies, but the attempt still counts as a
+    // reviewer action.
     reply(&workspace.context(), draft, &request).unwrap_err();
 
     assert_eq!(ended(), Some(automation::Reason::TakenOver));

@@ -679,12 +679,10 @@ async fn a_delegated_review_started_during_a_wait_takes_over() {
     f.assert_released().await;
     assert_eq!(f.passes.running(f.id), Some(Run::Delegation(2)));
     assert_eq!(f.written.interrupts(), [] as [InterruptRequest; 0]);
-    // The proposal the automated review referred waits for an answer again.
+    // Unsent referrals revert to pending proposals.
     assert_eq!(f.store.peek(f.id).unwrap().proposals(), [2]);
 }
 
-/// A write by another process reaches the driver through the store alone: the
-/// driver reads the review again while it waits, and lets go of the review.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_by_the_reviewer_elsewhere_ends_a_waiting_automated_review() {
     let mut f = fixture_with(automating(60));
@@ -701,9 +699,13 @@ async fn a_write_by_the_reviewer_elsewhere_ends_a_waiting_automated_review() {
     };
 
     resolve(Actor::Run).unwrap_err();
-    assert_eq!(f.automation().ended, None, "a run's refused write is none");
+    assert_eq!(
+        f.automation().ended,
+        None,
+        "a refused run write should not end the automated review"
+    );
 
-    // The reviewer acted, which ends it although the action is refused.
+    // A refused reviewer write still ends the automated review.
     resolve(Actor::Reviewer).unwrap_err();
 
     assert_eq!(
@@ -788,14 +790,12 @@ async fn a_run_that_cant_be_recorded_ends_the_automated_review() {
     f.assert_released().await;
 }
 
-/// A stop that arrives while the scheduled pass is being recorded finds no
-/// flight to interrupt, so the pass is not dispatched once it is recorded.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_while_the_next_run_is_recorded_keeps_its_query_from_the_host() {
     let mut f = fixture_with(automating(1));
     f.automate_until_it_waits().await;
-    // Recording the pass waits for the review's lock, so the pass stays
-    // unregistered for as long as the test holds the lock past the countdown.
+    // Hold the review lock past the countdown so the pass stays blocked mid-write
+    // and unregistered when `stop` arrives.
     let lock_file = f.store.dir().join(f.id.as_str()).join(".lock");
     let writing = file_lock::exclusive(&lock_file).unwrap().unwrap();
     time::sleep(time::Duration::from_millis(1500)).await;
@@ -876,8 +876,7 @@ fn a_stop_finds_what_it_names_among_what_runs() {
         resolve_stop(own, Some(1), automation(1)),
         Stop::Stopping(pass)
     );
-    // A run the reviewer started, which ended the automated review, before the
-    // task driving it finishes:
+    // A manual run that ended the automated review before its task finishes:
     // ending the automated review leaves the run untouched.
     assert_eq!(
         resolve_stop(reviewers, Some(1), automation(1)),
