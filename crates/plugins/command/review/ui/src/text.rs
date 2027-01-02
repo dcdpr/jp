@@ -278,6 +278,13 @@ pub fn automation(automation: &Automation) -> String {
         return summary;
     }
 
+    if automation.ending.is_some() {
+        return format!(
+            "Automated review {} ends when its run has finished: you changed the review.",
+            automation.number
+        );
+    }
+
     match automation.rounds() {
         0 => format!("Automated review {} is starting.", automation.number),
         round => format!(
@@ -287,15 +294,15 @@ pub fn automation(automation: &Automation) -> String {
     }
 }
 
-/// Explain why an automated review cannot start while `count` proposals await
-/// the reviewer's answer.
+/// Say that an automated review refers the `count` proposals that await the
+/// reviewer's answer.
 #[must_use]
-pub fn automation_blocked(count: usize) -> String {
+pub fn automation_takes(count: usize) -> String {
     if count == 1 {
-        return "Answer the waiting proposal before starting an automated review.".to_owned();
+        return "The waiting proposal is referred too.".to_owned();
     }
 
-    format!("Answer all {count} waiting proposals before starting an automated review.")
+    format!("The {count} waiting proposals are referred too.")
 }
 
 /// How many proposals the comments list waits on the reader: `1 proposal
@@ -386,7 +393,7 @@ pub fn proposed(proposal: &Proposal, reply_to: Option<u32>) -> String {
 fn referred_status(proposal: &Proposal) -> String {
     match (proposal.automation, proposal.edit) {
         (Some(number), _) => {
-            format!("referred by automated review {number} to the assistant, unread by you")
+            format!("referred by automated review {number} to the assistant, unanswered by you")
         }
         (None, true) => "referred by you to the assistant, with edits allowed".to_owned(),
         (None, false) => "referred by you to the assistant".to_owned(),

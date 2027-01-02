@@ -18,7 +18,7 @@ use crate::{
     id::{CommentRef, ReviewId},
     model::{Content, Draft, Edit, NewComment, Refusal, Replied, Resolution, Review, Role},
     moves::Moved,
-    store::{Blobs, Store, now},
+    store::{Actor, Blobs, Store, now},
     text::{Range, Text},
     view,
 };
@@ -38,7 +38,7 @@ pub(crate) fn comment(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let written = now();
 
-    let number = ctx.store.update(id, |review, blobs| {
+    let number = ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review.writable().map_err(|refusal| refusal.message(id))?;
         let anchor = anchor_at(ctx, review, blobs, at, written)?;
         review
@@ -144,11 +144,13 @@ pub(crate) fn target(
 pub(crate) fn reply(ctx: &Context<'_>, comment: CommentRef, body: &str) -> Result<Output, String> {
     let author = author::resolve(&ctx.root, ctx.config)?;
     let written = now();
-    let replied = ctx.store.update(comment.review, |review, _| {
-        review
-            .reply(comment.number, author, written, body.trim().to_owned())
-            .map_err(|refusal| refusal.message(comment.review))
-    })?;
+    let replied = ctx
+        .store
+        .update(comment.review, Actor::Reviewer, |review, _| {
+            review
+                .reply(comment.number, author, written, body.trim().to_owned())
+                .map_err(|refusal| refusal.message(comment.review))
+        })?;
 
     if ctx.format.is_json() {
         return show(ctx, comment);
@@ -174,25 +176,27 @@ pub(crate) fn edit(
     body: Option<String>,
 ) -> Result<Output, String> {
     let written = now();
-    let edited = ctx.store.update(comment.review, |review, blobs| {
-        review
-            .writable()
-            .map_err(|refusal| refusal.message(comment.review))?;
-        let anchor = at
-            .map(|at| anchor_at(ctx, review, blobs, Some(at), written))
-            .transpose()?;
-        // The command acts on the comment as it is, whichever draft it holds.
-        let edit = Edit {
-            anchor,
-            suggestion: replace,
-            body: body.map(|body| body.trim().to_owned()),
-            question,
-            expects: None,
-        };
-        review
-            .edit(comment.number, edit)
-            .map_err(|refusal| refusal.message(comment.review))
-    })?;
+    let edited = ctx
+        .store
+        .update(comment.review, Actor::Reviewer, |review, blobs| {
+            review
+                .writable()
+                .map_err(|refusal| refusal.message(comment.review))?;
+            let anchor = at
+                .map(|at| anchor_at(ctx, review, blobs, Some(at), written))
+                .transpose()?;
+            // The command acts on the comment as it is, whichever draft it holds.
+            let edit = Edit {
+                anchor,
+                suggestion: replace,
+                body: body.map(|body| body.trim().to_owned()),
+                question,
+                expects: None,
+            };
+            review
+                .edit(comment.number, edit)
+                .map_err(|refusal| refusal.message(comment.review))
+        })?;
 
     if ctx.format.is_json() {
         return show(ctx, comment);
@@ -213,15 +217,17 @@ pub(crate) fn move_comment(
 ) -> Result<Output, String> {
     let author = author::resolve(&ctx.root, ctx.config)?;
     let written = now();
-    let moved = ctx.store.update(comment.review, |review, blobs| {
-        review
-            .writable()
-            .map_err(|refusal| refusal.message(comment.review))?;
-        let to = anchor_at(ctx, review, blobs, Some(at), written)?;
-        review
-            .move_comment(comment.number, to, (Role::Reviewer, author), written)
-            .map_err(|refusal| refusal.message(comment.review))
-    })?;
+    let moved = ctx
+        .store
+        .update(comment.review, Actor::Reviewer, |review, blobs| {
+            review
+                .writable()
+                .map_err(|refusal| refusal.message(comment.review))?;
+            let to = anchor_at(ctx, review, blobs, Some(at), written)?;
+            review
+                .move_comment(comment.number, to, (Role::Reviewer, author), written)
+                .map_err(|refusal| refusal.message(comment.review))
+        })?;
 
     if ctx.format.is_json() {
         return show(ctx, comment);
@@ -237,11 +243,13 @@ pub(crate) fn move_comment(
 /// Withdraw the draft comment `comment`, or the draft reply on it.
 pub(crate) fn withdraw(ctx: &Context<'_>, comment: CommentRef) -> Result<Output, String> {
     // The command acts on the comment as it is, whichever draft it holds.
-    let withdrawn = ctx.store.update(comment.review, |review, _| {
-        review
-            .withdraw(comment.number, None)
-            .map_err(|refusal| refusal.message(comment.review))
-    })?;
+    let withdrawn = ctx
+        .store
+        .update(comment.review, Actor::Reviewer, |review, _| {
+            review
+                .withdraw(comment.number, None)
+                .map_err(|refusal| refusal.message(comment.review))
+        })?;
 
     if ctx.format.is_json() {
         return json(&Withdrawal {
@@ -272,9 +280,11 @@ pub(crate) fn resolve(
 
 /// Open the resolved comment `comment` again.
 pub(crate) fn reopen(ctx: &Context<'_>, comment: CommentRef) -> Result<Output, String> {
-    let reopened = ctx.store.update(comment.review, |review, _| {
-        reopen_in(review, comment.number).map_err(|refusal| refusal.message(comment.review))
-    })?;
+    let reopened = ctx
+        .store
+        .update(comment.review, Actor::Reviewer, |review, _| {
+            reopen_in(review, comment.number).map_err(|refusal| refusal.message(comment.review))
+        })?;
 
     if ctx.format.is_json() {
         return show(ctx, comment);
@@ -310,7 +320,7 @@ fn resolve_named(ctx: &Context<'_>, named: &[CommentRef]) -> Result<Output, Stri
 
     let mut resolved = vec![];
     for (id, numbers) in &groups {
-        let outcomes = ctx.store.update(*id, |review, _| {
+        let outcomes = ctx.store.update(*id, Actor::Reviewer, |review, _| {
             resolve_all(review, numbers, at).map_err(|refusal| refusal.message(*id))
         })?;
         resolved.extend(numbers.iter().zip(outcomes).map(|(number, outcome)| {
@@ -330,7 +340,7 @@ fn resolve_named(ctx: &Context<'_>, named: &[CommentRef]) -> Result<Output, Stri
 
 fn resolve_accepted(ctx: &Context<'_>, id: ReviewId) -> Result<Output, String> {
     let at = now();
-    let resolved = ctx.store.update(id, |review, _| {
+    let resolved = ctx.store.update(id, Actor::Reviewer, |review, _| {
         let numbers = review.accepted();
         let outcomes = resolve_all(review, &numbers, at).map_err(|refusal| refusal.message(id))?;
 

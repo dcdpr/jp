@@ -4,6 +4,7 @@ use std::{
 };
 
 use camino_tempfile::Utf8TempDir;
+use doc::lock as file_lock;
 use jp_plugin::message::{
     ErrorResponse, InterruptAction, InterruptRequest, QueryCompleteResponse, QueryOutcome,
     QueryRequest,
@@ -150,7 +151,7 @@ async fn a_first_pass_starts_a_conversation_and_records_how_it_ended() {
     assert_eq!(f.passes.running(f.id), Some(Run::Pass(1)));
 
     f.store
-        .update(f.id, |review, _| {
+        .update(f.id, Actor::Run, |review, _| {
             review
                 .answer(1, Answered {
                     role: Role::Assistant,
@@ -281,7 +282,7 @@ async fn a_review_runs_one_pass_at_a_time() {
 async fn a_pass_with_nothing_to_send_is_refused_and_leaves_no_lock() {
     let f = fixture();
     f.store
-        .update(f.id, |review, _| {
+        .update(f.id, Actor::Run, |review, _| {
             review
                 .withdraw(1, None)
                 .map_err(|refusal| refusal.message(f.id))
@@ -433,7 +434,7 @@ impl Fixture {
         self.until(|review| review.delegations.proposing(CONVERSATION).is_some())
             .await;
         self.store
-            .update(self.id, |review, _| {
+            .update(self.id, Actor::Run, |review, _| {
                 let delegation = review.delegations.running().map_or(0, |found| found.number);
                 review
                     .propose(delegation, NewComment {
@@ -459,7 +460,7 @@ impl Fixture {
         self.until(|review| review.passes.admits(CONVERSATION))
             .await;
         self.store
-            .update(self.id, |review, _| {
+            .update(self.id, Actor::Run, |review, _| {
                 review
                     .answer(number, Answered {
                         role: Role::Assistant,
@@ -659,22 +660,59 @@ async fn shutting_down_ends_a_driven_automated_review_as_interrupted() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pass_sent_during_a_wait_supersedes_the_automated_review() {
+async fn a_delegated_review_started_during_a_wait_takes_over() {
     let mut f = fixture_with(automating(60));
     f.automate_until_it_waits().await;
 
-    within(f.start(Some("jp-c17629384711")))
-        .await
-        .unwrap()
-        .unwrap();
+    let workspace = Arc::clone(&f.workspace);
+    within(
+        f.passes
+            .delegate(workspace, f.id, delegate::Request::new(None, None)),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(
         f.automation().ended.map(|ended| ended.reason),
-        Some(Reason::Superseded)
+        Some(Reason::TakenOver)
     );
     f.assert_released().await;
-    assert_eq!(f.passes.running(f.id), Some(Run::Pass(1)));
+    assert_eq!(f.passes.running(f.id), Some(Run::Delegation(2)));
     assert_eq!(f.written.interrupts(), [] as [InterruptRequest; 0]);
+    // The proposal the automated review referred waits for an answer again.
+    assert_eq!(f.store.peek(f.id).unwrap().proposals(), [2]);
+}
+
+/// A write by another process reaches the driver through the store alone: the
+/// driver reads the review again while it waits, and lets go of the review.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_by_the_reviewer_elsewhere_ends_a_waiting_automated_review() {
+    let mut f = fixture_with(automating(60));
+    f.automate_until_it_waits().await;
+
+    // Comment 1 is a draft, so resolving it is refused.
+    let resolve = |by| {
+        f.store.update(f.id, by, |review, _| {
+            review
+                .resolve(1, now())
+                .map(drop)
+                .map_err(|refusal| refusal.message(f.id))
+        })
+    };
+
+    resolve(Actor::Run).unwrap_err();
+    assert_eq!(f.automation().ended, None, "a run's refused write is none");
+
+    // The reviewer acted, which ends it although the action is refused.
+    resolve(Actor::Reviewer).unwrap_err();
+
+    assert_eq!(
+        f.automation().ended.map(|ended| ended.reason),
+        Some(Reason::TakenOver)
+    );
+    assert_eq!(f.store.peek(f.id).unwrap().proposals(), [2]);
+    f.assert_released().await;
+    assert_eq!(f.written.queries().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -750,6 +788,47 @@ async fn a_run_that_cant_be_recorded_ends_the_automated_review() {
     f.assert_released().await;
 }
 
+/// A stop that arrives while the scheduled pass is being recorded finds no
+/// flight to interrupt, so the pass is not dispatched once it is recorded.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_while_the_next_run_is_recorded_keeps_its_query_from_the_host() {
+    let mut f = fixture_with(automating(1));
+    f.automate_until_it_waits().await;
+    // Recording the pass waits for the review's lock, so the pass stays
+    // unregistered for as long as the test holds the lock past the countdown.
+    let lock_file = f.store.dir().join(f.id.as_str()).join(".lock");
+    let writing = file_lock::exclusive(&lock_file).unwrap().unwrap();
+    time::sleep(time::Duration::from_millis(1500)).await;
+
+    assert_eq!(
+        f.passes.stop(f.id, Some(Target::Automation(1))),
+        Ok(Stop::Ending(1))
+    );
+    drop(writing);
+    f.until(|review| review.automations.running().is_none())
+        .await;
+
+    let review = f.store.peek(f.id).unwrap();
+    // The pass exists only when the stop arrived while it was being recorded.
+    let ended = review.passes.get(1).unwrap().ended.clone().unwrap();
+    assert_eq!(
+        (ended.outcome, ended.error),
+        (
+            Outcome::Failed,
+            Some(format!(
+                "Automated review 1 of {} was stopped before pass 1 started.",
+                f.id
+            ))
+        )
+    );
+    assert_eq!(
+        f.automation().ended.map(|ended| ended.reason),
+        Some(Reason::Cancelled)
+    );
+    assert_eq!(f.written.queries().len(), 1);
+    f.assert_released().await;
+}
+
 #[test]
 fn a_stop_finds_what_it_names_among_what_runs() {
     let pass = Run::Pass(3);
@@ -797,7 +876,8 @@ fn a_stop_finds_what_it_names_among_what_runs() {
         resolve_stop(own, Some(1), automation(1)),
         Stop::Stopping(pass)
     );
-    // A run that superseded the automated review before its task finishes:
+    // A run the reviewer started, which ended the automated review, before the
+    // task driving it finishes:
     // ending the automated review leaves the run untouched.
     assert_eq!(
         resolve_stop(reviewers, Some(1), automation(1)),

@@ -184,9 +184,10 @@ enum Commands {
     ///
     /// Stops when a delegated review proposes nothing, the assistant declines
     /// every comment for two consecutive rounds, the round limit is reached,
-    /// the assistant escalates a comment, a run fails, or you press Ctrl-C.
-    /// Refused while proposals are waiting to be endorsed, referred, or
-    /// dismissed.
+    /// the assistant escalates a comment, a run fails, you press Ctrl-C, or you
+    /// change the review: a run in flight finishes first.
+    /// Proposals waiting to be endorsed, referred, or dismissed are referred
+    /// too, and the ones no pass sent wait for you again when it stops.
     Automate(AutomateArgs),
 
     /// Serve the reviews over a JSON HTTP API, for a browser to review files

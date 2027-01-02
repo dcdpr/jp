@@ -299,7 +299,7 @@ explains why.
 | with edits    | judges the finding and edits when it agrees (any verdict) | automated reviews, the reviewer |
 
 The heading reads `referred by the reviewer, with edits allowed`, or `referred
-by automated review 1, unread by the reviewer` when referred by an automated
+by automated review 1, unanswered by the reviewer` when referred by an automated
 review, and the line under it allows edits.
 That line is embedded in the pass message for the same reason as the
 evaluation-only instruction: an older `review.toml` forbids editing files for
@@ -334,9 +334,10 @@ Versions 4 to 6: `jp review diff R-1h4k2m9 --from 4 --to 6`.
 
 A review can run multiple automated reviews over its lifetime, one at a time,
 each numbering its rounds from 1.
-Starting an automated review follows the same preconditions as submitting a
-pass: it is refused while proposals are waiting or while a pass or delegated
-review is running.
+Starting an automated review is refused while a pass or delegated review is
+running.
+Proposals that wait for the reviewer's answer are referred with those of round
+1's delegated review.
 
 #### The record
 
@@ -367,6 +368,8 @@ change.
 omitted while a run is active and after the automated review ends.
 `ended.comments` lists the comment numbers associated with the end reason:
 escalated comments or comments left unanswered by a pass.
+`ending` holds the reason to end with once the active run finishes, set when the
+reviewer changes the review during that run.
 
 State lives in the store because tool calls and CLI commands run as separate
 processes sharing only the store: `review_reply` checks escalation rules against
@@ -395,7 +398,7 @@ stop rules in one place and testable without a host.
 | `max_rounds`       | The maximum number of rounds completed.                                   |
 | `escalated`        | The assistant replied `escalate` to a comment.                            |
 | `cancelled`        | The reviewer cancelled the countdown or stopped an active run.            |
-| `superseded`       | An external pass or delegated review was recorded.                        |
+| `taken_over`       | The reviewer changed the review.                                          |
 | `run_failed`       | A run did not complete or could not start.                                |
 | `unanswered`       | A pass left at least one sent comment without an assistant reply.         |
 | `interrupted`      | The server shut down or the driving process exited.                       |
@@ -436,6 +439,39 @@ automated review.
 Ctrl-C applies the same behavior in `jp review automate`.
 On shutdown, the server stops any active run and marks each driven automated
 review as `interrupted`.
+
+#### Taking over
+
+The reviewer switches between reviewing by hand and an automated review at any
+time, and neither direction loses a comment or a proposal.
+
+Any change the reviewer makes to the review ends a running automated review as
+`taken_over`: adding, editing, moving, or resolving a comment, answering a
+proposal, approving a passage, marking a file read, recording a version, or
+starting a pass or a delegated review.
+Reading the review changes nothing.
+Between runs the automated review ends with that change.
+While one of its runs is in flight, the run finishes and the automated review
+ends then, without starting another.
+
+The rule is enforced where reviews are written.
+Every write to the store names who makes it, the reviewer or a run, and a write
+by the reviewer ends the automated review in the same transaction, before the
+change itself.
+No command or endpoint can change a review and leave its automated review
+running, and a version the reviewer's own action records is not counted among
+the automated review's changes.
+A change the review refuses ends it all the same: the reviewer acted, and
+nothing else of the refused change is written.
+
+When an automated review ends for any reason, the proposals it referred that no
+pass sent wait for the reviewer's answer again.
+The reviewer endorses, refers, or dismisses them as any proposal, and **Send**
+is held back until they do.
+
+The process that drives an automated review learns of a change made by another
+process from the store: while it waits for a run to be due it reads the review
+again every second.
 
 ### The delegate's conversation
 

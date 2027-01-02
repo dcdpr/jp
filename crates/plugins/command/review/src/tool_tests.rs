@@ -46,7 +46,7 @@ fn reviewed() -> (Utf8TempDir, ReviewId, File) {
     let id = store.create(&review, &[SOURCE]).unwrap();
 
     store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review
                 .add_comment(NewComment {
                     role: Role::Reviewer,
@@ -491,7 +491,7 @@ fn a_reply_to_the_reviewers_comment_needs_a_verdict() {
 fn a_reply_is_refused_on_a_draft_or_a_missing_comment() {
     let (root, id, _pass) = reviewed();
     Store::new(root.path().join(".user/review"))
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review
                 .add_comment(NewComment {
                     role: Role::Reviewer,
@@ -650,7 +650,7 @@ fn rename_rejected_from_unbound_conversation_or_unreadable_file() {
 fn the_assistant_does_not_move_a_draft() {
     let (root, id, _pass) = reviewed();
     Store::new(root.path().join(".user/review"))
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review
                 .add_comment(NewComment {
                     role: Role::Reviewer,
@@ -991,7 +991,7 @@ fn the_authors_conversation_reads_only_what_was_sent() {
         },
     };
     store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             let refused = |refusal: Refusal| refusal.message(id);
             review.passes.interrupt(now());
             review
@@ -1054,7 +1054,7 @@ fn the_authors_conversation_reads_only_what_was_sent() {
     // A record naming the passes' conversation a delegate's too still reads as
     // the passes'.
     store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review
                 .delegations
                 .delegates
@@ -1122,7 +1122,7 @@ fn suggested() -> (Utf8TempDir, ReviewId, File) {
     };
 
     store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             let refused = |refusal: Refusal| refusal.message(id);
             review
                 .add_comment(suggestion("3:21-3:36", "loopback"))
@@ -1245,7 +1245,7 @@ fn referred(edit: bool) -> (Utf8TempDir, ReviewId, File) {
     let id = store.create(&review, &[SOURCE]).unwrap();
 
     store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             let refused = |refusal: Refusal| refusal.message(id);
             review
                 .delegate(NewDelegation {
@@ -1323,7 +1323,7 @@ fn a_referred_suggestion_applies_only_after_it_was_evaluated() {
         json!({ "comment": format!("{id}#1"), "verdict": "ask", "body": "It holds. Apply it?" }),
     );
     Store::new(root.path().join(".user/review"))
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             let refused = |refusal: Refusal| refusal.message(id);
             review.passes.interrupt(now());
             review

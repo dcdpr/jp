@@ -41,7 +41,7 @@ use crate::{
     id::ReviewId,
     model::{Failure, Refusal, Review},
     options, render,
-    store::now,
+    store::{Actor, now},
     submit::{self, Ending, Incoming, Out},
 };
 
@@ -89,6 +89,12 @@ pub(crate) fn held(id: ReviewId) -> String {
     format!("An automated review of {id} is running; stop it where it runs.")
 }
 
+/// Longest a driver waits for a scheduled run before it reads the review again.
+///
+/// A write by another process can end the automated review, and that process
+/// has no way to wake the driver.
+pub(crate) const RECHECK: Timeout = Timeout::from_secs(1);
+
 /// Configured delay before each run after the first.
 pub(crate) fn delay(ctx: &Context<'_>) -> Duration {
     Duration::seconds(i64::from(ctx.options.automate.delay_secs))
@@ -116,11 +122,10 @@ pub(crate) fn begin(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    ctx.store.update(id, |review, blobs| {
+    ctx.store.update(id, Actor::Run, |review, blobs| {
         let refused = |refusal| Failure::Refused(id, refusal);
         review.writable().map_err(refused)?;
-        let latest = review.latest().map(|latest| latest.number);
-        review.automations.interrupt(at, latest);
+        review.interrupt_automations(at);
         review.idle().map_err(refused)?;
         let version = ctx.tree().record(review, blobs, at)?;
         let number = review
@@ -146,11 +151,12 @@ pub(crate) fn begin(
 pub(crate) fn refer(ctx: &Context<'_>, id: ReviewId, number: u32) -> Result<(), String> {
     let at = now();
 
-    ctx.store
-        .update(id, |review, _| match review.refer_unread(number, at) {
+    ctx.store.update(id, Actor::Run, |review, _| {
+        match review.refer_unread(number, at) {
             Ok(_) | Err(Refusal::Automation(AutomationRefusal::NotRunning(_))) => Ok(()),
             Err(refusal) => Err(refusal.message(id)),
-        })
+        }
+    })
 }
 
 /// Record `next` as the scheduled next run for automated review `number`.
@@ -163,11 +169,12 @@ pub(crate) fn schedule(
     number: u32,
     next: NextRun,
 ) -> Result<(), String> {
-    ctx.store
-        .update(id, |review, _| match review.schedule(number, next) {
+    ctx.store.update(id, Actor::Run, |review, _| {
+        match review.schedule(number, next) {
             Ok(()) | Err(Refusal::Automation(AutomationRefusal::NotRunning(_))) => Ok(()),
             Err(refusal) => Err(refusal.message(id)),
-        })
+        }
+    })
 }
 
 /// Record the end of automated review `number` with `reason`, associated
@@ -184,7 +191,7 @@ pub(crate) fn end(
 ) -> Result<Review, String> {
     let at = now();
 
-    ctx.store.update(id, |review, _| {
+    ctx.store.update(id, Actor::Run, |review, _| {
         review.end_automation(number, reason, at, comments, error);
         Ok::<_, String>(review.clone())
     })
@@ -359,7 +366,8 @@ impl<W: Write + Send> Driver<'_, '_, W> {
         Ok(())
     }
 
-    /// Schedule `next` if not already recorded and wait until `next.at`.
+    /// Schedule `next` if not already recorded and wait until `next.at`, for
+    /// [`RECHECK`] at most.
     ///
     /// Ends the automated review as `cancelled` on host shutdown or as
     /// `interrupted` if the host disconnects.
@@ -382,7 +390,9 @@ impl<W: Write + Send> Driver<'_, '_, W> {
             ));
         }
 
-        match self.inbox.wait_until(next.at) {
+        // A wait that ends before the run is due leads back here once the
+        // review is read again, unless the automated review ended meanwhile.
+        match self.inbox.wait_until(next.at.min(Utc::now() + RECHECK)) {
             WaitOutcome::Due => {}
             WaitOutcome::Stopped => drop(self.end(Reason::Cancelled, None)?),
             WaitOutcome::Disconnected(error) => {

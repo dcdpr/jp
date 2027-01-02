@@ -47,7 +47,7 @@ use crate::{
     pass::{PassRef, Unspanned},
     renames::RenameRefusal,
     snapshot::{self, Tree},
-    store::{Blobs, Store, now},
+    store::{Actor, Blobs, Store, now},
     submit::{self, Request, Run},
     suggested,
     text::{Range, Text},
@@ -558,7 +558,7 @@ pub(crate) fn comment(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    let number = ctx.store.update(id, |review, blobs| {
+    let number = ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| ApiError::refused(id, &refusal))?;
@@ -594,7 +594,7 @@ pub(crate) fn edit(
     let id = comment.review;
     exists(&ctx.store, id)?;
 
-    ctx.store.update(id, |review, blobs| {
+    ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| ApiError::refused(id, &refusal))?;
@@ -632,7 +632,7 @@ pub(crate) fn move_comment(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    ctx.store.update(id, |review, blobs| {
+    ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| ApiError::refused(id, &refusal))?;
@@ -657,7 +657,7 @@ pub(crate) fn withdraw(
 ) -> Result<Reply, ApiError> {
     let id = comment.review;
     exists(store, id)?;
-    let withdrawn = store.update(id, |review, _| {
+    let withdrawn = store.update(id, Actor::Reviewer, |review, _| {
         review
             .withdraw(comment.number, query.draft)
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -681,7 +681,7 @@ pub(crate) fn reply(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    ctx.store.update(id, |review, _| {
+    ctx.store.update(id, Actor::Reviewer, |review, _| {
         review
             .reply(comment.number, author, at, request.body.trim().to_owned())
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -699,7 +699,7 @@ pub(crate) fn resolve(store: &Store, comment: CommentRef) -> Result<Reply, ApiEr
     let id = comment.review;
     exists(store, id)?;
     let at = now();
-    let outcome = store.update(id, |review, _| {
+    let outcome = store.update(id, Actor::Reviewer, |review, _| {
         review
             .resolve(comment.number, at)
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -739,7 +739,7 @@ pub(crate) fn reject_suggestion(store: &Store, comment: CommentRef) -> Result<Re
 pub(crate) fn reopen_comment(store: &Store, comment: CommentRef) -> Result<Reply, ApiError> {
     let id = comment.review;
     exists(store, id)?;
-    store.update(id, |review, _| {
+    store.update(id, Actor::Reviewer, |review, _| {
         comments::reopen_in(review, comment.number)
             .map_err(|refusal| ApiError::refused(id, &refusal))
     })?;
@@ -765,7 +765,7 @@ pub(crate) fn record(ctx: &Context<'_>, id: ReviewId) -> Result<Reply, ApiError>
         .ok_or_else(|| ApiError::conflict(submit::held(id)))?;
     let at = now();
 
-    let (version, recorded) = ctx.store.update(id, |review, blobs| {
+    let (version, recorded) = ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| ApiError::refused(id, &refusal))?;
@@ -839,7 +839,7 @@ pub(crate) fn answer(
     let note = note(ctx, at, request.note.as_deref())?;
     let answer = with_flags(answer, request.share, request.edit);
 
-    ctx.store.update(id, |review, _| {
+    ctx.store.update(id, Actor::Reviewer, |review, _| {
         review
             .answer_proposal(comment.number, answer, at, note)
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -868,7 +868,7 @@ pub(crate) fn settle(
     let at = now();
     let note = note(ctx, at, request.note.as_deref())?;
     let answer = with_flags(answer, request.share, request.edit);
-    let numbers = ctx.store.update(id, |review, _| {
+    let numbers = ctx.store.update(id, Actor::Reviewer, |review, _| {
         delegate::answer_all(review, named, answer, at, note.as_ref())
             .map_err(|refusal| ApiError::refused(id, &refusal))
     })?;
@@ -919,7 +919,7 @@ fn note(
 pub(crate) fn close(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
     exists(store, id)?;
     let at = now();
-    store.update(id, |review, _| {
+    store.update(id, Actor::Reviewer, |review, _| {
         review
             .close(at)
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -931,7 +931,9 @@ pub(crate) fn close(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
 /// `POST /api/reviews/{id}/reopen`: open a closed review again.
 pub(crate) fn reopen(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
     exists(store, id)?;
-    store.update(id, |review, _| Ok::<_, ApiError>(review.reopen()))?;
+    store.update(id, Actor::Reviewer, |review, _| {
+        Ok::<_, ApiError>(review.reopen())
+    })?;
 
     Reply::new(StatusCode::OK, &view::summary(id, &store.read(id)?))
 }

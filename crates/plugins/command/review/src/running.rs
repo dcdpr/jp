@@ -40,6 +40,7 @@ use crate::{
     automation::Reason,
     delegate,
     id::ReviewId,
+    store::Actor,
     submit::{self, Ending, Request, Run},
     view,
 };
@@ -258,11 +259,11 @@ impl Passes {
         let recording = Arc::clone(&workspace);
         let opened = blocking(move || opening(&recording, query)).await?;
         let run = opened.run;
-        if !self.register(id, &opened) {
-            // The server began shutting down while the run was recorded.
-            let ending = Ending::failed(SHUTTING_DOWN.to_owned());
+        if let Err(refused) = self.register(id, &opened) {
+            // The run is recorded, and its query is never sent.
+            let ending = Ending::failed(refused.message.clone());
             self.land(&workspace, id, run, ending, opened.lock).await;
-            return Err(shutting_down());
+            return Err(refused);
         }
 
         let asked = match self.ask(&opened.query) {
@@ -401,20 +402,31 @@ impl Passes {
         }
     }
 
-    /// Register `opened` as active unless the server is shutting down,
-    /// returning whether registration succeeded.
+    /// Register `opened` as active.
+    ///
+    /// Refused while the server is shutting down, and when the automated review
+    /// that started the run was asked to stop while the run was being recorded.
+    /// [`Passes::stop`] takes the same lock, so a stop request either finds the
+    /// flight registered here and interrupts it, or is found here before the
+    /// query of the run is sent.
     ///
     /// If an automated review is driven for `id` and did not start this run,
-    /// notifies its driving task that it has been superseded.
-    fn register(&self, id: ReviewId, opened: &Opened) -> bool {
+    /// wakes its driving task, which finds the automated review ended.
+    fn register(&self, id: ReviewId, opened: &Opened) -> Result<(), ApiError> {
         let mut flights = lock(&self.flights);
         if flights.stopping {
-            return false;
+            return Err(shutting_down());
         }
-        if let Some(driven) = flights.driving.get(&id)
-            && opened.automation != Some(driven.number())
-        {
-            driven.cancel(Reason::Superseded);
+        if let Some(driven) = flights.driving.get(&id) {
+            if opened.automation != Some(driven.number()) {
+                driven.cancel(Reason::TakenOver);
+            } else if driven.cancelled() {
+                return Err(ApiError::conflict(format!(
+                    "Automated review {} of {id} was stopped before {} started.",
+                    driven.number(),
+                    opened.run.name().to_lowercase()
+                )));
+            }
         }
 
         flights.running.insert(id, Flight {
@@ -423,7 +435,8 @@ impl Passes {
             stop: false,
             automation: opened.automation,
         });
-        true
+
+        Ok(())
     }
 
     /// Send the pass's query, waiting for its answers: the conversation the
@@ -506,7 +519,7 @@ impl Passes {
         let recording = Arc::clone(workspace);
         let named = conversation.clone();
         let recorded = blocking(move || {
-            Ok(recording.store.update(id, |review, _| {
+            Ok(recording.store.update(id, Actor::Run, |review, _| {
                 run.created(review, &named);
                 Ok::<_, String>(())
             })?)

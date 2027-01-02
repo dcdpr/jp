@@ -5,11 +5,11 @@
 //! Shown above the delegate instructions field for [`Kind::Delegate`] drafts
 //! when the server supports automated reviews.
 //! Draft settings are stored in [`crate::composer::AutomationSettings`].
-//! While proposals await the reviewer's answer, the toggle is disabled with a
-//! note explaining why.
+//! While proposals await the reviewer's answer, a note says that the automated
+//! review refers them too.
 
 use leptos_dom::helpers::{event_target_checked, event_target_value};
-use reactive_graph::{computed::Memo, effect::Effect, prelude::*};
+use reactive_graph::{computed::Memo, prelude::*};
 use tachys::{
     html::{
         element::{div, input, label, p, span},
@@ -27,7 +27,8 @@ use crate::{
 
 /// Help text shown under the **Automated review** checkbox when enabled.
 const AUTOMATION_DESCRIPTION: &str = "Refers each proposal to the assistant unread with edits \
-                                      allowed, repeating until no new proposals are made.";
+                                      allowed, repeating until no new proposals are made. \
+                                      Changing the review yourself ends it.";
 
 /// Render automated review controls for a [`Kind::Delegate`] draft when the
 /// server supports automated reviews; returns `None` otherwise.
@@ -46,13 +47,6 @@ pub(crate) fn settings(compose: Compose, kind: &Kind) -> Option<impl RenderHtml 
             .draft
             .with(|draft| draft.as_ref().is_some_and(Draft::automated))
     });
-    // Uncheck the toggle if proposals arrive while it is checked so the submit
-    // button always matches the checkbox state.
-    Effect::new(move |_| {
-        if compose.proposals.get() > 0 && automated.get() {
-            update_settings(compose, |settings| settings.automated = false);
-        }
-    });
 
     Some((toggle(compose, automated), move || {
         automated
@@ -70,19 +64,18 @@ fn update_settings(compose: Compose, change: impl FnOnce(&mut AutomationSettings
     });
 }
 
-/// Render the **Automated review** checkbox and its status or explanation note.
+/// Render the **Automated review** checkbox, and under it while checked what an
+/// automated review does, including with the proposals that wait.
 ///
 /// Kept to a single row while unchecked so the submit button stays visible on
 /// mobile viewports when the on-screen keyboard is open.
 fn toggle(compose: Compose, automated: Memo<bool>) -> impl RenderHtml {
-    let blocked = move || compose.proposals.get() > 0;
-
     div().class("grid gap-1").child((
         label().class(widget::CHECK).child((
             input()
                 .attr("type", "checkbox")
                 .prop("checked", move || automated.get())
-                .prop("disabled", move || compose.saving.get() || blocked())
+                .prop("disabled", move || compose.saving.get())
                 .on(ev::change, move |event| {
                     let checked = event_target_checked(&event);
                     update_settings(compose, |settings| settings.automated = checked);
@@ -90,13 +83,17 @@ fn toggle(compose: Compose, automated: Memo<bool>) -> impl RenderHtml {
             span().child("Automated review"),
         )),
         move || {
-            let note = match compose.proposals.get() {
-                0 if automated.get() => Some(AUTOMATION_DESCRIPTION.to_owned()),
-                0 => None,
-                waiting => Some(text::automation_blocked(waiting)),
-            };
+            automated.get().then(|| {
+                let note = match compose.proposals.get() {
+                    0 => AUTOMATION_DESCRIPTION.to_owned(),
+                    waiting => format!(
+                        "{AUTOMATION_DESCRIPTION} {}",
+                        text::automation_takes(waiting)
+                    ),
+                };
 
-            note.map(|note| p().class(widget::NOTE).child(note))
+                p().class(widget::NOTE).child(note)
+            })
         },
     ))
 }

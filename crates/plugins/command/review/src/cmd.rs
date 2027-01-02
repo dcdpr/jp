@@ -24,7 +24,7 @@ use crate::{
     paths, renaming,
     render::{self, counted},
     snapshot::{self, Tree},
-    store::{Blobs, Store, now},
+    store::{Actor, Blobs, Store, now},
     view::{self, Texts},
 };
 
@@ -525,9 +525,9 @@ pub(crate) fn changes(
 
 /// Open the closed review `id` again.
 pub(crate) fn reopen(ctx: &Context<'_>, id: ReviewId) -> Result<Output, String> {
-    let reopened = ctx
-        .store
-        .update(id, |review, _| Ok::<_, String>(review.reopen()))?;
+    let reopened = ctx.store.update(id, Actor::Reviewer, |review, _| {
+        Ok::<_, String>(review.reopen())
+    })?;
 
     if ctx.format.is_json() {
         return json(&view::summary(id, &ctx.store.read(id)?));
@@ -544,7 +544,7 @@ pub(crate) fn reopen(ctx: &Context<'_>, id: ReviewId) -> Result<Output, String> 
 /// Close review `id`, warning if any comments remain open or in draft.
 pub(crate) fn close(ctx: &Context<'_>, id: ReviewId) -> Result<Output, String> {
     let at = now();
-    let closed = ctx.store.update(id, |review, _| {
+    let closed = ctx.store.update(id, Actor::Reviewer, |review, _| {
         review.close(at).map_err(|refusal| refusal.message(id))
     })?;
     let review = ctx.store.read(id)?;

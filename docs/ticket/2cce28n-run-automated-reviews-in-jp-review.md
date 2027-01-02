@@ -41,7 +41,7 @@ In the browser:
    Checking it reveals the **Maximum rounds** input and an **Allow the assistant
    to escalate to me** checkbox, and renames **Start** to **Start automated
    review**.
-   While proposals are waiting, the checkbox is disabled with an explanation.
+   While proposals are waiting, the explanation says that they are referred too.
 2. Starting runs round 1's delegated review immediately.
    Proposals appear as the delegate writes them.
 3. When the delegated review ends, its proposals are referred with edits
@@ -90,8 +90,16 @@ Versions 4 to 6: `jp review diff R-1h4k2m9 --from 4 --to 6`.
 - **A request names settings, never raw config overlays**: a profile name,
   numbers, and booleans, matching the restriction `api::pass_request` applies to
   passes.
-- **Starting is refused while proposals wait** or while a pass or delegated
-  review is running, matching **Send**.
+- **Starting is refused while a pass or delegated review is running.**
+  Proposals that wait are referred with those of round 1.
+- **A change by the reviewer ends the automated review** (`taken_over`): at once
+  between runs, and once the run in flight has finished otherwise.
+  Every write to the store names who makes it, and a reviewer's write ends the
+  automated review in the same transaction, so no command or endpoint can leave
+  it running.
+  A change the review refuses ends it too.
+- **Ending returns what was not sent.** The proposals an automated review
+  referred that no pass sent wait for the reviewer's answer again.
 
 ## Refer with edits allowed
 
@@ -110,7 +118,7 @@ files for it:
 - In the browser, the composer for **Refer** and **Refer all** has an **Evaluate
   only** checkbox, checked by default; unchecking it refers with edits allowed.
 - The pass message heading identifies who referred the comment: the reviewer, or
-  `automated review 1, unread by the reviewer`.
+  `automated review 1, unanswered by the reviewer`.
   The line under it embeds an edits-allowed counterpart to
   `REFERRED_INSTRUCTION` (`prompt.rs`) so older workspace copies of
   `review.toml` cannot block edits on referred comments.
@@ -168,7 +176,7 @@ files for it:
 | `max_rounds`       | The maximum number of rounds completed.                                   |
 | `escalated`        | The assistant replied `escalate` to a comment.                            |
 | `cancelled`        | The reviewer cancelled the countdown or stopped an active run.            |
-| `superseded`       | An external pass or delegated review was recorded during a wait.          |
+| `taken_over`       | The reviewer changed the review.                                          |
 | `run_failed`       | A run did not complete or could not start.                                |
 | `unanswered`       | A pass left at least one sent comment without an assistant reply.         |
 | `interrupted`      | The server shut down or the driving process exited.                       |

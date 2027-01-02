@@ -140,7 +140,7 @@ fn the_runs_of_an_automated_review_are_told_so_in_their_messages() {
              this pass finishes, and the comment waits for the reviewer. Answer all other \
              comments as usual.\n\n## docs/a.md (version 1)\n\n```\n1 | # Title\n2 |\n3 | First \
              line.\n4 | Second line.\n```\n\n## Comments\n\n### {id}#1 at docs/a.md:3:1-3:6, by \
-             rfd's delegated review, referred by automated review 1, unread by the \
+             rfd's delegated review, referred by automated review 1, unanswered by the \
              reviewer\n\nThe reviewer has not judged this finding and does not stand behind it. \
              Judge it on its merits: when it holds, edit the files for it and reply with the \
              appropriate verdict; otherwise, decline and explain why.\n\n> First\n\nName it.\n"
@@ -216,8 +216,23 @@ fn stopping_during_a_wait_ends_it_before_the_pass_starts() {
     assert_eq!(stored.get("passes"), None);
     assert_eq!(stored["automations"][0]["ended"]["reason"], "cancelled");
     assert_eq!(stored["automations"][0].get("next"), None);
+    // The proposal it referred waits for the reviewer's answer again, which
+    // holds a pass back as any proposal does.
     let shown = run_json(root.path(), &["show", &id]);
-    assert_eq!(shown["comments"][0]["status"], "draft");
+    assert_eq!(shown["comments"][0]["status"], "proposed");
+    assert_eq!(shown["comments"][0]["proposal"].get("edit"), None);
+    let refused = run_args(root.path(), &["submit", &id, "-m", "Go."]);
+    assert_eq!(
+        (refused.code, refused.reason),
+        (
+            1,
+            Some(format!(
+                "1 proposal waits in {id}; endorse, refer, or dismiss them before sending a pass \
+                 (`jp review endorse --all {id}`, `jp review refer --all {id}`, or `jp review \
+                 dismiss --all {id}`)."
+            ))
+        )
+    );
 }
 
 #[test]
@@ -449,7 +464,7 @@ fn an_automated_review_is_printed_as_json() {
 }
 
 #[test]
-fn starting_is_refused_while_proposals_wait() {
+fn the_proposals_that_wait_go_along_with_an_automated_review() {
     let root = workspace();
     let id = start(root.path());
     session(vec![
@@ -459,25 +474,33 @@ fn starting_is_refused_while_proposals_wait() {
         answered(QueryOutcome::Finished, None),
     ]);
 
-    let refused = run_init(init_message(
-        root.path(),
-        &["automate", &id],
-        OutputFormat::Text,
-        options(0),
-    ));
+    let messages = session(vec![
+        init_with(
+            root.path(),
+            &["automate", &id, "--max-rounds", "1"],
+            options(0),
+        ),
+        answered(QueryOutcome::Finished, None),
+        created(),
+        replying(
+            root.path(),
+            json!({ "comment": format!("{id}#1"), "verdict": "decline", "body": "It is named." }),
+        ),
+        completed(QueryOutcome::Finished),
+    ]);
 
+    let ran = ran(&messages);
+    assert_eq!((ran.code, ran.reason), (0, None));
     assert_eq!(
-        (refused.code, refused.reason),
-        (
-            1,
-            Some(format!(
-                "1 proposal waits in {id}; endorse, refer, or dismiss them before sending a pass \
-                 (`jp review endorse --all {id}`, `jp review refer --all {id}`, or `jp review \
-                 dismiss --all {id}`)."
-            ))
-        )
+        ran.text,
+        "Automated review 1: up to 1 round, the assistant may escalate.\nRound 1: delegated \
+         review 2.\nRound 1: pass 1.\n#1  decline   It is named.\nAutomated review 1 ended after \
+         1 round: reached the limit of 1 round.\nNo file changed.\n"
     );
-    assert_eq!(stored(root.path(), &id).get("automations"), None);
+    let proposal = &stored(root.path(), &id)["comments"][0]["proposal"];
+    assert_eq!(proposal["delegation"], 1);
+    assert_eq!(proposal["edit"], true);
+    assert_eq!(proposal["automation"], 1);
 }
 
 #[test]
@@ -543,7 +566,7 @@ fn an_automated_review_left_by_a_gone_process_is_recorded_as_interrupted() {
     let store = Store::new(root.path().join(".user/review"));
     let owner = store.lock_automation(review_id).unwrap();
     store
-        .update(review_id, |review, _| {
+        .update(review_id, Actor::Run, |review, _| {
             review
                 .automate(automation::NewAutomation {
                     author: "Jane Doe <jane@example.com>".to_owned(),

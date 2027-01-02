@@ -22,7 +22,7 @@ use crate::{
     anchor::{Anchor, Target},
     model::{Content, NewComment, Role},
     pass::NewPass,
-    store::{Serving, Store, now},
+    store::{Actor, Serving, Store, now},
 };
 
 #[path = "test_support.rs"]
@@ -1904,7 +1904,7 @@ fn a_pass_left_by_a_gone_process_is_recorded_as_interrupted() {
     let id = commented(root.path());
     let review_id: ReviewId = id.parse().unwrap();
     Store::new(root.path().join(".user/review"))
-        .update(review_id, |review, _| {
+        .update(review_id, Actor::Run, |review, _| {
             review
                 .submit(NewPass {
                     author: "Jane".to_owned(),
@@ -2068,7 +2068,7 @@ fn show_reads_the_assistants_replies_and_comments() {
     let id = commented(root.path());
     let review_id: ReviewId = id.parse().unwrap();
     Store::new(root.path().join(".user/review"))
-        .update(review_id, |review, _| {
+        .update(review_id, Actor::Run, |review, _| {
             review
                 .add_comment(NewComment {
                     role: Role::Assistant,

@@ -40,6 +40,12 @@
 //! The `jp review serve` serving the store holds `.serve.lock` while it runs
 //! ([`Store::claim_server`]), and writes the address it serves at to `.serve`.
 //! A store has at most one server, and [`Store::server`] finds it.
+//!
+//! Every write names who makes it ([`Actor`]).
+//! A write by the reviewer ends a running automated review first, in the same
+//! write, so no command or endpoint can change a review and leave its automated
+//! review running.
+//! A write the review refuses ends it too.
 
 use std::{
     fs::{self, File},
@@ -140,10 +146,11 @@ impl Store {
     /// automated review left by an exited process as `interrupted`.
     pub fn read(&self, id: ReviewId) -> Result<Review, String> {
         let review = self.peek(id)?;
-        let left = review.passes.running().is_some()
-            || review.delegations.running().is_some()
-            || review.automations.running().is_some();
-        if !left || !self.settle(id)? {
+        let unfinished = Unfinished {
+            run: review.passes.running().is_some() || review.delegations.running().is_some(),
+            automation: review.automations.running().is_some(),
+        };
+        if !self.settle(id, unfinished)? {
             return Ok(review);
         }
 
@@ -184,32 +191,38 @@ impl Store {
         lock::try_exclusive(&dir.join(AUTOMATION_FILE)).map_err(|error| format!("{dir}: {error}"))
     }
 
-    /// Mark unfinished runs left by exited processes as `interrupted`,
-    /// returning whether any state changed.
+    /// Mark what `unfinished` names as `interrupted` when the process that ran
+    /// it exited, returning whether any state changed.
     ///
-    /// Checks `.pass` for active passes or delegated reviews and `.automation`
-    /// for active automated reviews.
-    fn settle(&self, id: ReviewId) -> Result<bool, String> {
+    /// A lock is tried only for what is unfinished: `.pass` for a pass or
+    /// delegated review, and `.automation` for an automated review.
+    /// Trying `.pass` while an automated review waits between runs would hold
+    /// it for a moment, in which the run the automated review starts next would
+    /// find it taken.
+    fn settle(&self, id: ReviewId, unfinished: Unfinished) -> Result<bool, String> {
         let dir = self.dir.join(id.as_str());
-        let free = |file: &str| {
+        let free = |file: &str, wanted: bool| {
+            if !wanted {
+                return Ok(None);
+            }
+
             lock::try_exclusive(&dir.join(file)).map_err(|error| format!("{dir}: {error}"))
         };
-        let pass = free(PASS_FILE)?;
-        let automation = free(AUTOMATION_FILE)?;
+        let pass = free(PASS_FILE, unfinished.run)?;
+        let automation = free(AUTOMATION_FILE, unfinished.automation)?;
         if pass.is_none() && automation.is_none() {
             return Ok(false);
         }
 
         let at = now();
-        self.change(id, |review, _| {
+        self.change(id, Actor::Run, |review, _| {
             let mut settled = false;
             if pass.is_some() {
                 settled |= !review.passes.interrupt(at).is_empty();
                 settled |= !review.delegations.interrupt(at).is_empty();
             }
             if automation.is_some() {
-                let version = review.latest().map(|latest| latest.number);
-                settled |= !review.automations.interrupt(at, version).is_empty();
+                settled |= !review.interrupt_automations(at).is_empty();
             }
 
             Ok(settled)
@@ -223,29 +236,38 @@ impl Store {
         }
     }
 
-    /// Apply `change` to the review `id`, holding the review's lock from
-    /// reading it to writing the result.
+    /// Apply `change`, made by `by`, to the review `id`, holding the review's
+    /// lock from reading it to writing the result.
+    ///
+    /// A change by [`Actor::Reviewer`] first ends a running automated review
+    /// ([`Review::take_over`]), in the same write: the version it ended with is
+    /// the latest before `change` records any.
+    /// That ending is written even when `change` fails, since the reviewer
+    /// acted.
     ///
     /// `change` gets the review as `review.json` holds it, once any pass left
     /// by a process that is gone is recorded as interrupted, and the blobs to
     /// write file contents to.
-    /// Nothing is written when `change` fails, or leaves the review as it was;
-    /// otherwise the review's revision goes up by one.
+    /// Nothing `change` did is written when it fails, and nothing at all when
+    /// the review is left as it was; otherwise the review's revision goes up by
+    /// one.
     /// A failure to read or write the review reaches the caller as an `E` made
     /// from its message.
     pub fn update<T, E: From<String>>(
         &self,
         id: ReviewId,
+        by: Actor,
         change: impl FnOnce(&mut Review, &Blobs) -> Result<T, E>,
     ) -> Result<T, E> {
         self.read(id)?;
-        self.change(id, change)
+        self.change(id, by, change)
     }
 
     /// [`Store::update`], leaving a pass without an outcome as it is.
     fn change<T, E: From<String>>(
         &self,
         id: ReviewId,
+        by: Actor,
         change: impl FnOnce(&mut Review, &Blobs) -> Result<T, E>,
     ) -> Result<T, E> {
         let dir = self.dir.join(id.as_str());
@@ -257,7 +279,23 @@ impl Store {
 
         let mut review = read(&dir, id)?;
         let before = review.clone();
-        let value = change(&mut review, &self.blobs(id))?;
+        if by == Actor::Reviewer {
+            review.take_over(now());
+        }
+        let taken_over = (review != before).then(|| review.clone());
+
+        let value = match change(&mut review, &self.blobs(id)) {
+            Ok(value) => value,
+            Err(refused) => {
+                // The reviewer acted, which ends the automated review even
+                // though the review takes none of the change itself.
+                if let Some(mut review) = taken_over {
+                    review.revision += 1;
+                    write(&dir, &review)?;
+                }
+                return Err(refused);
+            }
+        };
         if review != before {
             review.revision += 1;
             write(&dir, &review)?;
@@ -265,6 +303,28 @@ impl Store {
 
         Ok(value)
     }
+}
+
+/// Who makes a change to a review.
+///
+/// Every write names one, so no write by the reviewer can leave an automated
+/// review running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Actor {
+    /// The reviewer, through a command or the HTTP API.
+    Reviewer,
+
+    /// A pass, a delegated review, or an automated review: the process that
+    /// drives it, and the tool calls of its model.
+    Run,
+}
+
+/// What a review holds without a recorded end.
+#[derive(Debug, Clone, Copy)]
+struct Unfinished {
+    /// A pass or a delegated review.
+    run: bool,
+    automation: bool,
 }
 
 /// Whether a `jp review serve` serves the store.

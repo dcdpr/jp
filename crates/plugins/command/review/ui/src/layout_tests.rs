@@ -749,6 +749,7 @@ fn automation(number: u32, ended: Option<u32>) -> Automation {
         version: 2,
         runs: vec![],
         next: None,
+        ending: None,
         ended: ended.map(|version| AutomationEnded {
             reason: Reason::NothingProposed,
             at,

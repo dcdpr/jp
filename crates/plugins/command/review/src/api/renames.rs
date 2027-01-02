@@ -10,7 +10,7 @@ use crate::{
     id::ReviewId,
     model::Role,
     renaming::{self, RenameParams},
-    store::now,
+    store::{Actor, now},
 };
 
 /// `POST /api/reviews/{id}/renames`: record that tracked file `request.from`
@@ -26,7 +26,7 @@ pub(crate) fn rename(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    let renamed = ctx.store.update(id, |review, blobs| {
+    let renamed = ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         renaming::record(ctx, id, review, blobs, RenameParams {
             from: &request.from,
             to: &request.to,

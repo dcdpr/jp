@@ -26,7 +26,7 @@ use crate::{
     paths,
     renames::{NewRename, RenameRefusal},
     snapshot,
-    store::{Blobs, now},
+    store::{Actor, Blobs, now},
 };
 
 /// Parameters for recording a tracked-file rename from the CLI, a tool call, or
@@ -53,7 +53,7 @@ pub(crate) fn rename(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    let renamed = ctx.store.update(id, |review, blobs| {
+    let renamed = ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         record(ctx, id, review, blobs, RenameParams {
             from,
             to,

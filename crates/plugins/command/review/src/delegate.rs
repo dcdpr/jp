@@ -33,7 +33,7 @@ use crate::{
     pass::Ended,
     prompt::{self, DelegationPrompt},
     render,
-    store::now,
+    store::{Actor, now},
     submit::{self, Ending, Out, Run, Turn},
 };
 
@@ -145,26 +145,27 @@ pub(crate) fn start(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    ctx.store.update(id, |review, blobs| {
-        review
-            .writable()
-            .map_err(|refusal| Failure::Refused(id, refusal))?;
-        review.passes.interrupt(at);
-        review.delegations.interrupt(at);
-        let version = ctx.tree().record(review, blobs, at)?;
-        let number = review
-            .delegate(NewDelegation {
-                profile: name.to_owned(),
-                author,
-                created_at: at,
-                version,
-                message,
-                round,
-            })
-            .map_err(|refusal| Failure::Refused(id, refusal))?;
+    ctx.store
+        .update(id, submit::started_by(round), |review, blobs| {
+            review
+                .writable()
+                .map_err(|refusal| Failure::Refused(id, refusal))?;
+            review.passes.interrupt(at);
+            review.delegations.interrupt(at);
+            let version = ctx.tree().record(review, blobs, at)?;
+            let number = review
+                .delegate(NewDelegation {
+                    profile: name.to_owned(),
+                    author,
+                    created_at: at,
+                    version,
+                    message,
+                    round,
+                })
+                .map_err(|refusal| Failure::Refused(id, refusal))?;
 
-        Ok((number, review.clone()))
-    })
+            Ok((number, review.clone()))
+        })
 }
 
 /// The message of delegated review `number` of `review`.
@@ -235,7 +236,7 @@ pub(crate) fn finish(
 ) -> Result<Review, String> {
     let at = now();
 
-    ctx.store.update(id, |review, _| {
+    ctx.store.update(id, Actor::Run, |review, _| {
         let version = review.latest().map(|latest| latest.number);
         review.delegations.end(number, Ended {
             outcome: ending.outcome,
@@ -346,7 +347,7 @@ pub(crate) fn answer(
 
     let mut settled = vec![];
     for (id, numbers) in groups {
-        let done = ctx.store.update(id, |review, _| {
+        let done = ctx.store.update(id, Actor::Reviewer, |review, _| {
             answer_all(review, numbers.as_deref(), answer, at, note.as_ref())
                 .map_err(|refusal| refusal.message(id))
         })?;

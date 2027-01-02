@@ -25,6 +25,7 @@ fn automation() -> Automation {
         version: 4,
         runs: vec![run(1, RunKind::Delegation, 2), run(1, RunKind::Pass, 3)],
         next: None,
+        ending: None,
         ended: None,
     }
 }
@@ -150,8 +151,8 @@ fn each_reason_reads_as_the_end_of_a_sentence() {
         "stopped by the reviewer"
     );
     assert_eq!(
-        why(Reason::Superseded, vec![], None),
-        "an external pass or delegated review was recorded"
+        why(Reason::TakenOver, vec![], None),
+        "the reviewer took over"
     );
     assert_eq!(
         why(Reason::RunFailed, vec![], None),
@@ -168,6 +169,14 @@ fn each_reason_reads_as_the_end_of_a_sentence() {
     assert_eq!(
         why(Reason::Interrupted, vec![], None),
         "the driving process exited"
+    );
+    assert_eq!(
+        why(
+            Reason::Interrupted,
+            vec![],
+            Some("the host closed the connection")
+        ),
+        "interrupted: the host closed the connection"
     );
 }
 
@@ -211,5 +220,10 @@ fn reasons_are_written_in_snake_case() {
         serde_json::to_string(&Reason::DeclinedTwice).unwrap(),
         r#""declined_twice""#
     );
+    assert_eq!(
+        serde_json::to_string(&Reason::TakenOver).unwrap(),
+        r#""taken_over""#
+    );
     assert_eq!(Reason::RunFailed.to_string(), "run_failed");
+    assert_eq!(Reason::TakenOver.to_string(), "taken_over");
 }

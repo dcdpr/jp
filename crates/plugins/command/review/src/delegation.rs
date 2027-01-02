@@ -275,7 +275,7 @@ impl Review {
     /// It runs in the conversation its profile's earlier runs did, or a new
     /// one, and only while no pass or other delegated review runs.
     /// A delegated review started by the reviewer while an automated review is
-    /// waiting ends that automated review as superseded.
+    /// waiting ends that automated review.
     pub fn delegate(&mut self, new: NewDelegation) -> Result<u32, Refusal> {
         self.writable()?;
         self.idle()?;

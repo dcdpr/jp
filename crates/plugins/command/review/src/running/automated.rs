@@ -46,6 +46,11 @@ impl AutomationHandle {
         self.number
     }
 
+    /// Whether the driving task was asked to end.
+    pub(super) fn cancelled(&self) -> bool {
+        self.cancel.borrow().is_some()
+    }
+
     /// Signal the driving task to end with `reason`; keeps the first reason
     /// recorded if called more than once.
     pub(super) fn cancel(&self, reason: Reason) {
@@ -430,9 +435,16 @@ impl Passes {
     }
 }
 
-/// Sleep until `next.at` or until `driven` receives a cancellation signal.
+/// Sleep until `next.at`, for [`automate::RECHECK`] at most, or until `driven`
+/// receives a cancellation signal.
+///
+/// The caller reads the review again after every sleep, which is how it learns
+/// that a write by another process ended the automated review.
 async fn sleep_until_due(driven: &mut AutomationTask, next: NextRun) {
-    let left = (next.at - Utc::now()).to_std().unwrap_or_default();
+    let left = (next.at - Utc::now())
+        .to_std()
+        .unwrap_or_default()
+        .min(automate::RECHECK);
 
     tokio::select! {
         () = time::sleep(left) => {}

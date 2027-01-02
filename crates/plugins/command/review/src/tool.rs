@@ -39,7 +39,7 @@ use crate::{
     pass::PassRef,
     render,
     snapshot::Tree,
-    store::{Blobs, Store, now},
+    store::{Actor, Blobs, Store, now},
     suggestion::Suggestion,
     text::{Range, Text},
     view,
@@ -494,7 +494,7 @@ impl Writer<'_> {
         let at = now();
 
         let id = comment.review;
-        let anchor = self.store.update(id, |review, blobs| {
+        let anchor = self.store.update(id, Actor::Run, |review, blobs| {
             admit(review, id, self.conversation)?;
             let anchor = place
                 .map(|place| self.place_at(review, blobs, comment, place, at))
@@ -583,7 +583,7 @@ impl Writer<'_> {
         let at = now();
 
         let id = comment.review;
-        let (moved, anchor) = self.store.update(id, |review, blobs| {
+        let (moved, anchor) = self.store.update(id, Actor::Run, |review, blobs| {
             admit(review, id, self.conversation)?;
             let anchor = self.place_at(review, blobs, comment, place, at)?;
             let moved = review
@@ -615,7 +615,7 @@ impl Writer<'_> {
         let place = Place::read(args.path, args.lines.as_deref(), args.quote)?;
         let at = now();
 
-        let (number, anchor) = self.store.update(id, |review, blobs| {
+        let (number, anchor) = self.store.update(id, Actor::Run, |review, blobs| {
             admit(review, id, self.conversation)?;
             review.writable().map_err(|refusal| refusal.message(id))?;
             let version = self.tree().record(review, blobs, at)?;
@@ -664,7 +664,7 @@ impl Writer<'_> {
         let place = Place::read(args.path, args.lines.as_deref(), args.quote)?;
         let at = now();
 
-        let (number, anchor) = self.store.update(id, |review, blobs| {
+        let (number, anchor) = self.store.update(id, Actor::Run, |review, blobs| {
             let (delegation, version, profile) = review
                 .delegations
                 .proposing(self.conversation)
@@ -726,7 +726,7 @@ impl Writer<'_> {
         let body = bounded(&args.body, self.options.delegate.max_chars)?;
         let at = now();
 
-        let number = self.store.update(id, |review, _| {
+        let number = self.store.update(id, Actor::Run, |review, _| {
             let (delegation, profile) = review
                 .delegations
                 .proposing(self.conversation)

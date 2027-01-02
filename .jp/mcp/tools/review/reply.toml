@@ -24,7 +24,8 @@ A reply to a reviewer comment requires a verdict:
   escalation is enabled; the automated review ends when the pass finishes, and
   the comment waits for the reviewer. Outside such passes, reply `ask`.
 
-Omit `verdict` when replying to a comment you opened yourself.
+Omit `verdict` when replying to a comment you opened yourself; `escalate` is the
+only verdict such a reply accepts.
 
 When you modify a file for the comment, pass `lines` (in the current
 working-tree file after your edits) and narrow the range with `quote` to the

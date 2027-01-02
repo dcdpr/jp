@@ -59,7 +59,7 @@ fn started(workspace: &Workspace) -> ReviewId {
 fn record_tree(workspace: &Workspace, id: ReviewId) {
     workspace
         .store
-        .update(id, |review, blobs| {
+        .update(id, Actor::Run, |review, blobs| {
             Tree::new(&workspace.root, &workspace.options, workspace.store.dir())
                 .record(review, blobs, now())
                 .map(drop)
@@ -76,7 +76,7 @@ fn send(workspace: &Workspace, id: ReviewId) -> File {
     let pass = workspace.store.lock_pass(id).unwrap().unwrap();
     workspace
         .store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review
                 .submit(NewPass {
                     author: "Jane".to_owned(),
@@ -98,7 +98,7 @@ fn send(workspace: &Workspace, id: ReviewId) -> File {
 fn end(workspace: &Workspace, id: ReviewId) {
     workspace
         .store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review.passes.end(1, Ended {
                 outcome: Outcome::Completed,
                 at: now(),
@@ -432,15 +432,12 @@ fn the_running_pass_says_whether_this_server_runs_it() {
     );
 }
 
-#[test]
-fn the_automated_review_running_names_the_run_it_waits_for() {
-    let (_tmp, workspace) = workspace();
-    let id = started(&workspace);
-    let _owner = workspace.store.lock_automation(id).unwrap().unwrap();
-    let due = now() + Duration::seconds(3600);
+/// Record an automated review of the review `id` that waits until `due` to
+/// start its first pass.
+fn automated_until(workspace: &Workspace, id: ReviewId, due: DateTime<Utc>) {
     workspace
         .store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             let refused = |refusal: model::Refusal| refusal.message(id);
             let number = review
                 .automate(automation::NewAutomation {
@@ -461,6 +458,60 @@ fn the_automated_review_running_names_the_run_it_waits_for() {
                 .map_err(refused)
         })
         .unwrap();
+}
+
+/// The reviewer's writes reach the store as theirs, so one ends an automated
+/// review that waits, even one the review refuses.
+#[test]
+fn a_change_by_the_reviewer_ends_the_automated_review_that_waits() {
+    let (_tmp, workspace) = workspace();
+    let id = started(&workspace);
+    comment(
+        &workspace.context(),
+        id,
+        serde_json::from_value(json!({ "body": "Too long." })).unwrap(),
+    )
+    .unwrap();
+    let _owner = workspace.store.lock_automation(id).unwrap().unwrap();
+    automated_until(&workspace, id, now() + Duration::seconds(3600));
+    let ended = || {
+        let review = workspace.store.peek(id).unwrap();
+        let ended = review.automations.get(1).unwrap().ended.clone();
+
+        ended.map(|ended| ended.reason)
+    };
+
+    // Reading changes nothing.
+    detail(
+        &workspace,
+        id,
+        &DetailQuery::default(),
+        LocalRuns::default(),
+    )
+    .unwrap();
+    assert_eq!(ended(), None);
+
+    let request = ReplyRequest {
+        body: "Why?".to_owned(),
+    };
+    let draft = CommentRef {
+        review: id,
+        number: 1,
+    };
+    // A draft takes no reply, and the attempt is the reviewer acting all the
+    // same.
+    reply(&workspace.context(), draft, &request).unwrap_err();
+
+    assert_eq!(ended(), Some(automation::Reason::TakenOver));
+}
+
+#[test]
+fn the_automated_review_running_names_the_run_it_waits_for() {
+    let (_tmp, workspace) = workspace();
+    let id = started(&workspace);
+    let _owner = workspace.store.lock_automation(id).unwrap().unwrap();
+    let due = now() + Duration::seconds(3600);
+    automated_until(&workspace, id, due);
     let review = workspace.store.peek(id).unwrap();
     let at = |seconds| due - Duration::seconds(seconds);
 
@@ -706,7 +757,7 @@ fn a_diff_can_be_of_what_a_pass_changed() {
     record_tree(&workspace, id);
     workspace
         .store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review.passes.end(1, Ended {
                 outcome: Outcome::Completed,
                 at: now(),
@@ -1192,7 +1243,7 @@ fn rewritten_by_a_pass(after: &str) -> (Utf8TempDir, Workspace, ReviewId) {
     record_tree(&workspace, id);
     workspace
         .store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review.passes.end(1, Ended {
                 outcome: Outcome::Completed,
                 at: now(),
@@ -1283,7 +1334,7 @@ fn a_reply_carries_where_its_change_was_made() {
         rewritten_by_a_pass("# Title\n\nAdded.\nFirst line.\nThe second line.\nAnd a third.\n");
     workspace
         .store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review
                 .answer(1, model::Reply {
                     role: Role::Assistant,

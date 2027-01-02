@@ -411,10 +411,8 @@ without waiting on the reviewer between rounds.
   visible on mobile viewports with the on-screen keyboard open.
   Any instructions entered in the message field apply to round 1's delegated
   review.
-- While proposals are waiting for an answer, the checkbox is disabled with an
-  explanation (`Answer all 2 waiting proposals before starting an automated
-  review.`): automated reviews cannot start with pending proposals, whereas
-  single delegated reviews can.
+- While proposals are waiting for an answer, the explanation under the checked
+  box says that they go along (`The 2 waiting proposals are referred too.`).
 - Clicking **Start automated review** sends `POST
   /api/reviews/{id}/automations`, starting round 1's delegated review
   immediately so proposals appear as the delegate files them.
@@ -425,15 +423,20 @@ without waiting on the reviewer between rounds.
   the run and ends the automated review.
   Both controls appear only when this server drives the automated review.
 - While an automated review is active, **Send** and the delegation trigger are
-  hidden because starting a manual pass or delegated review would end the
-  automated review as `superseded`.
+  hidden.
+  Every other action stays available, and any change the reviewer makes ends
+  the automated review as `taken_over` ([RFD 150]): at once during a countdown,
+  and once the run has finished while one is in flight (`Automated review 1 ends
+  when its run has finished: you changed the review.`).
+  The proposals it referred that no pass sent are proposals waiting for an
+  answer again.
 - The comments panel displays the status of the latest automated review
   (`Automated review 1 is in round 2 of at most 5.`) or its end summary, with
   earlier automated reviews collapsed below it.
   Any automated review that modified files includes a link to its changes view.
 - Proposals referred by an automated review show `referred by automated review 1
-  to the assistant, unread by you` on their card, and comments escalated by the
-  assistant display the `escalate` verdict and stay open for the reviewer.
+  to the assistant, unanswered by you` on their card, and comments escalated by
+  the assistant display the `escalate` verdict and stay open for the reviewer.
 
 The composer for **Refer** and **Refer all** includes an **Evaluate only**
 checkbox, checked by default, so the assistant suggests changes without editing

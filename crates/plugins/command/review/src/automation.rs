@@ -32,8 +32,13 @@
 //! ([`crate::running`]) call [`step`] and record transitions through the
 //! methods on [`Review`].
 //! A pass or delegated review records its [`RoundRef`] when started by an
-//! automated review; an external run recorded while an automated review is
-//! waiting ends that automated review as [`Reason::Superseded`].
+//! automated review.
+//!
+//! A write by the reviewer ends a running automated review as
+//! [`Reason::TakenOver`] ([`Review::take_over`]), which [`crate::store`]
+//! applies before every such write.
+//! When an automated review ends, the proposals it referred that no pass sent
+//! wait for the reviewer's answer again.
 //!
 //! The driving process holds the review `.automation` lock ([`crate::store`])
 //! for the entire automated review, because the `.pass` lock is released
@@ -168,25 +173,6 @@ impl Automations {
         })
     }
 
-    /// Mark every unfinished automated review as [`Reason::Interrupted`] at
-    /// `at` with latest `version`, returning their numbers.
-    pub fn interrupt(&mut self, at: DateTime<Utc>, version: Option<u32>) -> Vec<u32> {
-        let mut interrupted = vec![];
-        for found in self.list.iter_mut().filter(|found| found.ended.is_none()) {
-            found.next = None;
-            found.ended = Some(AutomationEnded {
-                reason: Reason::Interrupted,
-                at,
-                version,
-                comments: vec![],
-                error: None,
-            });
-            interrupted.push(found.number);
-        }
-
-        interrupted
-    }
-
     fn running_mut(&mut self) -> Option<&mut Automation> {
         self.list.iter_mut().find(|found| found.ended.is_none())
     }
@@ -196,16 +182,13 @@ impl Review {
     /// Record a new automated review and return its number.
     ///
     /// Refused while a pass, delegated review, or another automated review is
-    /// running, or while proposals are pending (otherwise the first pass would
-    /// send them unread under the reviewer's name).
+    /// running.
+    /// Proposals waiting for the reviewer's answer are referred with those of
+    /// round 1's delegated review.
     pub fn automate(&mut self, new: NewAutomation) -> Result<u32, Refusal> {
         self.writable()?;
         self.idle()?;
         self.unautomated()?;
-        let waiting = self.proposals().len();
-        if waiting > 0 {
-            return Err(Refusal::Proposals(waiting));
-        }
 
         let number = self
             .automations
@@ -222,10 +205,85 @@ impl Review {
             version: new.version,
             runs: vec![],
             next: None,
+            ending: None,
             ended: None,
         });
 
         Ok(number)
+    }
+
+    /// Record that the reviewer changed the review at `at`, which ends a
+    /// running automated review as [`Reason::TakenOver`].
+    ///
+    /// While a run the automated review started is in flight, the automated
+    /// review ends once that run has recorded its outcome ([`step`]).
+    pub fn take_over(&mut self, at: DateTime<Utc>) {
+        let Some(number) = self.automations.running().map(|found| found.number) else {
+            return;
+        };
+        if !self.run_in_flight(number) {
+            self.end_automation(number, Reason::TakenOver, at, vec![], None);
+            return;
+        }
+        if let Some(found) = self.automations.running_mut() {
+            found.ending.get_or_insert(Reason::TakenOver);
+        }
+    }
+
+    /// Mark every unfinished automated review as [`Reason::Interrupted`] at
+    /// `at`, returning their numbers.
+    pub fn interrupt_automations(&mut self, at: DateTime<Utc>) -> Vec<u32> {
+        let unfinished: Vec<u32> = self
+            .automations
+            .list
+            .iter()
+            .filter(|found| found.ended.is_none())
+            .map(|found| found.number)
+            .collect();
+        for &number in &unfinished {
+            self.end_automation(number, Reason::Interrupted, at, vec![], None);
+        }
+
+        unfinished
+    }
+
+    /// Whether the latest run automated review `number` started has not
+    /// recorded an outcome.
+    fn run_in_flight(&self, number: u32) -> bool {
+        let last = self
+            .automations
+            .get(number)
+            .and_then(|found| found.runs.last());
+
+        last.is_some_and(|run| match run.kind {
+            RunKind::Pass => self
+                .passes
+                .get(run.number)
+                .is_some_and(|pass| pass.ended.is_none()),
+            RunKind::Delegation => self
+                .delegations
+                .get(run.number)
+                .is_some_and(|found| found.ended.is_none()),
+        })
+    }
+
+    /// Return the proposals automated review `number` referred, and no pass
+    /// sent, to waiting for the reviewer's answer.
+    fn return_unsent_referrals(&mut self, number: u32) {
+        for comment in &mut self.comments {
+            if comment.status() != Status::Draft {
+                continue;
+            }
+            let referred = comment
+                .proposal
+                .as_mut()
+                .filter(|proposal| proposal.automation == Some(number));
+            if let Some(proposal) = referred {
+                proposal.referred_at = None;
+                proposal.edit = false;
+                proposal.automation = None;
+            }
+        }
     }
 
     /// Return an error if an automated review is currently active.
@@ -255,8 +313,8 @@ impl Review {
     /// allowed, on behalf of active automated review `number`, returning their
     /// comment numbers.
     ///
-    /// Each proposal records `automation = Some(number)` to indicate the
-    /// reviewer has not read it.
+    /// Each proposal records `automation = Some(number)`: the reviewer did not
+    /// answer it.
     pub fn refer_unread(&mut self, number: u32, at: DateTime<Utc>) -> Result<Vec<u32>, Refusal> {
         self.automations
             .running()
@@ -277,6 +335,8 @@ impl Review {
     /// End active automated review `number` at `at` with `reason`, associated
     /// `comments`, and optional startup `error`.
     ///
+    /// The proposals it referred that no pass sent wait for the reviewer's
+    /// answer again.
     /// Returns `false` if the automated review does not exist or has already
     /// ended.
     pub fn end_automation(
@@ -296,6 +356,7 @@ impl Review {
             return false;
         };
         found.next = None;
+        found.ending = None;
         found.ended = Some(AutomationEnded {
             reason,
             at,
@@ -303,6 +364,7 @@ impl Review {
             comments,
             error,
         });
+        self.return_unsent_referrals(number);
 
         true
     }
@@ -324,7 +386,7 @@ impl Review {
     }
 
     /// Associate a newly recorded run with the active automated review, or end
-    /// the automated review as [`Reason::Superseded`] if the run came from
+    /// the automated review as [`Reason::TakenOver`] if the run came from
     /// outside it.
     pub(crate) fn note_run(
         &mut self,
@@ -337,7 +399,7 @@ impl Review {
             return;
         };
         let Some(round) = round.filter(|round| round.automation == running) else {
-            self.end_automation(running, Reason::Superseded, at, vec![], None);
+            self.end_automation(running, Reason::TakenOver, at, vec![], None);
             return;
         };
         if let Some(found) = self.automations.running_mut() {
@@ -384,6 +446,8 @@ impl Review {
 /// - Any non-`completed` outcome ends the automated review:
 ///   [`Reason::Interrupted`] if the run was interrupted, or
 ///   [`Reason::RunFailed`] otherwise.
+/// - A reason recorded while the run was in flight ([`Review::take_over`]).
+///   An ending recorded between runs has ended the automated review already.
 /// - After a delegated review: [`Reason::NothingProposed`] when no comments
 ///   await the assistant.
 /// - After a pass: [`Reason::Escalated`], [`Reason::Unanswered`],
@@ -421,7 +485,7 @@ fn after_delegation(
     let Some(ended) = ended else {
         return Step::Nothing;
     };
-    if let Some(reason) = failure_reason(ended) {
+    if let Some(reason) = failure_reason(ended).or(automation.ending) {
         return Step::stop(reason);
     }
     if !review.proposals().is_empty() {
@@ -448,7 +512,7 @@ fn after_pass(
     let Some(ended) = &pass.ended else {
         return Step::Nothing;
     };
-    if let Some(reason) = failure_reason(ended) {
+    if let Some(reason) = failure_reason(ended).or(automation.ending) {
         return Step::stop(reason);
     }
 

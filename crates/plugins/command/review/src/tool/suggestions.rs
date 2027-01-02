@@ -20,7 +20,7 @@ use crate::{
     model::{Comment, Reply, Review, Role, Status, Verdict},
     render, rewrite,
     snapshot::Tree,
-    store::{Blobs, now},
+    store::{Actor, Blobs, now},
     text::Text,
 };
 
@@ -64,7 +64,7 @@ impl Writer<'_> {
         let (id, named) = named(&args.comments)?;
         let at = now();
 
-        let outcomes = self.store.update(id, |review, blobs| {
+        let outcomes = self.store.update(id, Actor::Run, |review, blobs| {
             admit(review, id, self.conversation)?;
             review.writable().map_err(|refusal| refusal.message(id))?;
             let numbers: Vec<u32> = named.iter().map(|comment| comment.number).collect();

@@ -42,7 +42,7 @@ use crate::{
     pass::{Ended, NewPass, Outcome},
     prompt::{self, Prompt},
     renaming, render,
-    store::{Store, now},
+    store::{Actor, Store, now},
     view::{self, PassReport},
 };
 
@@ -208,6 +208,15 @@ impl Run {
     }
 }
 
+/// Who starts a run: the automated review whose round `round` names, or the
+/// reviewer, whose run ends an automated review that waits.
+pub(crate) fn started_by(round: Option<RoundRef>) -> Actor {
+    match round {
+        Some(_) => Actor::Run,
+        None => Actor::Reviewer,
+    }
+}
+
 /// Record the working tree as a new version when it changed since the latest
 /// one, then record the pass, returning the pass's number and the review.
 ///
@@ -219,27 +228,28 @@ pub(crate) fn start(ctx: &Context<'_>, request: &Request) -> Result<(u32, Review
     let at = now();
     let id = request.id;
 
-    ctx.store.update(id, |review, blobs| {
-        review
-            .writable()
-            .map_err(|refusal| Failure::Refused(id, refusal))?;
-        review.passes.interrupt(at);
-        review.delegations.interrupt(at);
-        let version = ctx.tree().record(review, blobs, at)?;
-        let number = review
-            .submit(NewPass {
-                author,
-                created_at: at,
-                version,
-                only: request.only.clone(),
-                message: request.message.clone(),
-                conversation: request.conversation.clone(),
-                round: request.round,
-            })
-            .map_err(|refusal| Failure::Refused(id, refusal))?;
+    ctx.store
+        .update(id, started_by(request.round), |review, blobs| {
+            review
+                .writable()
+                .map_err(|refusal| Failure::Refused(id, refusal))?;
+            review.passes.interrupt(at);
+            review.delegations.interrupt(at);
+            let version = ctx.tree().record(review, blobs, at)?;
+            let number = review
+                .submit(NewPass {
+                    author,
+                    created_at: at,
+                    version,
+                    only: request.only.clone(),
+                    message: request.message.clone(),
+                    conversation: request.conversation.clone(),
+                    round: request.round,
+                })
+                .map_err(|refusal| Failure::Refused(id, refusal))?;
 
-        Ok((number, review.clone()))
-    })
+            Ok((number, review.clone()))
+        })
 }
 
 impl<'a> Turn<'a> {
@@ -372,7 +382,7 @@ pub(crate) fn finish(
 ) -> Result<Review, String> {
     let at = now();
 
-    ctx.store.update(id, |review, blobs| {
+    ctx.store.update(id, Actor::Run, |review, blobs| {
         let (version, error) = match ctx.tree().record(review, blobs, at) {
             Ok(version) => (Some(version), ending.error),
             Err(unread) => {
@@ -526,7 +536,7 @@ impl Turn<'_> {
     fn created<W: Write>(&mut self, conversation: &str, out: &Out<'_, W>) {
         self.conversation = Some(conversation.to_owned());
         let run = self.run;
-        let recorded = self.store.update(self.id, |review, _| {
+        let recorded = self.store.update(self.id, Actor::Run, |review, _| {
             run.created(review, conversation);
             Ok::<_, String>(())
         });

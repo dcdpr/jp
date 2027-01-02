@@ -341,10 +341,10 @@ async fn an_automated_review_is_started_counted_down_to_and_cancelled() {
     let escalate = checkboxes(&dialog).remove(1);
     assert_eq!(rounds.value(), "10", "the server's default");
     assert!(escalate.checked(), "the server's default");
-    assert_eq!(texts(&dialog, "p"), ["Refers each proposal to the \
-                                      assistant unread with edits \
-                                      allowed, repeating until no new \
-                                      proposals are made."]);
+    assert_eq!(texts(&dialog, "p"), [concat!(
+        "Refers each proposal to the assistant unread with edits allowed, repeating until no ",
+        "new proposals are made. Changing the review yourself ends it."
+    )]);
     assert_eq!(button(&dialog, "Start"), None);
 
     type_into(&rounds, "3");
@@ -423,17 +423,34 @@ async fn the_composer_starts_one_delegated_review_unless_automated() {
 }
 
 #[wasm_bindgen_test]
-async fn an_automated_review_is_not_offered_while_a_proposal_waits() {
+async fn an_automated_review_takes_a_proposal_that_waits() {
     let (container, mounted) = opened(true).await;
     let dialog = compose(&container).await;
 
     let automated = checkboxes(&dialog).remove(0);
-    assert!(automated.disabled());
-    assert!(!automated.checked());
-    assert_eq!(texts(&dialog, "p"), [
-        "Answer the waiting proposal before starting an automated review."
-    ]);
-    assert!(button(&dialog, "Start").is_some());
+    assert!(!automated.disabled());
+    assert_eq!(texts(&dialog, "p"), [] as [&str; 0]);
+
+    automated.click();
+    until("the note on what it does", || {
+        !texts(&dialog, "p").is_empty()
+    })
+    .await;
+    assert_eq!(texts(&dialog, "p"), [concat!(
+        "Refers each proposal to the assistant unread with edits allowed, repeating until no ",
+        "new proposals are made. Changing the review yourself ends it. The waiting proposal ",
+        "is referred too."
+    )]);
+
+    button(&dialog, "Start automated review").unwrap().click();
+    until("the automated review to be asked for", || {
+        POSTS.with_borrow(|posts| !posts.is_empty())
+    })
+    .await;
+    assert_eq!(POSTS.with_borrow(Clone::clone), [(
+        "/automations".to_owned(),
+        r#"{"profile":"rfd","max_rounds":10,"escalate":true}"#.to_owned()
+    )]);
 
     drop(mounted);
     container.remove();

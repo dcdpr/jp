@@ -16,7 +16,7 @@ use crate::{
     delegation::NewDelegation,
     model::{self, Content, NewComment, Refusal, Role, Verdict},
     pass::NewPass,
-    store::now,
+    store::{Actor, now},
     suggestion::Suggestion,
     tests::test_support::{CONVERSATION, Host, ROOT_KEY, Written, eventually, http, http_text},
 };
@@ -631,7 +631,7 @@ impl Served {
         self.server
             .workspace()
             .store
-            .update(id, |review, _| {
+            .update(id, Actor::Run, |review, _| {
                 let refused = |refusal: Refusal| refusal.message(id);
                 review
                     .delegate(NewDelegation {
@@ -910,7 +910,7 @@ impl Served {
         self.server
             .workspace()
             .store
-            .update(id, |review, _| {
+            .update(id, Actor::Run, |review, _| {
                 let refused = |refusal: Refusal| refusal.message(id);
                 for (range, _) in suggestions {
                     let comment = NewComment {

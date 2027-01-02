@@ -12,7 +12,7 @@ use crate::{
     id::ReviewId,
     progress::ReadUntil,
     reading,
-    store::{Store, now},
+    store::{Actor, Store, now},
 };
 
 /// `POST /api/reviews/{id}/approvals`: approve the range in `request`.
@@ -25,7 +25,7 @@ pub(crate) fn approve(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    let number = ctx.store.update(id, |review, blobs| {
+    let number = ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| ApiError::refused(id, &refusal))?;
@@ -43,7 +43,7 @@ pub(crate) fn approve(
 /// `DELETE /api/reviews/{id}/approvals/{n}`: remove an approval.
 pub(crate) fn unapprove(store: &Store, id: ReviewId, number: u32) -> Result<Reply, ApiError> {
     exists(store, id)?;
-    store.update(id, |review, _| {
+    store.update(id, Actor::Reviewer, |review, _| {
         review
             .writable()
             .and_then(|()| review.progress.unapprove(number))
@@ -67,7 +67,7 @@ pub(crate) fn read_until(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    let path = ctx.store.update(id, |review, blobs| {
+    let path = ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| ApiError::refused(id, &refusal))?;
@@ -94,7 +94,7 @@ pub(crate) fn read_until(
 /// `DELETE /api/reviews/{id}/read`: clear the read position for `query.path`.
 pub(crate) fn unread(store: &Store, id: ReviewId, query: &ReadQuery) -> Result<Reply, ApiError> {
     exists(store, id)?;
-    let (path, cleared) = store.update(id, |review, _| {
+    let (path, cleared) = store.update(id, Actor::Reviewer, |review, _| {
         let path = tracked(id, review, &query.path)?.to_owned();
         review
             .writable()

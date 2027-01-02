@@ -277,6 +277,9 @@ the reviewer.
 `review_reply` accepts `escalate` only during an automated review pass with
 escalation enabled ([RFD 150]); in all other passes, the tool rejects it and
 directs the assistant to use `ask`.
+It is the one verdict a reply to a comment the assistant opened itself may
+carry, so the assistant can escalate a thread in which the delegate replied to
+it.
 The pass continues answering its remaining comments.
 When the pass finishes, the automated review ends with reason `escalated`, and
 the escalated comments remain open for the reviewer, like comments answered with

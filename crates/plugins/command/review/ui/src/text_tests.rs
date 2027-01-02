@@ -251,7 +251,8 @@ fn a_delegated_review_says_it_runs_and_what_it_proposed() {
     );
     assert_eq!(
         proposed(&unread, None),
-        "From delegated review 1, referred by automated review 2 to the assistant, unread by you"
+        "From delegated review 1, referred by automated review 2 to the assistant, unanswered by \
+         you"
     );
     assert_eq!(
         proposed(&dismissed, None),
@@ -355,6 +356,7 @@ fn automated(runs: Vec<AutomationRun>, ended: Option<Reason>) -> Automation {
         version: 1,
         runs,
         next: None,
+        ending: None,
         ended: ended.map(|reason| AutomationEnded {
             reason,
             at,
@@ -387,6 +389,13 @@ fn an_automated_review_says_where_it_stands_and_how_it_ended() {
         "Automated review 1 is in round 2 of at most 5."
     );
     assert_eq!(
+        automation(&Automation {
+            ending: Some(Reason::TakenOver),
+            ..automated(runs.clone(), None)
+        }),
+        "Automated review 1 ends when its run has finished: you changed the review."
+    );
+    assert_eq!(
         automation(&automated(runs.clone(), Some(Reason::NothingProposed))),
         "Automated review 1 ended after 2 rounds: delegated review 2 proposed nothing."
     );
@@ -397,14 +406,11 @@ fn an_automated_review_says_where_it_stands_and_how_it_ended() {
 }
 
 #[test]
-fn an_automated_review_waits_for_the_proposals_to_be_answered() {
+fn an_automated_review_takes_the_proposals_that_wait() {
+    assert_eq!(automation_takes(1), "The waiting proposal is referred too.");
     assert_eq!(
-        automation_blocked(1),
-        "Answer the waiting proposal before starting an automated review."
-    );
-    assert_eq!(
-        automation_blocked(3),
-        "Answer all 3 waiting proposals before starting an automated review."
+        automation_takes(3),
+        "The 3 waiting proposals are referred too."
     );
 }
 

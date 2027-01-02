@@ -45,6 +45,11 @@ pub struct Automation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<NextRun>,
 
+    /// Reason the automated review ends with once its active run finishes; set
+    /// when the reviewer changes the review during that run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ending: Option<Reason>,
+
     /// End record; `None` while the automated review is active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<AutomationEnded>,
@@ -87,7 +92,8 @@ pub struct AutomationEnded {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<u32>,
 
-    /// Failure message when a run could not start ([`Reason::RunFailed`]); runs
+    /// Failure message when a run could not start ([`Reason::RunFailed`]) or
+    /// the automated review could not continue ([`Reason::Interrupted`]); runs
     /// that started record their own error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -113,8 +119,9 @@ pub enum Reason {
     /// The reviewer cancelled a countdown or stopped an active run.
     Cancelled,
 
-    /// An external pass or delegated review was recorded.
-    Superseded,
+    /// The reviewer changed the review: any write of theirs other than stopping
+    /// the automated review.
+    TakenOver,
 
     /// A run did not complete or could not start.
     RunFailed,
@@ -134,7 +141,7 @@ impl fmt::Display for Reason {
             Self::MaxRounds => "max_rounds",
             Self::Escalated => "escalated",
             Self::Cancelled => "cancelled",
-            Self::Superseded => "superseded",
+            Self::TakenOver => "taken_over",
             Self::RunFailed => "run_failed",
             Self::Unanswered => "unanswered",
             Self::Interrupted => "interrupted",
@@ -222,7 +229,7 @@ impl Automation {
             },
             Reason::Escalated => format!("the assistant escalated {comments} to the reviewer"),
             Reason::Cancelled => "stopped by the reviewer".to_owned(),
-            Reason::Superseded => "an external pass or delegated review was recorded".to_owned(),
+            Reason::TakenOver => "the reviewer took over".to_owned(),
             Reason::RunFailed => match (&ended.error, last) {
                 (Some(error), _) => format!("failed to start a run: {error}"),
                 (None, Some(run)) => format!("{run} did not complete"),
@@ -232,7 +239,10 @@ impl Automation {
                 "{} left {comments} without a reply",
                 pass.unwrap_or_else(|| "a pass".to_owned())
             ),
-            Reason::Interrupted => "the driving process exited".to_owned(),
+            Reason::Interrupted => match &ended.error {
+                Some(error) => format!("interrupted: {error}"),
+                None => "the driving process exited".to_owned(),
+            },
         })
     }
 }

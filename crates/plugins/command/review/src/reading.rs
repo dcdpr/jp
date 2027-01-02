@@ -15,7 +15,7 @@ use crate::{
     id::ReviewId,
     progress::ReadUntil,
     render,
-    store::{Store, now},
+    store::{Actor, Store, now},
     view,
 };
 
@@ -24,7 +24,7 @@ pub(crate) fn approve(ctx: &Context<'_>, id: ReviewId, at: &str) -> Result<Outpu
     let author = author::resolve(&ctx.root, ctx.config)?;
     let made = now();
 
-    let number = ctx.store.update(id, |review, blobs| {
+    let number = ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review.writable().map_err(|refusal| refusal.message(id))?;
         let anchor = comments::anchor_at(ctx, review, blobs, Some(at), made)?;
         review
@@ -47,7 +47,7 @@ pub(crate) fn approve(ctx: &Context<'_>, id: ReviewId, at: &str) -> Result<Outpu
 
 /// Take back approval `number` of the review `id`.
 pub(crate) fn unapprove(ctx: &Context<'_>, id: ReviewId, number: u32) -> Result<Output, String> {
-    ctx.store.update(id, |review, _| {
+    ctx.store.update(id, Actor::Reviewer, |review, _| {
         review
             .writable()
             .and_then(|()| review.progress.unapprove(number))
@@ -70,7 +70,7 @@ pub(crate) fn read_until(ctx: &Context<'_>, id: ReviewId, at: &str) -> Result<Ou
     let author = author::resolve(&ctx.root, ctx.config)?;
     let made = now();
 
-    let path = ctx.store.update(id, |review, blobs| {
+    let path = ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review.writable().map_err(|refusal| refusal.message(id))?;
         let anchor = comments::anchor_at(ctx, review, blobs, Some(at), made)?;
         let Target::Range(path, range) = anchor.target else {
@@ -100,7 +100,7 @@ pub(crate) fn read_until(ctx: &Context<'_>, id: ReviewId, at: &str) -> Result<Ou
 pub(crate) fn unread(ctx: &Context<'_>, id: ReviewId, at: &str) -> Result<Output, String> {
     let (root, cwd) = ctx.bases();
 
-    let (path, cleared) = ctx.store.update(id, |review, _| {
+    let (path, cleared) = ctx.store.update(id, Actor::Reviewer, |review, _| {
         let files: Vec<String> = review
             .known_files()
             .into_iter()

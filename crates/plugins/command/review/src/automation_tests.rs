@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     anchor::{Anchor, Target},
     delegation::NewDelegation,
-    model::{Content, Files, NewComment, Reply},
+    model::{Content, Files, NewComment, Reply, Why},
     pass::NewPass,
 };
 
@@ -312,13 +312,14 @@ fn escalate_is_refused_where_no_automated_review_allows_it() {
         Err(Refusal::Automation(AutomationRefusal::Escalation(1)))
     );
 
-    // A manual pass supersedes the automated review and disallows escalation.
-    let mut superseded = automated(10, true);
-    delegated(&mut superseded, 1, 1);
-    submit(&mut superseded, None);
-    assert!(!superseded.may_escalate());
+    // A pass the reviewer sends ends the automated review, and takes no
+    // escalation.
+    let mut taken_over = automated(10, true);
+    delegated(&mut taken_over, 1, 1);
+    submit(&mut taken_over, None);
+    assert!(!taken_over.may_escalate());
     assert_eq!(
-        answer(&mut superseded, 1, Verdict::Escalate),
+        answer(&mut taken_over, 1, Verdict::Escalate),
         Err(Refusal::Automation(AutomationRefusal::Escalation(1)))
     );
 
@@ -327,6 +328,56 @@ fn escalate_is_refused_where_no_automated_review_allows_it() {
     submit(&mut allowing, Some(round_of(1)));
     assert!(allowing.may_escalate());
     assert_eq!(answer(&mut allowing, 1, Verdict::Escalate), Ok(()));
+}
+
+/// `escalate` ends the automated review rather than judging the comment, so it
+/// is the one verdict a reply in the assistant's own thread carries.
+#[test]
+fn a_reply_the_delegate_proposed_in_the_assistants_thread_can_be_escalated() {
+    let mut review = automated(10, true);
+    let content = |body: &str| Content {
+        anchor: Anchor {
+            version: 1,
+            target: Target::Review,
+        },
+        body: body.to_owned(),
+        suggestion: None,
+        question: false,
+    };
+    review
+        .add_comment(NewComment {
+            role: Role::Assistant,
+            author: "assistant".to_owned(),
+            created_at: at(1),
+            content: content("The flag is undocumented."),
+        })
+        .unwrap();
+    let delegation = delegate(&mut review, Some(round_of(1)));
+    review
+        .propose_reply(delegation, 1, NewComment {
+            role: Role::Reviewer,
+            author: "rfd".to_owned(),
+            created_at: at(3),
+            content: content("Then remove the flag."),
+        })
+        .unwrap();
+    review
+        .delegations
+        .end(delegation, ended(Outcome::Completed));
+    review.refer_unread(1, at(4)).unwrap();
+    let pass = submit(&mut review, Some(round_of(1)));
+
+    assert_eq!(
+        answer(&mut review, 1, Verdict::Decline),
+        Err(Refusal::Comment(1, Why::VerdictRefused))
+    );
+    assert_eq!(answer(&mut review, 1, Verdict::Escalate), Ok(()));
+    review.passes.end(pass, ended(Outcome::Completed));
+
+    assert_eq!(step_now(&review), Step::Stop {
+        reason: Reason::Escalated,
+        comments: vec![1],
+    });
 }
 
 #[test]
@@ -451,7 +502,7 @@ fn an_ended_automated_review_does_nothing_more() {
 }
 
 #[test]
-fn superseded_ends_it_when_a_run_it_did_not_start_is_recorded() {
+fn a_run_it_did_not_start_ends_it_as_taken_over() {
     let mut review = automated(10, true);
     delegated(&mut review, 1, 1);
 
@@ -460,7 +511,7 @@ fn superseded_ends_it_when_a_run_it_did_not_start_is_recorded() {
     let found = review.automations.get(1).unwrap();
     assert_eq!(
         found.ended.as_ref().map(|ended| ended.reason),
-        Some(Reason::Superseded)
+        Some(Reason::TakenOver)
     );
     assert_eq!(found.runs, [AutomationRun {
         round: 1,
@@ -479,7 +530,7 @@ fn superseded_ends_it_when_a_run_it_did_not_start_is_recorded() {
             .ended
             .as_ref()
             .map(|ended| ended.reason),
-        Some(Reason::Superseded)
+        Some(Reason::TakenOver)
     );
 }
 
@@ -504,8 +555,8 @@ fn a_run_of_an_automated_review_that_ended_is_refused() {
         Err(Refusal::Automation(AutomationRefusal::NotRunning(1)))
     );
     assert_eq!(review.passes.list, []);
-    // The referred proposal remains pending for a future manual pass.
-    assert!(review.comment(1).unwrap().awaits_assistant());
+    // The proposal it referred waits for the reviewer's answer again.
+    assert_eq!(review.proposals(), [1]);
 }
 
 #[test]
@@ -546,7 +597,7 @@ fn the_runs_of_an_automated_review_name_their_rounds() {
 }
 
 #[test]
-fn starting_is_refused_while_something_runs_or_proposals_wait() {
+fn starting_is_refused_while_something_runs_and_takes_the_proposals_that_wait() {
     let new = || NewAutomation {
         author: JANE.to_owned(),
         created_at: at(12),
@@ -570,17 +621,76 @@ fn starting_is_refused_while_something_runs_or_proposals_wait() {
     running
         .delegations
         .end(delegation, ended(Outcome::Completed));
-    assert_eq!(running.automate(new()), Err(Refusal::Proposals(1)));
-
-    running
-        .answer_proposal(1, Answer::Endorse, at(4), None)
-        .unwrap();
     // Each automated review is numbered in turn, and counts its rounds from 1.
     assert_eq!(running.automate(new()), Ok(2));
     assert_eq!(
         step(&running, 2, at(30), Duration::zero()),
         Step::Delegate { round: 1 }
     );
+
+    // The proposal that waited is referred with those of round 1.
+    let second = delegate(
+        &mut running,
+        Some(RoundRef {
+            automation: 2,
+            round: 1,
+        }),
+    );
+    running.delegations.end(second, ended(Outcome::Completed));
+    assert_eq!(step(&running, 2, at(30), Duration::zero()), Step::Refer);
+    assert_eq!(running.refer_unread(2, at(4)), Ok(vec![1]));
+}
+
+#[test]
+fn a_write_by_the_reviewer_ends_it_between_runs() {
+    let mut review = automated(10, true);
+    delegated(&mut review, 1, 2);
+
+    review.take_over(at(9));
+
+    assert_eq!(
+        review.automations.get(1).unwrap().ended,
+        Some(AutomationEnded {
+            reason: Reason::TakenOver,
+            at: at(9),
+            version: Some(1),
+            comments: vec![],
+            error: None,
+        })
+    );
+    // The proposals it referred, and no pass sent, wait for an answer again.
+    assert_eq!(review.proposals(), [1, 2]);
+    let proposal = review.comment(1).unwrap().proposal.clone().unwrap();
+    assert_eq!(
+        (proposal.referred_at, proposal.edit, proposal.automation),
+        (None, false, None)
+    );
+}
+
+#[test]
+fn a_write_by_the_reviewer_during_a_run_ends_it_once_the_run_has_ended() {
+    let mut review = automated(10, true);
+    delegated(&mut review, 1, 1);
+    let pass = submit(&mut review, Some(round_of(1)));
+
+    review.take_over(at(9));
+
+    let found = review.automations.get(1).unwrap();
+    assert_eq!(
+        (found.ending, found.ended.clone()),
+        (Some(Reason::TakenOver), None)
+    );
+    assert_eq!(step_now(&review), Step::Nothing);
+
+    answer(&mut review, 1, Verdict::Accept).unwrap();
+    review.passes.end(pass, ended(Outcome::Completed));
+
+    assert_eq!(step_now(&review), stop(Reason::TakenOver));
+    assert!(review.end_automation(1, Reason::TakenOver, at(21), vec![], None));
+    assert_eq!(review.automations.get(1).unwrap().ending, None);
+    // A proposal a pass sent stays as the automated review referred it.
+    let proposal = review.comment(1).unwrap().proposal.clone().unwrap();
+    assert_eq!((proposal.edit, proposal.automation), (true, Some(1)));
 }
 
 #[test]
@@ -607,7 +717,7 @@ fn interrupting_ends_every_automated_review_without_an_end() {
         })
         .unwrap();
 
-    assert_eq!(review.automations.interrupt(at(12), Some(1)), [1]);
+    assert_eq!(review.interrupt_automations(at(12)), [1]);
 
     let found = review.automations.get(1).unwrap();
     assert_eq!(found.next, None);
@@ -621,10 +731,7 @@ fn interrupting_ends_every_automated_review_without_an_end() {
             error: None,
         })
     );
-    assert_eq!(
-        review.automations.interrupt(at(13), Some(1)),
-        Vec::<u32>::new()
-    );
+    assert_eq!(review.interrupt_automations(at(13)), Vec::<u32>::new());
 }
 
 #[test]

@@ -366,7 +366,7 @@ impl Review {
     /// pass or delegated review runs, and is refused while proposals wait: it
     /// would send them under the reviewer's name unread.
     /// A pass started by the reviewer while an automated review is waiting ends
-    /// that automated review as superseded.
+    /// that automated review.
     pub fn submit(&mut self, new: NewPass) -> Result<u32, Refusal> {
         self.writable()?;
         self.idle()?;

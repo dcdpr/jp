@@ -38,7 +38,7 @@
 //! message and a delegated review's alike, with the reviewer's answer: `, by
 //! rfd's delegated review, endorsed by the reviewer`.
 //! Referred comments state who referred them: either the reviewer or `automated
-//! review 1, unread by the reviewer`.
+//! review 1, unanswered by the reviewer`.
 //! A pass inserts [`REFERRED_INSTRUCTION`] under each referred comment or reply
 //! until the assistant answers it, or [`REFERRED_EDIT_INSTRUCTION`] when the
 //! referral allows edits.
@@ -748,7 +748,7 @@ fn heading(view: &CommentView, shown: u32, status: bool) -> String {
 /// `by rfd's delegated review, endorsed by the reviewer`.
 ///
 /// A referred one says who referred it: the reviewer, or `automated review 1,
-/// unread by the reviewer`.
+/// unanswered by the reviewer`.
 fn by_delegate(proposal: &ProposalView) -> String {
     let answer = match (
         proposal.endorsed_at,
@@ -772,7 +772,7 @@ fn by_delegate(proposal: &ProposalView) -> String {
 fn referred_by(proposal: &ProposalView) -> String {
     match (proposal.automation, proposal.edit) {
         (Some(number), _) => {
-            format!("referred by automated review {number}, unread by the reviewer")
+            format!("referred by automated review {number}, unanswered by the reviewer")
         }
         (None, true) => "referred by the reviewer, with edits allowed".to_owned(),
         (None, false) => "referred by the reviewer for evaluation".to_owned(),

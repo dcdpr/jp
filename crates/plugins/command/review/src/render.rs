@@ -358,7 +358,7 @@ fn proposal_line(proposal: &ProposalView, reply_to: Option<u32>) -> String {
 fn referred_status(proposal: &ProposalView) -> String {
     match (proposal.automation, proposal.edit) {
         (Some(number), _) => format!(
-            ", referred by automated review {number} to the assistant, unread by the reviewer"
+            ", referred by automated review {number} to the assistant, unanswered by the reviewer"
         ),
         (None, true) => {
             ", referred by the reviewer to the assistant, with edits allowed".to_owned()

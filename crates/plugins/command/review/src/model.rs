@@ -687,7 +687,7 @@ impl Review {
     /// running, if one is.
     ///
     /// A reply to the reviewer's comment carries a verdict, and one to the
-    /// assistant's own comment carries none.
+    /// assistant's own comment carries none, or `escalate`.
     /// The verdict `escalate` is refused outside an automated review pass with
     /// escalation enabled ([`Review::may_escalate`]).
     pub fn answer(&mut self, number: u32, mut reply: Reply) -> Result<(), Refusal> {
@@ -704,7 +704,9 @@ impl Review {
         comment.open()?;
         match (comment.role, reply.verdict) {
             (Role::Reviewer, None) => return Err(Refusal::Comment(number, Why::VerdictRequired)),
-            (Role::Assistant, Some(_)) => {
+            // `escalate` ends the automated review instead of judging the
+            // comment, so a reply in the assistant's own thread may carry it.
+            (Role::Assistant, Some(verdict)) if verdict != Verdict::Escalate => {
                 return Err(Refusal::Comment(number, Why::VerdictRefused));
             }
             _ => {}
