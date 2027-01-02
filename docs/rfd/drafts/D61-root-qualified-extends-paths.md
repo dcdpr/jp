@@ -227,10 +227,10 @@ config file it targets.
   `extends_root = "workspace"` would reduce repetition when several entries
   share a root, but this RFD places `root` on each entry because mixed lists are
   the expected case.
-- **Interaction with [RFD D35].** D35 renames `extends` to `loader.extends` and
-  introduces `{ root = "workspace", path = ... }` as a *source identifier* for
-  `loader.overrides.extends`, whereas this RFD uses the same shape as a
-  *locator*.
+- **Interaction with [RFD 163] and [RFD D35].** RFD 163 renames `extends` to
+  `config.extends`, and D35 introduces `{ root = "workspace", path = ... }` as a
+  *source identifier* for `config.extends_patches`, whereas this RFD uses the
+  same shape as a *locator*.
   Both features should share one type and one `root` enum; whichever lands
   second must adopt the other's naming, or D35 should absorb this design so the
   two do not ship separate vocabularies.
@@ -268,8 +268,9 @@ path join, so it adds no measurable runtime cost.
 
 - [RFD 079]: Config sources and load order, defining the four implicit sources
   and the existing `extends` semantics.
-- [RFD D35]: The `loader` namespace and entry-scoped `extends` overrides, which
-  introduce the `{ root, path }` shape.
+- [RFD 163]: The `config` section, which renames `extends` to `config.extends`.
+- [RFD D35]: Entry-scoped `extends` patches, which introduce the `{ root, path
+  }` shape.
 - [RFD D43]: Tool access to external paths via workspace symlinks, covering the
   `external` rule, the approval store, and the deferred Phase 3 prompt that
   makes the symlink route self-bootstrapping.
@@ -281,5 +282,6 @@ path join, so it adds no measurable runtime cost.
 [RFD 035]: ../035-multi-root-config-load-path-resolution.md
 [RFD 076]: ../076-tool-access-grants.md
 [RFD 079]: ../079-config-sources-and-load-order.md
-[RFD D35]: D35-extends-overrides-and-loader-namespace.md
+[RFD 163]: ../163-config-section-for-run-settings.md
+[RFD D35]: D35-entry-scoped-extends-patches.md
 [RFD D43]: D43-tool-access-to-external-paths-via-workspace-symlinks.md

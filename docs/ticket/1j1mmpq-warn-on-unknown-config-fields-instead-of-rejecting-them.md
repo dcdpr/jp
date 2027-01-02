@@ -6,6 +6,8 @@
 - **Label**: package=jp_config
 - **Label**: package=jp_label
 - **Label**: package=schematic
+- **Label**: relevant-rfd=162
+- **Label**: relevant-rfd=164
 - **Label**: type=enhancement
 
 A configuration written for a newer JP fails to load in an older one.

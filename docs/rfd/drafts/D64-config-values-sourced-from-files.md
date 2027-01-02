@@ -244,8 +244,8 @@ difference.
 **Fragile relative paths.** Referencing `../../../docs/ticket/.labels.json` from
 inside `.jp/mcp/tools/ticket/` breaks if either directory moves.
 Workspace-root anchoring (`//docs/ticket/.labels.json`) would shorten and
-stabilize these paths, but is deferred so it can align with the loader path
-semantics in [RFD D35].
+stabilize these paths, but is deferred so it can align with the root-qualified
+source selectors in [RFD D35].
 
 **Does warn-on-missing mask typos?** A misspelled `file` path logs a warning and
 leaves the field unset, making it indistinguishable from an intentionally
@@ -304,5 +304,5 @@ Candidate follow-up consumers (not committed to here) include model alias lists,
 [RFD 100]: ../100-in-repo-ticket-tracking.md
 [RFD D02]: D02-lossless-config-editing.md
 [RFD D06]: D06-self-describing-local-tools.md
-[RFD D35]: D35-extends-overrides-and-loader-namespace.md
+[RFD D35]: D35-entry-scoped-extends-patches.md
 [RFD D36]: D36-live-workspace-view-for-long-running-plugin-hosts.md

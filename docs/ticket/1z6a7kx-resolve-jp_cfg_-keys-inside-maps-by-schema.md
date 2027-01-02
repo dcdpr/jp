@@ -6,6 +6,8 @@
 - **Label**: domain=plugins
 - **Label**: package=jp_config
 - **Label**: package=jp_plugin
+- **Label**: relevant-rfd=162
+- **Label**: relevant-rfd=164
 - **Label**: type=pre-rfd
 
 An environment variable separates key segments with `_`, which also occurs

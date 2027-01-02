@@ -4,7 +4,7 @@
 - **Category**: Guide
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-04-20
-- **Required by**: [RFD 080]
+- **Required by**: [RFD 080], [RFD 163]
 - **Summary**: Documents JP's configuration sources, file probing order,
   `extends` resolution, `inherit` boundaries, and `config_load_paths` behavior.
 
@@ -206,6 +206,11 @@ config pipeline.
 Values set via `--cfg config_load_paths=...` or a conversation's config deltas
 do not affect `--cfg <name>` lookups within the same invocation.
 
+> [!TIP]
+> [RFD 163] renames the field to `config.load_paths` and applies it in load
+> order, so a `--cfg` file or assignment adds directories for the names after
+> it.
+
 ## Full load sequence
 
 For commands that use the normal startup pipeline (excluding commands like `jp
@@ -275,3 +280,4 @@ Step 12 runs only once.
 [RFD 080]: 080-editor-as-a-config-source.md
 [RFD 141]: 141-conversations-resolve-from-their-stored-config.md
 [RFD 142]: 142-scoped-config-sources.md
+[RFD 163]: 163-config-section-for-run-settings.md

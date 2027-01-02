@@ -227,6 +227,10 @@ Rather than design that typed surface here, this RFD removes `cfg` from
 `PluginToHost::Query` (see [Phase 3](#phase-3-boundary-corrections)) until the
 typed form is designed.
 
+> [!TIP]
+> [RFD 163] removes `loader.reset`, so an entry no longer inserts a reset point.
+> The other two reasons stand.
+
 Recording this inventory now makes the later crate extraction a mechanical move
 rather than a redesign.
 This RFD moves only the two capabilities listed in [Phase
@@ -445,3 +449,4 @@ independently.
 [RFD 087]: 087-session-scoped-active-workspace.md
 [RFD 099]: 099-native-macos-app-for-browsing-conversations.md
 [RFD 114]: 114-plugin-workspace-scope-and-addressing.md
+[RFD 163]: 163-config-section-for-run-settings.md

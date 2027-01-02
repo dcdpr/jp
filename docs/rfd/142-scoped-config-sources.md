@@ -240,6 +240,10 @@ A scoped slice of a file is a partial overlay, not a standalone baseline; this
 matches how `loader.reset` is ignored when a file is loaded transitively via
 `extends`.
 
+> [!TIP]
+> [RFD 163] removes `loader.reset`, which leaves this rule with nothing to apply
+> to.
+
 ### Recording
 
 A scoped directive mutates the accumulated config in memory.
@@ -509,3 +513,4 @@ after Phases 2 and 4 of [RFD 070], whichever lands later.
 [RFD 072]: 072-command-plugin-system.md
 [RFD 079]: 079-config-sources-and-load-order.md
 [RFD 141]: 141-conversations-resolve-from-their-stored-config.md
+[RFD 163]: 163-config-section-for-run-settings.md
