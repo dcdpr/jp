@@ -1,6 +1,5 @@
-//! `jp review automate`, run the way the host runs it: the delegate's and the
-//! assistant's tool calls are answered in sessions of their own while each turn
-//! runs.
+//! End-to-end tests for `jp review automate`, driving the plugin protocol while
+//! executing delegate and assistant tool calls in separate sessions.
 
 use std::time::{Duration, Instant};
 
@@ -11,8 +10,6 @@ use super::{
     *,
 };
 
-/// The options an automated review needs: one profile, `rfd`, and `delay_secs`
-/// to wait before each run after the first.
 fn options(delay_secs: u32) -> Map<String, Value> {
     Map::from_iter([
         (
@@ -23,8 +20,6 @@ fn options(delay_secs: u32) -> Map<String, Value> {
     ])
 }
 
-/// The delegate's proposal on `First`, which is comment `#1` of a review that
-/// held none.
 fn proposing_on_first(root: &Utf8Path, id: &str) -> Step {
     proposing(
         root,
@@ -32,10 +27,8 @@ fn proposing_on_first(root: &Utf8Path, id: &str) -> Step {
     )
 }
 
-/// Two rounds of an automated review of at most five, run from the terminal,
-/// returning what the plugin sent: the delegate proposes on `First`, the
-/// assistant edits the file and accepts, and the second delegated review
-/// proposes nothing.
+/// Run a two-round automated review: round 1 proposes on `First` and the
+/// assistant accepts and edits the file; round 2 proposes nothing.
 fn two_rounds(root: &Utf8Path, id: &str) -> Vec<PluginToHost> {
     let (path, review) = (root.to_owned(), id.to_owned());
 
@@ -74,9 +67,6 @@ fn two_rounds(root: &Utf8Path, id: &str) -> Vec<PluginToHost> {
     ])
 }
 
-/// Two rounds from the terminal: the delegate proposes, the proposal goes to
-/// the assistant unread with edits allowed, the assistant edits the file, and
-/// the second delegated review proposes nothing.
 #[test]
 fn an_automated_review_runs_rounds_until_nothing_is_proposed() {
     let root = workspace();
@@ -114,9 +104,6 @@ fn an_automated_review_runs_rounds_until_nothing_is_proposed() {
     assert_eq!(stored["comments"][0]["proposal"]["automation"], 1);
 }
 
-/// The message of each run says it belongs to an automated review, in the
-/// message itself: the round, that nobody reads in between, whether the
-/// assistant may escalate, and who referred each comment.
 #[test]
 fn the_runs_of_an_automated_review_are_told_so_in_their_messages() {
     let root = workspace();
@@ -177,7 +164,6 @@ fn the_runs_of_an_automated_review_are_told_so_in_their_messages() {
     );
 }
 
-/// `jp review show` says how each automated review went.
 #[test]
 fn show_says_how_an_automated_review_went() {
     let root = workspace();
@@ -203,9 +189,6 @@ fn show_says_how_an_automated_review_went() {
     );
 }
 
-/// Ctrl-C during the wait before a pass ends the automated review at once: the
-/// pass never starts, and the proposals it referred wait for the reviewer's
-/// next pass.
 #[test]
 fn stopping_during_a_wait_ends_it_before_the_pass_starts() {
     let root = workspace();
@@ -237,8 +220,6 @@ fn stopping_during_a_wait_ends_it_before_the_pass_starts() {
     assert_eq!(shown["comments"][0]["status"], "draft");
 }
 
-/// Ctrl-C during a run stops the run's turn, and the automated review ends as
-/// cancelled rather than as a run that failed.
 #[test]
 fn stopping_during_a_run_stops_its_turn_and_ends_it_as_cancelled() {
     let root = workspace();
@@ -266,8 +247,6 @@ fn stopping_during_a_run_stops_its_turn_and_ends_it_as_cancelled() {
     assert_eq!(stored["automations"][0]["ended"]["reason"], "cancelled");
 }
 
-/// A wait that nobody cuts short runs out, and the pass starts on its own: the
-/// host sends nothing until the pass is recorded.
 #[test]
 fn a_wait_that_runs_out_starts_the_next_run() {
     let root = workspace();
@@ -321,8 +300,6 @@ fn a_wait_that_runs_out_starts_the_next_run() {
     assert!(pass.contains("\n\nThis is the last round.\n"), "{pass}");
 }
 
-/// The assistant escalates a comment: the pass goes on, and the automated
-/// review ends when it does, naming the comment left to the reviewer.
 #[test]
 fn an_escalated_comment_ends_the_automated_review() {
     let root = workspace();
@@ -371,8 +348,6 @@ fn an_escalated_comment_ends_the_automated_review() {
     assert_eq!(stored["automations"][0]["ended"]["comments"], json!([1]));
 }
 
-/// Outside an automated review the verdict is refused, and the refusal names
-/// the verdict to use instead.
 #[test]
 fn escalate_is_refused_in_a_pass_the_reviewer_sent() {
     let root = workspace();
@@ -406,8 +381,6 @@ fn escalate_is_refused_in_a_pass_the_reviewer_sent() {
     assert_eq!(stored(root.path(), &id)["comments"][0].get("replies"), None);
 }
 
-/// A run the host can't run ends the automated review, and the command with
-/// what went wrong.
 #[test]
 fn a_run_that_fails_ends_the_command_with_its_error() {
     let root = workspace();
@@ -444,8 +417,6 @@ fn a_run_that_fails_ends_the_command_with_its_error() {
     );
 }
 
-/// Under `jp -F json` the command prints the automated review as recorded, and
-/// nothing while it runs.
 #[test]
 fn an_automated_review_is_printed_as_json() {
     let root = workspace();
@@ -477,8 +448,6 @@ fn an_automated_review_is_printed_as_json() {
     assert_eq!(printed["ended"]["reason"], "nothing_proposed");
 }
 
-/// Starting follows the rule sending a pass does: proposals that wait are the
-/// reviewer's to answer first.
 #[test]
 fn starting_is_refused_while_proposals_wait() {
     let root = workspace();
@@ -540,7 +509,6 @@ fn an_automated_review_needs_a_round_and_a_profile() {
     assert_eq!(stored(root.path(), &id).get("automations"), None);
 }
 
-/// One process drives a review's automated review, which its lock says.
 #[test]
 fn a_review_is_driven_by_one_process_at_a_time() {
     let root = workspace();
@@ -567,9 +535,6 @@ fn a_review_is_driven_by_one_process_at_a_time() {
     );
 }
 
-/// An automated review without an end whose lock nobody holds was left by a
-/// process that is gone, which the next command to read the review records;
-/// while a process holds the lock, it is left as it is.
 #[test]
 fn an_automated_review_left_by_a_gone_process_is_recorded_as_interrupted() {
     let root = workspace();

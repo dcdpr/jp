@@ -145,19 +145,19 @@ files for it:
 ]
 ```
 
-- `runs` lists each run with its round, and does not pair one delegated review
-  with one pass.
-  Routing comments to several assistants (T-248ssc8) then adds runs to a round
-  without a format change, and the stop rules read "the passes of a round".
-- `next` is the run the automated review waits to start, which the page and the
-  CLI count down to.
-- `ended.comments` lists the escalated comments when the reason is `escalated`.
-- The process driving an automated review holds an owner lock beside `.pass` for
-  as long as it drives.
-  The `.pass` lock is free between runs, so it cannot tell a waiting automated
-  review from an abandoned one.
-  A command that finds an automated review without an end and the owner lock
-  free records it as `interrupted`, as passes are.
+- `runs` records each run with its round number rather than pairing one
+  delegated review with one pass.
+  Routing comments to several assistants (T-248ssc8) can then add runs to a
+  round without a format change, and stop rules inspect all passes in a round.
+- `next` identifies the scheduled next run for CLI and browser countdowns.
+- `ended.comments` lists the escalated comments when the reason is `escalated`
+  (or unanswered comments when `unanswered`).
+- The driving process holds an `.automation` lock alongside `.pass` for the
+  duration of the automated review.
+  Because `.pass` is released between runs, `.automation` distinguishes a
+  waiting automated review from an abandoned one.
+  A command that finds an unfinished automated review with `.automation`
+  unlocked marks it `interrupted`, matching abandoned pass recovery.
 
 ## Stop rules
 
@@ -179,34 +179,36 @@ when the assistant declines everything again.
 
 ## What the models are told
 
-The message of every run an automated review starts says, in the message itself:
+Every run started by an automated review includes an `Automated review` section
+directly in its prompt:
 
-- that the run is round N of at most M of an automated review, and that the
-  reviewer reads nothing between rounds;
-- for the delegate, that its proposals go to the assistant unread, and that the
-  assistant may edit the files for them;
-- for the assistant, whether it may reply `escalate`, and what that does;
-- with three or fewer rounds left after the current one, how many remain (`Two
-  rounds remain after this one.`), and on the last round that it is the last.
+- the current round and maximum rounds, and that the reviewer does not read
+  between rounds;
+- for the delegate, that proposals go to the assistant unread and the assistant
+  may edit files to address them;
+- for the assistant, whether `escalate` is enabled and what it does;
+- when three or fewer rounds remain after the current one, how many remain (`Two
+  rounds remain after this one.`), and on the final round that it is the last.
 
-`config/review.toml` and `config/delegate.toml` each gain a short paragraph on
-automated reviews.
+`config/review.toml` and `config/delegate.toml` each include a short paragraph
+on automated reviews.
 
 ## The `escalate` verdict
 
-`escalate` says the point is too significant to settle without the reviewer.
-It makes no change to the files.
+`escalate` marks an issue as too significant to settle without the reviewer and
+makes no file edits.
 
-- `review_reply` accepts it only from a pass that a running automated review
-  started, and only when that automated review allows it.
-  Anywhere else the tool refuses it and names `ask`.
-- The pass goes on answering its other comments.
-  When it ends, the automated review ends as `escalated`, and the escalated
-  comments wait on the reviewer as a comment answered with `ask` does.
-- The `verdict` enum in `tools/reply.toml` gains the value.
-  A workspace picks it up by running `jp review tools init` again.
-  Under an older definition the assistant cannot escalate, and the rest of the
-  automated review works.
+- `review_reply` accepts `escalate` only during an automated review pass with
+  escalation enabled.
+  In all other passes, the tool rejects it and directs the assistant to use
+  `ask`.
+- The pass continues answering its remaining comments.
+  When the pass finishes, the automated review ends as `escalated`, and the
+  escalated comments remain open for the reviewer, like comments answered with
+  `ask`.
+- The `verdict` enum in `tools/reply.toml` includes `escalate`.
+  Workspaces pick it up by re-running `jp review tools init`.
+  With an older tool definition, automated reviews still run without escalation.
 
 ## Countdown and stopping
 
@@ -240,17 +242,17 @@ The profile defaults to `delegate.default`.
 
 ## Surfaces
 
-| Operation            | CLI                                                           | Browser                    | HTTP                                 |
-| -------------------- | ------------------------------------------------------------- | -------------------------- | ------------------------------------ |
-| Start                | `automate ID [--profile] [--max-rounds] [--no-escalate] [-m]` | **Review with…**, checkbox | `POST /api/reviews/{id}/automations` |
-| Stop                 | Ctrl-C where it runs                                          | **Cancel**, **Stop**       | `POST /api/reviews/{id}/stop`        |
-| Read how it went     | `show`                                                        | the comments panel         | `GET /api/reviews/{id}`              |
-| Diff what it changed | `diff --from N --to M`, which it prints when it ends          | the header picker          | the existing diff endpoint           |
-| Refer with edits     | `refer --edit`                                                | the checkbox on **Refer**  | `edit` on the refer bodies           |
+| Operation        | CLI                                                           | Browser                                 | HTTP                                 |
+| ---------------- | ------------------------------------------------------------- | --------------------------------------- | ------------------------------------ |
+| Start            | `automate ID [--profile] [--max-rounds] [--no-escalate] [-m]` | **Review with…** composer checkbox      | `POST /api/reviews/{id}/automations` |
+| Stop             | Ctrl-C where it runs                                          | **Cancel**, **Stop**                    | `POST /api/reviews/{id}/stop`        |
+| Read status      | `show`                                                        | comments panel                          | `GET /api/reviews/{id}`              |
+| Diff changes     | `diff --from N --to M` (printed on completion)                | header view picker                      | existing diff endpoint               |
+| Refer with edits | `refer --edit`                                                | **Evaluate only** checkbox on **Refer** | `edit` in refer request bodies       |
 
-`-m` is a message to the delegate, sent with the delegated review of round 1.
-`GET /api/reviews/{id}` lists automated reviews beside passes and delegated
-reviews, and reports the running one with its `next` run.
+`-m` passes instructions to the delegate for round 1.
+`GET /api/reviews/{id}` lists automated reviews alongside passes and delegated
+reviews, and reports any active automated review with its scheduled `next` run.
 
 ## Order and related work
 

@@ -254,9 +254,8 @@ fn button(within: &Element, label: &str) -> Option<HtmlElement> {
         .map(JsCast::unchecked_into)
 }
 
-/// What the button that opens the composer of a delegated review reads: its
-/// label for a wide screen and the one for a narrow screen, both in the
-/// document without the stylesheet.
+/// Combined wide and compact text of the delegation button (both spans are
+/// visible in the DOM without the Tailwind stylesheet).
 const REVIEW_WITH: &str = "Review with RFD reviewReview";
 
 /// Mount the UI for the review page over the mocked server, optionally seeding
@@ -282,7 +281,6 @@ async fn opened(proposed: bool) -> (Element, Mounted) {
     (container, mounted)
 }
 
-/// Open the composer of a delegated review, returning its dialog.
 async fn compose(container: &Element) -> Element {
     button(container, REVIEW_WITH).unwrap().click();
     until("the composer to open", || {
@@ -293,7 +291,6 @@ async fn compose(container: &Element) -> Element {
     all(container, "[role=dialog]").remove(0)
 }
 
-/// The checkboxes of `dialog`, in document order.
 fn checkboxes(dialog: &Element) -> Vec<HtmlInputElement> {
     all(dialog, "input[type=checkbox]")
         .into_iter()
@@ -301,7 +298,6 @@ fn checkboxes(dialog: &Element) -> Vec<HtmlInputElement> {
         .collect()
 }
 
-/// The text of each element matching `selector` within `within`.
 fn texts(within: &Element, selector: &str) -> Vec<String> {
     all(within, selector)
         .iter()
@@ -318,11 +314,6 @@ fn type_into(field: &HtmlInputElement, text: &str) {
         .unwrap();
 }
 
-/// The composer of a delegated review starts one delegated review until the
-/// reviewer checks **Automated review**, which shows the settings, at the
-/// server's defaults, and renames the button.
-/// Started, the top bar counts down to the pass the automated review waits to
-/// start, and **Cancel** ends it, after which the comments say how it ended.
 #[wasm_bindgen_test]
 async fn an_automated_review_is_started_counted_down_to_and_cancelled() {
     let (container, mounted) = opened(false).await;
@@ -411,8 +402,6 @@ async fn an_automated_review_is_started_counted_down_to_and_cancelled() {
     container.remove();
 }
 
-/// Left unchecked, the composer starts one delegated review, as it does on a
-/// server that runs no automated reviews.
 #[wasm_bindgen_test]
 async fn the_composer_starts_one_delegated_review_unless_automated() {
     let (container, mounted) = opened(false).await;
@@ -433,8 +422,6 @@ async fn the_composer_starts_one_delegated_review_unless_automated() {
     container.remove();
 }
 
-/// While a proposal waits, an automated review can't start: the box is disabled
-/// and says why, and the composer still starts a delegated review.
 #[wasm_bindgen_test]
 async fn an_automated_review_is_not_offered_while_a_proposal_waits() {
     let (container, mounted) = opened(true).await;

@@ -759,9 +759,6 @@ fn automation(number: u32, ended: Option<u32>) -> Automation {
     }
 }
 
-/// Only an automated review that ended with the files changed has changes to
-/// show: one that runs may change them yet, and one that left them as they were
-/// changed nothing.
 #[test]
 fn the_automated_reviews_that_changed_the_files_name_their_versions() {
     let automations = [

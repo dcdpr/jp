@@ -141,8 +141,6 @@ fn a_view_says_what_it_shows_of_its_file() {
     assert_eq!(review("changes=1").showing(), Showing::Compare);
 }
 
-/// What an automated review changed is two versions compared, and reads as the
-/// automated review's only beside the automated reviews that changed files.
 #[test]
 fn what_an_automated_review_changed_is_two_versions_compared() {
     let showing = Showing::Automation {

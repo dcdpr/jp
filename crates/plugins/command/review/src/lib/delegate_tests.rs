@@ -338,10 +338,6 @@ fn a_referred_proposal_is_sent_for_the_assistant_to_evaluate() {
     );
 }
 
-/// `refer --edit` lets the assistant edit files for the proposals: the pass
-/// says the reviewer referred them with edits allowed, with the instruction
-/// that allows them under each heading, and the delegate's next run hears that
-/// they were sent for the assistant to act on.
 #[test]
 fn a_proposal_referred_with_edits_is_sent_for_the_assistant_to_act_on() {
     let root = workspace();

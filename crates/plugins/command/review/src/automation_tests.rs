@@ -161,7 +161,7 @@ fn an_automated_review_starts_with_the_delegated_review_of_round_one() {
     let review = automated(10, true);
 
     assert_eq!(step_now(&review), Step::Delegate { round: 1 });
-    // The first run starts at once, whatever the delay.
+    // The first run starts immediately regardless of delay.
     assert_eq!(
         step(&review, 1, at(30), Duration::seconds(5)),
         Step::Delegate { round: 1 }
@@ -197,8 +197,6 @@ fn the_proposals_of_a_delegated_review_are_referred_before_its_pass() {
     assert_eq!(step_now(&review), Step::Pass { round: 1 });
 }
 
-/// The automated review refers with edits allowed, and the proposal records
-/// that it did: the reviewer has not read it.
 #[test]
 fn a_proposal_it_refers_allows_edits_and_names_it() {
     let mut review = automated(10, true);
@@ -223,8 +221,6 @@ fn nothing_proposed_ends_it_when_nothing_waits_on_the_assistant() {
     assert_eq!(step_now(&review), stop(Reason::NothingProposed));
 }
 
-/// Comments the reviewer drafted before starting go out with the first pass,
-/// whatever the delegated review proposed.
 #[test]
 fn a_draft_of_the_reviewers_goes_out_when_nothing_was_proposed() {
     let mut review = automated(10, true);
@@ -305,8 +301,6 @@ fn escalated_ends_it_naming_the_escalated_comments() {
     assert!(!review.comment(1).unwrap().awaits_assistant());
 }
 
-/// The verdict is for a pass an automated review started, and only when that
-/// automated review allows it.
 #[test]
 fn escalate_is_refused_where_no_automated_review_allows_it() {
     let mut forbidding = automated(10, false);
@@ -318,8 +312,7 @@ fn escalate_is_refused_where_no_automated_review_allows_it() {
         Err(Refusal::Automation(AutomationRefusal::Escalation(1)))
     );
 
-    // A pass the reviewer sent ends the automated review, and escalates to
-    // nobody.
+    // A manual pass supersedes the automated review and disallows escalation.
     let mut superseded = automated(10, true);
     delegated(&mut superseded, 1, 1);
     submit(&mut superseded, None);
@@ -348,8 +341,6 @@ fn unanswered_ends_it_naming_the_comments_left_without_a_reply() {
     });
 }
 
-/// The assistant declines everything, the delegate gets one round to argue, and
-/// the automated review ends when the assistant declines everything again.
 #[test]
 fn declined_twice_ends_it_after_two_rounds_of_nothing_but_declines() {
     let mut review = automated(10, true);
@@ -378,8 +369,6 @@ fn one_verdict_other_than_decline_keeps_it_going() {
     assert_eq!(step_now(&review), Step::Delegate { round: 3 });
 }
 
-/// A round of declines followed by one of accepts, then one of declines, is not
-/// two rounds in a row.
 #[test]
 fn declines_in_rounds_apart_do_not_end_it() {
     let mut review = automated(10, true);
@@ -393,8 +382,6 @@ fn declines_in_rounds_apart_do_not_end_it() {
     assert_eq!(step_now(&review), Step::Delegate { round: 4 });
 }
 
-/// A wait precedes every run after the first: it is recorded, kept while it
-/// lasts, and over once its time has come.
 #[test]
 fn a_run_after_the_first_waits_until_it_is_due() {
     let delay = Duration::seconds(5);
@@ -417,7 +404,7 @@ fn a_run_after_the_first_waits_until_it_is_due() {
         round: 1
     });
 
-    // Starting the run takes the wait off the record.
+    // Starting the run clears the scheduled `next` entry.
     let pass = submit(&mut review, Some(round_of(1)));
     assert_eq!(review.automations.get(1).unwrap().next, None);
     answer(&mut review, 1, Verdict::Accept).unwrap();
@@ -463,8 +450,6 @@ fn an_ended_automated_review_does_nothing_more() {
     );
 }
 
-/// A pass or delegated review the reviewer starts during a wait is recorded,
-/// and ends the automated review.
 #[test]
 fn superseded_ends_it_when_a_run_it_did_not_start_is_recorded() {
     let mut review = automated(10, true);
@@ -498,8 +483,6 @@ fn superseded_ends_it_when_a_run_it_did_not_start_is_recorded() {
     );
 }
 
-/// A run started for an automated review that ended meanwhile is refused, and
-/// records nothing.
 #[test]
 fn a_run_of_an_automated_review_that_ended_is_refused() {
     let mut review = automated(10, true);
@@ -521,7 +504,7 @@ fn a_run_of_an_automated_review_that_ended_is_refused() {
         Err(Refusal::Automation(AutomationRefusal::NotRunning(1)))
     );
     assert_eq!(review.passes.list, []);
-    // The proposal it referred still waits for a pass the reviewer sends.
+    // The referred proposal remains pending for a future manual pass.
     assert!(review.comment(1).unwrap().awaits_assistant());
 }
 
@@ -562,8 +545,6 @@ fn the_runs_of_an_automated_review_name_their_rounds() {
     assert_eq!(review.next_run_number(RunKind::Delegation), 3);
 }
 
-/// Starting follows the rule sending a pass does: not while a turn runs or
-/// proposals wait, and one automated review at a time.
 #[test]
 fn starting_is_refused_while_something_runs_or_proposals_wait() {
     let new = || NewAutomation {
@@ -615,8 +596,6 @@ fn a_review_is_not_closed_while_an_automated_review_runs() {
     assert_eq!(review.close(at(10)), Ok(true));
 }
 
-/// A process that is gone leaves an automated review without an end, which is
-/// then recorded as interrupted.
 #[test]
 fn interrupting_ends_every_automated_review_without_an_end() {
     let mut review = automated(10, true);

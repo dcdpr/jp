@@ -391,8 +391,6 @@ async fn a_stop_naming_another_pass_stops_nothing() {
     assert_eq!(within(f.ended()).await.outcome, Outcome::Completed);
 }
 
-/// The options of a server that runs automated reviews: one profile, `rfd`, and
-/// `delay_secs` to wait before each run after the first.
 fn automating(delay_secs: u32) -> Options {
     let options = json!({
         "delegate": { "profiles": { "rfd": { "cfg": ["review/delegate"] } } },
@@ -403,8 +401,6 @@ fn automating(delay_secs: u32) -> Options {
 }
 
 impl Fixture {
-    /// Start an automated review with the server's defaults, returning what the
-    /// request is answered with.
     async fn automate(&self) -> Result<Reply, ApiError> {
         let workspace = Arc::clone(&self.workspace);
 
@@ -415,7 +411,6 @@ impl Fixture {
         .await
     }
 
-    /// The query at `index` among those the server sent, once it has.
     async fn query(&self, index: usize) -> QueryRequest {
         let written = self.written.clone();
         eventually(move || written.queries().len() > index).await;
@@ -423,21 +418,17 @@ impl Fixture {
         self.written.queries().remove(index)
     }
 
-    /// Wait until the review holds what `holds` says.
     async fn until(&self, holds: impl Fn(&Review) -> bool) {
         let (store, id) = (self.store.clone(), self.id);
         eventually(move || store.peek(id).is_ok_and(|review| holds(&review))).await;
     }
 
-    /// Automated review 1, as the store holds it.
     fn automation(&self) -> Automation {
         let review = self.store.peek(self.id).unwrap();
 
         review.automations.get(1).unwrap().clone()
     }
 
-    /// Have the delegated review running in [`CONVERSATION`] propose a comment
-    /// on the review, once the host's conversation is recorded for it.
     async fn propose(&self) {
         self.until(|review| review.delegations.proposing(CONVERSATION).is_some())
             .await;
@@ -464,8 +455,6 @@ impl Fixture {
             .unwrap();
     }
 
-    /// Have the assistant accept comment `number` during the pass running, once
-    /// the host's conversation is recorded for it.
     async fn accept(&self, number: u32) {
         self.until(|review| review.passes.admits(CONVERSATION))
             .await;
@@ -489,8 +478,8 @@ impl Fixture {
             .unwrap();
     }
 
-    /// Start an automated review and run the delegated review of its first
-    /// round, which proposes one comment, so that it waits before its pass.
+    /// Start an automated review, run round 1's delegated review with one
+    /// proposal, and wait until the pass countdown is scheduled.
     async fn automate_until_it_waits(&mut self) {
         self.automate().await.unwrap();
         let delegation = self.query(0).await;
@@ -519,9 +508,6 @@ impl Fixture {
     }
 }
 
-/// The server drives the rounds on its own: the delegated review, the pass that
-/// sends what it proposed beside the reviewer's draft, and the delegated review
-/// of the next round, which proposes nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_automated_review_is_driven_until_nothing_is_proposed() {
     let mut f = fixture_with(automating(0));
@@ -569,8 +555,6 @@ async fn an_automated_review_is_driven_until_nothing_is_proposed() {
     f.assert_released().await;
 }
 
-/// Cancelling the countdown ends the automated review before the pass starts,
-/// and the request is answered once the end is recorded.
 #[tokio::test(flavor = "multi_thread")]
 async fn stopping_a_waiting_automated_review_ends_it_as_cancelled() {
     let mut f = fixture_with(automating(60));
@@ -591,9 +575,6 @@ async fn stopping_a_waiting_automated_review_ends_it_as_cancelled() {
     f.assert_released().await;
 }
 
-/// Ending an automated review while a run of its own is in flight stops the run
-/// first, and the automated review ends as cancelled once the run has, not as a
-/// run that failed.
 #[tokio::test(flavor = "multi_thread")]
 async fn stopping_an_automated_review_stops_its_run_first() {
     let mut f = fixture_with(automating(0));
@@ -632,8 +613,6 @@ async fn stopping_an_automated_review_stops_its_run_first() {
     f.assert_released().await;
 }
 
-/// Stopping a run by its own number ends the automated review that started it
-/// as well.
 #[tokio::test(flavor = "multi_thread")]
 async fn stopping_a_run_by_its_number_ends_its_automated_review() {
     let mut f = fixture_with(automating(0));
@@ -657,8 +636,6 @@ async fn stopping_a_run_by_its_number_ends_its_automated_review() {
     );
 }
 
-/// The server is shutting down: the automated review it drives ends as
-/// interrupted before the server exits, and none is started after.
 #[tokio::test(flavor = "multi_thread")]
 async fn shutting_down_ends_a_driven_automated_review_as_interrupted() {
     let mut f = fixture_with(automating(60));
@@ -681,8 +658,6 @@ async fn shutting_down_ends_a_driven_automated_review_as_interrupted() {
     );
 }
 
-/// A pass the reviewer sends while the automated review waits ends it as
-/// superseded; the server lets go of it at once, and leaves the pass running.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pass_sent_during_a_wait_supersedes_the_automated_review() {
     let mut f = fixture_with(automating(60));
@@ -702,8 +677,6 @@ async fn a_pass_sent_during_a_wait_supersedes_the_automated_review() {
     assert_eq!(f.written.interrupts(), [] as [InterruptRequest; 0]);
 }
 
-/// A review has one automated review at a time, which its lock says while the
-/// server drives one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_review_runs_one_automated_review_at_a_time() {
     let mut f = fixture_with(automating(60));
@@ -718,8 +691,6 @@ async fn a_review_runs_one_automated_review_at_a_time() {
     );
 }
 
-/// A run the host refuses records why itself, and ends the automated review as
-/// failed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_the_host_refuses_ends_the_automated_review() {
     let mut f = fixture_with(automating(0));
@@ -753,9 +724,6 @@ async fn a_run_the_host_refuses_ends_the_automated_review() {
     f.assert_released().await;
 }
 
-/// A run that can't be recorded, here because another process holds the
-/// review's `.pass` lock, ends the automated review as failed, with why: no run
-/// is there to say it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_that_cant_be_recorded_ends_the_automated_review() {
     let f = fixture_with(automating(0));
@@ -782,8 +750,6 @@ async fn a_run_that_cant_be_recorded_ends_the_automated_review() {
     f.assert_released().await;
 }
 
-/// What a request to stop finds, for each thing it can name and each thing the
-/// server can be running.
 #[test]
 fn a_stop_finds_what_it_names_among_what_runs() {
     let pass = Run::Pass(3);

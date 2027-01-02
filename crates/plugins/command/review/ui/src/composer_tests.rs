@@ -94,8 +94,6 @@ fn delegating(automated: bool) -> Draft {
     draft
 }
 
-/// On a server that runs automated reviews the draft holds their defaults, and
-/// still starts one delegated review until the reviewer says otherwise.
 #[test]
 fn a_delegated_review_starts_alone_unless_it_is_automated() {
     let draft = delegating(false);
@@ -117,8 +115,6 @@ fn a_delegated_review_starts_alone_unless_it_is_automated() {
     });
 }
 
-/// Checking the box makes the same draft start an automated review under its
-/// profile, with the settings it holds and the message to the delegate.
 #[test]
 fn an_automated_review_starts_under_the_profile_with_its_settings() {
     let opened = delegating(true);
@@ -151,8 +147,6 @@ fn an_automated_review_starts_under_the_profile_with_its_settings() {
     });
 }
 
-/// A rounds field that holds no number reads as no rounds, which an automated
-/// review can't start with; a delegated review doesn't read the field.
 #[test]
 fn an_automated_review_needs_a_round() {
     let no_rounds = |automated| Draft {
@@ -168,7 +162,6 @@ fn an_automated_review_needs_a_round() {
     assert_eq!(problem(&no_rounds(false)), None);
 }
 
-/// The settings survive a reload of the tab with the rest of the draft.
 #[test]
 fn an_automated_review_draft_round_trips_through_storage() {
     let draft = Draft {
@@ -513,8 +506,6 @@ fn an_answer_to_a_proposal_sends_its_note_and_shares_only_a_dismissal() {
     assert!(!referral.kind.can_share());
 }
 
-/// Only a referral can let the assistant edit files: one proposal or all of
-/// them, and never an endorsement or a dismissal, whatever the draft holds.
 #[test]
 fn only_a_referral_lets_the_assistant_edit() {
     let proposal = comment(None, None, None);

@@ -52,8 +52,6 @@ fn a_wait_ends_at_once_when_the_host_asks_to_stop() {
     assert!(inbox.stopped);
 }
 
-/// What the host sends during a wait other than `shutdown` answers nothing, so
-/// the wait goes on to the `shutdown` after it.
 #[test]
 fn a_wait_drops_what_else_the_host_sends() {
     let mut inbox = Inbox::new(lines(&[created(), HostToPlugin::Shutdown]));
@@ -71,7 +69,6 @@ fn a_wait_ends_when_the_host_goes_away() {
     assert!(!inbox.stopped);
 }
 
-/// A run that is due already is waited for without reading anything.
 #[test]
 fn a_run_that_is_due_is_not_waited_for() {
     let mut inbox = Inbox::new(lines(&[HostToPlugin::Shutdown]));
@@ -84,9 +81,8 @@ fn a_run_that_is_due_is_not_waited_for() {
     assert!(!inbox.asked);
 }
 
-/// A host that stays silent lets the wait run out, and the message it sends
-/// afterwards is the next one read: the read the wait asked for is not asked
-/// for twice.
+/// A timed-out wait does not issue a duplicate read; the next message from the
+/// host is delivered to the following `receive` call.
 #[test]
 fn a_wait_that_runs_out_leaves_the_next_message_to_be_read() {
     let (reader, mut writer) = io::pipe().unwrap();

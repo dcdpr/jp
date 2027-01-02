@@ -760,8 +760,6 @@ async fn proposals_are_referred_one_at_a_time_and_in_bulk() {
     assert!(comments[1]["proposal"]["referred_at"].is_string());
 }
 
-/// Referring with `edit` lets the assistant edit files for the proposal, one at
-/// a time and in bulk; an endorsement ignores the flag.
 #[tokio::test(flavor = "multi_thread")]
 async fn proposals_are_referred_with_edits_allowed() {
     let served = served().await;
@@ -801,8 +799,6 @@ async fn proposals_are_referred_with_edits_allowed() {
     assert_eq!(third["automation"], Value::Null);
 }
 
-/// A browser starts an automated review with settings of its own, watches it
-/// run, and ends it, which stops the delegated review in flight first.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_automated_review_is_started_watched_and_stopped() {
     let mut served = served().await;
