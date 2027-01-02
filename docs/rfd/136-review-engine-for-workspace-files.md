@@ -542,10 +542,9 @@ When a command or the server needs files from a different checkout, it resolves
   /api/reviews/{id}/versions`, `--at`, applying a suggestion, and recording a
   rename.
 - **Comparison reviews.** Each checkout configures the commands behind a
-  comparison name, and a command or server holds the options of its own checkout
-  only.
-  The working tree of a comparison review is therefore read only from the
-  review's checkout.
+  comparison name, and a command or server holds only its own checkout's
+  options, so a comparison review's working tree is read only from that
+  checkout.
   From another checkout, the working-tree notice is not shown, and `POST
   /api/reviews/{id}/versions`, `--at`, applying a suggestion, and recording a
   rename are refused with an error naming the review's checkout.

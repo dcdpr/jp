@@ -397,8 +397,8 @@ pub(crate) fn detail(
     // counts as changed. A removed checkout has no files to record, and none to
     // report missing.
     let root = workspace.checkouts.root_of(&owner).ok();
-    // The options of this server are those of its own checkout, which may
-    // define the comparison of a review of another checkout differently.
+    // The server only holds its own checkout's options, which may define a
+    // foreign review's comparison differently.
     let tree = root
         .filter(|_| checkout::comparison_configured_elsewhere(&review, &owner).is_none())
         .map(|root| Tree::new(root, &workspace.options, store.dir()));

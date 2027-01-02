@@ -154,15 +154,14 @@ pub(crate) enum Owner {
     Removed(Checkout),
 }
 
-/// Return the checkout that configures the comparison of `review`, when `owner`
-/// is a live checkout other than the current one.
+/// Return `owner`'s checkout when `review` is a comparison review owned by a
+/// different live checkout.
 ///
-/// A comparison review stores the name of its comparison, and each checkout
+/// A comparison review stores only the comparison name, while each checkout
 /// configures the commands behind that name.
-/// The current process holds the configuration of its own checkout only, so it
-/// cannot snapshot the working tree of a review this function returns a
-/// checkout for.
-/// Returns `None` for a review of named files.
+/// Because this process holds only its own checkout's configuration, it cannot
+/// snapshot the working tree when this function returns `Some`.
+/// Returns `None` for named-file reviews.
 pub(crate) fn comparison_configured_elsewhere<'o>(
     review: &Review,
     owner: &'o Owner,
