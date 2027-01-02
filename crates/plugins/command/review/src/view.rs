@@ -87,6 +87,7 @@ pub(crate) fn detail(id: ReviewId, review: &Review, shown: u32, texts: &Texts) -
         conversation: review.passes.conversation.clone(),
         passes: review.passes.list.iter().map(pass).collect(),
         delegations: review.delegations.list.iter().map(delegation).collect(),
+        automations: review.automations.list.clone(),
         comments: review
             .comments
             .iter()
@@ -238,6 +239,8 @@ fn proposal_view(review: &Review, proposal: &Proposal) -> wire::Proposal {
         referred_at: proposal.referred_at,
         dismissed_at: proposal.dismissed_at,
         shared: proposal.shared,
+        edit: proposal.edit,
+        automation: proposal.automation,
     }
 }
 

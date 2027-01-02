@@ -142,6 +142,39 @@ fn a_view_says_what_it_shows_of_its_file() {
 }
 
 #[test]
+fn what_an_automated_review_changed_is_two_versions_compared() {
+    let showing = Showing::Automation {
+        number: 2,
+        from: 4,
+        to: 6,
+    };
+    let view = review("file=docs/a.md&version=3&pass=1&diff=unified").show(showing);
+    let span = view.changes.unwrap().span;
+
+    assert_eq!(
+        view,
+        review("file=docs/a.md&version=3&from=4&to=6&diff=unified")
+    );
+    assert_eq!(view.showing(), Showing::Compare);
+    assert_eq!(
+        Showing::of_automation(span, &[(1, [1, 4]), (2, [4, 6])]),
+        Some(showing)
+    );
+    assert_eq!(Showing::of_automation(span, &[(1, [1, 4])]), None);
+    assert_eq!(Showing::of_automation(Span::Pass(4), &[(2, [4, 6])]), None);
+    assert_eq!(
+        Showing::of_automation(
+            Span::Versions {
+                from: None,
+                to: Some(6)
+            },
+            &[(2, [4, 6])]
+        ),
+        None
+    );
+}
+
+#[test]
 fn showing_a_version_leaves_the_changes_view() {
     let changes = review("file=docs/a.md&pass=2&diff=unified&resolved=1");
 
@@ -200,6 +233,11 @@ fn an_option_of_the_picker_reads_back_as_what_it_shows() {
         Showing::Version(3),
         Showing::Pass(12),
         Showing::Compare,
+        Showing::Automation {
+            number: 1,
+            from: 4,
+            to: 16,
+        },
     ];
 
     for showing in all {
@@ -207,6 +245,10 @@ fn an_option_of_the_picker_reads_back_as_what_it_shows() {
     }
     assert_eq!(Showing::Version(3).value(), "v3");
     assert_eq!(Showing::Pass(12).value(), "p12");
+    assert_eq!(all[4].value(), "a1-4-16");
+    assert_eq!(Showing::parse("a1-4"), None);
+    assert_eq!(Showing::parse("a1-4-16-2"), None);
+    assert_eq!(Showing::parse("a1-x-16"), None);
     assert_eq!(Showing::parse(""), None);
     assert_eq!(Showing::parse("v"), None);
     assert_eq!(Showing::parse("x3"), None);

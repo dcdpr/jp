@@ -62,6 +62,8 @@ fn a_proposal_is_answered_and_holds_the_pass_back() {
             referred_at: None,
             dismissed_at: None,
             shared: false,
+            edit: false,
+            automation: None,
         }),
         ..comment(status, Role::Reviewer, &[], false)
     };
@@ -156,6 +158,8 @@ fn a_comment_on_a_range_moves_while_draft_or_open() {
             referred_at: None,
             dismissed_at: None,
             shared: false,
+            edit: false,
+            automation: None,
         }),
         ..on_range(Status::Draft)
     };
@@ -212,6 +216,8 @@ fn a_proposed_reply_moves_with_its_thread() {
             referred_at: None,
             dismissed_at: None,
             shared: false,
+            edit: false,
+            automation: None,
         }),
         ..on_range(number, None)
     };

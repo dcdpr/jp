@@ -183,9 +183,10 @@ On a wide screen, the comments sit beside the file:
 
 - **Header.** A single row across all screen sizes containing the review title,
   a file picker (when the review tracks multiple files), a view/version picker
-  (selecting a specific version, a pass diff, or a diff between two versions),
-  the active pass status, and the primary pass action (**Send**, **Stop**, or
-  **Reopen** on a closed review).
+  (selecting a specific version, a pass diff, automated review changes, or a
+  diff between two versions), the active pass status or countdown to the next
+  automated review run, and the primary action (**Send**, **Stop**, **Cancel**
+  during a countdown, or **Reopen** on a closed review).
   Numeric badges explicitly label what they count (`Version 3`, `Send 2
   comments`).
   Narrow viewports use compact labels and add a speech-bubble toggle button
@@ -392,6 +393,57 @@ record so both the browser UI and `jp review show` can display it.
 A turn that produces no assistant text records no closing message, and an absent
 message never blocks recording the pass outcome or post-pass version.
 
+### Automated Reviews
+
+An automated review ([RFD 150]) runs rounds of a delegated review and a pass
+without waiting on the reviewer between rounds.
+
+- The composer opened by **Review with…** includes an **Automated review**
+  checkbox, unchecked by default.
+  Because an automated review is a delegated review profile that continues
+  across rounds, it launches from the delegation composer without adding a
+  separate top-bar control.
+- Checking **Automated review** reveals a short explanation, a **Maximum
+  rounds** input, and an **Allow the assistant to escalate to me** checkbox
+  (initialized from the server's `automate` options returned on every poll), and
+  renames **Start** to **Start automated review**.
+  While unchecked, the toggle stays on one row so the submit button remains
+  visible on mobile viewports with the on-screen keyboard open.
+  Any instructions entered in the message field apply to round 1's delegated
+  review.
+- While proposals are waiting for an answer, the explanation under the checked
+  box notes that they will be included (`All 2 waiting proposals will also be
+  referred.`).
+- Clicking **Start automated review** sends `POST
+  /api/reviews/{id}/automations`, starting round 1's delegated review
+  immediately so proposals appear as the delegate files them.
+- Between runs, the header displays a countdown to the next run (`Pass 3 starts
+  in 5s`) and a **Cancel** button that ends the automated review before the run
+  begins (`POST /api/reviews/{id}/stop` with `automation`).
+  While a run is active, the header shows **Stop** as for any run, which stops
+  the run and ends the automated review.
+  Both controls appear only when this server drives the automated review.
+- While an automated review is active, **Send** and the delegation trigger are
+  hidden.
+  All other actions stay available, and any write by the reviewer ends the
+  automated review as `taken_over` ([RFD 150]): immediately during a countdown,
+  or once the current run finishes while a run is in flight (`Automated review 1
+  will end when the current run finishes: you changed the review.`).
+  Any proposals referred by the automated review that were not sent in a pass
+  return to pending proposals.
+- The comments panel displays the status of the latest automated review
+  (`Automated review 1 is in round 2 of at most 5.`) or its end summary, with
+  earlier automated reviews collapsed below it.
+  Any automated review that modified files includes a link to its changes view.
+- Proposals referred by an automated review show `referred by automated review 1
+  to the assistant, unanswered by you` on their card, and comments escalated by
+  the assistant display the `escalate` verdict and stay open for the reviewer.
+
+The composer for **Refer** and **Refer all** includes an **Evaluate only**
+checkbox, checked by default, so the assistant suggests changes without editing
+files.
+Unchecking it allows the assistant to edit files (`edit: true` in the request).
+
 ### Changes View
 
 The changes view renders the target version of a file while highlighting what
@@ -404,6 +456,11 @@ A toggle switches between the rendered changes view and the raw unified diff.
 - **Version pickers** allow comparing any two versions `from` and `to`.
 - The header's view picker lists each completed pass, and each pass summary in
   the comments panel links to its changes view.
+- The view picker's "What changed" group also lists each automated review that
+  modified files (`Automated review 1`), showing the diff from its start version
+  to its end version.
+  Because this compares two versions, it uses the same URL format as the version
+  pickers.
 - Clicking a comment card while in the changes view switches back to the file
   view and scrolls to the comment's passage.
 - A file deleted in the `to` version is shown as deleted alongside its unified
@@ -421,11 +478,15 @@ horizontally.
 ### Polling
 
 The client polls `GET /api/reviews/{id}?revision=N` every 2 seconds while idle
-and every 500 milliseconds while a pass is running, pauses polling while the tab
-is hidden, and polls immediately when the tab becomes visible again.
-Every poll response returns `revision`, any active pass status, and whether the
+and every 500 milliseconds while a pass, a delegated review, or an automated
+review is running, pauses polling while the tab is hidden, and polls immediately
+when the tab becomes visible again.
+Every poll response returns `revision`, any active pass status, any active
+automated review with seconds remaining until its next run, and whether the
 working tree differs from the latest recorded version; the review payload itself
 is omitted when `revision` has not advanced past `N`.
+The UI displays the server-reported countdown directly rather than running a
+local timer.
 Switching versions fetches the review without a `revision` parameter because
 comment anchor projections depend on the displayed version, and the client pairs
 that response with the corresponding version's HTML.

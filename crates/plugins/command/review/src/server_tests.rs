@@ -16,7 +16,7 @@ use crate::{
     delegation::NewDelegation,
     model::{self, Content, NewComment, Refusal, Role, Verdict},
     pass::NewPass,
-    store::now,
+    store::{Actor, now},
     suggestion::Suggestion,
     tests::test_support::{CONVERSATION, Host, ROOT_KEY, Written, eventually, http, http_text},
 };
@@ -631,7 +631,7 @@ impl Served {
         self.server
             .workspace()
             .store
-            .update(id, |review, _| {
+            .update(id, Actor::Run, |review, _| {
                 let refused = |refusal: Refusal| refusal.message(id);
                 review
                     .delegate(NewDelegation {
@@ -640,6 +640,7 @@ impl Served {
                         created_at: now(),
                         version: 1,
                         message: None,
+                        round: None,
                     })
                     .map_err(refused)?;
                 for body in bodies {
@@ -759,6 +760,144 @@ async fn proposals_are_referred_one_at_a_time_and_in_bulk() {
     assert!(comments[1]["proposal"]["referred_at"].is_string());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn proposals_are_referred_with_edits_allowed() {
+    let served = served().await;
+    let id = served.start();
+    served.seed_proposals(&id, &["One.", "Two.", "Three."]);
+
+    let referred = served.send(
+        "POST",
+        &format!("/api/reviews/{id}/comments/1/refer"),
+        r#"{"edit":true}"#,
+    );
+    let endorsed = served.send(
+        "POST",
+        &format!("/api/reviews/{id}/comments/2/endorse"),
+        r#"{"edit":true}"#,
+    );
+    let rest = served.send(
+        "POST",
+        &format!("/api/reviews/{id}/proposals/refer"),
+        r#"{"edit":true}"#,
+    );
+    let (_, after) = served.get(&format!("/api/reviews/{id}"));
+
+    assert_eq!(referred.0, 200, "{}", referred.1);
+    assert_eq!(referred.1["proposal"]["edit"], true);
+    assert_eq!(endorsed.0, 200, "{}", endorsed.1);
+    assert_eq!(endorsed.1["proposal"]["edit"], Value::Null);
+    assert_eq!(
+        rest,
+        (
+            200,
+            json!({ "review": id, "endorsed": [], "referred": [3], "dismissed": [] })
+        )
+    );
+    let third = &after["review"]["comments"][2]["proposal"];
+    assert_eq!(third["edit"], true);
+    assert_eq!(third["automation"], Value::Null);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automated_review_is_started_watched_and_stopped() {
+    let mut served = served().await;
+    served.profiled();
+    let id = served.start();
+    let detail = format!("/api/reviews/{id}");
+    let automations = format!("/api/reviews/{id}/automations");
+    let (_, before) = served.get(&detail);
+
+    let configured = served.send("POST", &automations, r#"{"cfg":["personas/any"]}"#);
+    let started = served.send("POST", &automations, r#"{"max_rounds":3,"escalate":false}"#);
+    let query = served.written.first_query().await;
+    served.host.created(&query);
+    let address = served.address;
+    let polled = detail.clone();
+    eventually(move || {
+        http(address, "GET", &polled, &[], "").1["running"]["conversation"].is_string()
+    })
+    .await;
+    let (_, watched) = served.get(&detail);
+    let second = served.send("POST", &automations, "");
+    let both = served.send(
+        "POST",
+        &format!("/api/reviews/{id}/stop"),
+        r#"{"pass":1,"automation":1}"#,
+    );
+    let stopping = served.send(
+        "POST",
+        &format!("/api/reviews/{id}/stop"),
+        r#"{"automation":1}"#,
+    );
+    served.host.completed(&query, QueryOutcome::Stopped);
+    let polled = detail.clone();
+    eventually(move || http(address, "GET", &polled, &[], "").1["automation"].is_null()).await;
+    let (_, after) = served.get(&detail);
+
+    assert_eq!(
+        before["automate"],
+        json!({ "max_rounds": 10, "escalate": true })
+    );
+    assert_eq!(configured.0, 400, "{}", configured.1);
+    assert_eq!(started.0, 202, "{}", started.1);
+    assert_eq!(
+        (
+            started.1["review"].clone(),
+            started.1["number"].clone(),
+            started.1["profile"].clone(),
+            started.1["max_rounds"].clone(),
+            started.1["escalate"].clone()
+        ),
+        (json!(id), json!(1), json!("rfd"), json!(3), json!(false))
+    );
+    assert!(
+        query
+            .content
+            .contains("This delegated review is round 1 of at most 3 in automated review 1.")
+    );
+    assert_eq!(
+        watched["automation"],
+        json!({ "number": 1, "stoppable": true })
+    );
+    assert_eq!(
+        second,
+        (
+            409,
+            json!({
+                "error":
+                    format!("An automated review of {id} is running; stop it where it runs.")
+            })
+        )
+    );
+    assert_eq!(
+        both,
+        (
+            400,
+            json!({
+                "error":
+                    "Specify only one target to stop: a pass, a delegated review, or an automated \
+                     review."
+            })
+        )
+    );
+    assert_eq!(
+        stopping,
+        (
+            202,
+            json!({ "review": id, "kind": "delegation", "number": 1, "stopping": true })
+        )
+    );
+    assert_eq!(
+        after["review"]["automations"][0]["ended"]["reason"],
+        "cancelled"
+    );
+    assert_eq!(
+        after["review"]["delegations"][0]["ended"]["outcome"],
+        "stopped"
+    );
+}
+
 impl Served {
     /// Create one reviewer comment and one assistant `suggest` reply per
     /// `(range, replacement)` pair on `docs/a.md`, then finish the pass.
@@ -771,7 +910,7 @@ impl Served {
         self.server
             .workspace()
             .store
-            .update(id, |review, _| {
+            .update(id, Actor::Run, |review, _| {
                 let refused = |refusal: Refusal| refusal.message(id);
                 for (range, _) in suggestions {
                     let comment = NewComment {
@@ -795,6 +934,7 @@ impl Served {
                         only: vec![],
                         message: None,
                         conversation: None,
+                        round: None,
                     })
                     .map_err(refused)?;
                 for (number, (range, replacement)) in (1..).zip(suggestions) {
@@ -1015,7 +1155,10 @@ async fn a_review_without_a_pass_here_has_none_to_stop() {
         served.send("POST", &format!("/api/reviews/{id}/stop"), ""),
         (
             409,
-            json!({ "error": format!("No pass or delegated review of {id} is running.") })
+            json!({
+                "error":
+                    format!("No pass, delegated review, or automated review of {id} is running.")
+            })
         )
     );
 }

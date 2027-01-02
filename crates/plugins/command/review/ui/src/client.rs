@@ -164,6 +164,12 @@ pub fn delegations_url(id: &str) -> String {
     format!("/api/reviews/{}/delegations", encode(id))
 }
 
+/// `POST /api/reviews/{id}/automations`.
+#[must_use]
+pub fn automations_url(id: &str) -> String {
+    format!("/api/reviews/{}/automations", encode(id))
+}
+
 /// `POST /api/reviews/{id}/comments/{number}/{endorse,refer,dismiss}` for
 /// `answer`.
 #[must_use]

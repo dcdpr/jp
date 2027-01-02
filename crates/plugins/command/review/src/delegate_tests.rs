@@ -27,6 +27,7 @@ fn review() -> Review {
             created_at: at,
             version: 1,
             message: None,
+            round: None,
         })
         .unwrap();
     let comment = |body: &str| NewComment {
@@ -98,6 +99,7 @@ fn a_message_of_whitespace_is_none() {
         Request {
             profile: Some("rfd".to_owned()),
             message: None,
+            round: None,
         }
     );
 }

@@ -15,14 +15,16 @@
 //! `dir`, `bind`, and `port` remain fixed for the lifetime of the server.
 //!
 //! When the host sends `shutdown` or closes stdin, the server stops accepting
-//! requests, sends `stop` interrupts to all active passes, waits for their
-//! outcomes to be recorded, and exits.
+//! requests, sends `stop` interrupts to all active passes, ends the automated
+//! reviews it drives as interrupted, waits for their outcomes to be recorded,
+//! and exits.
 //!
 //! A review store has at most one server: the server holds the store's server
 //! lock while it runs, and writes the address it serves at into the store for
 //! `jp review open` to find.
 
 mod answers;
+mod automations;
 mod progress;
 mod renames;
 
@@ -53,18 +55,18 @@ use jp_plugin::{
 };
 use jp_review_api::{
     AnchorRequest, DelegationRequest, DetailQuery, DiffQuery, EditRequest, FileQuery,
-    NewCommentRequest, NewReview, PassRequest, ReplyRequest, StopRequest, Stopping, WithdrawQuery,
+    NewCommentRequest, NewReview, PassRequest, ReplyRequest, WithdrawQuery,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use tokio::{sync::watch, time};
 
 use crate::{
-    api::{self, ApiError, Reply, Workspace},
+    api::{self, ApiError, LocalRuns, Reply, Workspace},
     browser::Browser,
     id::{CommentRef, ReviewId},
     options::{Options, Overrides},
-    running::{self, Passes, Stop},
+    running::{self, Passes},
     store::{Serving, Store},
     ui::{self, BUNDLE},
 };
@@ -327,6 +329,7 @@ fn router(server: Arc<Server>) -> Router {
             post(move_comment),
         )
         .merge(answers::routes())
+        .merge(automations::routes())
         .route("/api/reviews/{id}/delegations", post(delegate))
         .route(
             "/api/reviews/{id}/comments/{number}/reopen",
@@ -342,7 +345,6 @@ fn router(server: Arc<Server>) -> Router {
             put(progress::read_until).delete(progress::unread),
         )
         .route("/api/reviews/{id}/passes", post(submit))
-        .route("/api/reviews/{id}/stop", post(stop))
         .route("/api/reviews/{id}/close", post(close))
         .route("/api/reviews/{id}/reopen", post(reopen))
         .fallback(not_found)
@@ -720,7 +722,10 @@ async fn detail(
     let answer = async {
         let id = api::review_id(&id)?;
         let asked = query(asked)?;
-        let here = server.passes.running(id);
+        let here = LocalRuns {
+            run: server.passes.running(id),
+            automation: server.passes.driving(id),
+        };
         server
             .work(move |workspace| api::detail(workspace, id, &asked, here))
             .await
@@ -883,36 +888,6 @@ async fn delegate(
             .passes
             .delegate(server.workspace(), id, api::delegation_request(request))
             .await
-    };
-
-    server.respond(answer.await)
-}
-
-async fn stop(State(server): State<Arc<Server>>, Path(id): Path<String>, body: Bytes) -> Response {
-    let answer = async {
-        let id = api::review_id(&id)?;
-        let request: StopRequest = optional_body(&body)?;
-        match server.passes.stop(id, api::stop_target(&request)?)? {
-            Stop::Stopping(run) => {
-                let (kind, number) = api::kind(run);
-                Reply::new(StatusCode::ACCEPTED, &Stopping {
-                    review: id.to_string(),
-                    kind,
-                    number,
-                    stopping: true,
-                })
-            }
-            Stop::Other { running, asked } => Err(ApiError::conflict(format!(
-                "{} of {id} is running, not {}; nothing was stopped.",
-                running.name(),
-                asked.name().to_lowercase()
-            ))),
-            Stop::None => {
-                server
-                    .work(move |workspace| api::unstoppable(&workspace.store, id))
-                    .await
-            }
-        }
     };
 
     server.respond(answer.await)

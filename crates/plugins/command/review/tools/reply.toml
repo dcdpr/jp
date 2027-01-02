@@ -19,8 +19,13 @@ A reply to a reviewer comment requires a verdict:
   you reject a requested change.
 - `suggest`: you propose a change for the reviewer to apply instead of editing
   files; pass the replacement text in `suggestion`.
+- `escalate`: the issue is too significant to settle without the reviewer, and
+  you made no change. Accepted only in an automated review pass where
+  escalation is enabled; the automated review ends when the pass finishes, and
+  the comment waits for the reviewer. Outside such passes, reply `ask`.
 
-Omit `verdict` when replying to a comment you opened yourself.
+Omit `verdict` when replying to a comment you opened yourself, unless escalating
+(`escalate` is the only verdict accepted on your own comments).
 
 When you modify a file for the comment, pass `lines` (in the current
 working-tree file after your edits) and narrow the range with `quote` to the
@@ -29,10 +34,10 @@ commented passage, so anchor the change itself rather than the surrounding
 paragraph or table. Pass `path` if the change is in a different tracked file
 than the comment's file.
 
-With a verdict that makes no change (`decline`, `defer`, `ask`, `answered`),
-`lines`, `quote`, and `path` point at a passage your reply refers to instead,
-such as the code that answers a question. The reviewer sees it quoted under
-your reply, and nothing is recorded as changed.
+With a verdict that makes no change (`decline`, `defer`, `ask`, `answered`,
+`escalate`), `lines`, `quote`, and `path` point at a passage your reply refers
+to instead, such as the code that answers a question. The reviewer sees it
+quoted under your reply, and nothing is recorded as changed.
 
 With `suggest`, do not edit any files. Use `lines` and `quote` to identify the
 text to replace in the current working-tree file, and pass the replacement text
@@ -74,6 +79,11 @@ Answer the reviewer's reply to a comment you opened:
 ```json
 {"comment": "R-1h4k2m9#4", "body": "Then the heading stays as it is."}
 ```
+
+Escalate a comment to the reviewer during an automated review pass with escalation enabled:
+```json
+{"comment": "R-1h4k2m9#6", "verdict": "escalate", "body": "Dropping the flag breaks scripts that pass it; that is the reviewer's call."}
+```
 """
 
 # Replies to several comments in one call are stored one at a time, in the
@@ -93,7 +103,7 @@ summary = "Target comment ID as formatted in the pass prompt (e.g. `R-1h4k2m9#2`
 [conversation.tools.review_reply.parameters.verdict]
 type = "string"
 required = false
-enum = ["accept", "amend", "decline", "defer", "ask", "answered", "suggest"]
+enum = ["accept", "amend", "decline", "defer", "ask", "answered", "suggest", "escalate"]
 summary = "Verdict on the reviewer's comment; omit when replying to a comment you opened."
 
 [conversation.tools.review_reply.parameters.body]

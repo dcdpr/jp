@@ -96,7 +96,9 @@ fn an_update_writes_the_change_and_counts_the_revision() {
     let id = store.create(&review_of("one\n"), &["one\n"]).unwrap();
 
     let number = store
-        .update(id, |review, _| Ok::<_, String>(comment(review, "First.")))
+        .update(id, Actor::Run, |review, _| {
+            Ok::<_, String>(comment(review, "First."))
+        })
         .unwrap();
 
     let review = store.read(id).unwrap();
@@ -114,8 +116,10 @@ fn an_update_that_changes_nothing_or_fails_writes_nothing() {
     let path = dir.path().join(id.as_str()).join(REVIEW_FILE);
     let before = fs::read_to_string(&path).unwrap();
 
-    store.update(id, |_, _| Ok::<_, String>(())).unwrap();
-    let refused = store.update(id, |review, _| {
+    store
+        .update(id, Actor::Run, |_, _| Ok::<_, String>(()))
+        .unwrap();
+    let refused = store.update(id, Actor::Run, |review, _| {
         comment(review, "Lost.");
         Err::<(), _>("refused".to_owned())
     });
@@ -132,7 +136,7 @@ fn a_missing_review_is_named() {
 
     assert_eq!(store.read(id), Err("No review R-1h4k2m9.".to_owned()));
     assert_eq!(
-        store.update(id, |_, _| Ok(())),
+        store.update(id, Actor::Run, |_, _| Ok(())),
         Err("No review R-1h4k2m9.".to_owned())
     );
 }

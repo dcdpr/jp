@@ -27,7 +27,7 @@ use crate::{
     model::{Failure, Refusal, Review},
     render, rewrite,
     snapshot::Tree,
-    store::{Blobs, Store, now},
+    store::{Actor, Blobs, Store, now},
     suggestion::{Suggestion, SuggestionRefusal},
     text::Text,
 };
@@ -79,7 +79,7 @@ pub(crate) fn apply(
     let id = comment.review;
     let at = now();
 
-    store.update(id, |review, blobs| {
+    store.update(id, Actor::Reviewer, |review, blobs| {
         let refused = |refusal: Refusal| Failure::Refused(id, refusal);
         // A running pass or delegated review may be editing files or reading
         // snapshots concurrently.
@@ -102,7 +102,7 @@ pub(crate) fn reject(store: &Store, comment: CommentRef) -> Result<(), Failure> 
     let id = comment.review;
     let at = now();
 
-    store.update(id, |review, _| {
+    store.update(id, Actor::Reviewer, |review, _| {
         review
             .reject_suggestion(comment.number, at)
             .map_err(|refusal| Failure::Refused(id, refusal))

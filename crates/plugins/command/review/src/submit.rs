@@ -35,13 +35,14 @@ use jp_plugin::{
 
 use crate::{
     BINARY, Output,
+    automation::RoundRef,
     cmd::{Context, json, load},
     id::{Conversation, ReviewId},
     model::{Failure, Review, Role},
     pass::{Ended, NewPass, Outcome},
     prompt::{self, Prompt},
     renaming, render,
-    store::{Store, now},
+    store::{Actor, Store, now},
     view::{self, PassReport},
 };
 
@@ -49,7 +50,7 @@ use crate::{
 const POLL: Duration = Duration::from_millis(250);
 
 /// The correlation id a pass's `query` goes out with.
-const QUERY_ID: &str = "pass";
+pub(crate) const QUERY_ID: &str = "pass";
 
 /// What `jp review submit` asks for.
 pub(crate) struct Request {
@@ -66,6 +67,10 @@ pub(crate) struct Request {
 
     /// Configurations to run the turn under, after the `cfg` option's.
     pub cfg: Vec<String>,
+
+    /// Automated review round that started this pass, or `None` when started by
+    /// the reviewer.
+    pub round: Option<RoundRef>,
 }
 
 impl Request {
@@ -85,6 +90,16 @@ impl Request {
                 .filter(|message| !message.is_empty()),
             conversation: conversation.map(|conversation| conversation.to_string()),
             cfg,
+            round: None,
+        }
+    }
+
+    /// Build a pass request for an automated review round, sending all pending
+    /// comments in the review conversation under the configured `cfg`.
+    pub(crate) fn in_round(id: ReviewId, round: RoundRef) -> Self {
+        Self {
+            round: Some(round),
+            ..Self::new(id, vec![], None, None, vec![])
         }
     }
 }
@@ -106,27 +121,56 @@ pub(crate) fn submit(
     let (number, review) = start(ctx, request)?;
 
     let out = Out(Mutex::new(stdout));
-    let ending = match message(ctx, request.id, &review, number) {
-        Ok(content) => {
-            let conversation = review
-                .passes
-                .get(number)
-                .and_then(|pass| pass.conversation.clone());
-            let query = query(
-                ctx,
-                request,
-                &review,
-                conversation.as_deref(),
-                QUERY_ID.to_owned(),
-                content,
-            );
-            converse(ctx, request.id, Run::Pass(number), &query, stdin, &out)
-        }
+    let ending = match turn(ctx, request, &review, number) {
+        Ok((turn, query)) => turn.converse(&query, stdin, &out),
         Err(error) => Ending::failed(error),
     };
     let review = finish(ctx, request.id, number, ending)?;
 
     report(ctx, request.id, &review, number)
+}
+
+/// Build the [`Turn`] and [`QueryRequest`] for pass `number`.
+///
+/// # Errors
+///
+/// Returns an error if the pass prompt cannot be built.
+pub(crate) fn turn<'a>(
+    ctx: &'a Context<'_>,
+    request: &Request,
+    review: &Review,
+    number: u32,
+) -> Result<(Turn<'a>, QueryRequest), String> {
+    let content = message(ctx, request.id, review, number)?;
+    let conversation = review
+        .passes
+        .get(number)
+        .and_then(|pass| pass.conversation.clone());
+    let query = query(
+        ctx,
+        request,
+        review,
+        conversation.as_deref(),
+        QUERY_ID.to_owned(),
+        content,
+    );
+
+    Ok((
+        Turn::announced(ctx, request.id, Run::Pass(number), &query),
+        query,
+    ))
+}
+
+/// Source of incoming host messages for a running turn.
+pub(crate) trait Incoming {
+    /// Read the next host message or return an error if the stream fails.
+    fn receive(&mut self) -> Result<HostToPlugin, String>;
+}
+
+impl<R: BufRead> Incoming for R {
+    fn receive(&mut self) -> Result<HostToPlugin, String> {
+        stdio::read(self, BINARY)
+    }
 }
 
 /// Why a pass or delegated review of the review `id` can't run: another process
@@ -164,6 +208,15 @@ impl Run {
     }
 }
 
+/// Return [`Actor::Run`] when `round` belongs to an automated review, or
+/// [`Actor::Reviewer`] for a manual run.
+pub(crate) fn started_by(round: Option<RoundRef>) -> Actor {
+    match round {
+        Some(_) => Actor::Run,
+        None => Actor::Reviewer,
+    }
+}
+
 /// Record the working tree as a new version when it changed since the latest
 /// one, then record the pass, returning the pass's number and the review.
 ///
@@ -175,70 +228,91 @@ pub(crate) fn start(ctx: &Context<'_>, request: &Request) -> Result<(u32, Review
     let at = now();
     let id = request.id;
 
-    ctx.store.update(id, |review, blobs| {
-        review
-            .writable()
-            .map_err(|refusal| Failure::Refused(id, refusal))?;
-        review.passes.interrupt(at);
-        review.delegations.interrupt(at);
-        let version = ctx.tree().record(review, blobs, at)?;
-        let number = review
-            .submit(NewPass {
-                author,
-                created_at: at,
-                version,
-                only: request.only.clone(),
-                message: request.message.clone(),
-                conversation: request.conversation.clone(),
-            })
-            .map_err(|refusal| Failure::Refused(id, refusal))?;
+    ctx.store
+        .update(id, started_by(request.round), |review, blobs| {
+            review
+                .writable()
+                .map_err(|refusal| Failure::Refused(id, refusal))?;
+            review.passes.interrupt(at);
+            review.delegations.interrupt(at);
+            let version = ctx.tree().record(review, blobs, at)?;
+            let number = review
+                .submit(NewPass {
+                    author,
+                    created_at: at,
+                    version,
+                    only: request.only.clone(),
+                    message: request.message.clone(),
+                    conversation: request.conversation.clone(),
+                    round: request.round,
+                })
+                .map_err(|refusal| Failure::Refused(id, refusal))?;
 
-        Ok((number, review.clone()))
-    })
+            Ok((number, review.clone()))
+        })
 }
 
-/// Ask the host to run `query`, the turn of `run`, and wait for it to end,
-/// printing what the turn writes to the store meanwhile.
-pub(crate) fn converse<W: Write + Send>(
-    ctx: &Context<'_>,
-    id: ReviewId,
-    run: Run,
-    query: &QueryRequest,
-    stdin: &mut impl BufRead,
-    out: &Out<'_, W>,
-) -> Ending {
-    if let Err(error) = out.send(&PluginToHost::Query(query.clone())) {
-        return Ending::lost(error);
+impl<'a> Turn<'a> {
+    /// Create a turn runner that announces the conversation it runs in.
+    pub(crate) fn announced(
+        ctx: &'a Context<'_>,
+        id: ReviewId,
+        run: Run,
+        query: &QueryRequest,
+    ) -> Self {
+        let text = !ctx.format.is_json();
+
+        Self {
+            store: &ctx.store,
+            id,
+            run,
+            conversation: (!query.new).then(|| query.conversation.clone()),
+            text,
+            announce: text,
+        }
     }
 
-    let conversation = (!query.new).then(|| query.conversation.clone());
-    let text = !ctx.format.is_json();
-    if let (true, Some(conversation)) = (text, &conversation) {
-        out.say(&format!("{} on {conversation}.\n", run.name()));
-    }
-    let turn = Turn {
-        store: &ctx.store,
-        id,
-        run,
-        conversation,
-        text,
-    };
-    if !text {
-        return turn.wait(stdin, out);
+    /// Suppress the conversation announcement line so the caller can format its
+    /// own run header.
+    pub(crate) fn unannounced(self) -> Self {
+        Self {
+            announce: false,
+            ..self
+        }
     }
 
-    let done = AtomicBool::new(false);
-    thread::scope(|scope| {
-        let watcher = scope.spawn(|| watch(&ctx.store, id, run, out, &done));
-        let ending = turn.wait(stdin, out);
+    /// Send `query` to the host and wait for the turn to complete, streaming
+    /// store updates to `out` while it runs.
+    pub(crate) fn converse<W: Write + Send>(
+        self,
+        query: &QueryRequest,
+        stdin: &mut impl Incoming,
+        out: &Out<'_, W>,
+    ) -> Ending {
+        if let Err(error) = out.send(&PluginToHost::Query(query.clone())) {
+            return Ending::lost(error);
+        }
+        if let (true, Some(conversation)) = (self.announce, &self.conversation) {
+            out.say(&format!("{} on {conversation}.\n", self.run.name()));
+        }
+        if !self.text {
+            return self.wait(stdin, out);
+        }
 
-        done.store(true, Ordering::Release);
-        watcher.thread().unpark();
-        let mut printed = watcher.join().unwrap_or_default();
-        printed.print_new(&ctx.store, id, run, out);
+        let (store, id, run) = (self.store, self.id, self.run);
+        let done = AtomicBool::new(false);
+        thread::scope(|scope| {
+            let watcher = scope.spawn(|| watch(store, id, run, out, &done));
+            let ending = self.wait(stdin, out);
 
-        ending
-    })
+            done.store(true, Ordering::Release);
+            watcher.thread().unpark();
+            let mut printed = watcher.join().unwrap_or_default();
+            printed.print_new(store, id, run, out);
+
+            ending
+        })
+    }
 }
 
 /// The message of pass `number` of `review`.
@@ -308,7 +382,7 @@ pub(crate) fn finish(
 ) -> Result<Review, String> {
     let at = now();
 
-    ctx.store.update(id, |review, blobs| {
+    ctx.store.update(id, Actor::Run, |review, blobs| {
         let (version, error) = match ctx.tree().record(review, blobs, at) {
             Ok(version) => (Some(version), ending.error),
             Err(unread) => {
@@ -423,7 +497,7 @@ impl Ending {
 }
 
 /// A run's turn, as the main thread waits on the host for it to end.
-struct Turn<'a> {
+pub(crate) struct Turn<'a> {
     store: &'a Store,
     id: ReviewId,
     run: Run,
@@ -433,13 +507,16 @@ struct Turn<'a> {
 
     /// Whether the command prints text, rather than one JSON record at the end.
     text: bool,
+
+    /// Whether to print the conversation announcement line for this turn.
+    announce: bool,
 }
 
 impl Turn<'_> {
     /// Read the host's messages until the turn ends.
-    fn wait<W: Write>(mut self, stdin: &mut impl BufRead, out: &Out<'_, W>) -> Ending {
+    fn wait<W: Write>(mut self, stdin: &mut impl Incoming, out: &Out<'_, W>) -> Ending {
         loop {
-            let message = match stdio::read(stdin, BINARY) {
+            let message = match stdin.receive() {
                 Ok(message) => message,
                 Err(error) => return Ending::lost(error),
             };
@@ -459,13 +536,13 @@ impl Turn<'_> {
     fn created<W: Write>(&mut self, conversation: &str, out: &Out<'_, W>) {
         self.conversation = Some(conversation.to_owned());
         let run = self.run;
-        let recorded = self.store.update(self.id, |review, _| {
+        let recorded = self.store.update(self.id, Actor::Run, |review, _| {
             run.created(review, conversation);
             Ok::<_, String>(())
         });
 
         match recorded {
-            Ok(()) if self.text => out.say(&format!(
+            Ok(()) if self.announce => out.say(&format!(
                 "{} on a new conversation, {conversation}.\n",
                 run.name()
             )),
@@ -499,6 +576,7 @@ impl<'a, W: Write> Out<'a, W> {
     pub(crate) fn new(stdout: &'a mut W) -> Self {
         Self(Mutex::new(stdout))
     }
+
     fn send(&self, message: &PluginToHost) -> Result<(), String> {
         let mut stdout = self
             .0
@@ -511,7 +589,7 @@ impl<'a, W: Write> Out<'a, W> {
     /// Print `text` as the command's output.
     ///
     /// A host that can't be written to has gone, which the next read reports.
-    fn say(&self, text: &str) {
+    pub(crate) fn say(&self, text: &str) {
         self.print(text, "content");
     }
 

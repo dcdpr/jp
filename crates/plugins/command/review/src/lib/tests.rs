@@ -22,11 +22,14 @@ use crate::{
     anchor::{Anchor, Target},
     model::{Content, NewComment, Role},
     pass::NewPass,
-    store::{Serving, Store, now},
+    store::{Actor, Serving, Store, now},
 };
 
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
+
+#[path = "automate_tests.rs"]
+mod automate_tests;
 
 #[path = "compare_tests.rs"]
 mod compare_tests;
@@ -1901,7 +1904,7 @@ fn a_pass_left_by_a_gone_process_is_recorded_as_interrupted() {
     let id = commented(root.path());
     let review_id: ReviewId = id.parse().unwrap();
     Store::new(root.path().join(".user/review"))
-        .update(review_id, |review, _| {
+        .update(review_id, Actor::Run, |review, _| {
             review
                 .submit(NewPass {
                     author: "Jane".to_owned(),
@@ -1910,6 +1913,7 @@ fn a_pass_left_by_a_gone_process_is_recorded_as_interrupted() {
                     only: vec![],
                     message: None,
                     conversation: None,
+                    round: None,
                 })
                 .map_err(|refusal| refusal.message(review_id))
         })
@@ -2064,7 +2068,7 @@ fn show_reads_the_assistants_replies_and_comments() {
     let id = commented(root.path());
     let review_id: ReviewId = id.parse().unwrap();
     Store::new(root.path().join(".user/review"))
-        .update(review_id, |review, _| {
+        .update(review_id, Actor::Run, |review, _| {
             review
                 .add_comment(NewComment {
                     role: Role::Assistant,

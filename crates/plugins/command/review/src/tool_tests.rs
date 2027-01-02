@@ -46,7 +46,7 @@ fn reviewed() -> (Utf8TempDir, ReviewId, File) {
     let id = store.create(&review, &[SOURCE]).unwrap();
 
     store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review
                 .add_comment(NewComment {
                     role: Role::Reviewer,
@@ -71,6 +71,7 @@ fn reviewed() -> (Utf8TempDir, ReviewId, File) {
                     only: vec![],
                     message: None,
                     conversation: None,
+                    round: None,
                 })
                 .map_err(|refusal| refusal.message(id))?;
             review.passes.created(1, CONVERSATION);
@@ -490,7 +491,7 @@ fn a_reply_to_the_reviewers_comment_needs_a_verdict() {
 fn a_reply_is_refused_on_a_draft_or_a_missing_comment() {
     let (root, id, _pass) = reviewed();
     Store::new(root.path().join(".user/review"))
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review
                 .add_comment(NewComment {
                     role: Role::Reviewer,
@@ -649,7 +650,7 @@ fn rename_rejected_from_unbound_conversation_or_unreadable_file() {
 fn the_assistant_does_not_move_a_draft() {
     let (root, id, _pass) = reviewed();
     Store::new(root.path().join(".user/review"))
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review
                 .add_comment(NewComment {
                     role: Role::Reviewer,
@@ -990,7 +991,7 @@ fn the_authors_conversation_reads_only_what_was_sent() {
         },
     };
     store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             let refused = |refusal: Refusal| refusal.message(id);
             review.passes.interrupt(now());
             review
@@ -1006,6 +1007,7 @@ fn the_authors_conversation_reads_only_what_was_sent() {
                     created_at: now(),
                     version: 1,
                     message: None,
+                    round: None,
                 })
                 .map_err(refused)?;
             review.delegations.created(1, "jp-c-delegate");
@@ -1052,7 +1054,7 @@ fn the_authors_conversation_reads_only_what_was_sent() {
     // A record naming the passes' conversation a delegate's too still reads as
     // the passes'.
     store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             review
                 .delegations
                 .delegates
@@ -1120,7 +1122,7 @@ fn suggested() -> (Utf8TempDir, ReviewId, File) {
     };
 
     store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             let refused = |refusal: Refusal| refusal.message(id);
             review
                 .add_comment(suggestion("3:21-3:36", "loopback"))
@@ -1139,6 +1141,7 @@ fn suggested() -> (Utf8TempDir, ReviewId, File) {
                     only: vec![],
                     message: None,
                     conversation: None,
+                    round: None,
                 })
                 .map_err(refused)?;
             review.passes.created(1, CONVERSATION);
@@ -1220,11 +1223,10 @@ fn a_suggestion_on_changed_text_is_refused() {
     );
 }
 
-/// A workspace holding `docs/a.md`, and a review of it whose first pass is
-/// running in [`CONVERSATION`] and sends suggestion #1, which replaces `every
-/// interface` with `loopback`: a delegated review proposed it, and the reviewer
-/// referred it.
-fn referred() -> (Utf8TempDir, ReviewId, File) {
+/// A workspace holding `docs/a.md` with a review whose first pass is running in
+/// [`CONVERSATION`] and sends referred suggestion #1 (`every interface` ->
+/// `loopback`), with edits allowed when `edit` is `true`.
+fn referred(edit: bool) -> (Utf8TempDir, ReviewId, File) {
     let root = Utf8TempDir::new().unwrap();
     fs::create_dir_all(root.path().join("docs")).unwrap();
     fs::write(root.path().join("docs/a.md"), SOURCE).unwrap();
@@ -1243,7 +1245,7 @@ fn referred() -> (Utf8TempDir, ReviewId, File) {
     let id = store.create(&review, &[SOURCE]).unwrap();
 
     store
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             let refused = |refusal: Refusal| refusal.message(id);
             review
                 .delegate(NewDelegation {
@@ -1252,6 +1254,7 @@ fn referred() -> (Utf8TempDir, ReviewId, File) {
                     created_at: at,
                     version: 1,
                     message: None,
+                    round: None,
                 })
                 .map_err(refused)?;
             review
@@ -1275,7 +1278,7 @@ fn referred() -> (Utf8TempDir, ReviewId, File) {
                 .map_err(refused)?;
             review.delegations.interrupt(at);
             review
-                .answer_proposal(1, Answer::Refer, at, None)
+                .answer_proposal(1, Answer::Refer { edit }, at, None)
                 .map_err(refused)?;
             review
                 .submit(NewPass {
@@ -1285,6 +1288,7 @@ fn referred() -> (Utf8TempDir, ReviewId, File) {
                     only: vec![],
                     message: None,
                     conversation: None,
+                    round: None,
                 })
                 .map_err(refused)?;
             review.passes.created(1, CONVERSATION);
@@ -1301,7 +1305,7 @@ fn referred() -> (Utf8TempDir, ReviewId, File) {
 /// with an evaluation and the reviewer asks for the change in the thread.
 #[test]
 fn a_referred_suggestion_applies_only_after_it_was_evaluated() {
-    let (root, id, _pass) = referred();
+    let (root, id, _pass) = referred(false);
     let file = root.path().join("docs/a.md");
     let apply = || {
         run_call(
@@ -1319,7 +1323,7 @@ fn a_referred_suggestion_applies_only_after_it_was_evaluated() {
         json!({ "comment": format!("{id}#1"), "verdict": "ask", "body": "It holds. Apply it?" }),
     );
     Store::new(root.path().join(".user/review"))
-        .update(id, |review, _| {
+        .update(id, Actor::Run, |review, _| {
             let refused = |refusal: Refusal| refusal.message(id);
             review.passes.interrupt(now());
             review
@@ -1333,6 +1337,7 @@ fn a_referred_suggestion_applies_only_after_it_was_evaluated() {
                     only: vec![],
                     message: None,
                     conversation: None,
+                    round: None,
                 })
                 .map_err(refused)?;
 
@@ -1358,6 +1363,28 @@ fn a_referred_suggestion_applies_only_after_it_was_evaluated() {
     );
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
+        "# Title\n\nThe server binds to loopback.\nBy default.\n"
+    );
+}
+
+#[test]
+fn a_suggestion_referred_with_edits_applies_without_an_evaluation() {
+    let (root, id, _pass) = referred(true);
+
+    let applied = run_call(
+        root.path(),
+        "apply",
+        json!({ "comments": [format!("{id}#1")] }),
+    );
+
+    assert_eq!(
+        applied,
+        success(&format!(
+            "Applied {id}#1; the change is at docs/a.md:3:21-3:29."
+        ))
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("docs/a.md")).unwrap(),
         "# Title\n\nThe server binds to loopback.\nBy default.\n"
     );
 }

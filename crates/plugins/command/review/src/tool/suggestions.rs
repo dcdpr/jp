@@ -20,7 +20,7 @@ use crate::{
     model::{Comment, Reply, Review, Role, Status, Verdict},
     render, rewrite,
     snapshot::Tree,
-    store::{Blobs, now},
+    store::{Actor, Blobs, now},
     text::Text,
 };
 
@@ -64,7 +64,7 @@ impl Writer<'_> {
         let (id, named) = named(&args.comments)?;
         let at = now();
 
-        let outcomes = self.store.update(id, |review, blobs| {
+        let outcomes = self.store.update(id, Actor::Run, |review, blobs| {
             admit(review, id, self.conversation)?;
             review.writable().map_err(|refusal| refusal.message(id))?;
             let numbers: Vec<u32> = named.iter().map(|comment| comment.number).collect();
@@ -335,9 +335,10 @@ fn edit_for(
 /// Verify that a delegated proposal's suggestion may be applied directly.
 ///
 /// Dismissed (shared) proposals ask only for the assistant's opinion.
-/// Referred proposals require an assistant evaluation reply first, so the
-/// suggestion can only be applied after the assistant has replied and the
-/// reviewer responds in the thread.
+/// Proposals referred without edits require an assistant evaluation reply
+/// first, so the suggestion can only be applied after the assistant has replied
+/// and the reviewer responds in the thread.
+/// Proposals referred with edits allowed can be applied immediately.
 fn check_apply_allowed(comment: &Comment) -> Result<(), String> {
     let Some(proposal) = &comment.proposal else {
         return Ok(());
@@ -352,7 +353,7 @@ fn check_apply_allowed(comment: &Comment) -> Result<(), String> {
         .replies
         .iter()
         .any(|reply| reply.role == Role::Assistant);
-    if proposal.referred_at.is_some() && !evaluated {
+    if proposal.referred_at.is_some() && !proposal.edit && !evaluated {
         return Err(
             "the reviewer referred it for you to evaluate first; reply with `review_reply`, and \
              apply it once the reviewer asks for the change."

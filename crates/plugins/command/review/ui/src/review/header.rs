@@ -1,12 +1,12 @@
 //! The review page's top bar: the review's title and the conversation its
 //! passes run in, the file and the version or changes shown, the pass or
-//! delegated review running, starting a delegated review, and sending to the
-//! assistant.
+//! delegated review running or the one an automated review waits to start,
+//! starting a delegated review, and sending to the assistant.
 //!
 //! Everything here is one row, on a phone too, where the title gives way and
 //! the labels shorten.
 
-use jp_review_api::Detail;
+use jp_review_api::{Automation, Detail};
 use reactive_graph::{computed::Memo, prelude::*};
 use tachys::{
     html::{
@@ -16,12 +16,12 @@ use tachys::{
     prelude::*,
 };
 
-use super::{Page, panel, with_shown, write};
+use super::{Page, controls, panel, with_shown, write};
 use crate::{
     compose,
     dom::link,
     layout::{self, Site},
-    route::{Route, Showing},
+    route::{ReviewView, Route, Showing},
     text,
     widget::{self, Choice, Fit},
 };
@@ -50,7 +50,7 @@ pub(super) fn top(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
         div()
             .class("relative flex min-w-0 items-center gap-2 max-sm:gap-1")
             .child((
-                write::controls(page),
+                controls::controls(page),
                 compose::at(page.compose(), site, Site::Send),
             )),
     ))
@@ -128,6 +128,7 @@ fn showing(page: Page) -> Option<impl RenderHtml> {
         // from when a newer one is recorded.
         let now = match view.showing() {
             Showing::Version(version) if version == latest => Showing::Latest,
+            Showing::Compare => compared(&view, &review.automations),
             other => other,
         };
         let (wide, narrow) = text::showing(now, latest);
@@ -148,9 +149,19 @@ fn showing(page: Page) -> Option<impl RenderHtml> {
     })
 }
 
+/// Resolve a two-version comparison `view` to [`Showing::Automation`] when its
+/// span matches one of `automations`, falling back to [`Showing::Compare`].
+fn compared(view: &ReviewView, automations: &[Automation]) -> Showing {
+    view.changes
+        .and_then(|changes| {
+            Showing::of_automation(changes.span, &layout::changed_automations(automations))
+        })
+        .unwrap_or(Showing::Compare)
+}
+
 /// What can be shown of a file of `review`, whose latest version is numbered
-/// `latest`: each version, newest first, and then what each pass and any two
-/// versions changed.
+/// `latest`: each version, newest first, and then what each pass, each
+/// automated review, and any two versions changed.
 fn offered(review: &Detail, latest: u32) -> Vec<Choice> {
     let versions = review.versions.iter().rev().map(|version| {
         let showing = if version.number == latest {
@@ -179,20 +190,48 @@ fn offered(review: &Detail, latest: u32) -> Vec<Choice> {
             label: text::pass(pass),
             group: "What changed",
         });
+    let automations = layout::changed_automations(&review.automations)
+        .into_iter()
+        .rev()
+        .map(|(number, [from, to])| Choice {
+            value: Showing::Automation { number, from, to }.value(),
+            label: format!("Automated review {number}"),
+            group: "What changed",
+        });
     let compare = (review.versions.len() > 1).then(|| Choice {
         value: Showing::Compare.value(),
         label: "Between two versions".to_owned(),
         group: "What changed",
     });
 
-    versions.chain(passes).chain(compare).collect()
+    versions
+        .chain(passes)
+        .chain(automations)
+        .chain(compare)
+        .collect()
 }
 
-/// That a pass or a delegated review runs, and where.
+/// Render the status badge for an active pass/delegated review or the countdown
+/// to an automated review's scheduled next run.
 fn running(page: Page) -> Option<impl RenderHtml> {
-    let running = page
-        .status
-        .with(|status| status.as_ref()?.running.clone())?;
+    let (running, upcoming) = page.status.with(|status| {
+        let status = status.as_ref()?;
+        let upcoming = status.automation.as_ref().and_then(|found| found.next);
+
+        Some((status.running.clone(), upcoming))
+    })?;
+    let said = match (running, upcoming) {
+        (Some(running), _) => span()
+            .class("max-sm:sr-only")
+            .child(text::running(&running))
+            .into_any(),
+        // A countdown reads on a narrow screen too: it is why the page waits.
+        (None, Some(next)) => {
+            let (wide, narrow) = text::upcoming(&next);
+            widget::wide_or_narrow(wide, narrow).into_any()
+        }
+        (None, None) => return None,
+    };
 
     Some(
         span()
@@ -202,9 +241,7 @@ fn running(page: Page) -> Option<impl RenderHtml> {
                 span()
                     .class("size-2 animate-pulse rounded-full bg-accent")
                     .attr("aria-hidden", "true"),
-                span()
-                    .class("max-sm:sr-only")
-                    .child(text::running(&running)),
+                said,
             )),
     )
 }

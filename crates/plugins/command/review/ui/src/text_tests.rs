@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use jp_review_api::{AnchorView, Outcome};
+use jp_review_api::{AnchorView, AutomationEnded, AutomationRun, Outcome, Reason};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -195,6 +195,8 @@ fn a_delegated_review_says_it_runs_and_what_it_proposed() {
         referred_at: None,
         dismissed_at: None,
         shared: false,
+        edit: false,
+        automation: None,
     };
     let endorsed = Proposal {
         endorsed_at: Some(at),
@@ -211,6 +213,14 @@ fn a_delegated_review_says_it_runs_and_what_it_proposed() {
     let shared = Proposal {
         shared: true,
         ..dismissed.clone()
+    };
+    let edited = Proposal {
+        edit: true,
+        ..referred.clone()
+    };
+    let unread = Proposal {
+        automation: Some(2),
+        ..edited.clone()
     };
 
     assert_eq!(running(&delegating), "Delegated review 1 running");
@@ -234,6 +244,15 @@ fn a_delegated_review_says_it_runs_and_what_it_proposed() {
     assert_eq!(
         proposed(&referred, None),
         "From delegated review 1, referred by you to the assistant"
+    );
+    assert_eq!(
+        proposed(&edited, None),
+        "From delegated review 1, referred by you to the assistant, with edits allowed"
+    );
+    assert_eq!(
+        proposed(&unread, None),
+        "From delegated review 1, referred by automated review 2 to the assistant, unanswered by \
+         you"
     );
     assert_eq!(
         proposed(&dismissed, None),
@@ -310,6 +329,119 @@ fn the_header_names_what_the_page_shows_in_full_and_in_short() {
     assert_eq!(
         showing(Showing::Compare, 3),
         ("Compare versions".to_owned(), "Compare".to_owned())
+    );
+    assert_eq!(
+        showing(
+            Showing::Automation {
+                number: 2,
+                from: 1,
+                to: 3
+            },
+            3
+        ),
+        ("Automated review 2 changes".to_owned(), "Auto 2".to_owned())
+    );
+}
+
+fn automated(runs: Vec<AutomationRun>, ended: Option<Reason>) -> Automation {
+    let at = "2026-12-08T10:00:00Z".parse().unwrap();
+
+    Automation {
+        number: 1,
+        author: "Jane".to_owned(),
+        created_at: at,
+        profile: "rfd".to_owned(),
+        max_rounds: 5,
+        escalate: true,
+        version: 1,
+        runs,
+        next: None,
+        ending: None,
+        ended: ended.map(|reason| AutomationEnded {
+            reason,
+            at,
+            version: Some(2),
+            comments: vec![4],
+            error: None,
+        }),
+    }
+}
+
+#[test]
+fn an_automated_review_says_where_it_stands_and_how_it_ended() {
+    let run = |round, kind, number| AutomationRun {
+        round,
+        kind,
+        number,
+    };
+    let runs = vec![
+        run(1, RunKind::Delegation, 1),
+        run(1, RunKind::Pass, 1),
+        run(2, RunKind::Delegation, 2),
+    ];
+
+    assert_eq!(
+        automation(&automated(vec![], None)),
+        "Automated review 1 is starting."
+    );
+    assert_eq!(
+        automation(&automated(runs.clone(), None)),
+        "Automated review 1 is in round 2 of at most 5."
+    );
+    assert_eq!(
+        automation(&Automation {
+            ending: Some(Reason::TakenOver),
+            ..automated(runs.clone(), None)
+        }),
+        "Automated review 1 will end when the current run finishes: you changed the review."
+    );
+    assert_eq!(
+        automation(&automated(runs.clone(), Some(Reason::NothingProposed))),
+        "Automated review 1 ended after 2 rounds: delegated review 2 proposed nothing."
+    );
+    assert_eq!(
+        automation(&automated(runs, Some(Reason::Escalated))),
+        "Automated review 1 ended after 2 rounds: the assistant escalated #4 to the reviewer."
+    );
+}
+
+#[test]
+fn an_automated_review_takes_the_proposals_that_wait() {
+    assert_eq!(
+        automation_includes_proposals(1),
+        "The waiting proposal will also be referred."
+    );
+    assert_eq!(
+        automation_includes_proposals(3),
+        "All 3 waiting proposals will also be referred."
+    );
+}
+
+#[test]
+fn the_countdown_names_the_run_it_waits_for() {
+    let pass = UpcomingRun {
+        round: 1,
+        kind: RunKind::Pass,
+        number: 3,
+        in_secs: 5,
+    };
+    let delegation = UpcomingRun {
+        round: 2,
+        kind: RunKind::Delegation,
+        number: 2,
+        in_secs: 0,
+    };
+
+    assert_eq!(
+        upcoming(&pass),
+        ("Pass 3 starts in 5s".to_owned(), "Pass 3 in 5s".to_owned())
+    );
+    assert_eq!(
+        upcoming(&delegation),
+        (
+            "Delegated review 2 starts in 0s".to_owned(),
+            "Review 2 in 0s".to_owned()
+        )
     );
 }
 

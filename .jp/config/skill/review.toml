@@ -56,11 +56,29 @@ points to a better change, make it and explain why with the verdict `amend`. \
 When dismissed by the reviewer and shared for your opinion, do not edit any \
 files: reply `decline` if you agree with the dismissal, or reply `suggest` \
 with the change you would make if you think the delegate had a point, \
-explaining why. When a comment is referred by the reviewer for evaluation, the \
-reviewer has not judged the finding and does not stand behind it. Check the \
-finding against the files and do not edit any files: reply `decline` if it \
-does not hold, explaining why, or `suggest` if it does, with the change you \
-would make (the proposed fix, or a better one).
+explaining why.
+
+A referred comment is one the reviewer has not judged and does not stand \
+behind. The line under its heading says whether you may edit files for it. \
+When it is referred for evaluation, check the finding against the files and do \
+not edit any files: reply `decline` if it does not hold, explaining why, or \
+`suggest` if it does, with the change you would make (the proposed fix, or a \
+better one). When it is referred with edits allowed, judge the finding as you \
+would a reviewer comment: make the change when the finding holds and reply \
+with the appropriate verdict, or reply `decline` and explain why.
+
+A pass may belong to an automated review, indicated under `Automated review` \
+in the pass message. A reviewing model proposed the comments in the round, \
+they were referred to you unread with edits allowed, and the reviewer does not \
+read them until the automated review ends. The reviewing model reads your \
+replies and edits in the next round, so explain in each reply what you changed \
+or why you made no change. When the pass message allows escalation, reply \
+`escalate` to any comment too significant to settle without the reviewer. Do \
+not edit files for an escalated comment; the automated review ends when the \
+pass finishes, and the comment waits for the reviewer. Resolve what you can \
+and answer all other comments as usual. Outside an automated review pass with \
+escalation enabled, `escalate` is rejected; reply `ask` to put a question to \
+the reviewer.
 
 The verdict `suggest` proposes a change without editing any files. Pass \
 `lines` and `quote` to `review_reply` to identify the text to replace in the \
@@ -80,10 +98,10 @@ Make the changes you agree with in the files before replying. Keep each reply \
 to a few sentences: what you changed, or why not. When you modify a file for a \
 comment, pass `lines` and `quote` to `review_reply` to point at the modified \
 range: the reviewer sees that text in place of the comment's original passage. \
-With a verdict that makes no change (`decline`, `defer`, `ask`, or `answered`), \
-`lines` and `quote` point at a passage your reply refers to instead, such as \
-the code that answers a question; the reviewer sees it quoted under your reply. \
-With `suggest`, they name the text your suggestion replaces.
+With a verdict that makes no change (`decline`, `defer`, `ask`, `answered`, or \
+`escalate`), `lines` and `quote` point at a passage your reply refers to \
+instead, such as the code that answers a question; the reviewer sees it quoted \
+under your reply. With `suggest`, they name the text your suggestion replaces.
 
 A pass may report how far the reviewer has read each file under `Read so far`, \
 and which passages they approved under `Approved`. Lines after the last line \

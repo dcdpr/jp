@@ -5,9 +5,13 @@
 //! version shown, and pairs that answer with the same version's rendered file.
 //! When a pass this page watched ends, the page switches to what that pass
 //! changed, unless the reviewer is commenting on something.
+//! While an automated review is active, the page polls at the active-run
+//! interval so the countdown to the next run updates smoothly.
 //!
 //! - `header` is the top bar: what the page shows, and sending to the
 //!   assistant.
+//! - `controls` is the top bar's buttons: starting a delegated review, sending,
+//!   stopping, and cancelling.
 //! - `outline` is the file's sections, beside the file on a screen wide enough.
 //! - `file` is the file, or what changed in it.
 //! - `thread` is what sits in the file's text under a passage: the thread of
@@ -20,6 +24,7 @@
 //!   the reader's selections and clicks in the file.
 //! - `rename` renders the form to record a moved file's new path.
 
+mod controls;
 mod file;
 mod header;
 mod outline;
@@ -30,7 +35,8 @@ mod thread;
 mod write;
 
 use jp_review_api::{
-    Change, Detail, DetailReply, DiffView, FileDiff, FileReply, Profile, Running, resolve_path,
+    ActiveAutomation, AutomateDefaults, Change, Detail, DetailReply, DiffView, FileDiff, FileReply,
+    Profile, Running, resolve_path,
 };
 use leptos_dom::helpers::request_animation_frame;
 use reactive_graph::{
@@ -88,6 +94,12 @@ struct Status {
     /// The profiles a delegated review can run under, as the server is
     /// configured now.
     profiles: Vec<Profile>,
+
+    /// Active automated review and its scheduled next run, if any.
+    automation: Option<ActiveAutomation>,
+
+    /// Default automated review settings configured on the server.
+    automate: Option<AutomateDefaults>,
 }
 
 /// What the review page holds, every part of it a reactive handle.
@@ -206,7 +218,7 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
         file: RwSignal::new(None),
         diff: RwSignal::new(None),
         hidden: RwSignal::new(0),
-        compose: StoredValue::new(Compose::new(&id)),
+        compose: StoredValue::new(Compose::new(&id, proposals(review))),
         notice: RwSignal::new(None),
         picked: RwSignal::new(None),
         // The heading the address names, as a link to one section does.
@@ -235,6 +247,17 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
             write::click(page, &event);
         })
         .child((header::top(page, site), columns(page, inline, site)))
+}
+
+/// How many proposals of `review` wait for the reviewer's answer.
+fn proposals(review: RwSignal<Option<Detail>>) -> Memo<usize> {
+    Memo::new(move |_| {
+        review.with(|review| {
+            review
+                .as_ref()
+                .map_or(0, |review| actions::proposals(&review.comments))
+        })
+    })
 }
 
 /// Invoke `with` with the rendered [`Shown`] state for `path`, tracking reads
@@ -366,7 +389,7 @@ fn follow(page: Page, id: String, seen: RwSignal<Option<String>>) {
             page.status.with_untracked(|status| {
                 status
                     .as_ref()
-                    .is_some_and(|status| status.running.is_some())
+                    .is_some_and(|status| status.running.is_some() || status.automation.is_some())
             })
         },
         refresh,
@@ -423,6 +446,8 @@ async fn read(
         working_tree_changed: reply.working_tree_changed,
         missing: reply.missing,
         profiles: reply.profiles,
+        automation: reply.automation,
+        automate: reply.automate,
     }));
     page.error.set(None);
 

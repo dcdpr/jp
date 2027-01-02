@@ -13,7 +13,7 @@ use crate::{
     options::Options,
     paths,
     renaming::{self, RenameParams},
-    store::now,
+    store::{Actor, now},
 };
 
 /// Arguments accepted by `review_rename`.
@@ -50,7 +50,7 @@ pub(super) fn rename(
         .map_err(|error| format!("`rename` can't read {to}: {error}"))?;
     let at = now();
 
-    let renamed = ctx.store.update(id, |review, blobs| {
+    let renamed = ctx.store.update(id, Actor::Run, |review, blobs| {
         admit(review, id, &call.conversation)?;
         renaming::record(&ctx, id, review, blobs, RenameParams {
             from: &args.from,

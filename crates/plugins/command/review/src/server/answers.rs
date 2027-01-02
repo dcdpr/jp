@@ -45,7 +45,8 @@ async fn refer(
     Path((id, number)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
-    answer(&server, &id, &number, &body, Answer::Refer).await
+    // The `edit` flag is read from the request body in `api::answer`.
+    answer(&server, &id, &number, &body, Answer::Refer { edit: false }).await
 }
 
 async fn dismiss(
@@ -61,7 +62,7 @@ async fn dismiss(
 }
 
 /// Apply `answer` to the proposal identified by `id` and `number`, using the
-/// optional note and `share` flag from `body`.
+/// optional note and the `share` and `edit` flags from `body`.
 async fn answer(server: &Server, id: &str, number: &str, body: &[u8], answer: Answer) -> Response {
     let result = async {
         let comment = comment_in(id, number)?;
@@ -87,7 +88,8 @@ async fn refer_all(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
-    settle(&server, &id, &body, Answer::Refer).await
+    // The `edit` flag is read from the request body in `api::settle`.
+    settle(&server, &id, &body, Answer::Refer { edit: false }).await
 }
 
 async fn dismiss_all(
@@ -100,7 +102,8 @@ async fn dismiss_all(
 }
 
 /// Apply `answer` to the proposals listed in `body`, or all pending proposals
-/// when none are listed, using the optional note and `share` flag from `body`.
+/// when none are listed, using the optional note and the `share` and `edit`
+/// flags from `body`.
 async fn settle(server: &Server, id: &str, body: &[u8], answer: Answer) -> Response {
     let result = async {
         let id = api::review_id(id)?;

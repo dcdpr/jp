@@ -8,7 +8,8 @@
 //! snapshot after its turn.
 //!
 //! [`Passes::stop`] sends a `stop` interrupt for a running pass or delegated
-//! review, when it is the one the request named.
+//! review, when it is the one the request named, and ends the automated review
+//! this server drives for the review ([`automated`]).
 //! On server shutdown, [`Passes::stop_all`] stops all active passes and rejects
 //! new submissions, and [`Passes::wait`] awaits completion of all in-flight
 //! pass tasks.
@@ -28,18 +29,23 @@ use jp_plugin::{
 };
 use jp_review_api::{DelegationStarted, Started};
 use tokio::{
-    sync::oneshot,
+    sync::{Notify, oneshot},
     task::{self, JoinSet},
     time,
 };
 
+use self::automated::AutomationHandle;
 use crate::{
     api::{self, ApiError, Reply, Workspace},
+    automation::Reason,
     delegate,
     id::ReviewId,
+    store::Actor,
     submit::{self, Ending, Request, Run},
     view,
 };
+
+mod automated;
 
 /// How long starting a pass waits for the host to create the conversation a
 /// review's first pass runs in.
@@ -57,12 +63,19 @@ pub(crate) struct Passes {
     client: Client,
     flights: Mutex<Flights>,
     tasks: Mutex<JoinSet<()>>,
+
+    /// Notified whenever a run finishes or this server stops driving an
+    /// automated review.
+    landings: Notify,
 }
 
-/// The passes running, and whether the server still starts new ones.
+/// Active runs, driven automated reviews, and server shutdown state.
 #[derive(Default)]
 struct Flights {
     running: HashMap<ReviewId, Flight>,
+
+    /// Automated reviews currently driven by this server.
+    driving: HashMap<ReviewId, AutomationHandle>,
 
     /// Set when the server shuts down: a pass is refused from then on, and one
     /// whose conversation the host names after that is stopped at once.
@@ -79,6 +92,9 @@ struct Flight {
 
     /// Whether its turn is to be stopped, as soon as its conversation is known.
     stop: bool,
+
+    /// Automated review number that started this run, if any.
+    automation: Option<u32>,
 }
 
 /// A run recorded, the review's `.pass` lock held, and its query built.
@@ -87,6 +103,9 @@ struct Opened {
     conversation: Option<String>,
     query: QueryRequest,
     lock: File,
+
+    /// Automated review number that started this run, if any.
+    automation: Option<u32>,
 }
 
 /// A run whose turn the host was asked for, which a task waits on.
@@ -106,17 +125,70 @@ struct Asked {
     lock: File,
 }
 
-/// What asking to stop a review's run found among the runs this server runs.
+/// Target named by a stop request: a pass, delegated review, or automated
+/// review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Target {
+    Run(Run),
+    Automation(u32),
+}
+
+impl Target {
+    /// Capitalized display name for this target (e.g. `Pass 2` or `Automated
+    /// review 1`).
+    pub(crate) fn name(self) -> String {
+        match self {
+            Self::Run(run) => run.name(),
+            Self::Automation(number) => format!("Automated review {number}"),
+        }
+    }
+}
+
+/// Outcome of matching a stop request against the server's active work for a
+/// review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stop {
-    /// This run is asked to stop.
+    /// Interrupt this active run and end any driven automated review once it
+    /// finishes.
     Stopping(Run),
 
-    /// `running` runs and the request named `asked`, so nothing was stopped.
-    Other { running: Run, asked: Run },
+    /// End this waiting automated review immediately.
+    Ending(u32),
 
-    /// This server runs no pass or delegated review of the review.
+    /// `running` is active while the request named `asked`, so nothing was
+    /// stopped.
+    Other { running: Target, asked: Target },
+
+    /// This server runs no pass, delegated review, or automated review for the
+    /// review.
     None,
+}
+
+/// Match stop target `asked` (or whichever work is active when `None`) against
+/// the server's active run `flying` and driven automated review `driving`.
+///
+/// Stopping an automated review interrupts the active run only if that
+/// automated review started it.
+fn resolve_stop(
+    flying: Option<(Run, Option<u32>)>,
+    driving: Option<u32>,
+    asked: Option<Target>,
+) -> Stop {
+    let run = flying.map(|(run, _)| run);
+    let running = run.map(Target::Run).or(driving.map(Target::Automation));
+    let Some(running) = running else {
+        return Stop::None;
+    };
+
+    match (asked, run) {
+        (None, Some(run)) => Stop::Stopping(run),
+        (Some(Target::Run(asked)), Some(run)) if asked == run => Stop::Stopping(run),
+        (Some(Target::Automation(asked)), _) if driving == Some(asked) => flying
+            .filter(|(_, started)| *started == Some(asked))
+            .map_or(Stop::Ending(asked), |(run, _)| Stop::Stopping(run)),
+        (None, None) => driving.map_or(Stop::None, Stop::Ending),
+        (Some(asked), _) => Stop::Other { running, asked },
+    }
 }
 
 impl Passes {
@@ -125,6 +197,7 @@ impl Passes {
             client,
             flights: Mutex::default(),
             tasks: Mutex::default(),
+            landings: Notify::new(),
         }
     }
 
@@ -186,11 +259,11 @@ impl Passes {
         let recording = Arc::clone(&workspace);
         let opened = blocking(move || opening(&recording, query)).await?;
         let run = opened.run;
-        if !self.register(id, run, opened.conversation.clone()) {
-            // The server began shutting down while the run was recorded.
-            let ending = Ending::failed(SHUTTING_DOWN.to_owned());
+        if let Err(refused) = self.register(id, &opened) {
+            // The run is recorded, and its query is never sent.
+            let ending = Ending::failed(refused.message.clone());
             self.land(&workspace, id, run, ending, opened.lock).await;
-            return Err(shutting_down());
+            return Err(refused);
         }
 
         let asked = match self.ask(&opened.query) {
@@ -224,36 +297,56 @@ impl Passes {
         started(&workspace, id, run).await
     }
 
-    /// Ask the host to stop the turn of the run this server runs for the review
-    /// `id`, when it is `asked`, or whichever it is when `asked` is `None`.
+    /// Stop the active run or automated review for `id` matching `asked`, or
+    /// whichever is active when `asked` is `None` ([`resolve_stop`]).
     ///
-    /// A run whose conversation the host hasn't named yet is stopped as soon as
-    /// it is.
-    pub(crate) fn stop(&self, id: ReviewId, asked: Option<Run>) -> Result<Stop, ApiError> {
+    /// A run whose conversation is not yet known is interrupted as soon as the
+    /// host reports it.
+    /// An automated review asked to end is recorded as `cancelled` once any
+    /// in-flight run finishes.
+    pub(crate) fn stop(&self, id: ReviewId, asked: Option<Target>) -> Result<Stop, ApiError> {
         let mut flights = lock(&self.flights);
-        let Some(flight) = flights.running.get_mut(&id) else {
-            return Ok(Stop::None);
-        };
-        if let Some(asked) = asked.filter(|asked| *asked != flight.run) {
-            return Ok(Stop::Other {
-                running: flight.run,
-                asked,
-            });
+        let flying = flights
+            .running
+            .get(&id)
+            .map(|flight| (flight.run, flight.automation));
+        let driving = flights.driving.get(&id).map(AutomationHandle::number);
+        let found = resolve_stop(flying, driving, asked);
+
+        if matches!(found, Stop::Stopping(_) | Stop::Ending(_))
+            && let Some(driven) = flights.driving.get(&id)
+        {
+            driven.cancel(Reason::Cancelled);
         }
-        flight.stop = true;
-        if let Some(conversation) = &flight.conversation {
-            self.interrupt(conversation)
+        if matches!(found, Stop::Stopping(_))
+            && let Some(flight) = flights.running.get_mut(&id)
+        {
+            self.halt(flight)
                 .map_err(|error| ApiError::from(error.to_string()))?;
         }
 
-        Ok(Stop::Stopping(flight.run))
+        Ok(found)
     }
 
-    /// Stop every pass this server runs, and refuse new ones.
+    /// Interrupt `flight` immediately if its conversation is known, or mark it
+    /// to be interrupted once the host reports the conversation.
+    fn halt(&self, flight: &mut Flight) -> Result<(), client::Error> {
+        flight.stop = true;
+        match &flight.conversation {
+            Some(conversation) => self.interrupt(conversation),
+            None => Ok(()),
+        }
+    }
+
+    /// Stop all active runs, mark all driven automated reviews as
+    /// `interrupted`, and reject new starts.
     pub(crate) fn stop_all(&self) {
         let conversations: Vec<String> = {
             let mut flights = lock(&self.flights);
             flights.stopping = true;
+            for driven in flights.driving.values() {
+                driven.cancel(Reason::Interrupted);
+            }
             flights
                 .running
                 .values_mut()
@@ -273,26 +366,78 @@ impl Passes {
         }
     }
 
-    /// Wait for every pass this server runs to record how it ended.
+    /// Wait for all active runs and driven automated reviews to finish and
+    /// record their final state.
     pub(crate) async fn wait(&self) {
-        let mut tasks = std::mem::take(&mut *lock(&self.tasks));
-        while tasks.join_next().await.is_some() {}
+        // An automated review task may spawn a run task while earlier tasks are
+        // draining, so loop until the task set is empty.
+        loop {
+            let mut tasks = std::mem::take(&mut *lock(&self.tasks));
+            if tasks.is_empty() {
+                return;
+            }
+            while tasks.join_next().await.is_some() {}
+        }
     }
 
-    /// Note `run` as running, unless the server is shutting down, returning
-    /// whether it was.
-    fn register(&self, id: ReviewId, run: Run, conversation: Option<String>) -> bool {
+    /// Wait until this server has no active pass or delegated review for `id`.
+    async fn wait_for_run_end(&self, id: ReviewId) {
+        self.wait_until(|flights| !flights.running.contains_key(&id))
+            .await;
+    }
+
+    /// Wait until `predicate` holds on `Flights`, rechecking whenever a run
+    /// finishes or an automated review ends.
+    async fn wait_until(&self, predicate: impl Fn(&Flights) -> bool) {
+        loop {
+            let landing = self.landings.notified();
+            tokio::pin!(landing);
+            // Register before checking so a notification between check and
+            // await is not missed.
+            landing.as_mut().enable();
+            if predicate(&lock(&self.flights)) {
+                return;
+            }
+            landing.await;
+        }
+    }
+
+    /// Register `opened` as active.
+    ///
+    /// Returns an error if the server is shutting down or if the automated
+    /// review that started this run was stopped while the run was being
+    /// recorded.
+    /// Because [`Passes::stop`] acquires the same mutex, a stop request either
+    /// finds this flight and interrupts it or is observed here before the query
+    /// is sent.
+    ///
+    /// If an automated review is driven for `id` and did not start this run,
+    /// wakes its driving task so it observes the ended state.
+    fn register(&self, id: ReviewId, opened: &Opened) -> Result<(), ApiError> {
         let mut flights = lock(&self.flights);
         if flights.stopping {
-            return false;
+            return Err(shutting_down());
+        }
+        if let Some(driven) = flights.driving.get(&id) {
+            if opened.automation != Some(driven.number()) {
+                driven.cancel(Reason::TakenOver);
+            } else if driven.cancelled() {
+                return Err(ApiError::conflict(format!(
+                    "Automated review {} of {id} was stopped before {} started.",
+                    driven.number(),
+                    opened.run.name().to_lowercase()
+                )));
+            }
         }
 
         flights.running.insert(id, Flight {
-            run,
-            conversation,
+            run: opened.run,
+            conversation: opened.conversation.clone(),
             stop: false,
+            automation: opened.automation,
         });
-        true
+
+        Ok(())
     }
 
     /// Send the pass's query, waiting for its answers: the conversation the
@@ -375,7 +520,7 @@ impl Passes {
         let recording = Arc::clone(workspace);
         let named = conversation.clone();
         let recorded = blocking(move || {
-            Ok(recording.store.update(id, |review, _| {
+            Ok(recording.store.update(id, Actor::Run, |review, _| {
                 run.created(review, &named);
                 Ok::<_, String>(())
             })?)
@@ -459,6 +604,7 @@ impl Passes {
         // subsequent run cannot start before this one's outcome is recorded.
         lock(&self.flights).running.remove(&id);
         drop(held);
+        self.landings.notify_waiters();
 
         let mut logged = fields([
             ("review", id.to_string().into()),
@@ -555,6 +701,7 @@ fn open(workspace: &Workspace, request: &Request, query: String) -> Result<Opene
             content,
         ),
         lock,
+        automation: request.round.map(|round| round.automation),
     })
 }
 
@@ -580,7 +727,8 @@ fn open_delegation(
         .store
         .lock_pass(id)?
         .ok_or_else(|| ApiError::conflict(submit::held(id)))?;
-    let (number, review) = delegate::start(&ctx, id, &name, request.message.clone())?;
+    let (number, review) =
+        delegate::start(&ctx, id, &name, request.message.clone(), request.round)?;
     let content = match delegate::message(&ctx, id, &review, number) {
         Ok(content) => content,
         Err(error) => {
@@ -595,6 +743,7 @@ fn open_delegation(
         conversation: (!query.new).then(|| query.conversation.clone()),
         query,
         lock,
+        automation: request.round.map(|round| round.automation),
     })
 }
 

@@ -9,6 +9,7 @@
 //!     review.json
 //!     .lock
 //!     .pass
+//!     .automation
 //!     blobs/<sha256>
 //! ```
 //!
@@ -28,9 +29,23 @@
 //! process that started that pass has exited, and [`Store::read`] /
 //! [`Store::update`] mark the pass `interrupted`.
 //!
+//! The process driving an automated review holds an exclusive lock on
+//! `.automation` ([`Store::lock_automation`]) for the duration of the automated
+//! review.
+//! Because `.pass` is released between runs, `.automation` distinguishes a
+//! waiting automated review from an abandoned one.
+//! An unfinished automated review whose `.automation` lock is free is marked
+//! `interrupted`.
+//!
 //! The `jp review serve` serving the store holds `.serve.lock` while it runs
 //! ([`Store::claim_server`]), and writes the address it serves at to `.serve`.
 //! A store has at most one server, and [`Store::server`] finds it.
+//!
+//! Every write specifies its [`Actor`].
+//! A write by [`Actor::Reviewer`] ends any active automated review in the same
+//! transaction so no command or endpoint can mutate a review while leaving its
+//! automated review running.
+//! Even a refused reviewer write ends the automated review.
 
 use std::{
     fs::{self, File},
@@ -57,6 +72,9 @@ const LOCK_FILE: &str = ".lock";
 /// The file the process running a review's pass holds locked, inside its
 /// directory.
 const PASS_FILE: &str = ".pass";
+
+/// Lock file held by the process driving an automated review.
+const AUTOMATION_FILE: &str = ".automation";
 
 /// What a new `review.json` is written to before it replaces the old one.
 const TEMP_FILE: &str = ".review.json.tmp";
@@ -124,12 +142,15 @@ impl Store {
             .collect())
     }
 
-    /// The review `id`, with any pass or delegated review left by a process
-    /// that is gone recorded as interrupted.
+    /// Read review `id`, marking any unfinished pass, delegated review, or
+    /// automated review left by an exited process as `interrupted`.
     pub fn read(&self, id: ReviewId) -> Result<Review, String> {
         let review = self.peek(id)?;
-        let left = review.passes.running().is_some() || review.delegations.running().is_some();
-        if !left || !self.settle(id)? {
+        let unfinished = Unfinished {
+            run: review.passes.running().is_some() || review.delegations.running().is_some(),
+            automation: review.automations.running().is_some(),
+        };
+        if !self.settle(id, unfinished)? {
             return Ok(review);
         }
 
@@ -159,22 +180,51 @@ impl Store {
         lock::try_exclusive(&dir.join(PASS_FILE)).map_err(|error| format!("{dir}: {error}"))
     }
 
-    /// Record a pass or delegated review of the review `id` left without an
-    /// outcome as interrupted, when no process holds the review's `.pass` lock,
-    /// returning whether one was.
-    fn settle(&self, id: ReviewId) -> Result<bool, String> {
+    /// Acquire an exclusive non-blocking lock on the review's `.automation`
+    /// file, held until the returned [`File`] is dropped.
+    ///
+    /// Returns `Ok(None)` if another process already holds the lock.
+    pub fn lock_automation(&self, id: ReviewId) -> Result<Option<File>, String> {
         let dir = self.dir.join(id.as_str());
-        let Some(_held) =
-            lock::try_exclusive(&dir.join(PASS_FILE)).map_err(|error| format!("{dir}: {error}"))?
-        else {
-            return Ok(false);
+        self.peek(id)?;
+
+        lock::try_exclusive(&dir.join(AUTOMATION_FILE)).map_err(|error| format!("{dir}: {error}"))
+    }
+
+    /// Mark unfinished runs or automated reviews left by exited processes as
+    /// `interrupted`, returning whether any state changed.
+    ///
+    /// Acquires `.pass` only when a pass or delegated review is unfinished, and
+    /// `.automation` only when an automated review is unfinished.
+    /// Probing `.pass` while an automated review is waiting between runs could
+    /// briefly block the next run from acquiring it.
+    fn settle(&self, id: ReviewId, unfinished: Unfinished) -> Result<bool, String> {
+        let dir = self.dir.join(id.as_str());
+        let free = |file: &str, wanted: bool| {
+            if !wanted {
+                return Ok(None);
+            }
+
+            lock::try_exclusive(&dir.join(file)).map_err(|error| format!("{dir}: {error}"))
         };
+        let pass = free(PASS_FILE, unfinished.run)?;
+        let automation = free(AUTOMATION_FILE, unfinished.automation)?;
+        if pass.is_none() && automation.is_none() {
+            return Ok(false);
+        }
 
         let at = now();
-        self.change(id, |review, _| {
-            let passes = review.passes.interrupt(at);
-            let delegations = review.delegations.interrupt(at);
-            Ok(!passes.is_empty() || !delegations.is_empty())
+        self.change(id, Actor::Run, |review, _| {
+            let mut settled = false;
+            if pass.is_some() {
+                settled |= !review.passes.interrupt(at).is_empty();
+                settled |= !review.delegations.interrupt(at).is_empty();
+            }
+            if automation.is_some() {
+                settled |= !review.interrupt_automations(at).is_empty();
+            }
+
+            Ok(settled)
         })
     }
 
@@ -185,29 +235,33 @@ impl Store {
         }
     }
 
-    /// Apply `change` to the review `id`, holding the review's lock from
-    /// reading it to writing the result.
+    /// Apply `change` by `actor` to review `id`, holding the review `.lock`
+    /// from read through write.
     ///
-    /// `change` gets the review as `review.json` holds it, once any pass left
-    /// by a process that is gone is recorded as interrupted, and the blobs to
-    /// write file contents to.
-    /// Nothing is written when `change` fails, or leaves the review as it was;
-    /// otherwise the review's revision goes up by one.
-    /// A failure to read or write the review reaches the caller as an `E` made
-    /// from its message.
+    /// A write by [`Actor::Reviewer`] first ends any active automated review
+    /// ([`Review::take_over`]) in the same transaction, recording the latest
+    /// version before `change` snapshots a new one.
+    /// That takeover is persisted even if `change` returns an error.
+    ///
+    /// Runs after settling any abandoned passes or automated reviews left by
+    /// exited processes.
+    /// If `change` fails, its mutations are discarded; if nothing changed,
+    /// nothing is written; otherwise the review revision increments by 1.
     pub fn update<T, E: From<String>>(
         &self,
         id: ReviewId,
+        actor: Actor,
         change: impl FnOnce(&mut Review, &Blobs) -> Result<T, E>,
     ) -> Result<T, E> {
         self.read(id)?;
-        self.change(id, change)
+        self.change(id, actor, change)
     }
 
-    /// [`Store::update`], leaving a pass without an outcome as it is.
+    /// [`Store::update`] without running abandoned-lock recovery first.
     fn change<T, E: From<String>>(
         &self,
         id: ReviewId,
+        actor: Actor,
         change: impl FnOnce(&mut Review, &Blobs) -> Result<T, E>,
     ) -> Result<T, E> {
         let dir = self.dir.join(id.as_str());
@@ -219,7 +273,23 @@ impl Store {
 
         let mut review = read(&dir, id)?;
         let before = review.clone();
-        let value = change(&mut review, &self.blobs(id))?;
+        if actor == Actor::Reviewer {
+            review.take_over(now());
+        }
+        let taken_over = (review != before).then(|| review.clone());
+
+        let value = match change(&mut review, &self.blobs(id)) {
+            Ok(value) => value,
+            Err(refused) => {
+                // Persist the reviewer takeover even though `change` was
+                // refused, discarding any partial mutations from `change`.
+                if let Some(mut review) = taken_over {
+                    review.revision += 1;
+                    write(&dir, &review)?;
+                }
+                return Err(refused);
+            }
+        };
         if review != before {
             review.revision += 1;
             write(&dir, &review)?;
@@ -227,6 +297,27 @@ impl Store {
 
         Ok(value)
     }
+}
+
+/// Caller performing a write on a review.
+///
+/// Passed to [`Store::update`] so reviewer writes always end any active
+/// automated review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Actor {
+    /// The reviewer, via a CLI command or HTTP API endpoint.
+    Reviewer,
+
+    /// A pass, delegated review, or automated review driver and its model tool
+    /// calls.
+    Run,
+}
+
+/// Tracks which unfinished records need lock checks during recovery.
+#[derive(Debug, Clone, Copy)]
+struct Unfinished {
+    run: bool,
+    automation: bool,
 }
 
 /// Whether a `jp review serve` serves the store.

@@ -31,10 +31,15 @@
 //! The passages the reviewer approved are highlighted too ([`approved`]), those
 //! that changed since are listed with the comments ([`changed_since`]), and a
 //! line across the text says how far the file was read ([`read_line`]).
+//!
+//! Automated reviews that modified files appear as selectable diffs in the view
+//! picker ([`changed_automations`]).
 
 use std::ops::RangeInclusive;
 
-use jp_review_api::{AnchorRequest, Approval, Comment, Heading, ReadUntil, ReplySite, Status};
+use jp_review_api::{
+    AnchorRequest, Approval, Automation, Comment, Heading, ReadUntil, ReplySite, Status,
+};
 
 use crate::{
     actions,
@@ -512,6 +517,17 @@ pub fn site(kind: &Kind, in_file: bool, wide: bool) -> Site {
         | Kind::Answer { .. }
         | Kind::Settle { .. } => Site::Comments,
     }
+}
+
+/// Return `(number, [from, to])` for each finished automated review that
+/// changed files between its start and end versions.
+#[must_use]
+pub fn changed_automations(automations: &[Automation]) -> Vec<(u32, [u32; 2])> {
+    automations
+        .iter()
+        .filter_map(|automation| Some((automation.number, automation.span()?)))
+        .filter(|(_, [from, to])| from != to)
+        .collect()
 }
 
 /// Return `true` when selecting text in the file pane should offer the comment

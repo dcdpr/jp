@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, fmt};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::rename::Rename;
+use crate::{automation::Automation, rename::Rename};
 
 /// What `GET /api/reviews` answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,10 +146,54 @@ pub struct DetailReply {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<Profile>,
 
+    /// Active automated review on this review, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<ActiveAutomation>,
+
+    /// Default automated review settings from
+    /// `plugins.command.review.options.automate`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automate: Option<AutomateDefaults>,
+
     /// Review detail; omitted when the caller already holds the current
     /// revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Detail>,
+}
+
+/// Active automated review on a review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveAutomation {
+    pub number: u32,
+
+    /// Whether this server drives the automated review and can end it via `POST
+    /// /api/reviews/{id}/stop`.
+    pub stoppable: bool,
+
+    /// Scheduled next run; omitted while a run is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<UpcomingRun>,
+}
+
+/// Next run scheduled by an automated review, with the server countdown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpcomingRun {
+    pub round: u32,
+    pub kind: RunKind,
+
+    /// Number assigned to the pass or delegated review when it starts.
+    pub number: u32,
+
+    /// Seconds until the run starts according to the server clock (`0` once
+    /// due).
+    pub in_secs: u64,
+}
+
+/// Default settings for starting an automated review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutomateDefaults {
+    pub max_rounds: u32,
+    pub escalate: bool,
 }
 
 /// Active pass or delegated review on a review.
@@ -213,6 +257,10 @@ pub struct Detail {
     /// Every delegated review, in the order they were started.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delegations: Vec<Delegation>,
+
+    /// Automated reviews on this review, in start order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub automations: Vec<Automation>,
 
     pub comments: Vec<Comment>,
 
@@ -495,6 +543,16 @@ pub struct Proposal {
     /// opinion.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shared: bool,
+
+    /// Whether a referred proposal allows the assistant to edit files instead
+    /// of only evaluating it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edit: bool,
+
+    /// Automated review number that referred this proposal unread; `None` when
+    /// answered by the reviewer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<u32>,
 }
 
 /// How a pass ended.
@@ -943,6 +1001,16 @@ pub struct DelegationStarted {
     pub delegation: Delegation,
 }
 
+/// Response body for `POST /api/reviews/{id}/automations`, and for `POST
+/// /api/reviews/{id}/stop` when ending a waiting automated review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutomationReply {
+    pub review: String,
+
+    #[serde(flatten)]
+    pub automation: Automation,
+}
+
 /// Response body for `POST /api/reviews/{id}/stop` when a stop signal is sent.
 ///
 /// The final outcome is recorded once the turn exits.
@@ -1048,6 +1116,8 @@ pub enum Verdict {
     Answered,
     /// Suggests a change for the reviewer to apply, without making it.
     Suggest,
+    /// Defers the comment to the reviewer and ends the active automated review.
+    Escalate,
 }
 
 impl Verdict {
@@ -1057,7 +1127,12 @@ impl Verdict {
     pub fn changes(self) -> bool {
         match self {
             Self::Accept | Self::Amend => true,
-            Self::Decline | Self::Defer | Self::Ask | Self::Answered | Self::Suggest => false,
+            Self::Decline
+            | Self::Defer
+            | Self::Ask
+            | Self::Answered
+            | Self::Suggest
+            | Self::Escalate => false,
         }
     }
 }
@@ -1140,6 +1215,7 @@ impl fmt::Display for Verdict {
             Self::Ask => "ask",
             Self::Answered => "answered",
             Self::Suggest => "suggest",
+            Self::Escalate => "escalate",
         })
     }
 }

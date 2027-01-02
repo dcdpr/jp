@@ -32,6 +32,8 @@
 //! `jp review delegate` runs a delegated review, in which a model proposes
 //! comments with `review_propose` that the reviewer endorses, refers, or
 //! dismisses (`delegation`, `delegate`).
+//! `jp review automate` runs an automated review: rounds of a delegated review
+//! and a pass until a stop rule ends it (`automation`, `automate`).
 //!
 //! See: `docs/rfd/150-delegated-review.md`
 //!
@@ -60,6 +62,8 @@
 mod anchor;
 mod api;
 mod apply;
+mod automate;
+mod automation;
 mod browser;
 mod cmd;
 mod comments;
@@ -170,6 +174,21 @@ enum Commands {
     /// Each proposal is printed as it is stored; Ctrl-C stops the turn while
     /// keeping proposals already recorded.
     Delegate(DelegateArgs),
+
+    /// Run an automated review of delegated reviews and passes in rounds.
+    ///
+    /// Each round runs a delegated review under the selected profile, refers
+    /// its proposals to the assistant unread with edits allowed, and submits a
+    /// pass.
+    /// Any existing draft comments are included in the first pass.
+    ///
+    /// Stops when a delegated review proposes nothing, the assistant declines
+    /// every comment for two consecutive rounds, the round limit is reached,
+    /// the assistant escalates a comment, a run fails, you press Ctrl-C, or you
+    /// edit the review (any active run finishes first).
+    /// Pending proposals are referred alongside round 1; any referrals not sent
+    /// in a pass return to pending proposals when the automated review ends.
+    Automate(AutomateArgs),
 
     /// Serve the reviews over a JSON HTTP API, for a browser to review files
     /// in.
@@ -468,9 +487,19 @@ enum AnswerCommand {
     /// editing any files.
     /// The assistant answers with a suggested change to apply or reject, or by
     /// describing one; reply in the thread to question either.
+    /// With `--edit`, the assistant edits files for findings it agrees with, as
+    /// it does for reviewer comments.
     /// If any named proposal cannot be referred, no proposals in that review
     /// are changed.
-    Refer(AnswerArgs),
+    Refer {
+        #[command(flatten)]
+        answer: AnswerArgs,
+
+        /// Allow the assistant to edit files when it agrees with the proposals
+        /// instead of only evaluating them.
+        #[arg(long)]
+        edit: bool,
+    },
 
     /// Dismiss proposals from a delegated review.
     ///
@@ -519,7 +548,7 @@ impl AnswerCommand {
     fn run(self, ctx: &Context<'_>) -> Result<Output, String> {
         match self {
             Self::Endorse(answer) => answer.run(ctx, Answer::Endorse),
-            Self::Refer(answer) => answer.run(ctx, Answer::Refer),
+            Self::Refer { answer, edit } => answer.run(ctx, Answer::Refer { edit }),
             Self::Dismiss { answer, share } => answer.run(ctx, Answer::Dismiss { share }),
             Self::Apply { comment } => suggested::apply_command(ctx, comment),
             Self::Reject { comment } => suggested::reject_command(ctx, comment),
@@ -773,6 +802,43 @@ struct DelegateArgs {
     /// Optional message to the delegate, such as what to focus on.
     #[arg(short = 'm', long = "message", value_name = "BODY")]
     message: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+struct AutomateArgs {
+    /// Review ID (e.g. `R-1h4k2m9`).
+    id: ReviewId,
+
+    /// Delegated review profile name from
+    /// `plugins.command.review.options.delegate.profiles`; uses the default
+    /// profile when omitted.
+    #[arg(long, value_name = "NAME")]
+    profile: Option<String>,
+
+    /// Maximum number of rounds; defaults to
+    /// `plugins.command.review.options.automate.max_rounds` (10).
+    #[arg(long, value_name = "N")]
+    max_rounds: Option<u32>,
+
+    /// Disallow the assistant from replying `escalate` to end the automated
+    /// review and defer a comment to you.
+    #[arg(long)]
+    no_escalate: bool,
+
+    /// Optional instructions for the delegate, sent with round 1.
+    #[arg(short = 'm', long = "message", value_name = "BODY")]
+    message: Option<String>,
+}
+
+impl AutomateArgs {
+    fn request(self) -> automate::Request {
+        automate::Request::new(
+            self.profile,
+            self.max_rounds,
+            self.no_escalate.then_some(false),
+            self.message,
+        )
+    }
 }
 
 impl SubmitArgs {
@@ -1057,6 +1123,11 @@ fn handle_command(
             let ctx = Context::new(init, &options)?;
             let request = delegate::Request::new(delegate.profile, delegate.message);
             delegate::delegate(&ctx, delegate.id, &request, &mut stdin, &mut stdout)
+        }),
+        Commands::Automate(automate) => read_options(init, &overrides).and_then(|options| {
+            let ctx = Context::new(init, &options)?;
+            let id = automate.id;
+            automate::automate(&ctx, id, &automate.request(), stdin, &mut stdout)
         }),
         Commands::Serve(serve) => {
             let open = serve.open.then_some(browser);

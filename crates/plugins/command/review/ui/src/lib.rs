@@ -14,10 +14,10 @@
 //!   `popover`, `actions`, `composer`, `poll`, `text`, and the URLs, calls, and
 //!   answers of `client` are pure, and tested on the host.
 //! - `client`, `dom`, `highlight`, `capture`, `seat`, and the views (`app`,
-//!   `list`, `review`, `card`, `compose`, `widget`) touch the browser:
-//!   `highlight` through the CSS Custom Highlight API, `capture` through the
-//!   selection API, and `seat` by moving an element; the browser tests in
-//!   `tests/` drive the three in a headless browser.
+//!   `list`, `review`, `card`, `compose`, `automating`, `widget`) touch the
+//!   browser: `highlight` through the CSS Custom Highlight API, `capture`
+//!   through the selection API, and `seat` by moving an element; the browser
+//!   tests in `tests/` drive the three in a headless browser.
 //!
 //! The views are styled with Tailwind CSS utility classes, which `just
 //! build-ui` compiles `style.css` for from the class names in these sources;
@@ -27,6 +27,7 @@
 
 pub mod actions;
 mod app;
+mod automating;
 pub mod blocks;
 pub mod capture;
 mod card;

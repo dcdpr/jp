@@ -14,8 +14,11 @@
 //! offsets alongside line/column ranges.
 //!
 //! [`progress`] implements endpoints for recording approvals and read progress,
-//! and [`renames`] implements the endpoint for recording tracked-file renames.
+//! [`renames`] implements the endpoint for recording tracked-file renames, and
+//! [`automations`] parses start/stop requests and builds active automation
+//! status for API responses.
 
+pub(crate) mod automations;
 pub(crate) mod progress;
 pub(crate) mod renames;
 
@@ -25,10 +28,10 @@ use chrono::{DateTime, Utc};
 use doc::{author, heading::headings};
 use jp_plugin::message::OutputFormat;
 use jp_review_api::{
-    AnchorRequest, AnswerRequest, DelegationRequest, DetailQuery, DetailReply, DiffQuery,
-    EditRequest, ErrorBody, FileQuery, FileReply, Format, Heading, Listing, NewCommentRequest,
-    NewReview, PassRequest, Recorded, ReplyRequest, Resolved, RunKind, Running, SettleRequest,
-    Settled, StopRequest, Unreadable, WithdrawQuery, Withdrawal,
+    AnchorRequest, AnswerRequest, AutomateDefaults, DelegationRequest, DetailQuery, DetailReply,
+    DiffQuery, EditRequest, ErrorBody, FileQuery, FileReply, Format, Heading, Listing,
+    NewCommentRequest, NewReview, PassRequest, Recorded, ReplyRequest, Resolved, RunKind, Running,
+    SettleRequest, Settled, Unreadable, WithdrawQuery, Withdrawal,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -44,7 +47,7 @@ use crate::{
     pass::{PassRef, Unspanned},
     renames::RenameRefusal,
     snapshot::{self, Tree},
-    store::{Blobs, Store, now},
+    store::{Actor, Blobs, Store, now},
     submit::{self, Request, Run},
     suggested,
     text::{Range, Text},
@@ -156,6 +159,7 @@ impl ApiError {
             | Refusal::PassRunning(_)
             | Refusal::DelegationRunning(_)
             | Refusal::NotDelegating(_)
+            | Refusal::Automation(_)
             | Refusal::Proposals(_)
             | Refusal::Suggestion(..)
             | Refusal::Rename(_) => StatusCode::CONFLICT,
@@ -214,19 +218,6 @@ pub(crate) fn pass_request(id: ReviewId, request: PassRequest) -> Result<Request
 /// The delegated review `request` asks for.
 pub(crate) fn delegation_request(request: DelegationRequest) -> delegate::Request {
     delegate::Request::new(request.profile, request.message)
-}
-
-/// The run `request` names to stop: a pass or a delegated review, or whichever
-/// runs when it names neither.
-pub(crate) fn stop_target(request: &StopRequest) -> Result<Option<Run>, ApiError> {
-    match (request.pass, request.delegation) {
-        (Some(_), Some(_)) => Err(ApiError::invalid(
-            "Name a pass or a delegated review to stop, not both.",
-        )),
-        (Some(pass), None) => Ok(Some(Run::Pass(pass))),
-        (None, Some(delegation)) => Ok(Some(Run::Delegation(delegation))),
-        (None, None) => Ok(None),
-    }
 }
 
 /// What kind of turn `run` is, as the API says it.
@@ -350,17 +341,27 @@ pub(crate) fn create(ctx: &Context<'_>, request: &NewReview) -> Result<Reply, Ap
     Reply::new(StatusCode::CREATED, &view::summary(id, &review))
 }
 
-/// `GET /api/reviews/{id}`: return the running pass or delegated review,
-/// whether the working tree changed since the latest version, the profiles a
-/// delegated review can run under, and (unless `query.revision` is current) the
-/// review with its comments projected into `query.version`.
+/// Runs currently owned by this server process for a review.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LocalRuns {
+    pub run: Option<Run>,
+
+    /// Number of the automated review driven by this server, if any.
+    pub automation: Option<u32>,
+}
+
+/// `GET /api/reviews/{id}`: return the active pass or delegated review, active
+/// automated review and scheduled next run, working-tree status, delegated
+/// review profiles, and (unless `query.revision` is current) the review detail
+/// with comments projected into `query.version`.
 ///
-/// `here` is the run this server runs for `id`, if any.
+/// `local` identifies any run and automated review driven by this server for
+/// `id`.
 pub(crate) fn detail(
     workspace: &Workspace,
     id: ReviewId,
     query: &DetailQuery,
-    here: Option<Run>,
+    local: LocalRuns,
 ) -> Result<Reply, ApiError> {
     let store = &workspace.store;
     let review = read(store, id)?;
@@ -371,7 +372,7 @@ pub(crate) fn detail(
     } else {
         Texts::default()
     };
-    let running = running(&review, here);
+    let running = running(&review, local.run);
     // A running pass records the files when it ends, and a file that can't be
     // read can't be what a version holds.
     let tree = Tree::new(&workspace.root, &workspace.options, store.dir());
@@ -391,6 +392,11 @@ pub(crate) fn detail(
         working_tree_changed,
         missing,
         profiles: workspace.options.profiles(),
+        automation: automations::active_automation(&review, local.automation, now()),
+        automate: Some(AutomateDefaults {
+            max_rounds: workspace.options.automate.max_rounds,
+            escalate: workspace.options.automate.escalate,
+        }),
         review: changed.then(|| view::detail(id, &review, shown, &texts)),
     })
 }
@@ -552,7 +558,7 @@ pub(crate) fn comment(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    let number = ctx.store.update(id, |review, blobs| {
+    let number = ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| ApiError::refused(id, &refusal))?;
@@ -588,7 +594,7 @@ pub(crate) fn edit(
     let id = comment.review;
     exists(&ctx.store, id)?;
 
-    ctx.store.update(id, |review, blobs| {
+    ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| ApiError::refused(id, &refusal))?;
@@ -626,7 +632,7 @@ pub(crate) fn move_comment(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    ctx.store.update(id, |review, blobs| {
+    ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| ApiError::refused(id, &refusal))?;
@@ -651,7 +657,7 @@ pub(crate) fn withdraw(
 ) -> Result<Reply, ApiError> {
     let id = comment.review;
     exists(store, id)?;
-    let withdrawn = store.update(id, |review, _| {
+    let withdrawn = store.update(id, Actor::Reviewer, |review, _| {
         review
             .withdraw(comment.number, query.draft)
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -675,7 +681,7 @@ pub(crate) fn reply(
     let author = author::resolve(&ctx.root, ctx.config)?;
     let at = now();
 
-    ctx.store.update(id, |review, _| {
+    ctx.store.update(id, Actor::Reviewer, |review, _| {
         review
             .reply(comment.number, author, at, request.body.trim().to_owned())
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -693,7 +699,7 @@ pub(crate) fn resolve(store: &Store, comment: CommentRef) -> Result<Reply, ApiEr
     let id = comment.review;
     exists(store, id)?;
     let at = now();
-    let outcome = store.update(id, |review, _| {
+    let outcome = store.update(id, Actor::Reviewer, |review, _| {
         review
             .resolve(comment.number, at)
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -733,7 +739,7 @@ pub(crate) fn reject_suggestion(store: &Store, comment: CommentRef) -> Result<Re
 pub(crate) fn reopen_comment(store: &Store, comment: CommentRef) -> Result<Reply, ApiError> {
     let id = comment.review;
     exists(store, id)?;
-    store.update(id, |review, _| {
+    store.update(id, Actor::Reviewer, |review, _| {
         comments::reopen_in(review, comment.number)
             .map_err(|refusal| ApiError::refused(id, &refusal))
     })?;
@@ -759,7 +765,7 @@ pub(crate) fn record(ctx: &Context<'_>, id: ReviewId) -> Result<Reply, ApiError>
         .ok_or_else(|| ApiError::conflict(submit::held(id)))?;
     let at = now();
 
-    let (version, recorded) = ctx.store.update(id, |review, blobs| {
+    let (version, recorded) = ctx.store.update(id, Actor::Reviewer, |review, blobs| {
         review
             .writable()
             .map_err(|refusal| ApiError::refused(id, &refusal))?;
@@ -786,9 +792,8 @@ pub(crate) fn record(ctx: &Context<'_>, id: ReviewId) -> Result<Reply, ApiError>
     })
 }
 
-/// Why `POST /api/reviews/{id}/stop` stops nothing, when the server runs no
-/// pass or delegated review of the review `id`: another process runs one, or
-/// none runs.
+/// Return a conflict error for `POST /api/reviews/{id}/stop` when this server
+/// runs no pass, delegated review, or automated review for `id`.
 pub(crate) fn unstoppable(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
     let review = read(store, id)?;
     let run = review
@@ -801,13 +806,19 @@ pub(crate) fn unstoppable(store: &Store, id: ReviewId) -> Result<Reply, ApiError
                 .running()
                 .map(|delegation| Run::Delegation(delegation.number))
         });
+    let automation = review.automations.running().map(|found| found.number);
 
-    Err(ApiError::conflict(match run {
-        Some(run) => format!(
+    Err(ApiError::conflict(match (run, automation) {
+        (Some(run), _) => format!(
             "{} of {id} runs in another process; stop it where it runs.",
             run.name()
         ),
-        None => format!("No pass or delegated review of {id} is running."),
+        (None, Some(number)) => format!(
+            "Automated review {number} of {id} runs in another process; stop it where it runs."
+        ),
+        (None, None) => {
+            format!("No pass, delegated review, or automated review of {id} is running.")
+        }
     }))
 }
 
@@ -815,7 +826,7 @@ pub(crate) fn unstoppable(store: &Store, id: ReviewId) -> Result<Reply, ApiError
 /// answer a proposal with `answer` and the optional note in `request`.
 ///
 /// For dismissals, `request.share` sends the proposal to the assistant on the
-/// next pass.
+/// next pass; for referrals, `request.edit` allows the assistant to edit files.
 pub(crate) fn answer(
     ctx: &Context<'_>,
     comment: CommentRef,
@@ -826,9 +837,9 @@ pub(crate) fn answer(
     exists(&ctx.store, id)?;
     let at = now();
     let note = note(ctx, at, request.note.as_deref())?;
-    let answer = with_share(answer, request.share);
+    let answer = with_flags(answer, request.share, request.edit);
 
-    ctx.store.update(id, |review, _| {
+    ctx.store.update(id, Actor::Reviewer, |review, _| {
         review
             .answer_proposal(comment.number, answer, at, note)
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -856,8 +867,8 @@ pub(crate) fn settle(
     let named = (!request.comments.is_empty()).then_some(request.comments.as_slice());
     let at = now();
     let note = note(ctx, at, request.note.as_deref())?;
-    let answer = with_share(answer, request.share);
-    let numbers = ctx.store.update(id, |review, _| {
+    let answer = with_flags(answer, request.share, request.edit);
+    let numbers = ctx.store.update(id, Actor::Reviewer, |review, _| {
         delegate::answer_all(review, named, answer, at, note.as_ref())
             .map_err(|refusal| ApiError::refused(id, &refusal))
     })?;
@@ -869,18 +880,20 @@ pub(crate) fn settle(
     };
     match answer {
         Answer::Endorse => settled.endorsed = numbers,
-        Answer::Refer => settled.referred = numbers,
+        Answer::Refer { .. } => settled.referred = numbers,
         Answer::Dismiss { .. } => settled.dismissed = numbers,
     }
 
     Reply::new(StatusCode::OK, &settled)
 }
 
-/// Apply `share` to dismissals and ignore it for other answers.
-fn with_share(answer: Answer, share: bool) -> Answer {
+/// Apply `share` to dismissals and `edit` to referrals, ignoring each for the
+/// other answers.
+fn with_flags(answer: Answer, share: bool, edit: bool) -> Answer {
     match answer {
         Answer::Dismiss { .. } => Answer::Dismiss { share },
-        Answer::Endorse | Answer::Refer => answer,
+        Answer::Refer { .. } => Answer::Refer { edit },
+        Answer::Endorse => answer,
     }
 }
 
@@ -906,7 +919,7 @@ fn note(
 pub(crate) fn close(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
     exists(store, id)?;
     let at = now();
-    store.update(id, |review, _| {
+    store.update(id, Actor::Reviewer, |review, _| {
         review
             .close(at)
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -918,7 +931,9 @@ pub(crate) fn close(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
 /// `POST /api/reviews/{id}/reopen`: open a closed review again.
 pub(crate) fn reopen(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
     exists(store, id)?;
-    store.update(id, |review, _| Ok::<_, ApiError>(review.reopen()))?;
+    store.update(id, Actor::Reviewer, |review, _| {
+        Ok::<_, ApiError>(review.reopen())
+    })?;
 
     Reply::new(StatusCode::OK, &view::summary(id, &store.read(id)?))
 }

@@ -1,4 +1,7 @@
-use jp_review_api::{AnchorRequest, AnchorView, Move, Placed, Replaced, Reply, ReplySite, Role};
+use jp_review_api::{
+    AnchorRequest, AnchorView, AutomationEnded, Move, Placed, Reason, Replaced, Reply, ReplySite,
+    Role,
+};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -731,6 +734,42 @@ fn a_wide_screen_opens_the_composer_under_the_button_that_asked_for_it() {
     );
     // A range of a file or a version that isn't the one shown.
     assert_eq!(site(&range("b.md", 2), false, true), Site::Comments);
+}
+
+fn automation(number: u32, ended: Option<u32>) -> Automation {
+    let at = "2026-12-08T10:00:00Z".parse().unwrap();
+
+    Automation {
+        number,
+        author: "Jane".to_owned(),
+        created_at: at,
+        profile: "rfd".to_owned(),
+        max_rounds: 5,
+        escalate: true,
+        version: 2,
+        runs: vec![],
+        next: None,
+        ending: None,
+        ended: ended.map(|version| AutomationEnded {
+            reason: Reason::NothingProposed,
+            at,
+            version: Some(version),
+            comments: vec![],
+            error: None,
+        }),
+    }
+}
+
+#[test]
+fn the_automated_reviews_that_changed_the_files_name_their_versions() {
+    let automations = [
+        automation(1, Some(2)),
+        automation(2, Some(5)),
+        automation(3, None),
+    ];
+
+    assert_eq!(changed_automations(&automations), [(2, [2, 5])]);
+    assert_eq!(changed_automations(&[]), []);
 }
 
 #[test]

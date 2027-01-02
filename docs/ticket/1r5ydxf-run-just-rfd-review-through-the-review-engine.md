@@ -94,5 +94,94 @@ The Bear note lookups of both recipes are removed with them.
 - [ ] Add the persona that files its findings as comments.
 - [ ] Rewrite `just rfd-review` on `jp review`, and remove `just rfd-triage`.
 
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2027-01-01T23:18:57Z
+
+Delegated reviews ([RFD 150]) and automated reviews (T-2cce28n) were built after
+this ticket was filed.
+Between them, six of the seven steps are covered in another shape, leaving only
+the recipes.
+
+## Capabilities already implemented
+
+| Step in this ticket                                                        | What covers it                                                                                                                                                                      |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A pass that writes for the reviewer                                        | A delegated review. The model files findings with `review_propose`, as proposals.                                                                                                   |
+| Keep it from sending the author's drafts, and send it the answered threads | A delegated review sends nothing to the assistant, and each run includes all current threads.                                                                                       |
+| A conversation per side                                                    | The delegate runs in a conversation of its own (`Refusal::Delegate`).                                                                                                               |
+| A configuration per side                                                   | Profiles under `plugins.command.review.options.delegate.profiles`, from the CLI and the browser. This workspace has `rfd`, which is `personas/rfd-reviewer` plus `review/delegate`. |
+| Longer findings                                                            | `delegate.max_chars`, 2000 by default.                                                                                                                                              |
+| A persona that files findings as comments                                  | `delegate.toml` tells the delegate to keep a persona's judgement and drop its layout, so `personas/rfd-reviewer` is used as it is.                                                  |
+
+One difference from the description: a proposal is not a reviewer draft.
+The author cannot edit or withdraw a proposal; instead, the author endorses,
+refers, or dismisses it with an optional note.
+
+## What is left
+
+Only the last step remains: rewrite `just rfd-review` on `jp review`, and remove
+`just rfd-triage` along with the Bear note lookups.
+The recipe becomes:
+
+1. Find the open review titled `rfd-review:NNN` (`jp -F json review ls`), or
+   start one (`jp review start FILE --title rfd-review:NNN`).
+2. Run `jp review delegate ID --profile rfd -m PROMPT`.
+3. Open it (`jp review open ID`).
+
+Triage then consists of the author answering the proposals and clicking
+**Send**.
+
+## Automated reviews as the unattended variant
+
+`jp review automate ID --profile rfd --max-rounds N` runs the delegated review,
+refers its proposals to the assistant unread with edits allowed, sends the pass,
+and repeats until a stop rule ends it.
+The assistant's verdicts replace the manual triage step between rounds.
+Details a recipe must handle:
+
+- **Unreviewed edits.** Automated reviews edit the RFD for findings the reviewer
+  has not read, so the recipe should make automation opt-in (for example, `just
+  rfd-review NNN` for a delegated review and a flag for automation).
+- **Pending proposals are included.** `jp review automate` is refused while a
+  pass or delegated review is running, but accepts pending proposals and refers
+  them alongside round 1.
+  Any proposals it referred that were not sent in a pass revert to pending
+  proposals when the automated review ends.
+- **Exit codes.** `jp review automate` exits non-zero only when a run fails or
+  the driving process loses its host.
+  Ending as `escalated`, `max_rounds`, `declined_twice`, `taken_over`, or
+  `cancelled` exits 0.
+  Use `jp -F json review automate` to inspect `ended.reason` in scripts.
+- **Diff command output.** When finished, it prints `jp review diff ID --from N
+  --to M` so the author can inspect all changes.
+
+## One live run
+
+On a scratch review of a small RFD-shaped file with two planted contradictions,
+under the `rfd` profile:
+
+- The delegate filed two proposals, each opening with its bucket (`INTERFACE:`),
+  so the persona's classification survived `delegate.toml` without a persona
+  variant.
+  Because this was one run on one small file, it does not settle RFD 150's open
+  question on persona fit.
+- The assistant edited the file and replied `accept` and `amend`, the second
+  delegated review proposed nothing, and the automated review ended as
+  `nothing_proposed` after two rounds.
+
+Manual terminal testing of `jp review automate` (including Ctrl-C handling) is
+still pending; coverage so far is host tests only.
+
+## Scope
+
+RFD 150 lists moving both `just rfd-review` and `just pr-review` as this
+ticket's work, while this ticket covers only the RFD recipes.
+The PR recipes are tracked in T-2ah837b.
+
 [RFD 136]: ../rfd/136-review-engine-for-workspace-files.md
 [RFD 140]: ../rfd/140-browser-frontend-for-the-review-engine.md
+[RFD 150]: ../rfd/150-delegated-review.md

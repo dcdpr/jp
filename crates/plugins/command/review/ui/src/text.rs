@@ -2,8 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use jp_review_api::{
-    Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Suggestion,
-    Version, line_ending_notes,
+    Automation, Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running,
+    Suggestion, UpcomingRun, Version, line_ending_notes,
 };
 
 use crate::{lines::Lines, route::Showing};
@@ -117,6 +117,10 @@ pub fn showing(showing: Showing, latest: u32) -> (String, String) {
         Showing::Version(version) => (format!("Version {version}"), format!("v{version}")),
         Showing::Pass(pass) => (format!("Pass {pass} changes"), format!("Pass {pass}")),
         Showing::Compare => ("Compare versions".to_owned(), "Compare".to_owned()),
+        Showing::Automation { number, .. } => (
+            format!("Automated review {number} changes"),
+            format!("Auto {number}"),
+        ),
     }
 }
 
@@ -251,6 +255,56 @@ pub fn running(running: &Running) -> String {
     format!("{name} running in another process")
 }
 
+/// Format the countdown label for an upcoming automated review run in wide and
+/// compact forms (e.g. `Pass 3 starts in 5s` and `Pass 3 in 5s`).
+#[must_use]
+pub fn upcoming(next: &UpcomingRun) -> (String, String) {
+    let (wide, narrow) = match next.kind {
+        RunKind::Pass => ("Pass", "Pass"),
+        RunKind::Delegation => ("Delegated review", "Review"),
+    };
+    let (number, secs) = (next.number, next.in_secs);
+
+    (
+        format!("{wide} {number} starts in {secs}s"),
+        format!("{narrow} {number} in {secs}s"),
+    )
+}
+
+/// Format the status or completion summary for an automated review.
+#[must_use]
+pub fn automation(automation: &Automation) -> String {
+    if let Some(summary) = automation.summary() {
+        return summary;
+    }
+
+    if automation.ending.is_some() {
+        return format!(
+            "Automated review {} will end when the current run finishes: you changed the review.",
+            automation.number
+        );
+    }
+
+    match automation.rounds() {
+        0 => format!("Automated review {} is starting.", automation.number),
+        round => format!(
+            "Automated review {} is in round {round} of at most {}.",
+            automation.number, automation.max_rounds
+        ),
+    }
+}
+
+/// Note explaining that `count` pending proposals will also be referred when
+/// the automated review starts.
+#[must_use]
+pub fn automation_includes_proposals(count: usize) -> String {
+    if count == 1 {
+        return "The waiting proposal will also be referred.".to_owned();
+    }
+
+    format!("All {count} waiting proposals will also be referred.")
+}
+
 /// How many proposals the comments list waits on the reader: `1 proposal
 /// waiting`, `3 proposals waiting`.
 #[must_use]
@@ -325,14 +379,25 @@ pub fn proposed(proposal: &Proposal, reply_to: Option<u32>) -> String {
         proposal.dismissed_at,
         proposal.shared,
     ) {
-        (Some(_), ..) => "endorsed by you",
-        (None, Some(_), ..) => "referred by you to the assistant",
-        (None, None, Some(_), true) => "dismissed by you and shown to the assistant",
-        (None, None, Some(_), false) => "dismissed by you",
-        (None, None, None, _) => "waiting for your answer",
+        (Some(_), ..) => "endorsed by you".to_owned(),
+        (None, Some(_), ..) => referred_status(proposal),
+        (None, None, Some(_), true) => "dismissed by you and shown to the assistant".to_owned(),
+        (None, None, Some(_), false) => "dismissed by you".to_owned(),
+        (None, None, None, _) => "waiting for your answer".to_owned(),
     };
 
     format!("{from}, {answered}")
+}
+
+/// Format the referrer and edit permission clause for a referred proposal.
+fn referred_status(proposal: &Proposal) -> String {
+    match (proposal.automation, proposal.edit) {
+        (Some(number), _) => {
+            format!("referred by automated review {number} to the assistant, unanswered by you")
+        }
+        (None, true) => "referred by you to the assistant, with edits allowed".to_owned(),
+        (None, false) => "referred by you to the assistant".to_owned(),
+    }
 }
 
 /// How a delegated review ended: `Delegated review 1 (RFD review) completed`;
