@@ -18,6 +18,11 @@
 //! A store configured with a relative `dir` inside a checkout belongs to that
 //! single checkout, and its reviews do not record a checkout ([`StoreScope`]).
 //! Every other store, the default user-local store included, is shared.
+//!
+//! A process holds the plugin options of its own checkout only.
+//! A comparison review is snapshotted with the comparison commands its checkout
+//! configures, so only a process running in that checkout reads its working
+//! tree ([`comparison_configured_elsewhere`]).
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -25,7 +30,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use jp_plugin::message::{InitMessage, RootInfo};
 use serde::{Deserialize, Serialize};
 
-use crate::{id::ReviewId, store::Store};
+use crate::{id::ReviewId, model::Review, store::Store};
 
 /// Checkout metadata persisted in `review.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +152,25 @@ pub(crate) enum Owner {
     /// recorded checkout, or the current checkout once its directory is
     /// removed.
     Removed(Checkout),
+}
+
+/// Return the checkout that configures the comparison of `review`, when `owner`
+/// is a live checkout other than the current one.
+///
+/// A comparison review stores the name of its comparison, and each checkout
+/// configures the commands behind that name.
+/// The current process holds the configuration of its own checkout only, so it
+/// cannot snapshot the working tree of a review this function returns a
+/// checkout for.
+/// Returns `None` for a review of named files.
+pub(crate) fn comparison_configured_elsewhere<'o>(
+    review: &Review,
+    owner: &'o Owner,
+) -> Option<&'o LiveCheckout> {
+    match owner {
+        Owner::Elsewhere(live) if review.comparison.is_some() => Some(live),
+        _ => None,
+    }
 }
 
 /// Policy for [`Checkouts::claim`] when a review's checkout no longer exists.
@@ -296,12 +320,25 @@ impl<'a> Checkouts<'a> {
 
     /// Return the root directory for reading and writing files of review `id`.
     ///
-    /// Returns [`Error::Elsewhere`] if the review's checkout no longer exists.
+    /// Returns [`Error::Elsewhere`] if the review's checkout no longer exists,
+    /// or if the review is a comparison review of another checkout, whose
+    /// comparison commands this process does not hold
+    /// ([`comparison_configured_elsewhere`]).
     pub(crate) fn checkout_root(&self, store: &Store, id: ReviewId) -> Result<Utf8PathBuf, Error> {
         let review = store.peek(id).map_err(Error::Failed)?;
         let owner = self
             .owner(review.checkout.as_ref())
             .map_err(Error::Failed)?;
+        if let (Some(live), Some(compared)) = (
+            comparison_configured_elsewhere(&review, &owner),
+            &review.comparison,
+        ) {
+            return Err(Error::Elsewhere(format!(
+                "{id} belongs to checkout `{}`, which configures its `{}` comparison, so its \
+                 working tree can only be read from that checkout.",
+                live.checkout.name, compared.name
+            )));
+        }
 
         self.root_of(&owner).map(Utf8Path::to_owned).map_err(|was| {
             Error::Elsewhere(format!(

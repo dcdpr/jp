@@ -245,3 +245,24 @@ Adopting a review now goes through `Store::update`, so it increments the review
 revision.
 
 The list page poll also refreshes the start form's checkout list.
+
+-----
+
+- **From**: jp
+- **Date**: 2027-01-02T10:14:59Z
+
+Limits found in review of the pull request, after comparison reviews (#1554)
+landed on `main`:
+
+- **Comparison reviews are snapshotted only from their own checkout.** Each
+  checkout configures the commands behind a comparison name, and a command or
+  server holds the options of its own checkout only.
+  From another checkout, the working-tree notice is not shown, and recording a
+  version, `--at`, applying a suggestion, and recording a rename are refused
+  with an error naming the review's checkout.
+  Stored versions stay readable and commentable.
+  T-2agkffj reads `comparisons`, `generated`, and `base` from the review's
+  checkout and removes the refusal.
+- **Command output is passed through.** The error output of a configured `base`
+  or comparison command can contain a checkout path.
+  RFD 136 limits the no-paths rule to messages the review engine writes.

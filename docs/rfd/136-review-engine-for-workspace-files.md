@@ -541,6 +541,15 @@ When a command or the server needs files from a different checkout, it resolves
   This covers the working-tree notice, missing-file warnings, `POST
   /api/reviews/{id}/versions`, `--at`, applying a suggestion, and recording a
   rename.
+- **Comparison reviews.** Each checkout configures the commands behind a
+  comparison name, and a command or server holds the options of its own checkout
+  only.
+  The working tree of a comparison review is therefore read only from the
+  review's checkout.
+  From another checkout, the working-tree notice is not shown, and `POST
+  /api/reviews/{id}/versions`, `--at`, applying a suggestion, and recording a
+  rename are refused with an error naming the review's checkout.
+  Stored versions stay readable and commentable from every checkout.
 - **Passes and delegated reviews.** Turns run in the invoking process's
   checkout, so `submit`, `delegate`, and the server refuse reviews belonging to
   another checkout.
@@ -569,10 +578,13 @@ When a command or the server needs files from a different checkout, it resolves
   checkout, so those stores are shared and record checkouts, even when the
   directory lies inside one checkout.
 
-Nothing stored in a review, sent over HTTP, or returned to the assistant
-includes the filesystem path of a checkout or of the store.
-Errors identify files by their path relative to the checkout root and checkouts
-by their directory name.
+Messages the review engine writes, whether stored in a review, sent over HTTP,
+or returned to the assistant, do not include the filesystem path of a checkout
+or of the store.
+They identify files by their path relative to the checkout root and checkouts by
+their directory name.
+The error output of a configured `base` or comparison command is passed through
+as the command printed it, so it can contain such a path.
 
 ### Passes and the Conversation
 

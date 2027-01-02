@@ -1,4 +1,7 @@
-use std::fs::{self, File};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+};
 
 use camino_tempfile::Utf8TempDir;
 use jp_review_api::{ReadQuery, RenameRequest};
@@ -16,7 +19,9 @@ use crate::{
     model::{self, Verdict},
     pass::{Ended, NewPass, Outcome},
     store::hash_bytes,
-    tests::test_support::{MockRoots, OTHER_KEY, ROOT_KEY, live_checkout},
+    tests::test_support::{
+        MockRoots, OTHER_KEY, ROOT_KEY, commit, git, git_options, init_repository, live_checkout,
+    },
 };
 
 /// What `docs/a.md` holds when a test starts.
@@ -668,6 +673,84 @@ fn the_working_tree_is_recorded_from_the_checkout_of_the_review() {
     })
     .unwrap();
     assert_eq!(body(&held)["source"], "# In feature\n");
+}
+
+/// `feature` compares its branch with `main`, and `notes` defines the same
+/// comparison name as the uncommitted changes.
+/// Snapshotting `feature` with the definition of `notes` would record a version
+/// in which `a.md` left the review.
+#[test]
+fn a_comparison_review_of_another_checkout_is_not_snapshotted_by_the_server() {
+    let tmp = Utf8TempDir::new().unwrap();
+    let notes = tmp.path().join("notes");
+    let feature = tmp.path().join("feature");
+    fs::create_dir(&notes).unwrap();
+    fs::create_dir(&feature).unwrap();
+    init_repository(&feature);
+    fs::write(feature.join("a.md"), "one\ntwo\n").unwrap();
+    commit(&feature);
+    git(&feature, &["checkout", "--quiet", "-b", "topic"]);
+    fs::write(feature.join("a.md"), "one\nTWO\n").unwrap();
+    commit(&feature);
+    let mut redefined = git_options();
+    let uncommitted = redefined["comparisons"]["uncommitted"]["diff"].clone();
+    redefined["comparisons"]["branch"]["diff"] = uncommitted;
+    let store = Store::new(tmp.path().join("user/review"));
+    let listed = MockRoots::of(vec![
+        live_checkout(ROOT_KEY, &notes),
+        live_checkout(OTHER_KEY, &feature),
+    ]);
+    let seen_from = |here: LiveCheckout, roots: Box<dyn Roots>, options: Options| Workspace {
+        checkouts: Arc::new(Checkouts::new(here, StoreScope::Shared, roots)),
+        store: store.clone(),
+        config: json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
+        options,
+    };
+    let server = seen_from(
+        live_checkout(ROOT_KEY, &notes),
+        Box::new(listed),
+        Options::read(&redefined).unwrap(),
+    );
+    let command = seen_from(
+        live_checkout(OTHER_KEY, &feature),
+        Box::new(NoHostRoots),
+        Options::read(&git_options()).unwrap(),
+    );
+    let ctx = command.context();
+    let subject = Subject::Comparison {
+        name: Some("branch"),
+        args: &BTreeMap::new(),
+    };
+    let (id, _) = cmd::create(&ctx, ctx.checkouts.here(), subject, None, None).unwrap();
+
+    let polled = body(&detail(&server, id, &DetailQuery::default(), None).unwrap());
+    let from_notes = record(&server.context(), id);
+    let versions = server.store.peek(id).unwrap().versions.len();
+    let from_feature = record(&command.context(), id).unwrap();
+
+    assert_eq!(
+        polled["checkout"],
+        json!({ "name": "feature", "here": false })
+    );
+    assert_eq!(
+        polled["working_tree_changed"], false,
+        "the server holds no definition of the comparison to snapshot with"
+    );
+    assert_eq!(
+        from_notes,
+        Err(ApiError::conflict(format!(
+            "{id} belongs to checkout `feature`, which configures its `branch` comparison, so its \
+             working tree can only be read from that checkout."
+        )))
+    );
+    assert_eq!(versions, 2, "no version should be recorded");
+    assert_eq!(
+        (from_feature.status, body(&from_feature)),
+        (
+            StatusCode::OK,
+            json!({ "review": id.to_string(), "version": 2, "recorded": false })
+        )
+    );
 }
 
 #[test]

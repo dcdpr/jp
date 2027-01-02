@@ -43,7 +43,7 @@ use serde_json::Value;
 
 use crate::{
     anchor::{Anchor, Target},
-    checkout::Checkouts,
+    checkout::{self, Checkouts},
     cmd::{self, Context, Subject, load, to_json},
     comments, delegate,
     delegation::Answer,
@@ -397,7 +397,11 @@ pub(crate) fn detail(
     // counts as changed. A removed checkout has no files to record, and none to
     // report missing.
     let root = workspace.checkouts.root_of(&owner).ok();
-    let tree = root.map(|root| Tree::new(root, &workspace.options, store.dir()));
+    // The options of this server are those of its own checkout, which may
+    // define the comparison of a review of another checkout differently.
+    let tree = root
+        .filter(|_| checkout::comparison_configured_elsewhere(&review, &owner).is_none())
+        .map(|root| Tree::new(root, &workspace.options, store.dir()));
     let working_tree_changed =
         running.is_none() && tree.is_some_and(|tree| tree.changed(&review).unwrap_or(true));
     // Suppress missing-file warnings during an active pass, which may be

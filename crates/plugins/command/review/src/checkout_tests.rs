@@ -1,4 +1,4 @@
-use std::fs;
+use std::{collections::BTreeMap, fs};
 
 use camino_tempfile::Utf8TempDir;
 use chrono::{TimeZone as _, Utc};
@@ -6,7 +6,7 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 use crate::{
-    model::Review,
+    model::{ComparisonRef, Review},
     tests::test_support::{MockRoots, OTHER_KEY, ROOT_KEY, live_checkout},
 };
 
@@ -133,6 +133,40 @@ fn a_review_of_another_checkout_reads_its_files_there() {
         Ok(w.feature.root.clone())
     );
     assert_eq!(listed.request_count(), 1);
+}
+
+/// Each checkout configures the commands behind a comparison name, and a
+/// process holds the configuration of its own checkout only.
+#[test]
+fn the_working_tree_of_a_comparison_review_is_read_only_from_its_checkout() {
+    let w = workspace();
+    let listed = MockRoots::of(vec![w.main.clone(), w.feature.clone()]);
+    let checkouts = Checkouts::new(w.main.clone(), StoreScope::Shared, Box::new(listed));
+    let compared = |checkout: &Checkout| {
+        let at = Utc.with_ymd_and_hms(2026, 11, 27, 10, 0, 0).unwrap();
+        let mut review = Review::new("Review".to_owned(), "Jane".to_owned(), at, vec![]);
+        review.checkout = Some(checkout.clone());
+        review.comparison = Some(ComparisonRef {
+            name: "branch".to_owned(),
+            args: BTreeMap::new(),
+        });
+
+        w.store.create(&review, &[]).unwrap()
+    };
+    let here = compared(&w.main.checkout);
+    let there = compared(&w.feature.checkout);
+
+    assert_eq!(
+        checkouts.checkout_root(&w.store, here),
+        Ok(w.main.root.clone())
+    );
+    assert_eq!(
+        checkouts.checkout_root(&w.store, there),
+        Err(Error::Elsewhere(format!(
+            "{there} belongs to checkout `feature`, which configures its `branch` comparison, so \
+             its working tree can only be read from that checkout."
+        )))
+    );
 }
 
 /// An unknown checkout key forces a fresh host query so newly created worktrees

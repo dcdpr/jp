@@ -55,10 +55,16 @@ pub(crate) fn git(dir: &Utf8Path, args: &[&str]) -> String {
 /// Create an empty git repository on `main` with `core.autocrlf=false`.
 pub(crate) fn repository() -> Utf8TempDir {
     let root = Utf8TempDir::new().unwrap();
-    git(root.path(), &["init", "--quiet", "--initial-branch=main"]);
-    git(root.path(), &["config", "core.autocrlf", "false"]);
+    init_repository(root.path());
 
     root
+}
+
+/// Make the existing directory `dir` an empty git repository on `main` with
+/// `core.autocrlf=false`.
+pub(crate) fn init_repository(dir: &Utf8Path) {
+    git(dir, &["init", "--quiet", "--initial-branch=main"]);
+    git(dir, &["config", "core.autocrlf", "false"]);
 }
 
 /// Stage and commit all working-tree files in `dir`.

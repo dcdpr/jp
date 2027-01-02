@@ -30,6 +30,14 @@ tools.
   because a branch can change them.
   The profiles listed in the browser come from that checkout as well.
   `dir`, `bind`, and `port` remain local to the server checkout.
+- **Snapshot options.** Options that decide what a version holds (`comparisons`,
+  `generated`, and `base`) are read from the review checkout the same way.
+  Until then, a command or server in another checkout refuses to snapshot a
+  comparison review (T-1sndsgh), because it would run its own definition of the
+  comparison.
+  It snapshots a named-file review with its own `generated` patterns, which can
+  record a version that differs only in which files are marked generated, and
+  `POST /api/reviews` runs its own `base` command in the checkout picked.
 - **Interrupts and shutdown.** Stopping a run and shutting down are unchanged,
   because an interrupt targets the conversation regardless of which checkout
   runs the turn.
@@ -49,6 +57,8 @@ same checkout do.
 
 - [ ] Send the review root key with every pass and delegated review
 - [ ] Read run options and delegate profiles from the review checkout
+- [ ] Read `comparisons`, `generated`, and `base` from the review checkout, and
+      remove the refusal to snapshot a comparison review of another checkout
 - [ ] Enable **Send** and **Review with** in the browser for every checkout, and
       remove the cross-checkout rejection in `submit` and `delegate`
 - [ ] Keep checkout paths from host errors out of `review.json` and the browser
