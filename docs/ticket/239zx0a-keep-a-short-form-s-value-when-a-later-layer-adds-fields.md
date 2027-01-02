@@ -8,20 +8,25 @@
 - **Label**: type=enhancement
 
 Many settings take a short form (a string or list) or a table with fields.
-When a later layer (a config file, or a dotted `--cfg` or `JP_CFG_*` key) writes
-fields over a short form, most types discard the short form's value:
+When a later config file writes fields over a short form, most types discard the
+short form's value:
 
 ```toml
 # workspace
 [conversation.labels]
 stage = "review"
 
-# later file, or --cfg conversation.labels.stage.run=allow
+# later file
 [conversation.labels.stage]
 run = "allow"
 ```
 
 resolves to `{ run = "allow" }`, and the label loses `review`.
+
+The dotted key for the same change, `--cfg conversation.labels.stage.run=allow`,
+fails as an unknown key.
+RFD 162 makes it resolve as the file does (T-2cmtdsj), so it then loses `review`
+too.
 
 Where the short form maps onto one field of the table, it should become that
 field before the later layer applies, so the example resolves to `{ value =
@@ -33,8 +38,8 @@ The short-or-table types found so far:
 
 | Setting                            | Short form becomes              | Today, file | Today, dotted `--cfg` |
 | ---------------------------------- | ------------------------------- | ----------- | --------------------- |
-| Label rule                         | `{ value }`                     | replaces    | replaces              |
-| Prompt section                     | `{ content }`                   | replaces    | replaces              |
+| Label rule                         | `{ value }`                     | replaces    | fails                 |
+| Prompt section                     | `{ content }`                   | replaces    | fails                 |
 | Plain prompt string                | `{ value, strategy = replace }` | keeps       | keeps                 |
 | Command                            | `{ program, args }`             | replaces    | keeps                 |
 | URL attachment                     | `{ type, path, params }`        | n/a         | keeps                 |
@@ -54,8 +59,9 @@ The plain prompt string already does this for files, in its merge
 
 - Give each type in the first table one conversion from its short form to its
   table.
-- Use it in the type's merge, and in `assign_switching_form` for dotted keys, so
-  a file and `--cfg` produce the same result.
+- Use it in the type's merge, and where an assignment switches a short form to
+  its table (T-2cmtdsj), so a file and `--cfg` produce the same result, as RFD
+  162 requires.
 - Remove the ad-hoc conversions in the command shorthand, plain string, and URL
   attachment `assign` arms once the shared one covers them.
 

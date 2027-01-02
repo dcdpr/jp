@@ -1,6 +1,6 @@
 # RFD 163: Config Section for Run Settings
 
-- **Status**: Discussion
+- **Status**: Accepted
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-05-09

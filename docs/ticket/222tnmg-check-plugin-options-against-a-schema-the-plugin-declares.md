@@ -12,9 +12,9 @@
 - **Label**: relevant-rfd=164
 - **Label**: type=pre-rfd
 
-JP evaluates its own configuration keys against `config.unknown_fields` (RFD
-164): unrecognized keys are rejected, reported on stderr, or ignored according
-to `default` and per-path `overrides`.
+Under RFD 164, JP checks its own configuration keys against
+`config.unknown_fields`: unrecognized keys are rejected, reported on stderr, or
+ignored according to `default` and per-path `overrides`.
 A command plugin's `plugins.command.<name>.options` table sits outside that
 check.
 JP's schema models it as a map of unknown values, passes it to the plugin in
@@ -22,7 +22,7 @@ JP's schema models it as a map of unknown values, passes it to the plugin in
 A plugin receives no run setting (RFD 163), so it cannot apply
 `config.unknown_fields` itself.
 
-Each plugin handles misspelled options on its own:
+Under that RFD, each plugin handles misspelled options on its own:
 
 - **Unrecognized option keys are dropped silently.**
   `plugins.command.ticket.options.dri = "x"` produces no error, notice, or log
@@ -100,8 +100,8 @@ plugins unchecked.
 
 ### How the schema reaches the check
 
-Config files are walked against the static `AppConfig` schema during loading
-(`jp_config::util`), which is how notices include source file paths.
+Under RFD 162, config files are walked against the static `AppConfig` schema
+while they load, which is how a notice can name the source file.
 Either plugin schemas are spliced into `plugins.command.<name>.options` before
 that walk, or raw `options` tables are retained with their sources and checked
 once plugin schemas are loaded.

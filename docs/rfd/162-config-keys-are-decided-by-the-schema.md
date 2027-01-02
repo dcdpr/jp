@@ -1,6 +1,6 @@
 # RFD 162: Config Keys Are Decided by the Schema
 
-- **Status**: Discussion
+- **Status**: Accepted
 - **Category**: Decision
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-12-23
@@ -124,6 +124,8 @@ what the schema does not name, and only then runs typed code.
   (T-1z6a7kx, T-222tnmg).
 - **Whether the value of a short form is kept** when a later layer adds fields
   (T-239zx0a).
+- **A way for a config file to clear a value** that an earlier layer set
+  (T-247hyq5).
 
 ## Decision
 
@@ -254,6 +256,8 @@ rules.
 Rule 1 removes the first, one detector with strict types removes the second, and
 rule 2 removes the third.
 
+The work is tracked in [T-2cmt3a8], with one child ticket per step.
+
 ### What it costs
 
 - **The schema becomes authoritative for input.** A schema that omits a key
@@ -326,10 +330,12 @@ setting.
 - [RFD 151]: the associativity law for merging, which this decision follows in
   form.
 - [PR #1462]: the change whose review findings are counted in Context.
+- [T-2cmt3a8]: the tracking ticket, and the four tasks under it.
 - T-1j1mmpq: unknown config keys fail the load.
 - T-1z6a7kx: `JP_CFG_*` keys inside maps and free-form values.
 - T-222tnmg: a schema for plugin options.
 - T-239zx0a: keeping the value of a short form when a later layer adds fields.
+- T-247hyq5: a config file cannot clear a value an earlier layer set.
 - `crates/jp_conversation/src/compat.rs`: the schema walk for stored configs,
   and `RENAMED_KEYS`.
 - `crates/jp_config/src/assignment.rs`: `AssignKeyValue`, `missing_key`, and
@@ -345,3 +351,4 @@ setting.
 [RFD 151]: 151-config-merging-is-associative.md
 [RFD 163]: 163-config-section-for-run-settings.md
 [RFD 164]: 164-unknown-configuration-keys.md
+[T-2cmt3a8]: ../ticket/2cmt3a8-config-keys-are-decided-by-the-schema.md

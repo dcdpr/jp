@@ -1,6 +1,6 @@
 # RFD 164: Unknown Configuration Keys
 
-- **Status**: Discussion
+- **Status**: Accepted
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-12-23
@@ -45,9 +45,9 @@ The label vocabulary that `jp ticket` and `jp wiki` read from their options
 rejects unknown fields as well, so a new vocabulary field breaks every plugin
 binary built before it.
 
-[PR #1462] implements the behaviour described here, with each `assign`
+[PR #1462] built most of the behaviour described here, with each `assign`
 implementation reporting the keys it does not recognize.
-Its review led to [RFD 162], and this RFD describes the same behaviour on top of
+Its review led to [RFD 162], and this RFD describes that behaviour on top of
 that decision.
 
 Five findings were open when that review stopped.
@@ -466,7 +466,8 @@ Document the setting in `docs/configuration.md`, including what `error` costs.
 - [RFD 079]: config sources and load order.
 - [RFD 162]: the schema decides which config keys are known.
 - [RFD 163]: the `config` section for run settings.
-- [PR #1462]: the implementation whose user-facing behaviour this RFD keeps.
+- [PR #1462]: an earlier implementation, most of whose user-facing behaviour
+  this RFD keeps.
 - T-1j1mmpq: the ticket this RFD answers.
 - T-1z6a7kx: `JP_CFG_*` keys inside maps and free-form values.
 - T-222tnmg: a schema for plugin options.

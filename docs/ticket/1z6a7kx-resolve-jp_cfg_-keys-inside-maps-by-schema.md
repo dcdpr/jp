@@ -36,6 +36,10 @@ Two cases, found reviewing #1430:
 The raw-JSON form (`JP_CFG_...=:{"foo_bar": 1}`) keeps names whole and is the
 workaround today.
 
+RFD 162 decides the first case: an environment key is resolved to path segments
+by the schema, and T-2cmtdsj builds it for typed maps.
+This ticket keeps the second case, free-form values.
+
 ## Direction
 
 - **Map keys split by the value type's schema.** The fields of the map's value

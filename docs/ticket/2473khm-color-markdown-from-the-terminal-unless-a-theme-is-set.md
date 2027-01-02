@@ -70,5 +70,8 @@ theme = { light = "gruvbox-light", dark = "gruvbox-dark" }
   fences only when the terminal reports no colors.
 - This is a breaking change.
   A config file that names a removed key is handled as an unknown key.
+  Once the list of retired keys of RFD 162 exists (T-2cmtc5v and T-2cmtdsh), the
+  removed keys go on it, and a config file that names one fails with an error
+  that points at `code_block.theme`.
 
 [RFD 154]: ../rfd/154-markdown-colors-follow-the-terminal-by-default.md

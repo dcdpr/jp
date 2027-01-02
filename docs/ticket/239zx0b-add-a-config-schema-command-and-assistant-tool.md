@@ -19,7 +19,7 @@ A schema query would answer them directly, for users and assistants.
 - `jp config schema [PATH] [--depth N]` prints the schema at and below `PATH`:
   each field's shape, the first line of its doc, and its default, down to `N`
   levels (default 2).
-  The data is `AppConfig::schema()`, which the unknown-key walk already uses.
+  The data is `AppConfig::schema()`, which the schema walk of RFD 162 reads.
 - `--shape union` (or similar) lists only fields that accept more than one form,
   with each form's shape, such as a string or a table.
 - A local `jp_config_schema(path, depth)` tool wraps the command, so an
@@ -29,7 +29,7 @@ A schema query would answer them directly, for users and assistants.
 ## Considerations
 
 - Map keys and list items show as `*`, matching override paths in
-  `config.unknown_fields`.
+  `config.unknown_fields` (RFD 164).
 - A recursive type (tool parameters) is printed once and referred to by name
   below that.
 - Output formats: text for the terminal, and the JSON schema fragment with

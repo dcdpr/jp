@@ -12,9 +12,8 @@
 - **Label**: type=question
 
 A command plugin host started with `--cfg` arguments, such as `jp --cfg
-assistant.model.id=openai/gpt-5 serve-chat` or `jp --cfg
-config.unknown_fields.default=error serve-chat`, does not apply them to the
-queries it starts on a plugin's behalf.
+assistant.model.id=openai/gpt-5 serve-chat`, does not apply them to the queries
+it starts on a plugin's behalf.
 
 `crates/jp_cli/src/cmd/plugin/dispatch.rs` resolves configuration in three
 places, and they disagree:
@@ -27,9 +26,9 @@ places, and they disagree:
 
 So a plugin that reads the configuration back sees the host's flags, while the
 queries it starts do not.
-For `config.unknown_fields`, this means a host started with `--cfg
+Once `config.unknown_fields` exists (RFD 164), a host started with `--cfg
 config.unknown_fields.default=error` reports an unknown key in a request's `cfg`
-as a notice instead of rejecting it (PR #1462 review).
+as a notice instead of rejecting it.
 
 ## Options
 
@@ -40,9 +39,10 @@ as a notice instead of rejecting it (PR #1462 review).
   `--cfg NONE` would start each query from program defaults.
   Those would need either a defined meaning here or to be refused for a plugin
   host.
-- **Apply only the host's `[config]` section.** The policy then holds without
-  changing which model or other values a query runs with.
-  It makes `[config]` behave differently from every other setting on this path.
+- **Apply only the host's run settings (RFD 163).** The policy then holds
+  without changing which model or other values a query runs with.
+  It makes run settings behave differently from every other setting on this
+  path.
 - **Keep the current behavior, and document it.** A plugin chooses the
   configuration of the queries it starts; the host's flags configure only the
   host.
